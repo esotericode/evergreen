@@ -41,6 +41,12 @@ A user clicks the second of two editor tasks. The shell asks to activate that sp
 - Persist preferences and intentional layout choices separately from transient IDs. Write TOML settings atomically with a schema version, safe defaults and migration tests. Validate external edits and GUI changes through one path, apply changes live and avoid file watcher feedback loops. Preserve user data on parse failure. Avoid storing sensitive window titles.
 - Rebuild panel state from live windows on restart. After a manager restart, reattach only identities the compositor can still confirm. Restore additional policy state where valid. Treat compositor loss as a distinct failure with a tested path to session recovery.
 
+## Menu data and input
+
+The shell owns the [Grove menu](decisions/0004-grove.md). Build a list of visible localized application entries, explicit place shortcuts and available system actions. Refresh it outside the input path when applications, preferences, locale or services change. Use stable entry identities so that refreshing a label or icon cannot redirect an activation.
+
+On each edit, filter the current in-memory list. Do not enumerate directories, resolve shortcut targets, query file indexes, inspect recent documents or open windows, or contact a network service. No results is a complete result. Keep query text transient. Only activation dispatches the selected entry’s existing action. Validate that it is still available first.
+
 ## Reuse Linux infrastructure
 
 | Need | Starting point for investigation | Integration test |

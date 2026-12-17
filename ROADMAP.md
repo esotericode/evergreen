@@ -32,7 +32,8 @@ This is the sequence of outcomes. [STATUS.md](STATUS.md) is the only live work q
 
 **Depends on M1.** Deliver the everyday launch and switch loop as one working feature.
 
-- Reserve the bottom work area with Iced. Implement the menu, desktop entry launching, separate quick launch, labeled window buttons and task actions. Include a way to launch an existing terminal.
+- Reserve the bottom work area with Iced. Follow [Grove](docs/design/README.md) for the neutral dark bar, two-column menu, separate quick launch, labeled window buttons and task actions. Include a way to launch an existing terminal.
+- Filter the [menu entries](docs/decisions/0004-grove.md) in memory. Exercise keyboard navigation, empty results and the Q3 checks for alignment and independence from file and network services.
 - Add tray item registration and removal, hidden items, a clock and Show Desktop. Support accessible keyboard traversal and overflow.
 - Reconcile initial discovery, focus, minimize, restore, title changes and window closure. Handle late events during panel restart.
 
@@ -53,6 +54,7 @@ This is the sequence of outcomes. [STATUS.md](STATUS.md) is the only live work q
 **Depends on M3 for integration.** Research standards and service reuse earlier where it reduces risk.
 
 - Integrate notifications, desktop files, an existing file manager, clipboard, default applications, input methods, shortcuts and appearance. Apply TOML and graphical settings changes live, with safe recovery from invalid edits.
+- Default new profiles to [Daybreak](docs/design/README.md). Preserve existing wallpaper choices and verify the neutral shell against bright and dark backgrounds under Q7.
 - Connect network, Bluetooth, audio, brightness, battery, power, authentication, locking and session actions to existing providers. Handle service unavailability and changes.
 - Verify file pickers, screenshots, consent and screen sharing, including revocation in both priority browsers. Provide clear user-facing failure states.
 - Exercise localization, screen readers, reduced motion, large text and high contrast across the shell. Fix gaps in earlier milestones as soon as they appear.

@@ -12,12 +12,17 @@ Evergreen will use **upstream River** as its compositor. Its independent window 
 
 ## The default desktop
 
-- One bottom bar with an applications menu, separate quick launch area, a button for each working window, a system tray and a clock.
+![Grove concept with the two-column menu open above a dark taskbar, against the bright green hills and blue sky of Daybreak](docs/design/grove-daybreak.png)
+
+**Grove** is the design reference. **Daybreak** is the default wallpaper. [Explore the mockup and all five wallpapers](docs/design/README.md).
+
+- One bottom bar with an Evergreen menu, separate quick launch area, a labeled button for each working window, a system tray and a clock.
+- A compact two-column menu. Typing filters its entries immediately. Files, browsing history and the web stay out of search.
 - Floating windows with clear controls, keyboard switching, edge snapping and predictable restore.
-- Quiet visual design with legible text, visible focus and feedback that never waits for an animation.
+- Neutral dark surfaces, legible text, precise alignment and visible focus. Color comes from wallpaper and familiar application icons.
 - A native Wayland session that works well with existing Linux applications and services.
 
-The taskbar takes its cues from Windows XP. Snapping takes its cues from Windows 7. MATE is a reference for familiarity and configurability. Evergreen will have its own artwork and implementation.
+The individual task buttons recall Windows XP, the snapping recalls Windows 7 and the direct controls will feel familiar to MATE users. Evergreen has its own visual identity and aims for one polished default experience.
 
 ## Explore the project
 
@@ -33,4 +38,4 @@ The taskbar takes its cues from Windows XP. Snapping takes its cues from Windows
 
 Evergreen is designed for development across successive AI coding sessions. The repository carries the decisions and evidence needed to continue without a private conversation.
 
-The selected license for Evergreen software is [GPL-3.0-or-later](docs/decisions/0003-shell-platform.md). This repository currently contains planning documents and research.
+The selected license for Evergreen software is [GPL-3.0-or-later](docs/decisions/0003-shell-platform.md). See the [visual reference notes](docs/design/README.md) for artwork provenance and release considerations.

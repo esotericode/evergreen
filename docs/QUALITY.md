@@ -21,6 +21,18 @@ Keep these IDs stable so tests, regressions and progress entries can refer to th
 | Q9 · Trust | Cancel and grant a share, revoke it, close the source and restart a service. Lock, attach a display, suspend and resume. Test failure of the locker in isolation. | Observations satisfy the [declared trust model](SECURITY.md). No private content appears on lock or resume. A terminated share stops producing frames. |
 | Q10 · Recovery | Restart the panel and manager separately, disconnect a bus service, edit TOML live, interrupt a settings write and simulate a compositor failure in a disposable session. | Record which clients survive. No restart loop, invalid settings overwrite or misleading success state. A safe return path exists. |
 
+### Q3 · Grove layout and search
+
+Compare the native bar and launcher with the [Grove reference](design/README.md). Capture the open menu at normal and narrow widths, then repeat at fractional scale with longer translated labels. Check column edges, icon centers, text baselines, search and power control alignment, task button heights, visible focus and unclipped hit targets. Keep the menu anchored as the query changes.
+
+Test the [menu examples](INTERACTIONS.md) using a synthetic home directory. Add a uniquely named file, open it, and put it in the recent list. Its name must still produce no result. A matching Places label should find the shortcut without reading the directory. Test a missing application and an unmatched URL. Check that Enter on a miss has no effect.
+
+Instrument the input path for file, indexer, process and network calls. Filtering must issue none of them, even on a miss. Repeat offline while icons load and an optional provider stalls. Measure keystroke to displayed result separately from launching an application.
+
+### Q7 · Appearance
+
+On a fresh profile, check that Daybreak appears. Compare foreground contrast, focus and task states on all five [reference wallpapers](design/README.md). Switching backgrounds must leave the default shell neutral. Check high contrast, reduced motion and large text independently. Restart the session and verify that a chosen background survives.
+
 ## Where to run checks
 
 - **Policy tests on each change.** Feed deterministic events into focus, eligibility, ordering, geometry, overflow and migration logic. Include rapid close and reopen, delayed acknowledgments, absent optional capabilities and malformed data.

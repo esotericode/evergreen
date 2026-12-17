@@ -11,7 +11,7 @@ You may be taking over from a different agent with no earlier conversation. Leav
 
 | Touching… | Read |
 |---|---|
-| User-visible behavior or visuals | [Product direction](docs/PRODUCT.md) and [interaction guide](docs/INTERACTIONS.md) |
+| User-visible behavior or visuals | [Product direction](docs/PRODUCT.md), [interaction guide](docs/INTERACTIONS.md) and [Grove reference](docs/design/README.md) |
 | Session, window manager, dependencies or protocols | [Architecture](docs/ARCHITECTURE.md) and [compositor decision](docs/decisions/0001-compositor.md) |
 | Permissions, lock, IPC, capture, input or recovery | [Trust boundaries](docs/SECURITY.md) |
 | Tests, benchmarks or performance claims | [Quality plan](docs/QUALITY.md) and [browser checks](docs/COMPATIBILITY.md) |
@@ -19,6 +19,8 @@ You may be taking over from a different agent with no earlier conversation. Leav
 ## Preserve the direction
 
 - Keep the default bottom taskbar with labeled individual windows, separate quick launch, tray and clock. Preserve keyboard access, predictable snapping and clear focus. Combined pinned buttons are a later option.
+- Follow [0004](docs/decisions/0004-grove.md). Use Grove’s two-column launcher, neutral dark surfaces and Daybreak by default. Check alignment and accessibility before adding decoration or customization. Search only menu entries in memory. Exclude files, recent items and web providers, even on a miss.
+- Treat `docs/design/` as visual guidance. Keep implementation work in Rust and Iced. Avoid expanding the mockup or treating its simulated applications, browser icons or timings as product requirements or test evidence.
 - Treat responsiveness as a feature of every interaction. Keep blocking calls and expensive work off input, frame and protocol transaction paths. Measure meaningful changes. Never present targets or a protocol listing as a passing benchmark.
 - Build one lasting desktop. Avoid a throwaway shell, a parallel compositor port or speculative framework. A focused investigation should leave useful evidence, tests or a decision. Reuse existing services where appropriate.
 - **Settled foundation.** Use [unmodified upstream River](docs/decisions/0001-compositor.md) and write Evergreen in [Rust on the latest stable toolchain](docs/decisions/0002-rust-and-updates.md). Track current stable dependencies, verify upgrades and log temporary compatibility holds. Keep normal builds reproducible.

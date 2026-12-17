@@ -11,6 +11,7 @@ Apply the [root agent guide](../AGENTS.md) as well. Keep short entry points and 
 | What happened and how was it checked? | [Progress log](tracking/LOG.md), one new entry per meaningful work session |
 | What outcome closes the milestone? | [Roadmap](../ROADMAP.md) |
 | How should the desktop behave? | [Product](PRODUCT.md) and [interactions](INTERACTIONS.md) |
+| What should it look like? | [Grove and wallpaper references](design/README.md) and [decision 0004](decisions/0004-grove.md) |
 | Which technical choice is settled, and why? | [Decision register](decisions/README.md) and numbered records |
 | Which components, trust boundaries and tests are affected? | [Architecture](ARCHITECTURE.md), [security](SECURITY.md) and [quality](QUALITY.md) |
 | What did a particular version actually do? | A dated or versioned report under `docs/research/` with its method and limitations |

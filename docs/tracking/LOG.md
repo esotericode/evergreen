@@ -46,3 +46,10 @@ Use a second entry for additional work on the same ID. Evidence should let anoth
 - Evidence — Checked Markdown, relative links, decision consistency and [A1 and A2](../COMPATIBILITY.md) references across the roadmap and quality guide. Preserved the versioned River report and original registry comparison.
 - Remaining — No runtime or browser tests were run in this documentation change. License text and metadata are due with the first software sources. Adapter and accessibility validation remain F04 work.
 - Resume — [F01](../../STATUS.md) tests Firefox and Google Chrome independently and records focus, native access and mediation behavior.
+
+### 2026-12-17 · D03 · Adopt Grove and Daybreak
+
+- State — Complete for design guidance. [0004](../decisions/0004-grove.md) records the neutral dark Grove shell, Daybreak default and menu-only search. Added the [offline study, previews and five original wallpapers](../design/README.md). Reconciled the README, agent instructions, product, interaction, architecture, security and quality guides, roadmap, register and handoff.
+- Evidence — Compared the original PNGs with the repository copies. Opened the mockup offline in Google Chrome 156.0.8078.79 at widths of 1280, 1024, 736 and 320 pixels. Checked menu and taskbar text fit, application, place and lock results, no matches for sample filenames or a URL, Escape and All applications. Observed no remote requests. Checked Markdown rendering, links, tables, image paths and Git whitespace.
+- Remaining — This study simulates the desktop. Native Q3 and Q7, performance, accessibility and real browser workflows remain untested. Review release artwork terms and resolution under F05.
+- Resume — Continue [F01](../../STATUS.md) with two real windows in each [priority browser](../COMPATIBILITY.md). Record external-link delivery, visibility and recovery on the tested River version.

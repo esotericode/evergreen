@@ -1,0 +1,37 @@
+# Grove and the Evergreen wallpapers
+
+[Home](../../README.md) · [Design decision](../decisions/0004-grove.md) · [Interaction guide](../INTERACTIONS.md)
+
+**Grove** is the reference for the shell. **Daybreak** is the first-login wallpaper. The open menu below shows the layout at a glance.
+
+![Grove with Daybreak, showing Favorites and All applications beside Places and System, above separate launchers and labeled window buttons](grove-daybreak.png)
+
+## Try the mockup
+
+Open [grove.html](grove.html) locally in a browser. On GitHub, download the raw file first. It works offline with no build step. Try typing `term`, then clear the search and try `Field notes.txt`. Terminal is a menu entry. The open document stays on the taskbar without appearing in search.
+
+This is a visual reference. The user, windows, files and system controls are simulated. Example favorites imply no bundled apps or browser preference. The HTML is separate from the [Rust and Iced desktop](../decisions/0003-shell-platform.md). Use the written interaction rules for actual behavior, including overflow and accessibility.
+
+## Wallpaper collection
+
+[Compare all five behind Grove](wallpapers-in-grove.jpg). The links below open the original 1672 × 941 PNGs without desktop controls.
+
+| Wallpaper | Composition |
+|---|---|
+| **[Daybreak](wallpapers/evergreen-daybreak.png)** · Default | A lone oak on a sunlit hillside under blue sky. The open left side leaves room for the menu. |
+| [Drift](wallpapers/evergreen-drift.png) | Abstract folds of blue and violet with a warm edge. |
+| [Canopy](wallpapers/evergreen-canopy.png) | Morning light through a lush forest of moss and ferns. |
+| [Lagoon](wallpapers/evergreen-lagoon.png) | A tropical island, white sand and clear blue water. |
+| [Summit](wallpapers/evergreen-summit.png) | The monochrome mountain from the earlier dark Grove study. |
+
+## Using the reference
+
+- Keep the launcher and menu aligned. Compare icon centers, label baselines, column starts, row spacing and the search and power control heights. Check narrow widths, long translations and fractional scale before settling exact measurements.
+- Keep the same neutral surfaces and visible focus over every wallpaper. Let applications keep their recognizable colors. The example mark, icon drawings, pixel sizes and content can be refined.
+- Use the [quality checks](../QUALITY.md) on the native shell. A matching screenshot alone cannot establish performance, keyboard access or application compatibility.
+
+## Provenance
+
+The five original backgrounds were generated for Evergreen with OpenAI’s image generation tool. Daybreak takes inspiration from the open landscape of the Windows XP wallpaper *Bliss* and uses a new composition. The mockup embeds a compressed copy of Daybreak. The screenshots show the design study.
+
+The Firefox and Google Chrome icons in the study come from the respective installed applications. They identify example launchers. Resolve actual installed icons in the desktop. Track artwork and third-party terms separately from the software license under [F05](../../ROADMAP.md). Before packaging, review provenance, distribution terms, crop quality and the need for higher-resolution originals.

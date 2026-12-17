@@ -2,14 +2,14 @@
 
 [Product direction](PRODUCT.md) · [Acceptance tests](QUALITY.md) · [Architecture](ARCHITECTURE.md)
 
-**Fixed direction** — A single bottom bar, a visible application launcher and tray, one labeled task per working window, floating windows and edge snapping.
+**Fixed direction** — [Grove](design/README.md) uses one bottom bar with a two-column applications menu, separate launchers, a labeled task per working window, tray and clock. Preserve floating windows, edge snapping and [menu-only search](decisions/0004-grove.md).
 
-**Working defaults** — The exact shortcuts, click rules, layout below, overflow behavior and multi-monitor policy are proposals for implementation and testing. Record changes with the relevant test. These examples describe desired behavior.
+**Working defaults** — The exact shortcuts, click rules, dimensions, overflow behavior and multi-monitor policy are proposals for implementation and testing. Record changes with the relevant test.
 
 ## The bar
 
 ```text
-[Menu] [Launchers] | [Draft A] [Draft B] [Browser]   | [Tray] [Clock] [Show desktop]
+[Evergreen] [Launchers] | [Draft A] [Draft B] [Browser]   | [Tray] [Clock] [Show desktop]
 ```
 
 The center belongs to running windows. It gets the remaining width. Align the outside targets to screen edges and keep essential controls reachable at narrow widths. Use the logical start and end edges in right-to-left locales.
@@ -31,9 +31,22 @@ The center belongs to running windows. It gets the remaining width. Align the ou
 
 **Scope.** Start with one bar on the primary output showing this workspace's windows across outputs. If the primary disappears, move the bar to a surviving output and preserve order. Test whether users need a bar per display later. A minimized window stays in the list. Fullscreen may cover the bar on its own output.
 
-## Menu, launchers and tray
+## Grove menu
 
-- The menu opens above the bar with a search field, favorites, applications, settings and session actions. Typing filters local entries. Do not send queries to a network service. Results keep stable selection while icons arrive.
+Open a compact menu directly above the Evergreen button. Keep the account and lock control at the top. In left-to-right layouts, show Favorites and All applications on the left, Places and System on the right. Align **Search menu** and the power controls along the bottom. Mirror the layout for right-to-left text.
+
+Typing filters only entries available through this menu, including applications beyond Favorites, place shortcuts, settings and session actions. Match their labels in memory. Keep selection stable as icons arrive. Clearing the query restores the normal menu. A miss shows an empty state and Enter does nothing.
+
+| Example | Expected result |
+|---|---|
+| Type `term` with Terminal installed | Offer Terminal. Arrow keys change the selection. Enter activates the selected entry. |
+| Type `Documents` | Offer the Documents shortcut if present. Open it in the file manager only on activation. |
+| Type a name unique to an open file or recent document | No match. Neither file contents nor task titles contribute results. |
+| Paste an unmatched URL or query | No match. Never open a browser, submit a query, run a command or call a search provider. |
+| Press Escape while filtering, then again | Clear the filter, then close the menu and restore focus. |
+
+## Launchers, tray and dismissal
+
 - Quick launch starts the chosen application using its desktop entry. An application may reuse an existing window. The launcher remains separate from all task buttons.
 - The tray hosts status items, volume, connectivity, power where available and a clock with calendar. Hidden items have an explicit expander. Handle missing icons, menus, disappearing owners and service restarts gracefully.
 - Opening a transient surface remembers the previous focus. Escape dismisses one level at a time and restores a still-valid focus target. Clicking elsewhere dismisses it without eating an unrelated action. A clock update must never move a neighboring click target.

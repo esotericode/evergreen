@@ -23,19 +23,22 @@ When goals compete, protect user data, secure session state and access to essent
 
 ## Visual direction
 
-Think of the clear light and open space of a forest. The taskbar can carry a restrained evergreen accent against a neutral surface. Give the active window a distinct edge, weight or inset treatment so the state survives grayscale. A little depth can explain which controls press and which surface owns a menu.
+Follow [Grove](design/README.md) and [decision 0004](decisions/0004-grove.md). Evergreen is for people who want traditional controls with a contemporary finish. Borrow the familiar behaviors of earlier desktops while giving Evergreen a consistent identity of its own. Spend design effort on the default experience before adding customization.
 
-- Use original, recognizable icons, readable system fonts, consistent spacing and restrained corners. Test text at large sizes, small displays and fractional scales.
+- Use solid, neutral dark grays for the menu, taskbar and shell controls. Avoid green casts, wallpaper-derived tints, decorative pine motifs and gratuitous effects. Reserve color for recognizable icons, content, wallpaper and meaningful signals.
+- Set **Daybreak** on first login. Preserve a chosen background. Keep the shell readable over both bright and dark images in the [wallpaper collection](design/README.md).
+- Use readable system fonts, shared spacing and restrained corners. Align icon centers, label baselines, column edges and control heights. Test text at large sizes, small displays and fractional scales.
 - Differentiate active, focused, pressed, minimized, disabled and attention states. A keyboard focus ring should remain visible on an already active item.
 - Keep solid surfaces legible on any wallpaper. Motion can explain a change. Users should be able to interrupt it, reduce it or turn it off without losing information.
-- Favor a small set of shared color, spacing and type choices. Validate high contrast, dark and light appearances before multiplying themes.
-- Treat the palette and logo as open design work. Historical desktops supply interaction references. Use independently created or appropriately licensed assets.
+- Preserve text scaling, high contrast and reduced motion. A consistent default leaves room for accessibility and practical preferences.
+- Refine exact shades, dimensions and the final mark within the accepted direction. Use independently created or appropriately licensed assets.
 
 ## Scope boundaries
 
 | Design for the first complete desktop | Consider later | Deliberately avoid |
 |---|---|---|
 | Labeled tasks, separate launchers, tray, clock and menu | A pinned, combined Windows 7-style mode | Automatic grouping that changes the default when space runs out |
+| Two-column Grove menu with immediate filtering of menu entries | Refinements to matching and keyboard navigation | Searching user files, recent documents, browsing history or the web from the menu |
 | Floating windows, snap, restore, keyboard navigation and workspaces | Rich previews, jump lists or extra layouts | Requiring a full-screen overview for routine switching |
 | Settings, notifications, basic desktop files, locking, display and service integration | Extension APIs, advanced gestures, HDR or specialist devices | A new application suite or an unbounded plugin system as prerequisites |
 | Reliable recovery, compatibility, accessibility and measurements | Effects that pass the same budgets | A temporary compositor port or a permanent fork by accident |
