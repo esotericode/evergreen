@@ -6,7 +6,7 @@
 
 Write Evergreen’s window manager, shell, settings, services and project-owned software in Rust. Use **the latest stable Rust** and track each new stable release. This is an ongoing policy. A version recorded for one test or package does not freeze the project at that version.
 
-Rust applies to Evergreen's own implementation. Existing system libraries, native toolkits through Rust bindings and external services can be used. Upstream [River](0001-compositor.md) remains an external component. Evaluate toolkit overhead, accessibility, packaging and maintenance on their merits. No toolkit is selected by this record.
+Rust applies to Evergreen's own implementation. Existing system libraries and external services can be used. Upstream [River](0001-compositor.md) remains an external component. Use [upstream Iced in one Cargo workspace](0003-shell-platform.md). Measure toolkit overhead and verify accessibility and packaging.
 
 Prefer current stable releases of River, crates, toolkits, bindings and system integrations. Review meaningful changes, including new major versions, and adopt them as soon as compatibility and tests allow. There is no requirement to run nightly snapshots or fetch unreviewed changes on every build.
 

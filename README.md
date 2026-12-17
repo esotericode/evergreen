@@ -8,7 +8,7 @@ Evergreen takes its name from an idea that has aged well. A desktop should feel 
 
 > **Planning stage.** There is no installable desktop yet. [Current status and next task](STATUS.md) · [Roadmap](ROADMAP.md)
 
-Evergreen will use **upstream River** as its compositor. Its independent window manager and desktop software will be written in **Rust**, tracking the latest stable toolchain.
+Evergreen will use **upstream River** as its compositor. Its independent window manager and desktop software will be written in **Rust**, tracking the latest stable toolchain. We’ll build the interface on **upstream Iced**, with Arch Linux as the first reference platform.
 
 ## The default desktop
 
@@ -27,9 +27,10 @@ The taskbar takes its cues from Windows XP. Snapping takes its cues from Windows
 | What a click, key press or drag should do | [Interaction guide](docs/INTERACTIONS.md) |
 | How the pieces fit together | [Architecture](docs/ARCHITECTURE.md) and [decision records](docs/decisions/README.md) |
 | Why River and Rust, and how upgrades work | [Compositor decision](docs/decisions/0001-compositor.md), [Rust and updates](docs/decisions/0002-rust-and-updates.md) and [River evaluation](docs/research/river-0.5.2.md) |
+| Which applications come first | [Platform and application scope](docs/decisions/0003-shell-platform.md) and [Firefox and Google Chrome compatibility](docs/COMPATIBILITY.md) |
 | What counts as fast, reliable and compatible | [Quality and measurement](docs/QUALITY.md) and [trust boundaries](docs/SECURITY.md) |
 | How to pick up work | [Agent instructions](AGENTS.md), [live handoff](STATUS.md) and [progress log](docs/tracking/LOG.md) |
 
 Evergreen is designed for development across successive AI coding sessions. The repository carries the decisions and evidence needed to continue without a private conversation.
 
-No project license has been selected. Licensing and asset provenance are open items in the [decision register](docs/decisions/README.md).
+The selected license for Evergreen software is [GPL-3.0-or-later](docs/decisions/0003-shell-platform.md). This repository currently contains planning documents and research.

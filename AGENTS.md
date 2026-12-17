@@ -14,7 +14,7 @@ You may be taking over from a different agent with no earlier conversation. Leav
 | User-visible behavior or visuals | [Product direction](docs/PRODUCT.md) and [interaction guide](docs/INTERACTIONS.md) |
 | Session, window manager, dependencies or protocols | [Architecture](docs/ARCHITECTURE.md) and [compositor decision](docs/decisions/0001-compositor.md) |
 | Permissions, lock, IPC, capture, input or recovery | [Trust boundaries](docs/SECURITY.md) |
-| Tests, benchmarks or performance claims | [Quality plan](docs/QUALITY.md) |
+| Tests, benchmarks or performance claims | [Quality plan](docs/QUALITY.md) and [browser checks](docs/COMPATIBILITY.md) |
 
 ## Preserve the direction
 
@@ -22,7 +22,9 @@ You may be taking over from a different agent with no earlier conversation. Leav
 - Treat responsiveness as a feature of every interaction. Keep blocking calls and expensive work off input, frame and protocol transaction paths. Measure meaningful changes. Never present targets or a protocol listing as a passing benchmark.
 - Build one lasting desktop. Avoid a throwaway shell, a parallel compositor port or speculative framework. A focused investigation should leave useful evidence, tests or a decision. Reuse existing services where appropriate.
 - **Settled foundation.** Use [unmodified upstream River](docs/decisions/0001-compositor.md) and write Evergreen in [Rust on the latest stable toolchain](docs/decisions/0002-rust-and-updates.md). Track current stable dependencies, verify upgrades and log temporary compatibility holds. Keep normal builds reproducible.
-- Do not reopen the compositor or language choice, start parallel ports or patch River as a workaround. Report unsupported behavior with evidence and a scoped fallback. Only an explicit maintainer decision can supersede these choices. Respect [River’s rules](https://isaacfreund.com/software/river/) prohibiting AI-generated contributions, issues and comments.
+- Follow [0003](docs/decisions/0003-shell-platform.md). Use upstream Iced and shared Evergreen widgets, a single Cargo workspace, live TOML settings, optional systemd integration and Arch Linux as the reference. Keep the required shell independent of GTK and GNOME services. Verify GTK and Qt applications still work well.
+- Focus on the core desktop and existing applications. Test Firefox and actual Google Chrome separately for affected workflows. A native terminal is a candidate. Do not start a bundled application without a task promoting it into scope.
+- Do not reopen accepted stack decisions, start parallel ports or patch River as a workaround. Report unsupported behavior with evidence and a scoped fallback. Only an explicit maintainer decision can supersede these choices. Respect [River’s rules](https://isaacfreund.com/software/river/) prohibiting AI-generated contributions, issues and comments.
 - Keep proposed defaults, implementation decisions and verified results distinct. Make routine reversible choices and document their rationale. Bring consequential unresolved product, trust or licensing choices to the maintainer with evidence and a recommendation. Continue independent work where possible.
 
 ## While working

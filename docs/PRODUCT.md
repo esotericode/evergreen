@@ -42,6 +42,12 @@ Think of the clear light and open space of a forest. The taskbar can carry a res
 
 A later taskbar mode should reuse the same underlying window identities and actions. Keep its implementation out of the initial design unless a tested requirement needs it.
 
+## Everyday applications
+
+[Firefox and Google Chrome](COMPATIBILITY.md) are priority applications. Each should launch from the menu, pick up external links, switch between windows, present dialogs on the right display and return from full screen cleanly. Respect browser preferences and the user’s default applications.
+
+Use existing tools for the first complete desktop. Make a chosen terminal easy to launch from day one. A native terminal is the first optional app to consider. A file manager, resource and process viewer, and text editor remain [later possibilities](decisions/0003-shell-platform.md).
+
 ## What success looks like
 
 A first-time user can launch, switch, tile, restore and close work without instructions. A keyboard user can reach those same actions, including the tray. A returning user finds familiar controls even after a monitor change or shell restart. On a modest machine, a busy program cannot make the menu hesitate. Every claim has a corresponding [test](QUALITY.md).

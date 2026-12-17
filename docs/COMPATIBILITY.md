@@ -1,0 +1,40 @@
+# Firefox and Google Chrome compatibility
+
+[Product](PRODUCT.md) · [Platform decisions](decisions/0003-shell-platform.md) · [Quality cases](QUALITY.md)
+
+**Required workflows · untested on Evergreen.** A user should be able to snap a browser beside an editor, open a link from another application and find the right window again without disturbing the rest of the desktop.
+
+## Coverage
+
+| ID | Target | Required behavior |
+|---|---|---|
+| A1 | Google Chrome stable | Launch the actual Google Chrome package, exercise two windows and distinct profiles, open external links, handle downloads and recover focus. Keep Chromium results separate. |
+| A2 | Firefox stable | Repeat the same scenarios using Firefox. Verify it can be the default browser. Check context menus, auxiliary windows, full screen and drag-out tabs independently. |
+
+A1 and A2 are both core release checks. Test the Wayland path first. Record any XWayland fallback explicitly. Keep GTK, Qt, legacy clients, sandboxed apps and the configured terminal in the broader [test matrix](QUALITY.md).
+
+## What “at home” means
+
+- **One working window, one task.** A browser with many tabs gets one task per top-level window. Prefer a matching desktop entry and application icon when the browser supplies a reliable identity. Fall back to the browser icon if ambiguous. Website titles and favicons are untrusted display data. Never use them to authorize actions or infer a privileged identity.
+- **Respect the chosen browser.** Open links through system associations. Preserve profile selection and private-window boundaries. Keep quick launch distinct from individual tasks. An application that reuses a window must not cause an extra phantom button.
+- **Follow desktop conventions.** Support correct text scale, focus rings, cursor, color preference where supported, consistent placement and the normal keyboard shortcuts. Avoid a second title bar on client-decorated windows. Do not inject styles or require extensions to reproduce the desktop theme.
+- **Keep work within reach.** A file chooser returns focus to its initiating window or a safe surviving target. Menus and tooltips stay on screen near their controls. Media full screen restores the original window and taskbar. Notification actions and incoming links must never raise a guessed target.
+
+## Test sequence
+
+| Stage | Scenario | Record |
+|---|---|---|
+| F01 | With two browser windows on different workspaces, open a test link from another client. Compare to an explicit focus command. Repeat with each browser as default. | Which window received the link, whether it became visible, attention feedback, and recovery steps. A silent background open is a limitation to report. |
+| M2 | Launch from menu and quick launch. Open, reorder, rename, minimize and restore two windows. Close one with a task menu open. Restart the panel. | Button count, titles, icons, focus and stale actions. Use duplicate titles to expose incorrect matching. |
+| M3 | Snap a browser beside an editor. Move it between displays with different scales. Drag out a tab, use keyboard shortcuts, open a popup, toggle video full screen, then unplug the second display. | Reachable controls, legibility, geometry, restore, focus and any degraded tab-drag behavior. |
+| M4 | In both browsers, use a controlled web form. Type a multiline draft. Paste synthetic Unicode text and an image. Open and cancel a file chooser, select a test file and download a test document. Switch tasks, restart the panel, lock and resume. | Input composition, clipboard fidelity, correct dialog parent, cancellation, download location and return to the draft. |
+| M4 | In each browser use a controlled test page for notifications, microphone permission and screen sharing. Cancel, allow, stop and retry a share using a synthetic surface. | Correct portal selection, source boundaries, grant and denial behavior, mediated sharing indicator, revocation and recovery. Distinguish site permissions from desktop enforcement. |
+| M5 | Repeat the matrix on the reference installation with normal launch settings and after upgrading. Include a busy browser alongside a terminal while switching tasks. | Regressions, [latency measurements](QUALITY.md), workaround cost, affected versions and support status. |
+
+## Evidence and release policy
+
+Use disposable profiles and synthetic files. Never inspect a personal browser profile or include cookies, browsing history, private window titles or credentials in a report. Use controlled local pages for repeatable behavior. Run each case in both actual browsers.
+
+For each run record the date, Evergreen revision, River and browser versions, package source, window backend, display setup, scenario, expected and observed outcomes, and recovery. Link the report from the [log](tracking/LOG.md). Use **pass**, **degraded**, **fail**, **blocked** or **unavailable**. An untested case stays untested. Distinguish a browser defect, a portal failure and a window management error.
+
+Before release, review A1 and A2 individually. A wrong-window close, lost work, inaccessible required dialog or unintended disclosure blocks release until resolved. Record other deviations with their impact and a tested fallback or a specific release exception. Publish enough detail that a user can tell which workflows were verified. Never infer a passing application result from API presence or launch alone.

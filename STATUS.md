@@ -1,36 +1,29 @@
 # Current status and handoff
 
-**2026-12-17 · M0 · River integration planning**
+**2026-12-17 · M0 · Integration planning**
 
-**Decision review.** The maintainer has paused implementation to settle remaining policy questions. No Evergreen build, installer or performance result exists.
+**D02 complete. Next technical work — F01.** The desktop is in planning. There is no Evergreen build or browser compatibility result yet. No further toolkit or compositor selection is needed.
 
-## Settled
+## Settled direction
 
-- [Upstream River](docs/decisions/0001-compositor.md) is the permanent compositor. The independent Evergreen manager, shell and services will use [the latest stable Rust](docs/decisions/0002-rust-and-updates.md). Follow stable dependencies and verify upgrades. Keep these decisions closed.
-- The [desktop direction](docs/PRODUCT.md) calls for a single bottom bar with individually labeled tasks, separate quick launch, a tray and predictable snapping. Preserve responsiveness and keyboard access.
-- The [River baseline](docs/research/river-0.5.2.md) reports isolated tests with a disposable manager. The limitations concern our support promises on River.
-
-## Maintainer decisions
-
-1. **Application trust.** May ordinary unsandboxed applications have direct screen capture and virtual input access, or must all ordinary applications go through enforced permission checks? See [tradeoffs](docs/SECURITY.md). Choosing River alone does not settle this.
-2. **Licensing.** Which license should apply to Evergreen? Leave it open until the maintainer chooses. It can be settled separately from the permission decision.
-
-Agents can recommend a toolkit, reference distribution, compatibility fallbacks and measured performance budgets. Record any maintainer constraints first.
+- [Upstream River](docs/decisions/0001-compositor.md), [latest stable Rust](docs/decisions/0002-rust-and-updates.md) and [upstream Iced](docs/decisions/0003-shell-platform.md). One Cargo workspace, shared Evergreen widgets, live TOML settings, Arch Linux first and optional systemd integration. The software license is GPL-3.0-or-later.
+- Build the [classic desktop](docs/PRODUCT.md) first. Integrate an existing terminal, file manager and editor. A native graphical terminal is the first optional candidate. No new application is scheduled.
+- [Google Chrome and Firefox](docs/COMPATIBILITY.md) are independent release checks. Use River’s [native client trust model](docs/SECURITY.md) with sandbox and portal support. Test what each path actually enforces.
 
 ## Active queue
 
 | ID | State | Next outcome |
 |---|---|---|
-| F01 | Next technical task after review | Verify real application activation and access controls on current stable River. |
-| F02 | Policy open | Record the intended trust boundary and compare it with F01 results. Document application fallbacks. |
-| F03 | Decided | Maintain upstream River and Rust. See the [decision register](docs/decisions/README.md). |
-| F04 | Planned | Recommend a UI toolkit usable from Rust and a reference platform. Document isolated development and test setup. |
-| F05 | License open | Record the maintainer choice when available and verify naming and provenance before distribution. |
+| F01 | Next | Test external links and focus with two windows in each browser. Compare native, sandboxed and portal access in a disposable session. |
+| F02 | Policy decided, tests pending | Record any unsupported behavior and tested fallbacks for the selected stack. |
+| F03 | Decided | Maintain the settled foundation. No alternative port. |
+| F04 | Setup pending | Document the Arch test environment and validate the Iced layer-shell path, input, scaling and accessibility. |
+| F05 | License selected | Include license text and package metadata with the first software sources. Check package names and asset provenance. |
 
 ## Resume here
 
-Record new decisions in the register and update this page. Keep unanswered questions open. When technical work resumes, read [F01](docs/decisions/0001-compositor.md), check the current stable release against the [historical baseline](docs/research/river-0.5.2.md) and reuse unchanged evidence. Use a private session with synthetic content.
+Read [AGENTS.md](AGENTS.md), inspect `git status --short --branch` and `git log -5 --oneline`, then follow [F01](docs/decisions/0001-compositor.md) and [the browser matrix](docs/COMPATIBILITY.md). Check current stable River against the [historical baseline](docs/research/river-0.5.2.md). Use a private session and disposable browser profiles. Reuse matching evidence.
 
-Write a dated report under `docs/research/`. Include the observed focus target for a real browser handoff and the capture and input permissions for native, sandboxed and portal paths. Mark any unavailable tests with exact prerequisites. A missing capability calls for a documented limitation or fallback on River.
+Write a dated report under `docs/research/`. Identify which window received the link, whether the user saw it and how to recover. Include precise versions, steps, permissions and any blocked tests. Do not treat Chromium as a Google Chrome pass. Update this page and the [evidence log](docs/tracking/LOG.md).
 
-[Agent instructions](AGENTS.md) · [Milestones](ROADMAP.md) · [Progress log](docs/tracking/LOG.md)
+[Roadmap](ROADMAP.md) · [Decision register](docs/decisions/README.md)

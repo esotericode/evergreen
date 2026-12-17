@@ -14,6 +14,8 @@ Use this page to find what is settled, what is proposed and what evidence would 
 | P4 | Build one lasting implementation. | Prefer unmodified upstream dependencies. Invest in reusable compatibility tests as upstream versions change. |
 | P5 | AI agents will carry out development across sessions. | Keep decisions, current work, validation and handoffs in Git. No private chat history should be necessary. |
 
+Support [Firefox and Google Chrome](../COMPATIBILITY.md) as first-class everyday applications. Integrate existing tools before developing an application suite.
+
 These are project directions. The exact shortcuts, theme, test thresholds and engineering proposals are working choices.
 
 ## Technical decisions
@@ -22,12 +24,12 @@ These are project directions. The exact shortcuts, theme, test thresholds and en
 |---|---|---|
 | [0001 · Compositor](0001-compositor.md) | Accepted · maintainer | Upstream River with an independent Evergreen window manager. F03 is settled. |
 | [0002 · Language and release policy](0002-rust-and-updates.md) | Accepted · maintainer | Rust throughout Evergreen. Track latest stable Rust and prefer current stable dependencies with verified upgrades. |
-| Application trust and compatibility | Open · product policy | F01 and F02 establish the supported behavior on River and the [trust boundary](../SECURITY.md). |
-| Toolkit and reference platform | Open · engineering | F04 evaluates Rust bindings, accessibility, input, startup cost, desktop integration and packaging. |
-| License and project identity | Open | F05 requires a maintainer license choice. Agents check dependency and artwork provenance and naming conflicts. |
+| [0003 · Shell, platform and application scope](0003-shell-platform.md) | Accepted · maintainer | Upstream Iced, one Cargo workspace, live TOML settings, Arch Linux first, optional systemd integration, River’s native trust model with sandbox and portal support, GPL-3.0-or-later for software and a core desktop first. |
+| Application behavior and permissions | Verification pending | F01 and F02 test [browser workflows](../COMPATIBILITY.md) and [trust boundaries](../SECURITY.md). |
+| Development setup and packaging | Engineering work | F04 verifies the Iced integration on Arch. F05 tracks license files, dependency and asset provenance and package identifiers. |
 | Supported devices and measurable release budgets | Open · engineering | First M1 measurements followed by physical hardware trials. |
 
-A version update or a failed compatibility case does not change the first two decisions. Only the maintainer can authorize superseding them. Keep implementation proposals and open product questions separate from these commitments.
+A version update or a failed compatibility case does not change the accepted decisions. Only the maintainer can authorize superseding them. Keep implementation proposals and open product questions separate from these commitments.
 
 ## Recording a decision
 

@@ -39,3 +39,10 @@ Use a second entry for additional work on the same ID. Evidence should let anoth
 - Evidence — Documentation review against the maintainer decision, Markdown and link checks, and a check for stale candidate language in active guidance. The earlier River report is preserved at its original versions.
 - Remaining — Application trust and licensing are open. F03 records a decision. It does not certify application support or a working build. No implementation or new runtime tests were undertaken.
 - Resume — [STATUS](../../STATUS.md) lists the remaining questions. Record the answers as they arrive, then resume F01 compatibility work when directed.
+
+### 2026-12-17 · D02 · Set the shell stack and first application priorities
+
+- State — Planning decisions complete. [0003](../decisions/0003-shell-platform.md) records upstream Iced, independent widgets, TOML, one Cargo workspace, Arch first, optional systemd integration, the initial trust policy and GPL-3.0-or-later for software. Updated the agent guide, handoff, roadmap and design documents. Existing applications come first. The terminal is a possibility, not a release dependency.
+- Evidence — Checked Markdown, relative links, decision consistency and [A1 and A2](../COMPATIBILITY.md) references across the roadmap and quality guide. Preserved the versioned River report and original registry comparison.
+- Remaining — No runtime or browser tests were run in this documentation change. License text and metadata are due with the first software sources. Adapter and accessibility validation remain F04 work.
+- Resume — [F01](../../STATUS.md) tests Firefox and Google Chrome independently and records focus, native access and mediation behavior.

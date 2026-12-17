@@ -63,6 +63,10 @@ The center belongs to running windows. It gets the remaining width. Align the ou
 
 Test alternative layouts, remapping, non-Latin input and shortcut conflicts with assistive tools, remote viewers and virtual machines. Give every control an accessible name, role, state and visible focus path. Provide menu equivalents for drag-only actions.
 
+## Browser windows
+
+Use one labeled button per working window in [Firefox and Google Chrome](COMPATIBILITY.md). Switching tabs can update the label but must preserve task identity and order. Detaching a tab into a separate top-level window adds a task. Reattaching it removes the task if that window closes. A download prompt or context menu should stay with its browser window.
+
 ## Reference walkthrough
 
 Use two same-application documents, a browser, a blocking dialog and one tray item. Open the menu, launch, reorder tasks, snap, resize, minimize, switch via keyboard, respond to a dialog, then disconnect a display. Repeat with duplicate titles, a narrow display and keyboard only. Finish by restarting the panel. Check that each task still controls exactly one intended window, no dialog is stranded and no launcher is mistaken for a running task.

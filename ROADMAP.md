@@ -4,25 +4,25 @@
 
 This is the sequence of outcomes. [STATUS.md](STATUS.md) is the only live work queue. Milestone numbers are durable references, not dates. Close a milestone with evidence for its exit conditions. List exceptions explicitly with an owner, consequence and revisit trigger. A milestone can be split when the work becomes clearer.
 
-## M0 · Define the River and Rust integration
+## M0 · Verify the River, Rust and Iced integration
 
-**Foundation decided** — Evergreen uses [upstream River](docs/decisions/0001-compositor.md) and [the latest stable Rust](docs/decisions/0002-rust-and-updates.md). The remaining work defines supported behavior, integration and verification.
+**Foundation decided** — Evergreen uses [upstream River](docs/decisions/0001-compositor.md), [the latest stable Rust](docs/decisions/0002-rust-and-updates.md) and [upstream Iced on an Arch reference system](docs/decisions/0003-shell-platform.md). The remaining work defines supported behavior, integration and verification.
 
 | ID | Work | Required result |
 |---|---|---|
-| F01 | Recheck the River baseline and assess the two highest-impact gaps | A dated comparison of activation and capture/input policy on the current stable River release, with realistic scenarios, links, evidence and unknowns. See the [evaluation plan](docs/decisions/0001-compositor.md). |
-| F02 | Set the compatibility and trust boundary | For each gap, record required behavior, acceptable fallback or reason to stop. Include accessibility, dialogs, touchpads and shortcuts. Identify product choices that need the maintainer. |
+| F01 | Recheck the River baseline and assess the two highest-impact gaps | Test [Firefox and Google Chrome](docs/COMPATIBILITY.md) separately. Record activation, capture and input behavior on stable River, including unknowns. See the [evaluation plan](docs/decisions/0001-compositor.md). |
+| F02 | Verify the native trust model and document compatibility limits | For each gap, record required behavior, acceptable fallback or reason to stop. Include accessibility, dialogs, touchpads and shortcuts. Identify product choices that need the maintainer. |
 | F03 | Establish the permanent foundation | Settled by the maintainer. Maintain the River integration and Rust update policy in decisions 0001 and 0002. |
-| F04 | Define the first supported development environment | Evaluate UI toolkits with Rust bindings. Document build and test tools, dependency versions, reference distribution, nested test path and hardware assumptions. |
-| F05 | Establish distribution and project identity basics | Document license choice when supplied by the maintainer, dependency and asset provenance, package names and desktop identifiers. Flag naming conflicts before publishing packages. |
+| F04 | Define the first supported development environment | Document the Arch setup, stable dependencies and private session path. Verify Iced panel anchoring, keyboard input, popups and accessibility on River. |
+| F05 | Establish distribution and project identity basics | Apply GPL-3.0-or-later to the software when sources land. Document dependency and asset provenance, package names and desktop identifiers. Flag naming conflicts before publishing packages. |
 
-**Exit** — A contributor can explain what Evergreen owns, which upstream versions it relies on, what limitations remain and how to test safely. Record F01 findings, F02 policy and F04 setup. Track unresolved test coverage with concrete follow-ups. F05 can progress alongside the technical work and must be resolved before external distribution of software.
+**Exit** — A contributor can explain what Evergreen owns, which upstream versions it relies on, what limitations remain and how to test safely. Record F01 findings, F02 results and F04 setup. Track unresolved test coverage with concrete follow-ups. F05 can progress alongside the technical work and must be resolved before external distribution of software.
 
 ## M1 · Run a real session and recover it
 
 **Depends on M0 technical choices.** Build the smallest production path that can grow into the desktop.
 
-- Provide one documented build, one isolated run and one clean shutdown path. Add continuous tests for formatting, build, unit behavior and a headless smoke session.
+- Start one Cargo workspace. Provide a documented build, isolated run and clean shutdown path. Verify direct launch and optional systemd user integration. Add continuous tests for formatting, build, unit behavior and a headless smoke session.
 - Connect Evergreen’s Rust window manager to River. Enumerate outputs, seats and working windows. Show a real GTK client and a Qt client. Support focus, move, resize, normal close and a safe exit shortcut.
 - Establish authoritative state, an initial snapshot, ordered updates and a bounded restart policy. Capture first latency, idle and memory measurements before adding visual effects.
 
@@ -32,11 +32,11 @@ This is the sequence of outcomes. [STATUS.md](STATUS.md) is the only live work q
 
 **Depends on M1.** Deliver the everyday launch and switch loop as one working feature.
 
-- Reserve the bottom work area. Implement the menu, desktop entry launching, separate quick launch, labeled window buttons and task actions.
+- Reserve the bottom work area with Iced. Implement the menu, desktop entry launching, separate quick launch, labeled window buttons and task actions. Include a way to launch an existing terminal.
 - Add tray item registration and removal, hidden items, a clock and Show Desktop. Support accessible keyboard traversal and overflow.
 - Reconcile initial discovery, focus, minimize, restore, title changes and window closure. Handle late events during panel restart.
 
-**Exit** — Pass [Q1–Q3](docs/QUALITY.md) on a narrow and a normal display. Two same-app documents never collapse into one default button. A hung tray item cannot hold up menu opening. Restart the panel without duplicating buttons.
+**Exit** — Pass [Q1–Q3](docs/QUALITY.md) on a narrow and a normal display. Verify [A1 and A2](docs/COMPATIBILITY.md) for task identity and panel recovery. Same-app documents in separate windows keep separate buttons. A hung tray item cannot hold up menu opening. Restart the panel without duplicating buttons.
 
 ## M3 · Make window management predictable
 
@@ -44,7 +44,7 @@ This is the sequence of outcomes. [STATUS.md](STATUS.md) is the only live work q
 
 - Implement decorations where appropriate, snapping, maximize and restore, fullscreen, stacking, Alt+Tab, workspaces and dialog focus. Preserve normal geometry.
 - Handle output changes, mixed scales, rotation, work area changes and disconnections. Verify keyboard-only control, visible attention and focus restoration.
-- Check cross-application links, browser behavior, dialogs, legacy apps and shortcut conflicts against the accepted compositor limits.
+- Test external links, two-window focus, tab dragging and fullscreen restore in Firefox and Google Chrome. Check dialogs, legacy apps and shortcut conflicts.
 
 **Exit** — Pass Q4–Q6. No disappearing documents, unreachable dialogs or lost restore sizes in the recorded scenarios. Document every degraded path and the exact application versions.
 
@@ -52,9 +52,9 @@ This is the sequence of outcomes. [STATUS.md](STATUS.md) is the only live work q
 
 **Depends on M3 for integration.** Research standards and service reuse earlier where it reduces risk.
 
-- Integrate notifications, desktop files and file manager, clipboard, default applications, input methods, shortcuts, settings and appearance.
+- Integrate notifications, desktop files, an existing file manager, clipboard, default applications, input methods, shortcuts and appearance. Apply TOML and graphical settings changes live, with safe recovery from invalid edits.
 - Connect network, Bluetooth, audio, brightness, battery, power, authentication, locking and session actions to existing providers. Handle service unavailability and changes.
-- Verify file pickers, screenshots, consent and screen sharing, including revocation. Provide clear user-facing failure states.
+- Verify file pickers, screenshots, consent and screen sharing, including revocation in both priority browsers. Provide clear user-facing failure states.
 - Exercise localization, screen readers, reduced motion, large text and high contrast across the shell. Fix gaps in earlier milestones as soon as they appear.
 
 **Exit** — Pass Q7–Q10, including lock, hotplug and suspend tests on real hardware. A user can complete a normal work session without another desktop shell running. Publish a support matrix and explicit limitations.
@@ -67,8 +67,10 @@ This is the sequence of outcomes. [STATUS.md](STATUS.md) is the only live work q
 - Run sustained sessions, crash and upgrade tests. Check configuration migration, data preservation, rollback, installation alongside existing desktops and removal.
 - Prepare packages, license notices, security reporting instructions, user help, troubleshooting, recovery and release notes. Define supported versions and update policy.
 
-**Exit** — A clean installation, an upgrade, recovery and removal all have evidence. No known unresolved loss of data, access to an unlocked session during lock, or inability to reach core controls within the support matrix. Publish remaining compatibility and performance limitations. Release publication is a separate action.
+**Exit** — Review [A1 and A2](docs/COMPATIBILITY.md) individually on the reference platform and publish remaining limits. A clean installation, an upgrade, recovery and removal all have evidence. No known unresolved loss of data, access to an unlocked session during lock, or inability to reach core controls within the support matrix. Publish performance results. Release publication is a separate action.
 
 ## Later candidates
+
+Use existing applications first. A graphical terminal is the first optional Evergreen application to consider after core session and taskbar recovery work. A file manager, resource and process viewer, and basic editor remain later possibilities. See [application priorities](docs/decisions/0003-shell-platform.md).
 
 Evaluate pinned and combined task buttons only after the classic behavior is dependable. Consider previews, jump lists, per-output taskbars, additional gestures, HDR and richer effects against measured costs and user demand. Promote an item by adding an outcome, acceptance case and dependency. A place on this list carries no delivery promise.

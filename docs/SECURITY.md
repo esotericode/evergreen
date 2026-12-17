@@ -2,18 +2,20 @@
 
 [Compositor decision](decisions/0001-compositor.md) · [Architecture](ARCHITECTURE.md) · [Test cases](QUALITY.md)
 
-**Design requirements and open questions.** Evergreen has no released session, audited permission model or private vulnerability intake yet. Establish a monitored private reporting route before distributing software. Keep sensitive findings, credentials and private traces out of public issues, logs and commits.
+**Initial policy and verification requirements.** Evergreen has no released session, audited permission model or private vulnerability intake yet. Establish a monitored private reporting route before distributing software. Keep sensitive findings, credentials and private traces out of public issues, logs and commits.
 
-## The choice in front of us
+## Initial application trust policy
 
-The [River 0.5.2 evaluation](research/river-0.5.2.md) observed direct capture and virtual input on a regular connection to a synthetic desktop. River filters interfaces for connections carrying a security context. The project must decide which clients it can trust and where enforcement belongs.
+[Decision 0003](decisions/0003-shell-platform.md) adopts River’s ordinary native client trust model and integrates restricted sandbox connections and portal-mediated requests. The [River 0.5.2 evaluation](research/river-0.5.2.md) observed direct capture and virtual input on a regular connection to a synthetic desktop. River filters interfaces for clients carrying a security context. Verify behavior on the supported release.
 
-| Possible baseline | What we can promise if verified | What remains outside that promise |
+| Path | What to verify | What to tell users |
 |---|---|---|
-| Trust ordinary native clients and isolate sandboxed applications | Sandboxed clients use restricted connections and mediated services. | An unrestricted native client may access sensitive interfaces directly. An indicator cannot promise to list all capture. |
-| Require mediated capture and remote input for ordinary applications | Access must be enforced for all covered clients, including native ones. | A chooser alone cannot enforce this. Verify compositor or isolation support and its compatibility costs first. |
+| Unsandboxed native application | Which capture, clipboard and simulated input interfaces an ordinary client can use directly | Treat installed, unsandboxed software as trusted. Direct access may bypass a portal prompt and sharing indicator. |
+| Sandboxed application | Whether the sandbox actually restricts access to the main socket, supplies a security context and blocks direct privileged interfaces | Explain the limits of the tested sandbox. A package format alone establishes no trust boundary. |
+| Portal-mediated request | Consent, scope, source selection, stop controls, disconnect and revocation | Indicators describe the mediated sessions the service can observe. |
+| Browser session | Test site permission, browser integration and desktop permission independently in [each browser](COMPATIBILITY.md) | A website receiving permission from the browser is distinct from an application having native Wayland access. |
 
-Document the selected model and test it separately for native, sandboxed, legacy X11, shell and service clients. Distinguish access to Wayland interfaces from broader isolation among processes running under the same account. A user-visible promise needs a demonstrable enforcement point.
+Also test legacy X11, shell and service clients. Distinguish Wayland access from broader isolation among processes running under the same account. Avoid any claim of universal capture prevention or detection. Report unexpected behavior without silently loosening isolation.
 
 ## Design review checklist
 
