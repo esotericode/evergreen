@@ -16,7 +16,7 @@ These are the product directions to preserve across engineering decisions.
 2. **Respond first.** Input should have an immediate, visible consequence. Navigation must work while icons load, services reconnect or a window ignores a request. Measure the slow cases as well as the median.
 3. **Use familiar controls.** Provide direct manipulation, discoverable menus, keyboard equivalents, clear focus, predictable snapping and an obvious way to undo a layout change.
 4. **Make a coherent Linux desktop.** Run natively on Wayland. Work with existing GTK, Qt and legacy applications, established desktop standards and assistive technology. Reuse good services. Own the details people touch every day.
-5. **Build for the long term.** Choose one maintainable foundation. Resolve high-cost uncertainties before writing dependent production code. Keep investigations small and save useful tests, evidence and decisions.
+5. **Build for the long term.** Maintain one Rust desktop on upstream River. Resolve high-cost uncertainties before writing dependent production code. Keep investigations small and save useful tests, evidence and decisions.
 6. **Earn performance claims.** Aim to match or beat GNOME and Plasma on comparable common tasks. Publish the hardware, versions, workload, raw measurements and regressions behind any comparison.
 
 When goals compete, protect user data, secure session state and access to essential controls first. Preserve responsiveness and predictable behavior ahead of decoration. Declining an effect is a valid design choice. Removing keyboard access to save a redraw is a regression.

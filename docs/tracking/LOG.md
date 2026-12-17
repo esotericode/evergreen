@@ -32,3 +32,10 @@ Use a second entry for additional work on the same ID. Evidence should let anoth
 - Evidence — Checked relative links, Markdown structure, roadmap and case references, and registry totals. Confirmed the two River-specific questions remain open in [0001](../decisions/0001-compositor.md). This was a documentation change.
 - Remaining — No software build or runtime tests apply. Toolchain, licensing, supported platforms and benchmark budgets remain unsettled.
 - Resume — Start F01 from [STATUS](../../STATUS.md). Add the dated evidence report and update the live queue.
+
+### 2026-12-17 · F03 · Confirm River, Rust and stable upgrades
+
+- State — Foundation decision complete. The maintainer selected upstream River, Rust across Evergreen, the latest stable Rust toolchain and a preference for current dependencies. [0001](../decisions/0001-compositor.md) and [0002](../decisions/0002-rust-and-updates.md) supersede the earlier uncertainty. Updated the register, roadmap, architecture, product guide, agent instructions, README and handoff.
+- Evidence — Documentation review against the maintainer decision, Markdown and link checks, and a check for stale candidate language in active guidance. The earlier River report is preserved at its original versions.
+- Remaining — Application trust and licensing are open. F03 records a decision. It does not certify application support or a working build. No implementation or new runtime tests were undertaken.
+- Resume — [STATUS](../../STATUS.md) lists the remaining questions. Record the answers as they arrive, then resume F01 compatibility work when directed.

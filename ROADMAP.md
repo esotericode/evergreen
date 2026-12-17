@@ -4,26 +4,26 @@
 
 This is the sequence of outcomes. [STATUS.md](STATUS.md) is the only live work queue. Milestone numbers are durable references, not dates. Close a milestone with evidence for its exit conditions. List exceptions explicitly with an owner, consequence and revisit trigger. A milestone can be split when the work becomes clearer.
 
-## M0 · Choose a foundation that can last
+## M0 · Define the River and Rust integration
 
-**Question** — Can Evergreen deliver the classic desktop on an upstream compositor with a maintenance burden the project can carry?
+**Foundation decided** — Evergreen uses [upstream River](docs/decisions/0001-compositor.md) and [the latest stable Rust](docs/decisions/0002-rust-and-updates.md). The remaining work defines supported behavior, integration and verification.
 
 | ID | Work | Required result |
 |---|---|---|
-| F01 | Recheck the River baseline and assess the two highest-impact gaps | A dated comparison of activation and capture/input policy on the candidate release, with realistic scenarios, links, evidence and unknowns. See the [evaluation plan](docs/decisions/0001-compositor.md). |
+| F01 | Recheck the River baseline and assess the two highest-impact gaps | A dated comparison of activation and capture/input policy on the current stable River release, with realistic scenarios, links, evidence and unknowns. See the [evaluation plan](docs/decisions/0001-compositor.md). |
 | F02 | Set the compatibility and trust boundary | For each gap, record required behavior, acceptable fallback or reason to stop. Include accessibility, dialogs, touchpads and shortcuts. Identify product choices that need the maintainer. |
-| F03 | Select the permanent compositor | Complete [decision 0001](docs/decisions/0001-compositor.md). If River cannot meet a requirement, compare permanent alternatives against the same tests before choosing. |
-| F04 | Select the first supported development environment | Record language, UI toolkit, build and test tools, dependency versions, target distribution, nested test path and supported hardware assumptions. Justify with real risks and available support. |
+| F03 | Establish the permanent foundation | Settled by the maintainer. Maintain the River integration and Rust update policy in decisions 0001 and 0002. |
+| F04 | Define the first supported development environment | Evaluate UI toolkits with Rust bindings. Document build and test tools, dependency versions, reference distribution, nested test path and hardware assumptions. |
 | F05 | Establish distribution and project identity basics | Document license choice when supplied by the maintainer, dependency and asset provenance, package names and desktop identifiers. Flag naming conflicts before publishing packages. |
 
-**Exit** — A contributor can explain what Evergreen owns, which upstream versions it relies on, what limitations remain and how to test safely. Resolve F01–F04 before committing to a compositor-specific implementation. F05 can progress alongside the technical work and must be resolved before external distribution of software.
+**Exit** — A contributor can explain what Evergreen owns, which upstream versions it relies on, what limitations remain and how to test safely. Record F01 findings, F02 policy and F04 setup. Track unresolved test coverage with concrete follow-ups. F05 can progress alongside the technical work and must be resolved before external distribution of software.
 
 ## M1 · Run a real session and recover it
 
 **Depends on M0 technical choices.** Build the smallest production path that can grow into the desktop.
 
 - Provide one documented build, one isolated run and one clean shutdown path. Add continuous tests for formatting, build, unit behavior and a headless smoke session.
-- Connect the selected manager to the compositor. Enumerate outputs, seats and working windows. Show a real GTK client and a Qt client. Support focus, move, resize, normal close and a safe exit shortcut.
+- Connect Evergreen’s Rust window manager to River. Enumerate outputs, seats and working windows. Show a real GTK client and a Qt client. Support focus, move, resize, normal close and a safe exit shortcut.
 - Establish authoritative state, an initial snapshot, ordered updates and a bounded restart policy. Capture first latency, idle and memory measurements before adding visual effects.
 
 **Exit** — A clean checkout can start a private session, operate two applications, recover a failed shell component and stop without leaving processes behind. Verify the expected fate of open clients on each type of failure. Record the actual commands in the repository.

@@ -1,8 +1,8 @@
 # Architecture guide
 
-[Decision register](decisions/README.md) · [Compositor proposal](decisions/0001-compositor.md) · [Security](SECURITY.md)
+[Decision register](decisions/README.md) · [Compositor decision](decisions/0001-compositor.md) · [Security](SECURITY.md)
 
-**Design proposal.** This maps responsibilities. It does not mandate a process for every row, a directory layout, or a particular framework. Confirm major choices in M0. Prefer the smallest number of components that preserve responsiveness, recovery and meaningful trust boundaries.
+**Settled foundation.** Upstream River runs the Wayland session. Evergreen’s independent manager and desktop components use [the latest stable Rust](decisions/0002-rust-and-updates.md). The proposed responsibilities below leave the process layout and UI toolkit open. Prefer the smallest number of components that preserve responsiveness, recovery and meaningful trust boundaries.
 
 ## Ownership
 
@@ -15,7 +15,7 @@
 | Settings and integration | Persistent preferences, service adapters, themes, shortcuts and control surfaces | One provider disconnects or an old setting is invalid |
 | Trusted session services | Authentication, locking, permissions, shared content and sensitive indicators | Ordinary shell surfaces fail or restart |
 
-Start with a thin integration for the chosen compositor and testable window policy. Avoid a speculative abstraction for several compositors. If River is selected, implement the [window management protocol](https://isaacfreund.com/docs/wayland/) outside River, keep policy in Evergreen and let River handle display and rendering work. Negotiate versions and test missing capabilities explicitly.
+Implement the [window management protocol](https://isaacfreund.com/docs/wayland/) outside River, keep policy in Evergreen and let River handle display and rendering work. Negotiate versions and test missing capabilities explicitly.
 
 ## One window, one identity
 
@@ -56,4 +56,4 @@ Integrate what is already available before writing another daemon. Keep the desk
 
 ## First engineering decisions
 
-For F04 compare a small set of viable languages and toolkits on Wayland bindings, accessible controls, input methods, rendering and idle cost, text quality, deployment and testability. Record how to run an isolated session, supported versions, dependency updates and any native interop risks. Start implementation with the real state and lifetimes needed for [M1 and M2](../ROADMAP.md). A mockup can answer a design question. It cannot validate a working desktop.
+For F04 compare UI toolkits usable from Rust on Wayland integration, accessible controls, input methods, rendering and idle cost, text quality, deployment and testability. Record how to run an isolated session, supported versions, dependency updates and any native interop risks. Start implementation with the real state and lifetimes needed for [M1 and M2](../ROADMAP.md). A mockup can answer a design question. It cannot validate a working desktop.

@@ -8,6 +8,8 @@ Evergreen takes its name from an idea that has aged well. A desktop should feel 
 
 > **Planning stage.** There is no installable desktop yet. [Current status and next task](STATUS.md) · [Roadmap](ROADMAP.md)
 
+Evergreen will use **upstream River** as its compositor. Its independent window manager and desktop software will be written in **Rust**, tracking the latest stable toolchain.
+
 ## The default desktop
 
 - One bottom bar with an applications menu, separate quick launch area, a button for each working window, a system tray and a clock.
@@ -24,7 +26,7 @@ The taskbar takes its cues from Windows XP. Snapping takes its cues from Windows
 | What is worth building and what can wait | [Product direction](docs/PRODUCT.md) |
 | What a click, key press or drag should do | [Interaction guide](docs/INTERACTIONS.md) |
 | How the pieces fit together | [Architecture](docs/ARCHITECTURE.md) and [decision records](docs/decisions/README.md) |
-| Whether upstream River can support the desktop | [Compositor proposal](docs/decisions/0001-compositor.md) and [evaluation](docs/research/river-0.5.2.md) |
+| Why River and Rust, and how upgrades work | [Compositor decision](docs/decisions/0001-compositor.md), [Rust and updates](docs/decisions/0002-rust-and-updates.md) and [River evaluation](docs/research/river-0.5.2.md) |
 | What counts as fast, reliable and compatible | [Quality and measurement](docs/QUALITY.md) and [trust boundaries](docs/SECURITY.md) |
 | How to pick up work | [Agent instructions](AGENTS.md), [live handoff](STATUS.md) and [progress log](docs/tracking/LOG.md) |
 

@@ -11,21 +11,23 @@ Use this page to find what is settled, what is proposed and what evidence would 
 | P1 | Evergreen Desktop is a Wayland-native Linux desktop. | Use existing standards and evaluate real application behavior alongside feature lists. |
 | P2 | A classic bottom bar with labeled individual tasks, separate launchers and a tray is the default. | Treat combined pinned buttons as a future option. Keep snapping and keyboard control in the core experience. |
 | P3 | Responsiveness and clear, restrained design guide feature choices. | Require evidence for costly work on the input or rendering path. |
-| P4 | Build one lasting implementation. | Prefer unmodified upstream dependencies. Spend effort on reusable tests before committing to a foundation. |
+| P4 | Build one lasting implementation. | Prefer unmodified upstream dependencies. Invest in reusable compatibility tests as upstream versions change. |
 | P5 | AI agents will carry out development across sessions. | Keep decisions, current work, validation and handoffs in Git. No private chat history should be necessary. |
 
 These are project directions. The exact shortcuts, theme, test thresholds and engineering proposals are working choices.
 
 ## Technical decisions
 
-| Record | State | What will resolve it |
+| Record | State | Scope or next action |
 |---|---|---|
-| [0001 · Compositor](0001-compositor.md) | Proposed · upstream River preferred | F01 evidence, F02 tradeoffs and F03 selection |
-| First toolchain, UI toolkit and development platform | Open | F04 assessment of accessibility, rendering, protocol bindings, startup cost, packaging and maintainability |
-| License, provenance, package namespace and desktop identity | Open | F05 maintainer choice and availability checks before distribution |
-| Supported devices and measurable release budgets | Open | Initial M1 measurements followed by physical hardware trials |
+| [0001 · Compositor](0001-compositor.md) | Accepted · maintainer | Upstream River with an independent Evergreen window manager. F03 is settled. |
+| [0002 · Language and release policy](0002-rust-and-updates.md) | Accepted · maintainer | Rust throughout Evergreen. Track latest stable Rust and prefer current stable dependencies with verified upgrades. |
+| Application trust and compatibility | Open · product policy | F01 and F02 establish the supported behavior on River and the [trust boundary](../SECURITY.md). |
+| Toolkit and reference platform | Open · engineering | F04 evaluates Rust bindings, accessibility, input, startup cost, desktop integration and packaging. |
+| License and project identity | Open | F05 requires a maintainer license choice. Agents check dependency and artwork provenance and naming conflicts. |
+| Supported devices and measurable release budgets | Open · engineering | First M1 measurements followed by physical hardware trials. |
 
-Rust is a candidate for the manager. No language, widget toolkit, service manager, distribution, release date or public API is locked in by naming examples in these documents.
+A version update or a failed compatibility case does not change the first two decisions. Only the maintainer can authorize superseding them. Keep implementation proposals and open product questions separate from these commitments.
 
 ## Recording a decision
 
