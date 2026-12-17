@@ -1,0 +1,38 @@
+# Trust boundaries and recovery
+
+[Compositor decision](decisions/0001-compositor.md) · [Architecture](ARCHITECTURE.md) · [Test cases](QUALITY.md)
+
+**Design requirements and open questions.** Evergreen has no released session, audited permission model or private vulnerability intake yet. Establish a monitored private reporting route before distributing software. Keep sensitive findings, credentials and private traces out of public issues, logs and commits.
+
+## The choice in front of us
+
+The [River 0.5.2 evaluation](research/river-0.5.2.md) observed direct capture and virtual input on a regular connection to a synthetic desktop. River filters interfaces for connections carrying a security context. The project must decide which clients it can trust and where enforcement belongs.
+
+| Possible baseline | What we can promise if verified | What remains outside that promise |
+|---|---|---|
+| Trust ordinary native clients and isolate sandboxed applications | Sandboxed clients use restricted connections and mediated services. | An unrestricted native client may access sensitive interfaces directly. An indicator cannot promise to list all capture. |
+| Require mediated capture and remote input for ordinary applications | Access must be enforced for all covered clients, including native ones. | A chooser alone cannot enforce this. Verify compositor or isolation support and its compatibility costs first. |
+
+Document the selected model and test it separately for native, sandboxed, legacy X11, shell and service clients. Distinguish access to Wayland interfaces from broader isolation among processes running under the same account. A user-visible promise needs a demonstrable enforcement point.
+
+## Design review checklist
+
+| Boundary | Expected behavior and negative test |
+|---|---|
+| Session lock | Use a supported compositor lock mechanism. Wait for positive lock confirmation before reporting success. Cover every output, including newly attached monitors. Test denial, slow readiness, locker failure, switches and resume without exposing client content. |
+| Capture and remote control | Use a consent flow for mediated requests. State the selected window or display, access type and duration. Provide stop controls for active mediated shares. Test cancellation, revoked access, a vanished source and service restart. Reject unintended expansion from one window to a whole display. |
+| Window actions and focus | Tie privileged actions to current, authorized requests. Validate identities and lifetimes. A title, icon, PID or app ID cannot authorize an operation. Verify that an unrelated client cannot redirect a stale task action. |
+| Menu, tray, notifications and applets | Treat labels, markup, icon data, paths and messages as untrusted. Bound resource use and waits. Avoid executing interpolated shell text. No third-party code in a privileged or time-critical process by default. |
+| Settings and services | Keep ordinary shell components unprivileged. Delegate sensitive operations to appropriate system providers with authorization. Check request origin, arguments and failures. Preserve existing configuration on errors. |
+| Clipboard, history and previews | Minimize retention. Avoid recording clipboard contents, window titles, typed queries, tokens or captured frames in routine diagnostics. Exclude private surfaces from lock-screen previews. |
+
+[Session lock semantics](https://wayland.app/protocols/ext-session-lock-v1), [Wayland security contexts](https://wayland.app/protocols/security-context-v1) and the [ScreenCast portal](https://flatpak.github.io/xdg-desktop-portal/docs/doc-org.freedesktop.portal.ScreenCast.html) are references for verification. Check behavior on the selected versions.
+
+## Failure handling
+
+- A failed menu, notification or tray provider must leave switching and session recovery usable. Cap retries and provide a visible degraded state.
+- A failed locker must never be treated as an unlock. Test recovery with a disposable account and a known safe exit path. If lock cannot be confirmed, report the failure and avoid claiming the session is secure.
+- Compositor termination can end client connections. Separate that outcome from panel and manager restarts in diagnostics and user guidance.
+- Run capture, input, hotplug, lock, power and failure tests in an isolated session or on explicitly designated test hardware. Stop if the target could be a personal session. Use synthetic documents, identities and notifications. Check artifacts for sensitive data before sharing.
+
+For changes to these boundaries, record the protected resource, requesting actor, enforcement point, allowed and denied behavior, failure path and observed tests. Escalate a design conflict to the [decision register](decisions/README.md) while continuing independent safe work.

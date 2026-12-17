@@ -1,1 +1,33 @@
-# evergreen
+# Evergreen Desktop
+
+**A Wayland desktop for people who like to see their open windows.**
+
+Open three documents in the same editor and get three labeled buttons on the bottom taskbar. Click the document you want. Drag it to the edge to work side by side. Your launchers, tray and clock stay where you left them.
+
+Evergreen takes its name from an idea that has aged well. A desktop should feel familiar, respond immediately and make it easy to return to your work.
+
+> **Planning stage.** There is no installable desktop yet. [Current status and next task](STATUS.md) · [Roadmap](ROADMAP.md)
+
+## The default desktop
+
+- One bottom bar with an applications menu, separate quick launch area, a button for each working window, a system tray and a clock.
+- Floating windows with clear controls, keyboard switching, edge snapping and predictable restore.
+- Quiet visual design with legible text, visible focus and feedback that never waits for an animation.
+- A native Wayland session that works well with existing Linux applications and services.
+
+The taskbar takes its cues from Windows XP. Snapping takes its cues from Windows 7. MATE is a reference for familiarity and configurability. Evergreen will have its own artwork and implementation.
+
+## Explore the project
+
+| To understand… | Start here |
+|---|---|
+| What is worth building and what can wait | [Product direction](docs/PRODUCT.md) |
+| What a click, key press or drag should do | [Interaction guide](docs/INTERACTIONS.md) |
+| How the pieces fit together | [Architecture](docs/ARCHITECTURE.md) and [decision records](docs/decisions/README.md) |
+| Whether upstream River can support the desktop | [Compositor proposal](docs/decisions/0001-compositor.md) and [evaluation](docs/research/river-0.5.2.md) |
+| What counts as fast, reliable and compatible | [Quality and measurement](docs/QUALITY.md) and [trust boundaries](docs/SECURITY.md) |
+| How to pick up work | [Agent instructions](AGENTS.md), [live handoff](STATUS.md) and [progress log](docs/tracking/LOG.md) |
+
+Evergreen is designed for development across successive AI coding sessions. The repository carries the decisions and evidence needed to continue without a private conversation.
+
+No project license has been selected. Licensing and asset provenance are open items in the [decision register](docs/decisions/README.md).

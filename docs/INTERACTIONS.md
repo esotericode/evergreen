@@ -1,0 +1,68 @@
+# Interaction guide
+
+[Product direction](PRODUCT.md) · [Acceptance tests](QUALITY.md) · [Architecture](ARCHITECTURE.md)
+
+**Fixed direction** — A single bottom bar, a visible application launcher and tray, one labeled task per working window, floating windows and edge snapping.
+
+**Working defaults** — The exact shortcuts, click rules, layout below, overflow behavior and multi-monitor policy are proposals for implementation and testing. Record changes with the relevant test. These examples describe desired behavior.
+
+## The bar
+
+```text
+[Menu] [Launchers] | [Draft A] [Draft B] [Browser]   | [Tray] [Clock] [Show desktop]
+```
+
+The center belongs to running windows. It gets the remaining width. Align the outside targets to screen edges and keep essential controls reachable at narrow widths. Use the logical start and end edges in right-to-left locales.
+
+| Interaction | Expected result |
+|---|---|
+| Open two documents in one application | Two individual buttons appear, each with an icon and title. The shortcut stays in the launcher area. |
+| Click an inactive task | Raise and focus that window, or its blocking dialog. Preserve its size and placement. |
+| Click the active task | Minimize it and focus the next eligible window. Clicking again restores its previous geometry, including snap state. |
+| Click a minimized task | Restore it on its workspace. Bring the right window forward even if another window has the same title. |
+| A window changes title or requests attention | Update in place. Indicate attention without moving the task, repeatedly flashing or taking focus. |
+| Right-click a task or press the keyboard menu key | Offer only valid actions, including restore, move, resize, minimize, maximize and close. Closing requests the application's normal close flow. |
+| Reorder a task by dragging | Keep the new order as focus changes. Provide equivalent move commands in the menu. |
+| A task closes while its menu is open | Dismiss the menu. Never retarget its action to another window with the same title or application ID. |
+
+**Identity.** A task represents an eligible top-level window. Popups, tooltips, panels and child dialogs do not each consume a task slot. Associate dialogs with their owner when reliable information exists. Keep an orphan dialog reachable. Never match by title alone.
+
+**Crowding.** Reduce flexible spacing, then button widths down to a readable minimum. Truncate with the distinguishing portion of the title visible where feasible. Offer full titles to assistive technology and on focus or hover. Move excess tasks into a keyboard-accessible list with a visible count and attention indicator. Keep the active task discoverable. Do not silently group, switch to icons or cover the tray.
+
+**Scope.** Start with one bar on the primary output showing this workspace's windows across outputs. If the primary disappears, move the bar to a surviving output and preserve order. Test whether users need a bar per display later. A minimized window stays in the list. Fullscreen may cover the bar on its own output.
+
+## Menu, launchers and tray
+
+- The menu opens above the bar with a search field, favorites, applications, settings and session actions. Typing filters local entries. Do not send queries to a network service. Results keep stable selection while icons arrive.
+- Quick launch starts the chosen application using its desktop entry. An application may reuse an existing window. The launcher remains separate from all task buttons.
+- The tray hosts status items, volume, connectivity, power where available and a clock with calendar. Hidden items have an explicit expander. Handle missing icons, menus, disappearing owners and service restarts gracefully.
+- Opening a transient surface remembers the previous focus. Escape dismisses one level at a time and restores a still-valid focus target. Clicking elsewhere dismisses it without eating an unrelated action. A clock update must never move a neighboring click target.
+- Show Desktop hides the current set of working windows. A second invocation restores the same surviving set, stacking order and focus. Leave previously minimized windows minimized. Preserve new work opened in between.
+
+## Windows and snapping
+
+1. Drag a title bar to a left or right edge. Show a lightweight outline for the proposed half of the usable area. Release to commit. Drag away or press Escape to cancel.
+2. Drag to the top edge to maximize. Respect work area reservations. Fullscreen and maximized have distinct semantics. Leave neighboring outputs alone.
+3. Remember the last normal rectangle separately from the snapped or maximized rectangle. Dragging a maximized window away from the top restores it under the pointer. Repeated snapping must not overwrite the normal rectangle.
+4. At a shared monitor edge, allow crossing without an unwanted snap. Test both slow docking and fast transit. Recompute the preview after scale or output changes. Snap the two halves to a common boundary on odd widths.
+5. Respect client size limits and resize capability. If a half would hide controls or violate constraints, show the actual possible result or decline the snap. Keep a way to move and restore.
+6. On monitor removal or resolution change, relocate work to a reachable area, retain a usable title bar and keep dialogs with their owners. Handle client-side decorations without drawing duplicate frames.
+
+## Proposed keyboard map
+
+| Keys | Intent |
+|---|---|
+| Super alone | Toggle the applications menu on release. A Super chord cancels the standalone action. |
+| Super + T | Focus the task list. Arrows navigate, Enter activates and Escape returns. |
+| Super + B | Focus the tray, including its hidden-items control. |
+| Alt + Tab / Alt + Shift + Tab | Traverse eligible windows in recent-use order. Commit on release. Escape cancels. |
+| Super + Left / Right | Snap to the indicated half. |
+| Super + Up / Down | Maximize / restore, then minimize from normal state. |
+| Super + D | Toggle Show Desktop. |
+| Alt + F4 | Request normal close of the focused application window. |
+
+Test alternative layouts, remapping, non-Latin input and shortcut conflicts with assistive tools, remote viewers and virtual machines. Give every control an accessible name, role, state and visible focus path. Provide menu equivalents for drag-only actions.
+
+## Reference walkthrough
+
+Use two same-application documents, a browser, a blocking dialog and one tray item. Open the menu, launch, reorder tasks, snap, resize, minimize, switch via keyboard, respond to a dialog, then disconnect a display. Repeat with duplicate titles, a narrow display and keyboard only. Finish by restarting the panel. Check that each task still controls exactly one intended window, no dialog is stranded and no launcher is mistaken for a running task.
