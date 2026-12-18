@@ -21,19 +21,21 @@ The center belongs to running windows. It gets the remaining width. Align the ou
 | Click the active task | Minimize it and focus the next eligible window. Clicking again restores its previous geometry, including snap state. |
 | Click a minimized task | Restore that window on the current workspace. Bring the right window forward even if another window has the same title. |
 | A window changes title or requests attention | Update in place. Indicate attention without moving the task, repeatedly flashing or taking focus. |
-| Right-click a task or press the keyboard menu key | Offer only valid actions, including restore, move, resize, minimize, maximize and close. Closing requests the application's normal close flow. |
+| Right-click a task or press the keyboard menu key | Offer only valid actions, including restore, move, resize, minimize, maximize, **Move to workspace** (M3, when another workspace exists) and close. Closing requests the application's normal close flow. |
 | Reorder a task by dragging | Keep the new order as focus changes. Provide equivalent move commands in the menu. |
 | A task closes while its menu is open | Dismiss the menu. Never retarget its action to another window with the same title or application ID. |
 
 **Identity.** A task represents an eligible top-level window. Popups, tooltips, panels and child dialogs do not each consume a task slot. Associate dialogs with their owner when reliable information exists. Keep an orphan dialog reachable. Never match by title alone.
 
-**Crowding.** Reduce flexible spacing, then button widths down to a readable minimum. Truncate with the distinguishing portion of the title visible where feasible. Offer full titles to assistive technology and on focus or hover. Move excess tasks into a keyboard-accessible list with a visible count and attention indicator. Keep the active task discoverable. Do not silently group, switch to icons or cover the tray.
+**Crowding.** Reduce flexible spacing, then button widths down to a readable minimum. Truncate with the distinguishing portion of the title visible where feasible. Show full titles on focus or hover. Move excess tasks into a keyboard-navigable list with a visible count and attention indicator. Keep the active task discoverable. Do not silently group, switch to icons or cover the tray.
 
 **Scope.** Start with one bar on the primary output showing this workspace's windows across outputs. If the primary disappears, move the bar to a surviving output and preserve order. Test whether users need a bar per display later. A minimized window stays in the list. Fullscreen may cover the bar on its own output.
 
 ### Workspaces and desktop items
 
-For M3, start with one active workspace across outputs. Offer a keyboard-accessible workspace list from the bar menu. Switching shows the destination’s tasks, including minimized ones, and restores its last eligible focus. A task menu’s **Move to workspace** action moves the window and its dependent dialogs together. Keep the source workspace active and preserve minimized state. Switching to the destination then exposes its task for restoration. If the active workspace is removed, move its work to a surviving one before hiding it.
+For M3, start with one active workspace across outputs. Open **Evergreen → System → Workspaces** in the Grove menu. Mark the current workspace. Click a destination or select it with the arrow keys and Enter. Escape cancels. Switching shows the destination’s tasks, including minimized ones, and restores its last eligible focus.
+
+A task menu’s **Move to workspace** action moves the window and its dependent dialogs together. Keep the source workspace active and preserve minimized state. Switching to the destination then exposes its task for restoration. If the active workspace is removed, move its work to a surviving one before hiding it.
 
 For M4, support icons on the desktop surface. Home and Trash in [Grove](design/README.md) illustrate shortcuts. The exact initial set is open. Distinguish desktop items such as a document in the desktop folder from application launchers discovered through `.desktop` entries. Provide keyboard selection and opening. Never turn a desktop item into a menu search result simply because it is visible.
 
@@ -57,6 +59,14 @@ Typing filters only entries available through this menu, including applications 
 - The tray hosts status items, volume, connectivity, power where available and a clock with calendar. Hidden items have an explicit expander. Handle missing icons, menus, disappearing owners and service restarts gracefully.
 - Opening a transient surface remembers the previous focus. Escape dismisses one level at a time and restores a still-valid focus target. Clicking elsewhere dismisses it without eating an unrelated action. A clock update must never move a neighboring click target.
 - Show Desktop hides the current set of working windows. A second invocation restores the same surviving set, stacking order and focus. Leave previously minimized windows minimized. Preserve new work opened in between.
+
+### Finding a window after a launch
+
+**Proposed control.** Keep **Evergreen → System → Choose window…** available even when a link came from another application and the shell never saw it. Only the command label participates in menu search. Open a separate list on activation.
+
+- If a launch or notification action could reuse a running window and no destination comes forward, briefly show **Choose window…** near the bar without taking focus. Never resend the action, open the list automatically or claim that delivery succeeded.
+- List live tasks, including minimized windows, by application and title. In M3 group them by workspace. Distinguish duplicate labels with output and position in the list. Keep the selection tied to a live handle as the list changes.
+- Click a row or use the arrow keys and Enter. Switch workspaces if needed, restore the selected window and focus it or its blocking dialog. Escape returns to the previous focus without switching. If the target closes, clear its selection and require a fresh choice.
 
 ## Windows and snapping
 
@@ -82,7 +92,7 @@ Typing filters only entries available through this menu, including applications 
 | Super + D | Toggle Show Desktop. |
 | Alt + F4 | Request normal close of the focused application window. |
 
-Test alternative layouts, remapping, non-Latin input and shortcut conflicts with assistive tools, remote viewers and virtual machines. Give every control an accessible name, role, state and visible focus path. Provide menu equivalents for drag-only actions.
+Test alternative layouts, remapping, non-Latin input and shortcut conflicts with remote viewers and virtual machines. Make keyboard focus visible. Provide menu equivalents for drag-only actions.
 
 ## Browser windows
 

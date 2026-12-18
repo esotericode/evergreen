@@ -11,12 +11,12 @@ This is the sequence of outcomes. [STATUS.md](STATUS.md) is the only live work q
 | ID | Work | Required result |
 |---|---|---|
 | F01 | Recheck the River baseline and assess the two highest-impact gaps | Record [source evidence](docs/research/2026-12-17-integration.md) separately from activation, capture and input tests. Run available cases in isolation. Record missing prerequisites and the milestone for each retest. |
-| F02 | Verify the native trust model and document compatibility limits | For each gap, record required behavior, acceptable fallback or reason to stop. Include accessibility, dialogs, touchpads and shortcuts. Identify product choices that need the maintainer. |
+| F02 | Verify the native trust model and document compatibility limits | For each gap, record required behavior, acceptable fallback or reason to stop. Include focus recovery, dialogs, touchpads and shortcuts. Identify product choices that need the maintainer. |
 | F03 | Establish the permanent foundation | Settled by the maintainer. Maintain the River integration and Rust update policy in decisions 0001 and 0002. |
-| F04 | Define the first supported development environment | Document the Arch setup, stable dependencies and private session path. Test [Iced integration](docs/ARCHITECTURE.md), including screen-reader exposure, panel placement and the separate manager decoration path. |
-| F05 | Establish distribution and project identity basics | Apply GPL-3.0-or-later to the software when sources land. Document dependency and asset provenance, package names and desktop identifiers. Flag naming conflicts before publishing packages. |
+| F04 | Define the first supported development environment | Document the Arch setup, stable dependencies and private session path. Use Evergreen’s manager to test [Iced panel integration](docs/ARCHITECTURE.md), including space reservation, popups, keyboard input, focus return and scaling. |
+| F05 | Establish distribution and project identity basics | Keep [CC BY 4.0 documentation and GPL-3.0-or-later software](LICENSE.md) separate. Review artwork and third-party terms before packaging. Document dependency and asset provenance, package names and desktop identifiers. Flag naming conflicts before publishing packages. |
 
-F04 can start immediately. If a check needs a manager capability that no available fixture supplies, build the relevant part of the lasting M1 manager or schedule the test at its first real consumer. Never require a throwaway manager to unlock M1.
+In F04, start Evergreen’s Cargo workspace and implement only the manager capabilities needed for the panel test. Continue with that same Rust manager in M1.
 
 **Exit** — Document a safe setup, F01 findings, F02 limitations and F04 results. Every blocked case needs a prerequisite, retest step and milestone. A carryover never counts as a pass. Verify cross-workspace links on Evergreen in M3 and full portal flows in M4. Resolve F05 before external distribution of software.
 
@@ -24,11 +24,11 @@ F04 can start immediately. If a check needs a manager capability that no availab
 
 **Depends on M0 technical choices.** Build the smallest production path that can grow into the desktop.
 
-- Start one Cargo workspace. Provide a documented build, isolated run and clean shutdown path. Verify direct launch and optional systemd user integration. Add continuous tests for formatting, build, unit behavior and a headless smoke session.
+- Extend the Cargo workspace from F04. Provide a documented build, isolated run and clean shutdown path. Verify direct launch and optional systemd user integration. Add continuous tests for formatting, build, unit behavior and a headless smoke session.
 - Connect Evergreen’s Rust window manager to River. Enumerate outputs, seats and working windows. Show a real GTK client and a Qt client. Support focus, move, resize, normal close and a safe exit shortcut.
-- Validate the [manager and shell boundary](docs/decisions/0005-window-manager-and-shell.md) with a real connection, initial snapshot, ordered updates, stale action rejection and bounded restart. Verify ownership of decoration surfaces before M3. Capture first latency, idle and memory measurements before adding visual effects.
+- Validate the [manager and shell boundary](docs/decisions/0005-window-manager-and-shell.md) with a real connection, initial snapshot, ordered updates, stale action rejection and bounded restart. Verify a title bar drawn on the manager connection. Compare it with a client-drawn frame for alignment, scaling and input. Capture first latency, idle and memory measurements before adding visual effects.
 
-**Exit** — A clean checkout can start a private session, operate two applications, recover a failed shell component and stop without leaving processes behind. Verify the expected fate of open clients on each type of failure. Record the actual commands in the repository.
+**Exit** — A clean checkout can start a private session, operate two applications, recover a failed shell component and stop without leaving processes behind. Verify the expected fate of open clients on each type of failure. Record commands and passing title-bar checks for both frame types in the repository.
 
 ## M2 · Make the bottom bar useful
 
@@ -56,12 +56,12 @@ F04 can start immediately. If a check needs a manager capability that no availab
 **Depends on M3 for integration.** Research standards and service reuse earlier where it reduces risk.
 
 - Integrate notifications, desktop icons and files, an existing file manager, clipboard, default applications, input methods, shortcuts and appearance. Apply TOML and graphical settings changes live, with safe recovery from invalid edits.
-- Default new profiles to [Daybreak](docs/design/README.md). Verify contrast and focus under Q7 and wallpaper selection and persistence under Q8.
+- Default new profiles to [Daybreak](docs/design/README.md). Verify wallpaper selection, readability, focus and persistence under Q8.
 - Connect network, Bluetooth, audio, brightness, battery, power, authentication, locking and session actions to existing providers. Handle service unavailability and changes.
 - Verify file pickers, screenshots, consent and screen sharing, including revocation in both priority browsers. Provide clear user-facing failure states.
-- Exercise installed translations, right-to-left navigation, screen readers, reduced motion, large text and high contrast across the shell. Repeat Q3 in real locales. Fix gaps in earlier milestones as soon as they appear.
+- Exercise installed translations, right-to-left navigation, alternate keyboard layouts and composed text. Repeat Q3 in real locales.
 
-**Exit** — Pass Q7–Q10, including lock, hotplug and suspend tests on real hardware. A user can complete a normal work session without another desktop shell running. Publish a support matrix and explicit limitations.
+**Exit** — Pass Q8–Q10, including lock, hotplug and suspend tests on real hardware. A user can complete a normal work session without another desktop shell running. Publish a support matrix and explicit limitations.
 
 ## M5 · Establish release readiness
 
@@ -78,3 +78,7 @@ F04 can start immediately. If a check needs a manager capability that no availab
 Use existing applications first. A graphical terminal is the first optional Evergreen application to consider after core session and taskbar recovery work. A file manager, resource and process viewer, and basic editor remain later possibilities. See [application priorities](docs/decisions/0003-shell-platform.md).
 
 Evaluate pinned and combined task buttons only after the classic behavior is dependable. Consider previews, jump lists, per-output taskbars, additional gestures, HDR and richer effects against measured costs and user demand. Promote an item by adding an outcome, acceptance case and dependency. A place on this list carries no delivery promise.
+
+## Last priority · Accessibility
+
+**Deferred by the maintainer.** Begin [Q7](docs/QUALITY.md) only after M0–M5 and all other committed desktop work are complete. Screen readers, assistive input, high contrast, large text and reduced motion are outside the initial release criteria. Report support as unverified until tested. Keep ordinary shortcuts, keyboard navigation, clear focus and readable defaults in the core milestones.

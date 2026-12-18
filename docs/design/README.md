@@ -10,7 +10,7 @@
 
 Open [grove.html](grove.html) locally in a browser. On GitHub, download the raw file first. It works offline with no build step. Try typing `term`, then clear the search and try `Field notes.txt`. Terminal is a menu entry. The open document stays on the taskbar without appearing in search.
 
-This is a visual reference. The user, windows, files and system controls are simulated. Example favorites imply no bundled apps or browser preference. The HTML is separate from the [Rust and Iced desktop](../decisions/0003-shell-platform.md). Use the written interaction rules for actual behavior, including overflow and accessibility.
+This is a visual reference. The user, windows, files and system controls are simulated. Example favorites imply no bundled apps or browser preference. The HTML is separate from the [Rust and Iced desktop](../decisions/0003-shell-platform.md). Use the written interaction rules for actual behavior, including overflow and keyboard navigation.
 
 ## Wallpaper collection
 
@@ -34,4 +34,4 @@ This is a visual reference. The user, windows, files and system controls are sim
 
 The five original backgrounds were generated for Evergreen with OpenAI’s image generation tool. Daybreak takes inspiration from the open landscape of the Windows XP wallpaper *Bliss* and uses a new composition. The mockup embeds a compressed copy of Daybreak. The screenshots show the design study.
 
-The Firefox and Google Chrome icons in the study come from the respective installed applications. They identify example launchers. Resolve actual installed icons in the desktop. Track artwork and third-party terms separately from the software license under [F05](../../ROADMAP.md). Before packaging, review provenance, distribution terms, crop quality and the need for higher-resolution originals.
+The Firefox and Google Chrome icons in the study come from the respective installed applications. They identify example launchers. Resolve actual installed icons in the desktop. The [documentation license](../../LICENSE.md) covers this guide’s original text. The mockup, images and third-party icons are excluded. Track their terms under [F05](../../ROADMAP.md). Before packaging, review provenance, distribution terms, crop quality and the need for higher-resolution originals.

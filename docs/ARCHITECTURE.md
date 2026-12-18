@@ -10,14 +10,14 @@
 |---|---|---|
 | Session startup and supervision | Environment, required services, readiness, restart limits and shutdown order | A nonessential service is unavailable |
 | Compositor | Client connections, display devices, input delivery, rendering, presentation and protocol enforcement | The panel restarts |
-| Window manager | Placement, focus policy, minimize, stacking, workspace membership, snap and restore geometry, authoritative task model | A tray owner hangs or the menu crashes |
-| Desktop shell | Panel, launchers, tasks, switcher, menus, tray, clock, notifications, desktop surface and accessible interaction | A client changes title rapidly, closes unexpectedly or stops responding |
+| Window manager | Placement, focus policy, minimize, stacking, workspace membership, snap geometry and preview, restore, window menus, task model and Alt+Tab selection | A tray owner hangs or the menu crashes |
+| Desktop shell | Panel, launchers, tasks, switcher display, task and application menus, tray, clock, notifications and desktop surface | A client changes title rapidly, closes unexpectedly or stops responding |
 | Settings and integration | Persistent preferences, service adapters, themes, shortcuts and control surfaces | One provider disconnects or an old setting is invalid |
 | Trusted session services | Authentication, locking, permissions, shared content and sensitive indicators | Ordinary shell surfaces fail or restart |
 
 Implement the [window management protocol](https://isaacfreund.com/docs/wayland/) outside River, keep policy in Evergreen and let River handle display and rendering work. Negotiate versions and test missing capabilities explicitly.
 
-[Proposal 0005](decisions/0005-window-manager-and-shell.md) places the panel and menu outside the manager process. It describes the task state channel, recovery and ownership of desktop-drawn title bars. Validate it before treating the split as settled.
+[Proposal 0005](decisions/0005-window-manager-and-shell.md) places the panel and applications menu outside the manager process. It describes the state channel, recovery and who draws title bars, snap previews, window menus and the switcher. Validate it before treating the split as settled.
 
 ### Integration responsibilities
 
@@ -27,7 +27,7 @@ These are responsibilities for integration and tests. Reuse existing services wh
 |---|---|
 | Idle and lock | Session services coordinate idle timers, inhibitors and display blanking. A dedicated locker owns the lock surfaces and authentication. Blanking alone never counts as locked. |
 | Administrative prompts and secrets | Session startup arranges a polkit authentication agent and coordinates with an existing keyring provider. The agent handles administrative prompts. Applications communicate directly with the keyring. Keep passwords out of the panel and TOML. |
-| File picker | Integration configures the [FileChooser portal backend](https://flatpak.github.io/xdg-desktop-portal/docs/portals.conf.html). Test a sandboxed application. Preserve a working path without a required GTK or GNOME dependency. An optional external backend can use its own toolkit. |
+| File picker | Integration selects a provider for [FileChooser](https://flatpak.github.io/xdg-desktop-portal/docs/portals.conf.html) independently of screen sharing. GTK is optional. In M4, evaluate the [Arch package](https://archlinux.org/packages/extra/x86_64/xdg-desktop-portal-lxqt/) for [LXQt’s file dialog](https://github.com/lxqt/xdg-desktop-portal-lxqt). Check dependencies and verify open, save, cancellation and focus return in a sandboxed app without requiring GTK or GNOME services. Provider selection remains open. |
 | Screen sharing | The portal backend handles source selection and consent. Integration tracks mediated session lifetimes. The shell shows active shares and offers stop controls for sessions it can manage. Verify revocation with [Q9](QUALITY.md). |
 | Display layouts | Settings remembers tested output arrangements. The display adapter applies and verifies them. The manager repositions stranded windows. Use a safe visible layout when a saved configuration fails or the monitor set changes. |
 | Sound and brightness | Service adapters report confirmed values. The shell owns any transient on-screen feedback and coalesces repeated key presses. |
@@ -72,14 +72,18 @@ On each edit, filter the current in-memory list. Do not enumerate directories, r
 | File dialogs, screen sharing and screenshots | [XDG Desktop Portal](https://flatpak.github.io/xdg-desktop-portal/docs/) and PipeWire-compatible services | Real sandboxed client, cancellation, permission denial, revocation and disconnect |
 | Connectivity, sound and power | Evaluate existing network, Bluetooth, audio, power and login services in the chosen distribution | No adapter, unplug, provider restart, suspend and session switch |
 | Files on the desktop and default applications | Evaluate existing file managers, MIME associations and trash support | Rename, drag, open with, removable media and recovery from accidental deletion |
-| Accessibility and language | Toolkit accessibility support, AT-SPI, input methods, translation and bidirectional layout | Real screen reader, composition, alternate layout, long labels and large text |
+| Language and input | Input methods, translation and bidirectional layout | Composition, alternate keyboard layouts, mirrored navigation and long labels |
 
 Integrate what is already available before writing another daemon. Keep the desktop usable if optional services fail. Document which provider is required and which can be absent.
 
 ## Integration work for F04
 
 - Use a disposable Arch installation or VM for reference runs. Other hosts and containers can provide build evidence. Label the actual runtime and reserve physical display, power and suspend claims for hardware tests. Document dependencies, isolated startup and shutdown. In M1, test direct launch without relying on a systemd user manager, then optional units without duplicate starts.
-- Start with a manager that binds [River’s layer-shell extension](https://isaacfreund.com/docs/wayland/river-layer-shell-v1/). Without that binding the compositor may close the panel surface. Check reservation, anchored popups, focus return, fractional scaling and input methods on the selected Iced adapter. Test [title-bar integration](decisions/0005-window-manager-and-shell.md) separately.
-- **Screen-reader check.** With the actual panel focused, use Orca to locate a launcher, announce its name, role and state, activate it, type in search and hear selection and focus changes. Inspect the AT-SPI tree during the test. If upstream lacks a bridge, try exposing semantics from Evergreen’s shared controls through the [Unix adapter](research/2026-12-17-integration.md). Keep bounds, focus and actions synchronized. If blocked, record the smallest failing case in F02 and escalate before extending that widget design. Keyboard access alone cannot pass Q7.
+- Start the production Cargo workspace and the minimum reusable part of **Evergreen’s Rust window manager**. Include the [software license and metadata](../LICENSE.md) with these first sources. Connect to upstream River, track the test output and seat, bind [River layer shell](https://isaacfreund.com/docs/wayland/river-layer-shell-v1/) and handle focus and usable-area updates. Without that binding River may close the panel surface. Keep a safe exit path.
+- Run one Iced panel on its own connection. Compare the usable rectangle before mapping it, with it anchored at the bottom and after closing it. Expect exactly one reservation and full restoration. Focus a test client, open a panel popup, type in its field and dismiss it with Escape. Verify focus returns to the client. Check fractional scaling and input methods. Record the adapter and dependency versions.
+- Continue with the same manager in M1 for [title-bar integration](decisions/0005-window-manager-and-shell.md).
+
+## Subsequent integration
+
 - Share a small set of Evergreen controls, spacing, type and focus treatments in the Cargo workspace. Grow them with the first actual consumers in [M1 and M2](../ROADMAP.md). Keep the control center, manual TOML edits and live state consistent even when a provider refuses a change.
 - Check existing terminal and file manager integration before considering new applications. Verify default browser selection and multiple window handling through the [browser plan](COMPATIBILITY.md).

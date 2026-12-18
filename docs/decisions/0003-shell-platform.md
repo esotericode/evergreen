@@ -9,24 +9,25 @@ Build a complete, responsive desktop around [upstream River](0001-compositor.md)
 | Decision | What it means for implementation |
 |---|---|
 | Upstream [Iced](https://docs.rs/iced/latest/iced/) | Use Iced directly and share Evergreen styling, controls and keyboard behavior. Keep window policy independent of rendering. Avoid a toolkit fork, a second shell toolkit or a dependency on libcosmic. |
-| Independent shell | Keep GTK, libadwaita and GNOME-specific desktop services out of the required Evergreen UI stack. Preserve compatibility with applications built on GTK, Qt and other toolkits. Applications can bring their own libraries. |
+| Independent shell | Keep GTK, libadwaita and GNOME-specific desktop services out of the required Evergreen UI stack. Preserve compatibility with applications built on GTK, Qt and other toolkits. Applications can bring their own libraries. A GTK file picker may be an optional external provider. Maintain a working [portal configuration](../ARCHITECTURE.md) without it. |
 | One repository | Organize project-owned software as one Rust [Cargo workspace](https://doc.rust-lang.org/cargo/reference/workspaces.html) with independently testable components. Follow the [stable update policy](0002-rust-and-updates.md). Create crates as real responsibilities emerge. |
 | Arch Linux first | Use an up-to-date Arch installation as the first reference for development, integration and packaging. Record package versions and dates. Keep distro-specific setup out of the core window and shell logic. |
 | Init independence | Provide systemd user-session integration and a documented direct session start path. Core behavior must work without a required systemd user manager. Identify any service-specific limitations. |
 | TOML settings | A human-readable configuration and the graphical control center use one schema, validation path and live update mechanism. Respect [XDG configuration paths](https://specifications.freedesktop.org/basedir/latest/). Reject invalid edits safely, preserve the last working values and show the error. |
 | Application trust | Start with River’s native client trust model. Integrate sandboxing and portals. State the limits on direct access explicitly in [security guidance](../SECURITY.md). |
+| Documentation | License original documentation under [CC BY 4.0](../../LICENSE.md). Review the mockup, artwork and third-party material separately. |
 | Software license | Use [GPL-3.0-or-later](https://spdx.org/licenses/GPL-3.0-or-later.html) for Evergreen software. Include the license text and consistent package metadata with the first software sources. Track third-party terms and asset provenance independently. |
 
 ## Why this combination
 
-The maintainer chose upstream Iced for a custom Rust interface. GTK 4 could supply standard controls but would make GTK a shell dependency. Using libcosmic or maintaining a toolkit fork would add another dependency or release line to track. With upstream Iced we own more of the work on shell surfaces, input and accessibility. This choice reflects product priorities. No comparative performance or accessibility result is implied.
+The maintainer chose upstream Iced for a custom Rust interface. GTK 4 could supply standard controls but would make GTK a shell dependency. Using libcosmic or maintaining a toolkit fork would add another dependency or release line to track. With upstream Iced we own more of the work on shell surfaces and input. This choice reflects product priorities. No comparative performance result is implied.
 
-During [F04](../ARCHITECTURE.md), establish the Wayland integration path for edge reservation, popups, keyboard focus and per-output scaling. [iced_exwlshell](https://docs.rs/iced_exwlshell/latest/iced_exwlshell/) is one integration candidate. Test the actual dependency combination before selecting the adapter. The [0.14.0 source review](../research/2026-12-17-integration.md) leaves screen-reader integration unproven. Evaluate an application-side accessibility bridge while retaining upstream Iced and the Q7 requirement.
+During [F04](../ARCHITECTURE.md), establish the Wayland integration path for edge reservation, popups, keyboard focus and per-output scaling. [iced_exwlshell](https://docs.rs/iced_exwlshell/latest/iced_exwlshell/) is one integration candidate. Test the actual dependency combination before selecting the adapter. The [0.14.0 source review](../research/2026-12-17-integration.md) leaves screen-reader integration unproven. The maintainer deferred that work to [Q7](../QUALITY.md), after release readiness and all other committed work.
 
 ## Application priorities
 
 1. **Now** — Integrate existing user-selected applications. Make [Firefox and Google Chrome](../COMPATIBILITY.md) priority workflows throughout development. Provide easy access to a configurable existing terminal, file manager and editor from the first usable session.
-2. **First optional application** — Consider an Evergreen graphical terminal after core switching, launching and recovery work. Explore a maintained terminal engine with an Evergreen interface before considering engine development. Test interactive latency, selection, paste, fonts, resizing, accessibility and shell integration.
+2. **First optional application** — Consider an Evergreen graphical terminal after core switching, launching and recovery work. Explore a maintained terminal engine with an Evergreen interface before considering engine development. Test interactive latency, selection, paste, fonts, resizing and shell integration.
 3. **Later possibilities** — A file manager, resource and process viewer, basic text editor and other utilities. Promote one only after documenting the unmet user need and maintenance cost.
 
 No new bundled application is a prerequisite for the core milestones. Respect user defaults, avoid duplicate launchers and keep external applications usable even if an Evergreen counterpart ships.

@@ -34,7 +34,7 @@ An Evergreen task button can request focus for a specific known window. An unrel
 
 ### Who can see or control the desktop
 
-A regular client captured the synthetic desktop without a portal prompt. The test pointer also delivered input. River's [global filter](https://github.com/riverwm/river/blob/872d9a4938625559e4e03662af985f38e6037d91/river/Server.zig#L303-L410) restricts privileged interfaces for clients identified through a [security context](https://wayland.app/protocols/security-context-v1). Ordinary native connections can see a broader set.
+A regular client captured the synthetic desktop without a portal prompt. The test pointer also delivered input. River's [global filter](https://github.com/riverwm/river/blob/872d9a4938625559e4e03662af985f38e6037d91/river/Server.zig#L303-L411) restricts privileged interfaces for clients identified through a [security context](https://wayland.app/protocols/security-context-v1). Ordinary native connections can see a broader set.
 
 The sandbox behavior was inferred from code. A full permission and revocation flow still needs testing. A portal can provide consent for its own clients. Requiring every client to use it would need enforcement elsewhere.
 

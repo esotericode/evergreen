@@ -38,4 +38,4 @@ The individual task buttons recall Windows XP, the snapping recalls Windows 7 an
 
 Evergreen is designed for development across successive AI coding sessions. The repository carries the decisions and evidence needed to continue without a private conversation.
 
-The selected license for Evergreen software is [GPL-3.0-or-later](LICENSE.md). Documentation and visual references have separate licensing questions. See the [visual reference notes](docs/design/README.md) for artwork provenance.
+Evergreen documentation is licensed under [CC BY 4.0](LICENSE.md). The selected software license is [GPL-3.0-or-later](LICENSE.md). The [mockup, screenshots and artwork](docs/design/README.md) are excluded from both and await separate review.

@@ -12,11 +12,11 @@ Keep these IDs stable so tests, regressions and progress entries can refer to th
 |---|---|---|
 | Q1 · Identity | Launch two documents with the same app ID. Give them identical titles, rename one, close one while its task menu is open, reopen it. | Separate tasks persist in order. Stale actions affect nothing. A new window cannot inherit an old close request. |
 | Q2 · Taskbar switching | Click active and inactive tasks. Minimize, restore, use the keyboard to select a task, then toggle Show Desktop twice. | Focus, active indication, geometry and prior minimized state agree. Panel restart restores the correct list, with no duplicates. |
-| Q3 · Shell | Open the menu while a tray service stalls. Add many tasks, long labels and hidden items. Use only the keyboard and repeat with right-to-left text. | Immediate feedback, accessible overflow and hidden items, stable targets, Escape returns focus. No lost tasks or unusable tray. |
+| Q3 · Shell | Open the menu while a tray service stalls. Add many tasks, long labels and hidden items. Use only the keyboard and repeat with right-to-left text. | Immediate feedback, keyboard control of overflow and hidden items, stable targets, Escape returns focus. No lost tasks or unusable tray. |
 | Q4 · Placement | Snap adjacent windows on an odd-width display. Maximize, drag out, cancel, restore and try a nonresizable client. | No accidental overlap or gap from rounding. Work area and size limits respected. Normal geometry survives. |
 | Q5 · Application behavior | Run the [two-window link case](COMPATIBILITY.md) on another workspace. Commit and cancel Alt+Tab. Move a window with a dialog, switch workspaces and restore a minimized task. Test Save As, unsaved changes, tab detachment and a VM shortcut. | Correct focus after selection, original focus on cancellation, reachable dialogs, no lost tasks or input. Record activation, attention and recovery. |
 | Q6 · Displays | Use mixed scales and refresh rates, rotation, fullscreen, hotplug and dock removal. Test GTK, Qt and XWayland windows. | All work stays reachable. The bar moves or reserves correctly. No stranded popups, invisible controls or duplicate decorations. |
-| Q7 · Accessibility | Launch, switch, inspect a tray item and change a setting with keyboard and a screen reader. Use high contrast, reduced motion, larger fonts, alternate layouts and composed text. | Names, roles, states and focus changes are announced. Text input works. Information survives color and motion changes. |
+| Q7 · Accessibility (deferred) | After all other committed work, test screen-reader output and commands separately. Exercise high contrast, reduced motion and larger text. | Announcements, actions and commands work. Information survives color, size and motion changes. |
 | Q8 · Everyday services | Change wallpaper, audio and network state. Act on a notification. Exercise authentication prompts, clipboard, default applications, desktop icons, file picker and removable media. Disconnect a provider. | Operations reflect real provider state, denial or unavailability. Check notification delivery and focus separately. No freezes, duplicate actions or data loss. |
 | Q9 · Trust | Cancel and grant a share, revoke it, close the source and restart a service. Lock, attach a display, suspend and resume. Test failure of the locker in isolation. | Observations satisfy the [declared trust model](SECURITY.md). No private content appears on lock or resume. A terminated share stops producing frames. |
 | Q10 · Recovery | Restart the panel and manager separately, disconnect a bus service, edit TOML live, interrupt a settings write and simulate a compositor failure in a disposable session. | Record which clients survive. No restart loop, invalid settings overwrite or misleading success state. A safe return path exists. |
@@ -29,13 +29,17 @@ Test the [menu examples](INTERACTIONS.md) using a synthetic home directory. Add 
 
 Instrument the input path for file, indexer, process and network calls. Filtering must issue none of them, even on a miss. Repeat offline while icons load and an optional provider stalls. Measure keystroke to displayed result separately from launching an application.
 
-### Q7 · Accessibility
+### Q7 · Accessibility (last priority)
 
-Extend the [F04 screen-reader check](ARCHITECTURE.md) to the complete keyboard workflow in the table. Verify announcements and actions on the panel, menu, tray and settings, including focus return after dismissal. Compare contrast, focus and task states on all five [reference wallpapers](design/README.md). Check high contrast, reduced motion and large text independently.
+**Deferred.** Begin only after M0–M5 and all other committed desktop work. Q7 does not block the initial release. Keep results unverified until tested.
+
+1. **Widget output and actions.** With Orca, launch from the panel, type in menu search, switch tasks, inspect the tray and change a setting. Check names, roles, states, full titles, selection and focus return against the AT-SPI tree. Recheck [Iced’s integration](research/2026-12-17-integration.md) on the versions then in use.
+2. **Screen-reader commands.** In a disposable session press the Orca modifier plus H to enter [Learn Mode](https://help.gnome.org/orca/howto_learn_modes.html). Press a sample key, then Escape. Check the key is announced without reaching the focused field and ordinary typing resumes afterward. Repeat in the panel and a separate Wayland application. Record shortcut conflicts and failures separately from widget output. Use synthetic input and retain no keystroke logs.
+3. **Display preferences.** Test high contrast, larger text and reduced motion independently. Verify that controls, focus and task states remain distinguishable over all five [wallpapers](design/README.md).
 
 ### Q8 · Wallpaper and preferences
 
-On a fresh profile, check that Daybreak appears. Changing the background must leave the shell neutral. Make a graphical change with comments and unrelated keys in the TOML file. Check that the edit preserves them and that the chosen background survives a restart.
+On a fresh profile, check that Daybreak appears. Switch between bright and dark backgrounds. Check that the shell stays neutral, labels stay legible and keyboard focus stays visible. Make a graphical change with comments and unrelated keys in the TOML file. Check that the edit preserves them and that the chosen background survives a restart.
 
 ## Where to run checks
 

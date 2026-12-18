@@ -1,6 +1,6 @@
 # 0005 · Window manager, panel and title bars
 
-**Proposed** · 2026-12-17 · Engineering proposal for F04 and M1 · [Register](README.md)
+**Proposed** · 2026-12-17 · Engineering proposal for F04 through M3 · [Register](README.md)
 
 ## Problem
 
@@ -17,10 +17,19 @@ Window operations must continue if the menu crashes. The taskbar needs the manag
 
 The manager binds [River’s layer-shell extension](https://isaacfreund.com/docs/wayland/river-layer-shell-v1/) and tracks usable space and seat focus. The panel creates its own layer surfaces. Reserving panel space must change the usable area exactly once.
 
-For title bars, follow [decoration hints](https://github.com/riverwm/river/blob/872d9a4938625559e4e03662af985f38e6037d91/protocol/river-window-management-v1.xml#L552-L604) per window, including changes during its lifetime. Leave client-drawn frames alone. When the desktop supplies the frame, the manager owns the [River decoration surfaces](https://github.com/riverwm/river/blob/872d9a4938625559e4e03662af985f38e6037d91/protocol/river-window-management-v1.xml#L672-L700), input regions, offsets and synchronized commits. Share Evergreen styling and actions. Do not assume a panel adapter can draw on a manager-owned surface or infer decoration needs from a toolkit name.
+For title bars, follow [decoration hints](https://github.com/riverwm/river/blob/872d9a4938625559e4e03662af985f38e6037d91/protocol/river-window-management-v1.xml#L552-L601) per window, including changes during its lifetime. Leave client-drawn frames alone. When the desktop supplies the frame, the manager owns the [River decoration surfaces](https://github.com/riverwm/river/blob/872d9a4938625559e4e03662af985f38e6037d91/protocol/river-window-management-v1.xml#L672-L700), input regions, offsets and synchronized commits. Share Evergreen styling and actions. Do not assume a panel adapter can draw on a manager-owned surface or infer decoration needs from a toolkit name.
+
+### Transient surfaces
+
+| Interaction | Input, state and drawing |
+|---|---|
+| Snap preview | The manager computes the final rectangle and draws a non-interactive outline on a [manager shell surface](https://github.com/riverwm/river/blob/872d9a4938625559e4e03662af985f38e6037d91/protocol/river-window-management-v1.xml#L1251-L1296). Remove it on release, cancellation or loss of the target. |
+| Window menu | The manager handles [River’s window menu request](https://github.com/riverwm/river/blob/872d9a4938625559e4e03662af985f38e6037d91/protocol/river-window-management-v1.xml#L801-L820) and right-clicks on desktop-drawn title bars. It draws the menu at the requested position within the work area. The panel draws the task button’s context menu. Share the window actions and validate the live handle at invocation. |
+| Alt+Tab | The manager owns the shortcut, traversal order, candidate, commit and cancellation. The panel draws the switcher from manager updates without taking focus. If the panel fails, the manager still handles release and Escape. Discard stale overlays on reconnect. |
 
 ## Evidence needed
 
-In F04, verify an anchored panel. Test a decoration separately on the manager connection as soon as that path exists, by M1 if the test manager cannot expose it earlier. Check scale, input and frame alignment for both client and desktop frames. Record any renderer gap before depending on it.
-
-In M1, stop the shell participant while managing two clients, reconnect, close one client and reject a stale command. Repeat with the full panel in M2 and check Qt and XWayland frames in M3. Revisit the split if recovery, accessibility or measured latency fails.
+- **F04** — Use the first reusable part of Evergreen’s manager to verify the panel’s reservation and focus return.
+- **M1** — Verify the manager’s decoration path. Compare a desktop-drawn title bar and a client-drawn frame for scale, input and alignment. Check for duplicate frames. Stop the panel while managing two clients, reconnect, close one client and reject a stale command.
+- **M2** — Repeat recovery with the full panel.
+- **M3** — Exercise Qt and XWayland frames, snap previews and both menus. Interrupt Alt+Tab by stopping the panel, then verify commit, cancellation and recovery. Revisit the split if recovery or measured latency fails.

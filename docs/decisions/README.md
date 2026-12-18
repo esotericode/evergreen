@@ -15,6 +15,8 @@ Use this page to find what is settled, what is proposed and what evidence would 
 | P5 | AI agents will carry out development across sessions. | Keep decisions, current work, validation and handoffs in Git. No private chat history should be necessary. |
 | P6 | [Grove](../design/README.md) defines the default shell. | Keep neutral dark surfaces, Daybreak on first login and search restricted to menu entries. |
 
+**Maintainer priority · 2026-12-17.** Dedicated accessibility work comes last, after M0–M5 and all other committed desktop work. [Q7](../QUALITY.md) is deferred. Keyboard navigation and visible focus remain core requirements.
+
 Support [Firefox and Google Chrome](../COMPATIBILITY.md) as first-class everyday applications. Integrate existing tools before developing an application suite.
 
 The precise shortcuts, widget dimensions, test thresholds and engineering proposals are working choices.
@@ -23,13 +25,13 @@ The precise shortcuts, widget dimensions, test thresholds and engineering propos
 
 | Record | State | Scope or next action |
 |---|---|---|
-| [0001 · Compositor](0001-compositor.md) | Accepted · maintainer | Upstream River with an independent Evergreen window manager. F03 is settled. |
+| [0001 · Compositor](0001-compositor.md) | Accepted · maintainer | Upstream River with an independent Evergreen window manager. Never raise a guessed activation target. The recovery UI is a working proposal. |
 | [0002 · Language and release policy](0002-rust-and-updates.md) | Accepted · maintainer | Rust throughout Evergreen. Track latest stable Rust and prefer current stable dependencies with verified upgrades. |
 | [0003 · Shell, platform and application scope](0003-shell-platform.md) | Accepted · maintainer | Upstream Iced, one Cargo workspace, live TOML settings, Arch Linux first, optional systemd integration, River’s native trust model with sandbox and portal support, GPL-3.0-or-later for software and a core desktop first. |
 | [0004 · Grove, Daybreak and menu-only search](0004-grove.md) | Accepted · maintainer | Use Grove’s two-column launcher and untinted dark shell. Daybreak is the default wallpaper. Search only menu entries. |
-| [0005 · Manager, panel and title bars](0005-window-manager-and-shell.md) | Proposed · engineering | Test the process boundary, private state channel and manager-owned decorations in F04 and M1. |
+| [0005 · Manager, panel and title bars](0005-window-manager-and-shell.md) | Proposed · engineering | F04 tests the panel. M1 tests the process boundary, private state channel and title bars. M3 exercises window interactions. |
 | Application behavior and permissions | Source reviewed, live checks pending | [F01 source findings](../research/2026-12-17-integration.md) guide [browser workflows](../COMPATIBILITY.md) and [trust boundary tests](../SECURITY.md). Track limitations in F02. |
-| Development setup and packaging | Engineering work | F04 verifies the Iced integration on Arch. F05 tracks license files, dependency and asset provenance and package identifiers. |
+| Development setup and packaging | Engineering work | F04 verifies the Iced panel on Arch. [Documentation is CC BY 4.0](../../LICENSE.md). F05 tracks software notices, dependency and artwork review, and package identifiers. |
 | Supported devices and measurable release budgets | Open · engineering | First M1 measurements followed by physical hardware trials. |
 
 A version update or a failed compatibility case does not change the accepted decisions. Only the maintainer can authorize superseding them. Keep implementation proposals and open product questions separate from these commitments.

@@ -22,7 +22,9 @@ River's [upstream contribution policy](https://isaacfreund.com/software/river/) 
 
 The [source check](../research/2026-12-17-integration.md) found that both inspected River revisions ignore XDG activation requests for ordinary windows. This can affect external links, launching an app that reuses a window, and [notification actions](https://specifications.freedesktop.org/notification/latest/protocol.html). Delivering an action and bringing its destination forward are separate outcomes.
 
-For a user-selected task, request focus for the live window handle, respecting dialogs and focus restrictions. For a launcher or notification, dispatch the intended action once. If the destination cannot be identified reliably, preserve focus and offer explicit window selection. Never raise a guessed target, even when only one window advertises the app ID. Record silent background opens as limitations. Require a tested, visible way back to the destination before accepting a fallback.
+**Maintainer policy confirmed in D05.** Dispatch a launcher or notification action once. Never raise a guessed window, even if only one window advertises the app ID. When the destination is uncertain, preserve focus and keep a visible way to choose the window. Honor explicit selection by live handle, respecting dialogs and focus restrictions.
+
+**Engineering proposal.** Test [Choose window…](../INTERACTIONS.md) in both priority browsers. Record silent background opens as limitations even if manual recovery succeeds. The policy stands independently of the proposed control.
 
 ## F01 · Verify application and permission behavior
 
@@ -30,7 +32,7 @@ These tests establish what Evergreen can promise on River. The compositor decisi
 
 The [dated source check](../research/2026-12-17-integration.md) covers the inspected revisions only. Record live results separately under `docs/research/` and link them from the [progress log](../tracking/LOG.md). Reuse matching evidence. Run the following checks independently as their prerequisites become available.
 
-1. **Application activation.** Use a manager with two workspaces and explicit window selection. A compatible existing manager can provide early evidence. If absent, carry the [two-browser cases](../COMPATIBILITY.md) into M3 when Evergreen has both capabilities. Always repeat on Evergreen. No temporary manager or working Evergreen panel is required to finish M0.
+1. **Application activation.** Use a manager with two workspaces and explicit window selection. A compatible existing manager can provide early evidence. If absent, carry the [two-browser cases](../COMPATIBILITY.md) into M3 when Evergreen has both capabilities. Always repeat on Evergreen. F01 does not require a temporary manager. Test the panel separately in F04.
 2. **Trust boundaries.** Compare an ordinary native client, a connection with a security context and a portal-mediated client in a disposable session containing only synthetic content. Record which capture and input capabilities are visible, which are enforced, what a user can revoke and what remains unknown. Never use the operator's display, camera, keystrokes or files. See [security guidance](../SECURITY.md).
 3. **Version delta.** If the release changed, inspect the activation handler, security filter and manager protocol changes. Rerun affected cases. Do not repeat all baseline work for a version number alone.
 
@@ -41,9 +43,9 @@ Record a row for each case with versions, setup, steps or safe commands, expecte
 | Question | Suggested position for review |
 |---|---|
 | How does the initial trust policy behave? | [0003](0003-shell-platform.md) accepts River’s native client trust model. Verify sandbox restrictions, portal consent and revocation. Disclose the limits of direct native access. |
-| Is a link opening silently on another workspace acceptable? | Prefer reliable target activation or a visible attention path. Treat guessing from app ID as insufficient. Establish whether the limitation is acceptable in the actual tested apps. |
-| Can a dialog or task become inaccessible? | Require a reliable recovery path. Exercise unsaved document and authentication dialogs, including on a secondary display. |
-| Are full-screen magnification and continuous touchpad navigation required? | Separate keyboard and screen-reader usability from full-scene zoom. Test the intended laptop interaction. Document any excluded use case explicitly. |
+| Is a link opening silently on another workspace acceptable? | Verify the recovery path in both browsers. Report the limitation and its impact without relaxing the activation policy. |
+| Can a dialog or task end up out of reach? | Require a reliable recovery path. Exercise unsaved document and authentication dialogs, including on a secondary display. |
+| Which touchpad interactions are required? | Test the intended laptop interactions. Document any excluded gestures explicitly. |
 | How important are VM shortcuts, browser tab dragging and session restore? | Evaluate fallbacks with real clients. Distinguish manager restart from restoration after logout. |
 | Which visual and specialist features can wait? | Defer blur, ornate effects, VR and advanced HDR unless a target workload justifies them. |
 
