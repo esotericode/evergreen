@@ -10,13 +10,15 @@ This is the sequence of outcomes. [STATUS.md](STATUS.md) is the only live work q
 
 | ID | Work | Required result |
 |---|---|---|
-| F01 | Recheck the River baseline and assess the two highest-impact gaps | Test [Firefox and Google Chrome](docs/COMPATIBILITY.md) separately. Record activation, capture and input behavior on stable River, including unknowns. See the [evaluation plan](docs/decisions/0001-compositor.md). |
+| F01 | Recheck the River baseline and assess the two highest-impact gaps | Record [source evidence](docs/research/2026-12-17-integration.md) separately from activation, capture and input tests. Run available cases in isolation. Record missing prerequisites and the milestone for each retest. |
 | F02 | Verify the native trust model and document compatibility limits | For each gap, record required behavior, acceptable fallback or reason to stop. Include accessibility, dialogs, touchpads and shortcuts. Identify product choices that need the maintainer. |
 | F03 | Establish the permanent foundation | Settled by the maintainer. Maintain the River integration and Rust update policy in decisions 0001 and 0002. |
-| F04 | Define the first supported development environment | Document the Arch setup, stable dependencies and private session path. Verify Iced panel anchoring, keyboard input, popups and accessibility on River. |
+| F04 | Define the first supported development environment | Document the Arch setup, stable dependencies and private session path. Test [Iced integration](docs/ARCHITECTURE.md), including screen-reader exposure, panel placement and the separate manager decoration path. |
 | F05 | Establish distribution and project identity basics | Apply GPL-3.0-or-later to the software when sources land. Document dependency and asset provenance, package names and desktop identifiers. Flag naming conflicts before publishing packages. |
 
-**Exit** — A contributor can explain what Evergreen owns, which upstream versions it relies on, what limitations remain and how to test safely. Record F01 findings, F02 results and F04 setup. Track unresolved test coverage with concrete follow-ups. F05 can progress alongside the technical work and must be resolved before external distribution of software.
+F04 can start immediately. If a check needs a manager capability that no available fixture supplies, build the relevant part of the lasting M1 manager or schedule the test at its first real consumer. Never require a throwaway manager to unlock M1.
+
+**Exit** — Document a safe setup, F01 findings, F02 limitations and F04 results. Every blocked case needs a prerequisite, retest step and milestone. A carryover never counts as a pass. Verify cross-workspace links on Evergreen in M3 and full portal flows in M4. Resolve F05 before external distribution of software.
 
 ## M1 · Run a real session and recover it
 
@@ -24,7 +26,7 @@ This is the sequence of outcomes. [STATUS.md](STATUS.md) is the only live work q
 
 - Start one Cargo workspace. Provide a documented build, isolated run and clean shutdown path. Verify direct launch and optional systemd user integration. Add continuous tests for formatting, build, unit behavior and a headless smoke session.
 - Connect Evergreen’s Rust window manager to River. Enumerate outputs, seats and working windows. Show a real GTK client and a Qt client. Support focus, move, resize, normal close and a safe exit shortcut.
-- Establish authoritative state, an initial snapshot, ordered updates and a bounded restart policy. Capture first latency, idle and memory measurements before adding visual effects.
+- Validate the [manager and shell boundary](docs/decisions/0005-window-manager-and-shell.md) with a real connection, initial snapshot, ordered updates, stale action rejection and bounded restart. Verify ownership of decoration surfaces before M3. Capture first latency, idle and memory measurements before adding visual effects.
 
 **Exit** — A clean checkout can start a private session, operate two applications, recover a failed shell component and stop without leaving processes behind. Verify the expected fate of open clients on each type of failure. Record the actual commands in the repository.
 
@@ -34,7 +36,7 @@ This is the sequence of outcomes. [STATUS.md](STATUS.md) is the only live work q
 
 - Reserve the bottom work area with Iced. Follow [Grove](docs/design/README.md) for the neutral dark bar, two-column menu, separate quick launch, labeled window buttons and task actions. Include a way to launch an existing terminal.
 - Filter the [menu entries](docs/decisions/0004-grove.md) in memory. Exercise keyboard navigation, empty results and the Q3 checks for alignment and independence from file and network services.
-- Add tray item registration and removal, hidden items, a clock and Show Desktop. Support accessible keyboard traversal and overflow.
+- Add tray item registration and removal, hidden items, a clock and Show Desktop. Test keyboard traversal, overflow and layout with long and right-to-left sample labels.
 - Reconcile initial discovery, focus, minimize, restore, title changes and window closure. Handle late events during panel restart.
 
 **Exit** — Pass [Q1–Q3](docs/QUALITY.md) on a narrow and a normal display. Verify [A1 and A2](docs/COMPATIBILITY.md) for task identity and panel recovery. Same-app documents in separate windows keep separate buttons. A hung tray item cannot hold up menu opening. Restart the panel without duplicating buttons.
@@ -45,7 +47,7 @@ This is the sequence of outcomes. [STATUS.md](STATUS.md) is the only live work q
 
 - Implement decorations where appropriate, snapping, maximize and restore, fullscreen, stacking, Alt+Tab, workspaces and dialog focus. Preserve normal geometry.
 - Handle output changes, mixed scales, rotation, work area changes and disconnections. Verify keyboard-only control, visible attention and focus restoration.
-- Test external links, two-window focus, tab dragging and fullscreen restore in Firefox and Google Chrome. Check dialogs, legacy apps and shortcut conflicts.
+- Run the [F01 external-link comparison](docs/COMPATIBILITY.md) on Evergreen in Firefox and Google Chrome. Test workspace switching, moving a window with its dialog, Alt+Tab commit and cancellation, tab dragging and fullscreen restore. Check dialogs, legacy apps and shortcut conflicts.
 
 **Exit** — Pass Q4–Q6. No disappearing documents, unreachable dialogs or lost restore sizes in the recorded scenarios. Document every degraded path and the exact application versions.
 
@@ -53,11 +55,11 @@ This is the sequence of outcomes. [STATUS.md](STATUS.md) is the only live work q
 
 **Depends on M3 for integration.** Research standards and service reuse earlier where it reduces risk.
 
-- Integrate notifications, desktop files, an existing file manager, clipboard, default applications, input methods, shortcuts and appearance. Apply TOML and graphical settings changes live, with safe recovery from invalid edits.
-- Default new profiles to [Daybreak](docs/design/README.md). Preserve existing wallpaper choices and verify the neutral shell against bright and dark backgrounds under Q7.
+- Integrate notifications, desktop icons and files, an existing file manager, clipboard, default applications, input methods, shortcuts and appearance. Apply TOML and graphical settings changes live, with safe recovery from invalid edits.
+- Default new profiles to [Daybreak](docs/design/README.md). Verify contrast and focus under Q7 and wallpaper selection and persistence under Q8.
 - Connect network, Bluetooth, audio, brightness, battery, power, authentication, locking and session actions to existing providers. Handle service unavailability and changes.
 - Verify file pickers, screenshots, consent and screen sharing, including revocation in both priority browsers. Provide clear user-facing failure states.
-- Exercise localization, screen readers, reduced motion, large text and high contrast across the shell. Fix gaps in earlier milestones as soon as they appear.
+- Exercise installed translations, right-to-left navigation, screen readers, reduced motion, large text and high contrast across the shell. Repeat Q3 in real locales. Fix gaps in earlier milestones as soon as they appear.
 
 **Exit** — Pass Q7–Q10, including lock, hotplug and suspend tests on real hardware. A user can complete a normal work session without another desktop shell running. Publish a support matrix and explicit limitations.
 

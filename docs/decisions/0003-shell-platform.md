@@ -1,6 +1,6 @@
 # 0003 · Shell, platform and application scope
 
-**Accepted** · 2026-12-17 · [Register](README.md) · [Roadmap](../../ROADMAP.md)
+**Accepted** · 2026-12-17 · Maintainer decision · [Register](README.md) · [Roadmap](../../ROADMAP.md)
 
 ## What we own
 
@@ -19,9 +19,9 @@ Build a complete, responsive desktop around [upstream River](0001-compositor.md)
 
 ## Why this combination
 
-Iced lets us build the classic bar and compact menus in Rust with our own visual language. Direct upstream use reduces the number of downstream changes we have to carry. The tradeoff is responsibility for shell integration, text input, accessible controls and testing. An application window rendering correctly is insufficient evidence that a desktop panel will work.
+The maintainer chose upstream Iced for a custom Rust interface. GTK 4 could supply standard controls but would make GTK a shell dependency. Using libcosmic or maintaining a toolkit fork would add another dependency or release line to track. With upstream Iced we own more of the work on shell surfaces, input and accessibility. This choice reflects product priorities. No comparative performance or accessibility result is implied.
 
-During F04, establish the Wayland integration path for edge reservation, popups, keyboard focus and per-output scaling. [iced_exwlshell](https://docs.rs/iced_exwlshell/latest/iced_exwlshell/) is one integration candidate. Test the actual dependency combination before selecting the adapter. Exercise screen-reader exposure and input methods early. If a feature is missing, document the effect and fallback. Keep the choice of toolkit settled.
+During [F04](../ARCHITECTURE.md), establish the Wayland integration path for edge reservation, popups, keyboard focus and per-output scaling. [iced_exwlshell](https://docs.rs/iced_exwlshell/latest/iced_exwlshell/) is one integration candidate. Test the actual dependency combination before selecting the adapter. The [0.14.0 source review](../research/2026-12-17-integration.md) leaves screen-reader integration unproven. Evaluate an application-side accessibility bridge while retaining upstream Iced and the Q7 requirement.
 
 ## Application priorities
 

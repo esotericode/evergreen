@@ -11,27 +11,31 @@ Keep these IDs stable so tests, regressions and progress entries can refer to th
 | ID | Exercise | Pass condition |
 |---|---|---|
 | Q1 · Identity | Launch two documents with the same app ID. Give them identical titles, rename one, close one while its task menu is open, reopen it. | Separate tasks persist in order. Stale actions affect nothing. A new window cannot inherit an old close request. |
-| Q2 · Switching | Click active and inactive tasks. Minimize, restore, use Alt+Tab, cancel, then toggle Show Desktop twice. | Focus, active indication, geometry and prior minimized state agree. Panel restart restores the correct list, with no duplicates. |
+| Q2 · Taskbar switching | Click active and inactive tasks. Minimize, restore, use the keyboard to select a task, then toggle Show Desktop twice. | Focus, active indication, geometry and prior minimized state agree. Panel restart restores the correct list, with no duplicates. |
 | Q3 · Shell | Open the menu while a tray service stalls. Add many tasks, long labels and hidden items. Use only the keyboard and repeat with right-to-left text. | Immediate feedback, accessible overflow and hidden items, stable targets, Escape returns focus. No lost tasks or unusable tray. |
 | Q4 · Placement | Snap adjacent windows on an odd-width display. Maximize, drag out, cancel, restore and try a nonresizable client. | No accidental overlap or gap from rounding. Work area and size limits respected. Normal geometry survives. |
-| Q5 · Application behavior | Open an external link into each [priority browser](COMPATIBILITY.md) on another workspace. Test notifications, Save As, unsaved changes, authentication, browser tab detachment and a VM shortcut. | No inaccessible or misdirected dialog, unexpected focus theft or loss of input. Record activation, attention and application fallbacks against the accepted decision. |
+| Q5 · Application behavior | Run the [two-window link case](COMPATIBILITY.md) on another workspace. Commit and cancel Alt+Tab. Move a window with a dialog, switch workspaces and restore a minimized task. Test Save As, unsaved changes, tab detachment and a VM shortcut. | Correct focus after selection, original focus on cancellation, reachable dialogs, no lost tasks or input. Record activation, attention and recovery. |
 | Q6 · Displays | Use mixed scales and refresh rates, rotation, fullscreen, hotplug and dock removal. Test GTK, Qt and XWayland windows. | All work stays reachable. The bar moves or reserves correctly. No stranded popups, invisible controls or duplicate decorations. |
 | Q7 · Accessibility | Launch, switch, inspect a tray item and change a setting with keyboard and a screen reader. Use high contrast, reduced motion, larger fonts, alternate layouts and composed text. | Names, roles, states and focus changes are announced. Text input works. Information survives color and motion changes. |
-| Q8 · Everyday services | Change audio and network state. Receive a notification. Use clipboard, default applications, desktop files, a file chooser and removable media. Disconnect a provider. | Operations reflect real provider state, denial or unavailability. No freezes, duplicate actions or data loss. |
+| Q8 · Everyday services | Change wallpaper, audio and network state. Act on a notification. Exercise authentication prompts, clipboard, default applications, desktop icons, file picker and removable media. Disconnect a provider. | Operations reflect real provider state, denial or unavailability. Check notification delivery and focus separately. No freezes, duplicate actions or data loss. |
 | Q9 · Trust | Cancel and grant a share, revoke it, close the source and restart a service. Lock, attach a display, suspend and resume. Test failure of the locker in isolation. | Observations satisfy the [declared trust model](SECURITY.md). No private content appears on lock or resume. A terminated share stops producing frames. |
 | Q10 · Recovery | Restart the panel and manager separately, disconnect a bus service, edit TOML live, interrupt a settings write and simulate a compositor failure in a disposable session. | Record which clients survive. No restart loop, invalid settings overwrite or misleading success state. A safe return path exists. |
 
 ### Q3 · Grove layout and search
 
-Compare the native bar and launcher with the [Grove reference](design/README.md). Capture the open menu at normal and narrow widths, then repeat at fractional scale with longer translated labels. Check column edges, icon centers, text baselines, search and power control alignment, task button heights, visible focus and unclipped hit targets. Keep the menu anchored as the query changes.
+Compare the native bar and launcher with the [Grove reference](design/README.md). In M2, inject long and right-to-left labels and exercise mirrored layout without requiring translation catalogs. Capture the open menu at normal and narrow widths and at fractional scale. Check column edges, icon centers, text baselines, search and power control alignment, task button heights, visible focus and unclipped hit targets. Keep the menu anchored as the query changes. Repeat with installed locales in M4.
 
 Test the [menu examples](INTERACTIONS.md) using a synthetic home directory. Add a uniquely named file, open it, and put it in the recent list. Its name must still produce no result. A matching Places label should find the shortcut without reading the directory. Test a missing application and an unmatched URL. Check that Enter on a miss has no effect.
 
 Instrument the input path for file, indexer, process and network calls. Filtering must issue none of them, even on a miss. Repeat offline while icons load and an optional provider stalls. Measure keystroke to displayed result separately from launching an application.
 
-### Q7 · Appearance
+### Q7 · Accessibility
 
-On a fresh profile, check that Daybreak appears. Compare foreground contrast, focus and task states on all five [reference wallpapers](design/README.md). Switching backgrounds must leave the default shell neutral. Check high contrast, reduced motion and large text independently. Restart the session and verify that a chosen background survives.
+Extend the [F04 screen-reader check](ARCHITECTURE.md) to the complete keyboard workflow in the table. Verify announcements and actions on the panel, menu, tray and settings, including focus return after dismissal. Compare contrast, focus and task states on all five [reference wallpapers](design/README.md). Check high contrast, reduced motion and large text independently.
+
+### Q8 · Wallpaper and preferences
+
+On a fresh profile, check that Daybreak appears. Changing the background must leave the shell neutral. Make a graphical change with comments and unrelated keys in the TOML file. Check that the edit preserves them and that the chosen background survives a restart.
 
 ## Where to run checks
 

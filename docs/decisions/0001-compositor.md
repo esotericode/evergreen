@@ -18,13 +18,19 @@ An Evergreen upgrade normally updates packages and bindings. There is no local c
 
 River's [upstream contribution policy](https://isaacfreund.com/software/river/) forbids AI-generated contributions, including issue reports and comments. Keep Evergreen work downstream.
 
+## Activation and recovery
+
+The [source check](../research/2026-12-17-integration.md) found that both inspected River revisions ignore XDG activation requests for ordinary windows. This can affect external links, launching an app that reuses a window, and [notification actions](https://specifications.freedesktop.org/notification/latest/protocol.html). Delivering an action and bringing its destination forward are separate outcomes.
+
+For a user-selected task, request focus for the live window handle, respecting dialogs and focus restrictions. For a launcher or notification, dispatch the intended action once. If the destination cannot be identified reliably, preserve focus and offer explicit window selection. Never raise a guessed target, even when only one window advertises the app ID. Record silent background opens as limitations. Require a tested, visible way back to the destination before accepting a fallback.
+
 ## F01 · Verify application and permission behavior
 
 These tests establish what Evergreen can promise on River. The compositor decision stands regardless of test outcome.
 
-Start a dated report under `docs/research/` and link it from the [progress log](../tracking/LOG.md). Use the inspected release if still relevant. Check upstream for changes first. Cite the actual revisions and distinguish source review from live tests. Reuse the prior observations wherever the version and question match.
+The [dated source check](../research/2026-12-17-integration.md) covers the inspected revisions only. Record live results separately under `docs/research/` and link them from the [progress log](../tracking/LOG.md). Reuse matching evidence. Run the following checks independently as their prerequisites become available.
 
-1. **Application activation.** Run the [browser cases](../COMPATIBILITY.md) for Firefox and Google Chrome separately. Follow a link from a mail or test client to an already running browser with two windows on different workspaces. Compare it with an explicit taskbar selection or equivalent manager command. Capture the user action, intended window, actual focus, attention indication and ability to recover. If a full application pair is unavailable, identify the missing integration test and retain the existing synthetic result. Never infer an application outcome solely from the protocol registry.
+1. **Application activation.** Use a manager with two workspaces and explicit window selection. A compatible existing manager can provide early evidence. If absent, carry the [two-browser cases](../COMPATIBILITY.md) into M3 when Evergreen has both capabilities. Always repeat on Evergreen. No temporary manager or working Evergreen panel is required to finish M0.
 2. **Trust boundaries.** Compare an ordinary native client, a connection with a security context and a portal-mediated client in a disposable session containing only synthetic content. Record which capture and input capabilities are visible, which are enforced, what a user can revoke and what remains unknown. Never use the operator's display, camera, keystrokes or files. See [security guidance](../SECURITY.md).
 3. **Version delta.** If the release changed, inspect the activation handler, security filter and manager protocol changes. Rerun affected cases. Do not repeat all baseline work for a version number alone.
 

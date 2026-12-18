@@ -24,4 +24,4 @@ File discovery belongs in a file manager. Web search belongs in a browser. Never
 
 Use shared Iced controls and test the layout against [Q3 and Q7](../QUALITY.md). Preserve keyboard access, text scaling, high contrast and reduced motion. Exact dimensions, artwork refinements and default shortcut contents remain open to testing. The study establishes the intended appearance and search boundary. It provides no native performance or compatibility evidence.
 
-Apply Daybreak to new profiles. Retain an existing wallpaper choice across upgrades. A change to the accepted defaults or search scope requires a superseding maintainer decision.
+Apply Daybreak to new profiles. Retain an existing wallpaper choice across upgrades. Verify these settings under [Q8](../QUALITY.md). A change to the accepted defaults or search scope requires a superseding maintainer decision.

@@ -17,6 +17,22 @@
 
 Implement the [window management protocol](https://isaacfreund.com/docs/wayland/) outside River, keep policy in Evergreen and let River handle display and rendering work. Negotiate versions and test missing capabilities explicitly.
 
+[Proposal 0005](decisions/0005-window-manager-and-shell.md) places the panel and menu outside the manager process. It describes the task state channel, recovery and ownership of desktop-drawn title bars. Validate it before treating the split as settled.
+
+### Integration responsibilities
+
+These are responsibilities for integration and tests. Reuse existing services where possible. Provider selection is open.
+
+| Area | Responsible component and handoff |
+|---|---|
+| Idle and lock | Session services coordinate idle timers, inhibitors and display blanking. A dedicated locker owns the lock surfaces and authentication. Blanking alone never counts as locked. |
+| Administrative prompts and secrets | Session startup arranges a polkit authentication agent and coordinates with an existing keyring provider. The agent handles administrative prompts. Applications communicate directly with the keyring. Keep passwords out of the panel and TOML. |
+| File picker | Integration configures the [FileChooser portal backend](https://flatpak.github.io/xdg-desktop-portal/docs/portals.conf.html). Test a sandboxed application. Preserve a working path without a required GTK or GNOME dependency. An optional external backend can use its own toolkit. |
+| Screen sharing | The portal backend handles source selection and consent. Integration tracks mediated session lifetimes. The shell shows active shares and offers stop controls for sessions it can manage. Verify revocation with [Q9](QUALITY.md). |
+| Display layouts | Settings remembers tested output arrangements. The display adapter applies and verifies them. The manager repositions stranded windows. Use a safe visible layout when a saved configuration fails or the monitor set changes. |
+| Sound and brightness | Service adapters report confirmed values. The shell owns any transient on-screen feedback and coalesces repeated key presses. |
+| Desktop icons | The desktop surface owns layout, selection and keyboard access for items shown on the background. Delegate open, trash and file operations to existing file services. See [interaction rules](INTERACTIONS.md). |
+
 ## One window, one identity
 
 The manager reconciles compositor observations with Evergreen policy. It publishes a consistent view for the taskbar, switcher and workspace controls. The shell sends requests and renders confirmed state. Do not let each widget discover and infer its own list of windows.
@@ -38,7 +54,7 @@ A user clicks the second of two editor tasks. The shell asks to activate that sp
 - Start from a complete snapshot. Apply ordered changes. When an update is lost or a producer restarts, refresh the snapshot before accepting stale actions. If state crosses a process boundary, carry a generation and revision or demonstrate an equivalent guarantee.
 - Keep the path from compositor event to transaction completion bounded. Never wait there for a synchronous bus round trip, disk, icon decoding, network, another process or an animation. Bound queues and coalesce superseded visual updates. Preserve ordered lifetime and input events.
 - Validate incoming requests, handle missing capabilities and provide a useful fallback. Prefer in-process calls when safe. If a private protocol is needed, document permissions, version negotiation, timeouts and reconnection before adding consumers.
-- Persist preferences and intentional layout choices separately from transient IDs. Write TOML settings atomically with a schema version, safe defaults and migration tests. Validate external edits and GUI changes through one path, apply changes live and avoid file watcher feedback loops. Preserve user data on parse failure. Avoid storing sensitive window titles.
+- Persist preferences and intentional layout choices separately from transient IDs. Write TOML settings atomically with a schema version, safe defaults and migration tests. Validate external edits and GUI changes through one path, apply changes live and avoid file watcher feedback loops. Preserve unrelated keys, comments and formatting on GUI edits. Preserve user data on parse failure. Avoid storing sensitive window titles.
 - Rebuild panel state from live windows on restart. After a manager restart, reattach only identities the compositor can still confirm. Restore additional policy state where valid. Treat compositor loss as a distinct failure with a tested path to session recovery.
 
 ## Menu data and input
@@ -55,14 +71,15 @@ On each edit, filter the current in-memory list. Do not enumerate directories, r
 | Tray and notifications | [StatusNotifierItem](https://specifications.freedesktop.org/status-notifier-item/latest/) and [Desktop Notifications](https://specifications.freedesktop.org/notification/latest/) | Owner disappears, item returns, menu times out, action targets a vanished window |
 | File dialogs, screen sharing and screenshots | [XDG Desktop Portal](https://flatpak.github.io/xdg-desktop-portal/docs/) and PipeWire-compatible services | Real sandboxed client, cancellation, permission denial, revocation and disconnect |
 | Connectivity, sound and power | Evaluate existing network, Bluetooth, audio, power and login services in the chosen distribution | No adapter, unplug, provider restart, suspend and session switch |
-| Desktop files and defaults | Evaluate existing file managers, MIME associations and trash support | Rename, drag, open with, removable media and recovery from accidental deletion |
+| Files on the desktop and default applications | Evaluate existing file managers, MIME associations and trash support | Rename, drag, open with, removable media and recovery from accidental deletion |
 | Accessibility and language | Toolkit accessibility support, AT-SPI, input methods, translation and bidirectional layout | Real screen reader, composition, alternate layout, long labels and large text |
 
 Integrate what is already available before writing another daemon. Keep the desktop usable if optional services fail. Document which provider is required and which can be absent.
 
 ## Integration work for F04
 
-- Establish a clean Arch Linux development environment. Record exact dependencies and safe run and test commands. Keep a direct session launcher usable without systemd. The optional systemd user units should invoke the same components and avoid duplicate starts.
-- Verify the chosen upstream Iced release with the Wayland adapter on River. Check panel space reservation, anchored popups, focus return, fractional scaling, input methods and accessible names and actions. Record any missing behavior. Keep window management transactions independent of widget rendering.
+- Use a disposable Arch installation or VM for reference runs. Other hosts and containers can provide build evidence. Label the actual runtime and reserve physical display, power and suspend claims for hardware tests. Document dependencies, isolated startup and shutdown. In M1, test direct launch without relying on a systemd user manager, then optional units without duplicate starts.
+- Start with a manager that binds [River’s layer-shell extension](https://isaacfreund.com/docs/wayland/river-layer-shell-v1/). Without that binding the compositor may close the panel surface. Check reservation, anchored popups, focus return, fractional scaling and input methods on the selected Iced adapter. Test [title-bar integration](decisions/0005-window-manager-and-shell.md) separately.
+- **Screen-reader check.** With the actual panel focused, use Orca to locate a launcher, announce its name, role and state, activate it, type in search and hear selection and focus changes. Inspect the AT-SPI tree during the test. If upstream lacks a bridge, try exposing semantics from Evergreen’s shared controls through the [Unix adapter](research/2026-12-17-integration.md). Keep bounds, focus and actions synchronized. If blocked, record the smallest failing case in F02 and escalate before extending that widget design. Keyboard access alone cannot pass Q7.
 - Share a small set of Evergreen controls, spacing, type and focus treatments in the Cargo workspace. Grow them with the first actual consumers in [M1 and M2](../ROADMAP.md). Keep the control center, manual TOML edits and live state consistent even when a provider refuses a change.
 - Check existing terminal and file manager integration before considering new applications. Verify default browser selection and multiple window handling through the [browser plan](COMPATIBILITY.md).

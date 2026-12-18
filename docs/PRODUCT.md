@@ -40,7 +40,7 @@ Follow [Grove](design/README.md) and [decision 0004](decisions/0004-grove.md). E
 | Labeled tasks, separate launchers, tray, clock and menu | A pinned, combined Windows 7-style mode | Automatic grouping that changes the default when space runs out |
 | Two-column Grove menu with immediate filtering of menu entries | Refinements to matching and keyboard navigation | Searching user files, recent documents, browsing history or the web from the menu |
 | Floating windows, snap, restore, keyboard navigation and workspaces | Rich previews, jump lists or extra layouts | Requiring a full-screen overview for routine switching |
-| Settings, notifications, basic desktop files, locking, display and service integration | Extension APIs, advanced gestures, HDR or specialist devices | A new application suite or an unbounded plugin system as prerequisites |
+| Settings, notifications, desktop icons and file access, locking, display and service integration | Extension APIs, advanced gestures, HDR or specialist devices | A new application suite or an unbounded plugin system as prerequisites |
 | Reliable recovery, compatibility, accessibility and measurements | Effects that pass the same budgets | A temporary compositor port or a permanent fork by accident |
 
 A later taskbar mode should reuse the same underlying window identities and actions. Keep its implementation out of the initial design unless a tested requirement needs it.

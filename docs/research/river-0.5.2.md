@@ -10,7 +10,7 @@ The evaluation used an isolated Fedora 45 environment, the Arch River 0.5.2 pack
 
 The linked CSV contains the union of 96 interface names from five `wayland-info` snapshots. Cells give advertised versions. A blank means the interface was absent for that connection in that configuration. The snapshots describe compositor sessions without full Plasma or GNOME Shell. A listed interface does not guarantee usable behavior.
 
-This summary publishes the version comparison and selected observations. The original local test probes, machine logs and screenshots are outside the repository. Treat the steps below as a test description. Record new commands and retain safe, reproducible fixtures for future runs.
+This summary publishes the version comparison and selected observations. See the [follow-up check](2026-12-17-integration.md) for the synthetic activation trace, reservation values and capture digest. The original disposable probes, full machine logs and screenshots are outside the repository. Treat the steps below as a test description. Record new commands and retain safe, reproducible fixtures for future runs.
 
 ## Observed behavior
 

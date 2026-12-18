@@ -17,7 +17,7 @@ Append dated entries in chronological order. Keep the current handoff in STATUS.
 
 Use a second entry for additional work on the same ID. Evidence should let another agent distinguish a completed task from a promising experiment.
 
-## M0 · Foundation selection
+## M0 · Verify the River, Rust and Iced integration
 
 ### 2026-12-17 · R00 · River baseline
 
@@ -53,3 +53,10 @@ Use a second entry for additional work on the same ID. Evidence should let anoth
 - Evidence — Compared the original PNGs with the repository copies. Opened the mockup offline in Google Chrome 156.0.8078.79 at widths of 1280, 1024, 736 and 320 pixels. Checked menu and taskbar text fit, application, place and lock results, no matches for sample filenames or a URL, Escape and All applications. Observed no remote requests. Checked Markdown rendering, links, tables, image paths and Git whitespace.
 - Remaining — This study simulates the desktop. Native Q3 and Q7, performance, accessibility and real browser workflows remain untested. Review release artwork terms and resolution under F05.
 - Resume — Continue [F01](../../STATUS.md) with two real windows in each [priority browser](../COMPATIBILITY.md). Record external-link delivery, visibility and recovery on the tested River version.
+
+### 2026-12-17 · D04 · Reconcile integration prerequisites and acceptance checks
+
+- State — Documentation review complete. Updated the roadmap, handoff, quality, compatibility, architecture, security and interaction guides. Clarified [activation](../decisions/0001-compositor.md), [Iced integration](../decisions/0003-shell-platform.md) and [license scope](../../LICENSE.md). [0005](../decisions/0005-window-manager-and-shell.md) is a proposal.
+- Evidence — [Source checks and retained observations](../research/2026-12-17-integration.md) compare River 0.5.2 and the inspected development commit, the 0.14.0 Iced crates and draft accessibility work. Compared the trace and display values to the original isolated logs. Checked Markdown rendering, links, milestone and case references and Git whitespace.
+- Remaining — No native implementation or new live session tests. F01 needs a capable manager for cross-workspace links and isolated clients for permissions. Retest on Evergreen in M3 and M4. Screen-reader access remains required. Documentation and artwork licensing remain open under F05.
+- Resume — Start [F04](../../STATUS.md) on disposable Arch. Record panel placement, focus and real accessibility results. Track any blocked case with its prerequisite and next test.

@@ -27,7 +27,8 @@ The precise shortcuts, widget dimensions, test thresholds and engineering propos
 | [0002 · Language and release policy](0002-rust-and-updates.md) | Accepted · maintainer | Rust throughout Evergreen. Track latest stable Rust and prefer current stable dependencies with verified upgrades. |
 | [0003 · Shell, platform and application scope](0003-shell-platform.md) | Accepted · maintainer | Upstream Iced, one Cargo workspace, live TOML settings, Arch Linux first, optional systemd integration, River’s native trust model with sandbox and portal support, GPL-3.0-or-later for software and a core desktop first. |
 | [0004 · Grove, Daybreak and menu-only search](0004-grove.md) | Accepted · maintainer | Use Grove’s two-column launcher and untinted dark shell. Daybreak is the default wallpaper. Search only menu entries. |
-| Application behavior and permissions | Verification pending | F01 and F02 test [browser workflows](../COMPATIBILITY.md) and [trust boundaries](../SECURITY.md). |
+| [0005 · Manager, panel and title bars](0005-window-manager-and-shell.md) | Proposed · engineering | Test the process boundary, private state channel and manager-owned decorations in F04 and M1. |
+| Application behavior and permissions | Source reviewed, live checks pending | [F01 source findings](../research/2026-12-17-integration.md) guide [browser workflows](../COMPATIBILITY.md) and [trust boundary tests](../SECURITY.md). Track limitations in F02. |
 | Development setup and packaging | Engineering work | F04 verifies the Iced integration on Arch. F05 tracks license files, dependency and asset provenance and package identifiers. |
 | Supported devices and measurable release budgets | Open · engineering | First M1 measurements followed by physical hardware trials. |
 
@@ -45,6 +46,8 @@ Add a numbered file for a choice that would be expensive to reverse, crosses com
 Choose routine implementation details within the established direction. Surface genuine product, licensing or trust decisions to the maintainer with a short recommendation and the tradeoff. Never infer consent from a lack of response. Update the index, current status and affected guide together when an outcome changes.
 
 ### Record template
+
+Use the headings as a guide. A dated maintainer choice is evidence of direction. Cite runtime evidence separately for claims about what works. When alternatives were considered, record the tradeoff. For settled maintainer choices the change rule above applies.
 
 ```markdown
 # NNNN · Decision title

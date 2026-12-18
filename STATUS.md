@@ -1,8 +1,8 @@
 # Current status and handoff
 
-**2026-12-17 · M0 · Integration planning**
+**2026-12-17 · M0 · Verify the River, Rust and Iced integration**
 
-**D03 complete. Next technical work — F01.** The [Grove mockup and five wallpapers](docs/design/README.md) are visual references. The desktop is in planning. There is no Evergreen build, native performance measurement or browser compatibility result yet.
+**D04 complete. Next technical work — F04.** The [source review](docs/research/2026-12-17-integration.md) identifies activation and screen-reader risks. The [manager and panel split](docs/decisions/0005-window-manager-and-shell.md) is proposed. There is no Evergreen build, native performance measurement or browser compatibility result yet.
 
 ## Settled direction
 
@@ -15,16 +15,16 @@
 
 | ID | State | Next outcome |
 |---|---|---|
-| F01 | Next | Test external links and focus with two windows in each browser. Compare native, sandboxed and portal access in a disposable session. |
-| F02 | Policy decided, tests pending | Record any unsupported behavior and tested fallbacks for the selected stack. |
+| F01 | Source checked, live cases pending | Test native, sandboxed and portal access in isolation. Run [browser activation](docs/COMPATIBILITY.md) when two workspaces and explicit focus are available. Repeat on Evergreen in M3. |
+| F02 | Policy decided, limits unresolved | Track focus recovery, permissions and screen-reader gaps. Record blocked cases and test fallbacks before accepting them. |
 | F03 | Decided | Maintain the settled foundation. No alternative port. |
-| F04 | Setup pending | Document the Arch test environment and validate the Iced layer-shell path, input, scaling and accessibility. |
-| F05 | Software license selected, reference provenance recorded | Include license text and package metadata with the first desktop sources. Check package names, artwork terms and release resolutions. |
+| F04 | Next | Verify an isolated Arch session, manager support for layer shell, an Iced panel, accessible controls and decoration surfaces. |
+| F05 | Software license selected | Include license text and package metadata with the first desktop sources. Resolve documentation and artwork terms, third-party marks, release resolutions and package names separately. |
 
 ## Resume here
 
-Read [AGENTS.md](AGENTS.md), inspect `git status --short --branch` and `git log -5 --oneline`, then follow [F01](docs/decisions/0001-compositor.md) and [the browser matrix](docs/COMPATIBILITY.md). Check current stable River against the [historical baseline](docs/research/river-0.5.2.md). Use a private session and disposable browser profiles. Reuse matching evidence.
+Read [AGENTS.md](AGENTS.md) and the [F04 steps](docs/ARCHITECTURE.md). In a disposable Arch session record `pacman -Q river`, `rustc +stable -Vv` and `cargo +stable -V`. Confirm the manager supports River layer shell. Verify one Iced panel reserves space once, receives keyboard input and returns focus when dismissed. Test a named button and search field with Orca. Record any missing semantics before adding more controls.
 
-Write a dated report under `docs/research/`. Identify which window received the link, whether the user saw it and how to recover. Include precise versions, steps, permissions and any blocked tests. Do not treat Chromium as a Google Chrome pass. Update this page and the [evidence log](docs/tracking/LOG.md).
+Save versions, build and run commands, observed results and blockers in a dated report under `docs/research/`. Carry forward any [F01 cases](docs/decisions/0001-compositor.md) that need a later milestone. Update this page and the [evidence log](docs/tracking/LOG.md).
 
 [Roadmap](ROADMAP.md) · [Decision register](docs/decisions/README.md)

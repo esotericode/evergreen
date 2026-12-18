@@ -19,7 +19,7 @@ The center belongs to running windows. It gets the remaining width. Align the ou
 | Open two documents in one application | Two individual buttons appear, each with an icon and title. The shortcut stays in the launcher area. |
 | Click an inactive task | Raise and focus that window, or its blocking dialog. Preserve its size and placement. |
 | Click the active task | Minimize it and focus the next eligible window. Clicking again restores its previous geometry, including snap state. |
-| Click a minimized task | Restore it on its workspace. Bring the right window forward even if another window has the same title. |
+| Click a minimized task | Restore that window on the current workspace. Bring the right window forward even if another window has the same title. |
 | A window changes title or requests attention | Update in place. Indicate attention without moving the task, repeatedly flashing or taking focus. |
 | Right-click a task or press the keyboard menu key | Offer only valid actions, including restore, move, resize, minimize, maximize and close. Closing requests the application's normal close flow. |
 | Reorder a task by dragging | Keep the new order as focus changes. Provide equivalent move commands in the menu. |
@@ -30,6 +30,12 @@ The center belongs to running windows. It gets the remaining width. Align the ou
 **Crowding.** Reduce flexible spacing, then button widths down to a readable minimum. Truncate with the distinguishing portion of the title visible where feasible. Offer full titles to assistive technology and on focus or hover. Move excess tasks into a keyboard-accessible list with a visible count and attention indicator. Keep the active task discoverable. Do not silently group, switch to icons or cover the tray.
 
 **Scope.** Start with one bar on the primary output showing this workspace's windows across outputs. If the primary disappears, move the bar to a surviving output and preserve order. Test whether users need a bar per display later. A minimized window stays in the list. Fullscreen may cover the bar on its own output.
+
+### Workspaces and desktop items
+
+For M3, start with one active workspace across outputs. Offer a keyboard-accessible workspace list from the bar menu. Switching shows the destination’s tasks, including minimized ones, and restores its last eligible focus. A task menu’s **Move to workspace** action moves the window and its dependent dialogs together. Keep the source workspace active and preserve minimized state. Switching to the destination then exposes its task for restoration. If the active workspace is removed, move its work to a surviving one before hiding it.
+
+For M4, support icons on the desktop surface. Home and Trash in [Grove](design/README.md) illustrate shortcuts. The exact initial set is open. Distinguish desktop items such as a document in the desktop folder from application launchers discovered through `.desktop` entries. Provide keyboard selection and opening. Never turn a desktop item into a menu search result simply because it is visible.
 
 ## Grove menu
 
@@ -47,7 +53,7 @@ Typing filters only entries available through this menu, including applications 
 
 ## Launchers, tray and dismissal
 
-- Quick launch starts the chosen application using its desktop entry. An application may reuse an existing window. The launcher remains separate from all task buttons.
+- Quick launch invokes the application’s desktop entry. The application may reuse a window. A launch request does not identify that window. Keep launchers separate from task buttons and follow the [activation and recovery rules](decisions/0001-compositor.md) for launches, links and notification clicks.
 - The tray hosts status items, volume, connectivity, power where available and a clock with calendar. Hidden items have an explicit expander. Handle missing icons, menus, disappearing owners and service restarts gracefully.
 - Opening a transient surface remembers the previous focus. Escape dismisses one level at a time and restores a still-valid focus target. Clicking elsewhere dismisses it without eating an unrelated action. A clock update must never move a neighboring click target.
 - Show Desktop hides the current set of working windows. A second invocation restores the same surviving set, stacking order and focus. Leave previously minimized windows minimized. Preserve new work opened in between.
@@ -69,6 +75,8 @@ Typing filters only entries available through this menu, including applications 
 | Super + T | Focus the task list. Arrows navigate, Enter activates and Escape returns. |
 | Super + B | Focus the tray, including its hidden-items control. |
 | Alt + Tab / Alt + Shift + Tab | Traverse eligible windows in recent-use order. Commit on release. Escape cancels. |
+| Super + Page Up / Page Down | Switch to the previous or next workspace. |
+| Super + Shift + Page Up / Page Down | Move the focused window to the previous or next workspace. |
 | Super + Left / Right | Snap to the indicated half. |
 | Super + Up / Down | Maximize / restore, then minimize from normal state. |
 | Super + D | Toggle Show Desktop. |
