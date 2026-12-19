@@ -82,7 +82,7 @@ enum Message {
     Launched(window::Id, bool),
     LaunchExpired(window::Id),
     ClearError(window::Id),
-    Escape,
+    Escape(window::Id),
     Tick(String),
     Tasks(tasks::Change),
     PanelShortcut(evergreen_state::PanelShortcut),
@@ -153,7 +153,7 @@ impl Panel {
                 _ => None,
             }),
             window::close_events().map(Message::Closed),
-            event::listen_with(|event, _, id| match event {
+            event::listen_with(|event, status, id| match event {
                 Event::Window(
                     window::Event::Opened { size, .. } | window::Event::Resized(size),
                 ) => Some(Message::SurfaceWidth(id, size.width as i32)),
@@ -180,7 +180,7 @@ impl Panel {
                     key: keyboard::Key::Named(keyboard::key::Named::Escape),
                     repeat: false,
                     ..
-                }) => Some(Message::Escape),
+                }) if status == event::Status::Ignored => Some(Message::Escape(id)),
                 Event::Keyboard(keyboard::Event::KeyPressed {
                     key: keyboard::Key::Named(key),
                     modifiers,
@@ -598,19 +598,19 @@ impl Panel {
                     }
                 }
             }
-            Message::Escape if !self.launcher.query.is_empty() => {
+            Message::Escape(id) if self.menu.popup != Some(id) => {}
+            Message::Escape(_) if !self.launcher.query.is_empty() => {
                 let scroll = self.launcher.edit(String::new());
                 if self.trace {
                     println!("menu filter cleared");
                 }
-                // Iced blurs a text input on Escape. Keep the menu ready for another query.
-                return Task::batch([scroll, self.focus_search()]);
+                return scroll;
             }
-            Message::Escape if self.launcher.all => {
+            Message::Escape(_) if self.launcher.all => {
                 self.launcher.home();
                 return self.focus_search();
             }
-            Message::Escape => return self.dismiss(),
+            Message::Escape(_) => return self.dismiss(),
             Message::Trace(event) if self.trace => println!("{event}"),
             Message::SurfaceWidth(id, _) if self.menu.backgrounds.first() == Some(&id) => {
                 if let Some(show) = self.menu.show.take() {
@@ -782,10 +782,13 @@ mod tests {
         let _ = panel.update(Message::OutputAdded(1));
         let _ = panel.update(Message::Toggle);
         let _ = panel.update(Message::Search(panel.menu.popup.unwrap(), "close".into()));
-        let _ = panel.update(Message::Escape);
+        let popup = panel.menu.popup.unwrap();
+        let _ = panel.update(Message::Escape(window::Id::unique()));
+        assert_eq!(panel.launcher.query, "close");
+        let _ = panel.update(Message::Escape(popup));
         assert!(panel.launcher.query.is_empty());
         assert!(panel.menu.popup.is_some());
-        let _ = panel.update(Message::Escape);
+        let _ = panel.update(Message::Escape(popup));
         assert!(panel.menu.popup.is_none());
     }
 }

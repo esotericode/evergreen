@@ -34,3 +34,11 @@ Reviewed captures with two KWrite documents at 100%, 125% and 200% on a 1280 × 
 ## Limits
 
 The tests exercised real rendering and applications with simulated displays and input. Physical timing and direct input remain unverified. These profiles all created new windows. Reuse of a single window, menu launches with existing windows and default browser handling remain open in the [browser matrix](../COMPATIBILITY.md). Preferences are read at startup. Live editing, broader icon theme coverage, long and right-to-left labels and the tray remain future work.
+
+## B07-F1 · Immediate typing after Escape
+
+The [first hosted run](https://github.com/esotericode/evergreen/actions/runs/50521871282) saw only one edit and clear instead of two in the plain text check. Locally, removing the delay between Escape and the next letter on reopening reproduced a missing edit and let an extra key reach the client. The hosted trace does not identify the exact event order.
+
+Iced's text input releases focus on Escape. The previous panel requested focus again through a later operation. A letter in the same input batch could be lost. The [search field](../../crates/evergreen-panel/src/launcher/search.rs) now handles Escape synchronously and queues it with the edits. The [live test](../../crates/evergreen-panel/tests/river.rs) keeps the original spaced sequence on first open and the immediate sequence on reopening. Both require two edits, two clears and exactly one key in the underlying client after dismissal.
+
+The plain and Hangul tests passed together three times on Intel and seven times in software. A [session case](../../crates/evergreen-session/tests/private.rs) also cleared a miss and immediately found the terminal. The earlier F04 composition and timeout reports remain open. The inactive input diagnostic still appears during composition.

@@ -274,7 +274,7 @@ On the prepared laptop, the optional local helper `../evergreen-dev/test-vm` boo
 
 ## What to look for
 
-The panel should reserve 44 logical pixels at both scales. A click on Evergreen opens a transient menu. Typing filters its entries in memory. Escape clears a nonempty filter and keeps the search field ready for immediate typing. Escape with an empty filter dismisses the menu and returns focus. Both cases run again after reopening the menu. During composition, the unfinished text should appear without filtering the entries. Backspace cancels the first consonant. Return commits the next syllable and updates the filter.
+The panel should reserve 44 logical pixels at both scales. A click on Evergreen opens a transient menu. Typing filters its entries in memory. Escape clears a nonempty filter and keeps the search field ready for immediate typing. Escape with an empty filter dismisses the menu and returns focus. Both cases run again after reopening the menu. On the second pass the [plain text test](../crates/evergreen-panel/tests/river.rs) sends the next letter immediately after Escape. Expect both edits and both clears, with only the final key after dismissal reaching the client. During composition, the unfinished text should appear without filtering the entries. Backspace cancels the first consonant. Return commits the next syllable and updates the filter.
 
 In the [floating window tests](research/2026-12-18-floating.md), moving the top window exposes the other one. After cancelling a resize, the window should regain its previous size and position. Closing it during a move should leave the survivor ready for pointer and keyboard input.
 

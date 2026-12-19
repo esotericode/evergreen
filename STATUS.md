@@ -4,7 +4,7 @@
 
 **B07 · [Quick launch](docs/research/2026-12-19-quick-launch.md) complete.** Click a shortcut or press Super+1 for Dolphin, Super+2 for Firefox or Super+3 for the selected terminal. [Choose other desktop IDs](docs/DEVELOPMENT.md) at startup. Build the manager and panel together for private channel version 6. Quick launch stays separate from per-window tasks.
 
-Dolphin, Firefox, Google Chrome and KWrite each opened three focused windows across panel replacement on the laptop’s Intel GPU and in software. Alacritty and Konsole both accepted typing. Rapid menu paging now ignores late scroll reports. [A1 and A2](docs/COMPATIBILITY.md) and [Q3](docs/QUALITY.md) remain partial. Displays and input were virtual. Single-window reuse, physical timing, long labels and the tray remain open.
+Dolphin, Firefox, Google Chrome and KWrite each opened three focused windows across panel replacement on the laptop’s Intel GPU and in software. Alacritty and Konsole both accepted typing. Rapid menu paging ignores late scroll reports. [B07-F1](docs/tracking/LOG.md) keeps the next edit after Escape, even before a redraw. [A1 and A2](docs/COMPATIBILITY.md) and [Q3](docs/QUALITY.md) remain partial. Displays and input were virtual. Single-window reuse, physical timing, long labels and the tray remain open.
 
 [M1](docs/research/2026-12-19-m1-exit.md) covered private development sessions. [Manager recovery](docs/research/2026-12-18-manager-recovery.md) remains opt-in and limited to one replacement after startup with a valid checkpoint. An empty desktop qualifies. The last layout can lag an in-flight change. River or private bus loss still ends the session.
 

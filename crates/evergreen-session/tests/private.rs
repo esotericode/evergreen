@@ -1150,6 +1150,10 @@ fn launcher_terminal_navigation_cancellation_and_no_match() {
     expect_terminal_selection(&run, true);
     run.keys(&["-k", "Escape", "touch querymarker", "-k", "Return"]);
     expect_launcher(&run, true);
+    // The next query must replace the miss even if Escape and the first
+    // character reach the field in the same batch.
+    run.keys(&["-k", "Escape", "term"]);
+    expect_terminal_selection(&run, true);
     run.keys(&["-k", "Escape", "-k", "Escape"]);
     expect_launcher(&run, false);
     assert!(!home.join("launches").exists());

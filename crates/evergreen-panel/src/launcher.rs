@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! Menu filtering and navigation operate only on known entries.
+mod search;
 use crate::{
-    Message, QUERY,
+    Message,
     applications::{Application, Catalog},
 };
 use iced::{
@@ -10,7 +11,6 @@ use iced::{
     mouse,
     widget::{
         button, column, container, mouse_area, operation, row, rule, scrollable, space, text,
-        text_input,
     },
     window,
 };
@@ -399,22 +399,7 @@ impl Launcher {
             }
             body.height(192).into()
         };
-        let search = text_input("Search menu", &self.query)
-            .id(QUERY)
-            .size(15)
-            .padding(9)
-            .style(|theme, status| {
-                let mut style = text_input::default(theme, status);
-                style.background = Color::from_rgb8(25, 25, 25).into();
-                style.border.color = if matches!(status, text_input::Status::Focused { .. }) {
-                    Color::from_rgb8(191, 213, 242)
-                } else {
-                    Color::from_rgb8(92, 92, 92)
-                };
-                style
-            })
-            .on_input(move |query| Message::Search(id, query))
-            .on_submit(Message::Submit(id));
+        let search = search::field(id, &self.query);
         container(column![content, space::vertical(), search])
             .padding(12)
             .width(Fill)

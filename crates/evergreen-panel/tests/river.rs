@@ -142,7 +142,7 @@ fn check_menu(session: &Session, input: Input) {
         open_menu(session, &conn, &pointer, time);
         session.area(1024, 532);
 
-        type_in_menu(session, &input, panel_start);
+        type_in_menu(session, &input, panel_start, time == 4);
         session.expect_after("wm", wm_start, "layer-focus None");
         session.expect_after("client", client_start, "utf8: 'z'");
         let client = session.read("client");
@@ -163,7 +163,7 @@ fn check_menu(session: &Session, input: Input) {
     session.area(1024, 576);
 }
 
-fn type_in_menu(session: &Session, input: &Input, panel_start: usize) {
+fn type_in_menu(session: &Session, input: &Input, panel_start: usize, reopened: bool) {
     let sequence: &[&str] = match input {
         Input::Plain => &["e", "Escape", "e"],
         Input::Hangul => {
@@ -190,8 +190,18 @@ fn type_in_menu(session: &Session, input: &Input, panel_start: usize) {
     };
     // Keep one keyboard connected across dismissal. A reconnect could mask lost focus.
     let mut keys = vec!["-s", "200"];
-    for key in sequence.iter().copied().chain(["Escape", "Escape"]) {
-        keys.extend(["-k", key, "-s", "120"]);
+    for (index, key) in sequence
+        .iter()
+        .copied()
+        .chain(["Escape", "Escape"])
+        .enumerate()
+    {
+        keys.extend(["-k", key]);
+        // On reopening, type again immediately after clearing the first
+        // query. A redraw between these two presses is not guaranteed.
+        if !(reopened && matches!(input, Input::Plain) && index == 1) {
+            keys.extend(["-s", "120"]);
+        }
     }
     keys.extend(["-s", "100", "-k", "z"]);
     session.run("wtype", &keys);
