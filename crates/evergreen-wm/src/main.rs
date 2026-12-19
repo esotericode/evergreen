@@ -59,6 +59,7 @@ struct Client {
     app_id: std::sync::Arc<str>,
     title: std::sync::Arc<str>,
     wants_frame: bool,
+    minimized: bool,
     chrome: Option<decorations::Frame>,
 }
 struct State {
@@ -73,7 +74,7 @@ struct State {
     clients: Vec<Client>,
     panel: Option<panel::Panel>,
     next_handle: u64,
-    activation_since: u64,
+    press_since: u64,
     restore: Option<evergreen_state::layout::Layout>,
     finished: bool,
     unavailable: bool,
@@ -232,7 +233,14 @@ impl Dispatch<Manager, ()> for State {
                 pointer: Pointer::new(&id, &state.keys, qh),
                 shortcuts: Shortcuts::new(&state.keys, &id, state.private, qh),
                 seat: id,
-                focus: Focus::new(state.clients.last().map(|c| c.window.clone())),
+                focus: Focus::new(
+                    state
+                        .clients
+                        .iter()
+                        .rev()
+                        .find(|c| !c.minimized)
+                        .map(|c| c.window.clone()),
+                ),
             }),
             Event::Window { id } => {
                 // The new window could be an unsaved-document prompt.
@@ -251,6 +259,7 @@ impl Dispatch<Manager, ()> for State {
                     proposed: false,
                     frame: Floating::default(),
                     wants_frame: false,
+                    minimized: false,
                     title: "".into(),
                     chrome: None,
                 });
@@ -371,7 +380,7 @@ impl Dispatch<Window, ()> for State {
                     }
                 }
                 for input in &mut state.inputs {
-                    input.focus.closed(window);
+                    input.focus.remove(window);
                     if input.pointer.hovered.as_ref() == Some(window) {
                         input.pointer.hovered = None;
                     }
@@ -476,7 +485,10 @@ impl Dispatch<Seat, ()> for State {
             Event::OpDelta { dx, dy } => state.inputs[i].pointer.delta(dx, dy),
             Event::OpRelease => state.inputs[i].pointer.release(),
             Event::WindowInteraction { window }
-                if state.clients.iter().any(|c| c.window == window) =>
+                if state
+                    .clients
+                    .iter()
+                    .any(|c| !c.minimized && c.window == window) =>
             {
                 state.inputs[i].focus.select(window, true)
             }
@@ -554,7 +566,7 @@ fn main() -> Result<(), Box<dyn Error>> {
         restore,
         panel,
         next_handle: 0,
-        activation_since: 0,
+        press_since: 0,
         decorations: decorations::Resources::new(&globals, &qh, manager, &connection)?,
         layers,
         keys,

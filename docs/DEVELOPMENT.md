@@ -2,7 +2,7 @@
 
 [Status](../STATUS.md) · [Architecture](ARCHITECTURE.md) · [Testing preference](QUALITY.md) · [Panel results](research/2026-12-18-panel.md) · [Composition and Arch VM](research/2026-12-18-composition.md)
 
-[evergreen-session](../crates/evergreen-session/src/main.rs) starts River, [evergreen-wm](../crates/evergreen-wm/src/main.rs) and [evergreen-panel](../crates/evergreen-panel/src/main.rs) together in a private development session. The manager draws title bars for floating windows that request them on one output and the panel provides a clock, a small menu and labeled buttons for focusing windows. The login session and full taskbar remain in development.
+[evergreen-session](../crates/evergreen-session/src/main.rs) starts River, [evergreen-wm](../crates/evergreen-wm/src/main.rs) and [evergreen-panel](../crates/evergreen-panel/src/main.rs) together in a private development session. The manager draws title bars for floating windows that request them on one output and the panel provides a clock, a small menu and labeled buttons for focusing, minimizing and restoring windows. The login session and full taskbar remain in development.
 
 ## Build
 
@@ -46,12 +46,13 @@ EVERGREEN_TEST_RENDER_NODE=/dev/dri/renderD128 "$session" --private --recover-ma
 
 Use a disposable session only. The replacement needs a valid checkpoint. [An empty desktop qualifies](research/2026-12-19-recovery-review.md). Restoring existing windows relies on matching River identifiers. If the window set changed, click a surviving task to choose where to type. A second manager failure ends the run. No application is relaunched. See the targeted tests below to exercise failure without manually signalling processes.
 
-### Move, resize, close or end a private session
+### Control windows or end a private session
 
 Use only input devices attached to the disposable session. The tests below attach a virtual keyboard and pointer. **Keep test input away from your login desktop.**
 
 - Drag a window's title bar to move it and its edges or corners to resize. Evergreen draws these controls when requested and leaves the application's own frame intact when the application prefers it. On Evergreen's frame, press and release **×** to request normal close. Release away from the button to cancel.
 - For a window without controls, hold **Super** and drag with the **left button** to move or the **right button** to resize from the nearest corner. Release the button to finish or press **Escape** during the drag to cancel.
+- Click the active task to minimize it. Click its button again to restore it. A short dash marks a minimized window.
 - **Alt+F4** asks the focused application to close normally. It may ask to save. Cancel to keep working. With the launcher menu focused, dismiss it with Escape first.
 - For **private session exit**, press **Ctrl+Super+Escape**, release Escape and press the chord again on the same seat within three seconds. The first press prints a warning in the launching terminal. Let it expire to stay in the session. The panel can be frozen or have its menu open.
 - On confirmation the manager asks each open window to close normally. A new window such as a save prompt cancels the exit. If any window stays open for three seconds the request expires. Close or cancel pending dialogs and start again. Applications that have already closed stay closed. A successful exit stops remaining test helpers and removes the temporary home.
@@ -67,7 +68,7 @@ Install `wev`, `wtype`, `grim`, `wlr-randr`, `dbus-send`, coreutils and a POSIX 
 EVERGREEN_TEST_RENDER_NODE=/dev/dri/renderD128 ./scripts/check-session
 ```
 
-Omit the variable for software rendering. That path also selects Cairo and disables Vulkan for GTK clients on the private Pixman output. The script checks formatting, Clippy, the locked build, 39 unit tests, 19 [live session cases](../crates/evergreen-session/tests/private.rs) and seven panel cases covering Alt+F4, move, resize, both types of frame, title changes, stale panel requests and manager replacement.
+Omit the variable for software rendering. That path also selects Cairo and disables Vulkan for GTK clients on the private Pixman output. The script checks formatting, Clippy, the locked build, 40 unit tests, 20 [live session cases](../crates/evergreen-session/tests/private.rs) and seven panel cases covering Alt+F4, move, resize, both types of frame, title changes, stale panel requests and manager replacement.
 
 For the three extra tests covering close and manager replacement with an [unsaved document](../crates/evergreen-session/tests/fixtures/document.py) and [client-requested move and resize](../crates/evergreen-session/tests/fixtures/drag.py), install GTK 4 and Python with PyGObject (`gtk4` and `python-gobject` on Arch). They are test dependencies only.
 
@@ -77,7 +78,7 @@ EVERGREEN_TEST_RENDER_NODE=/dev/dri/renderD128 ./scripts/check-session --gtk
 
 The [GitHub workflow](../.github/workflows/session.yml) runs this extended check with software rendering as an ordinary user on Arch Linux for pull requests and pushes to main. It also runs `./scripts/check-f04`, `./scripts/check-f01` and the short S08 measurement check. Hardware rendering, the optional sandbox and the isolated systemd check remain separate.
 
-### Check real applications and session cleanup · S09 and B01
+### Check real applications and session cleanup · S09, B01 and B02
 
 On an Arch host, install Firefox, KWrite (provided by `kate`), Python 3 and Bubblewrap alongside the launcher tools above. Use an ordinary account with unprivileged user namespaces and Linux PID descriptors. The [script](../scripts/check-apps) builds the locked debug binaries. It expects the usual Cargo output layout under `target` or `CARGO_TARGET_DIR`.
 
@@ -90,7 +91,8 @@ Choose the correct render node. The GPU check requires readable per-process DRM 
 Expect nine `PASS` lines. The [test](../scripts/tests/applications.py) checks real clients, task buttons, keyboard focus, recovery and process cleanup. Each case runs offline with a temporary home, private bus and synthetic data. Protocol traces disappear with the namespace. Run separately from CI. To repeat just one case, append its name.
 
 - `panel` and `panel125` check panel replacement with Firefox and KWrite open. The five [fatal cases](research/2026-12-19-m1-exit.md) are `panel-limit`, `manager`, `recover`, `river` and `bus`. Each requires the expected launcher error after the final injected fault.
-- `documents` opens matching KWrite documents. `profiles` opens two independent offline Firefox profiles. Both check [numbered buttons](research/2026-12-19-buttons.md), switching, panel restart and reopening a window on a narrow display. Each needs only the named application.
+- `documents` opens matching KWrite documents. `profiles` opens two independent offline Firefox profiles. Both check [numbered buttons](research/2026-12-19-buttons.md), switching, minimize and restore, panel restart with one window hidden and reopening a window on a narrow display. Each needs only the named application.
+- Run `./scripts/check-apps chrome` separately for [Google Chrome stable](research/2026-12-19-minimize.md). Set the same render variable to use the GPU. This optional tenth case expects `google-chrome-stable` in `/usr/bin` and mounts `/opt/google/chrome` read-only. It runs the same checks with two temporary profiles, no network and the browser sandbox enabled.
 
 ### Measure task switching and idle activity · S08
 
@@ -163,16 +165,16 @@ EVERGREEN_TEST_RENDER_NODE=/dev/dri/renderD128 cargo +stable test --locked -p ev
 
 Expect four launcher cases with GTK or three without, plus one direct replacement case. The tests stop only their own child processes. Check [results and limits](research/2026-12-18-manager-recovery.md) before relying on the opt-in path.
 
-### Check task buttons and panel recovery · S05
+### Check task buttons and panel recovery · S05 and B02
 
-Use the same tools as the session script. For just the [two S05 cases](research/2026-12-18-panel-state.md) run
+Use the same tools as the session script. Build the launcher, manager and panel together when updating. Older builds use incompatible panel and recovery protocols. To check [panel state](research/2026-12-18-panel-state.md) and [minimized windows](research/2026-12-19-minimize.md), run
 
 ```sh
 EVERGREEN_TEST_RENDER_NODE=/dev/dri/renderD128 cargo +stable test --locked -p evergreen-session --test private -- --ignored --nocapture panel_state_
 EVERGREEN_TEST_RENDER_NODE=/dev/dri/renderD128 cargo +stable test --locked -p evergreen-panel --test river -- --ignored --nocapture state::rejects_stale_actions
 ```
 
-Expect one pass each. The first test checks where typing goes after pressing each button and replacing the panel. The second submits obsolete actions and stalls a reader while ordinary window controls stay live. For diagnostics, set `EVERGREEN_TEST_TRACE_STATE=1` before starting the private launcher. It reports counts, focus position, revisions and acceptance without labels.
+Expect two launcher cases and one direct panel case. The launcher cases check where typing goes after pressing each button, minimizing every window and replacing the panel and manager. The direct case submits obsolete actions and stalls a reader while ordinary window controls stay live. For diagnostics, set `EVERGREEN_TEST_TRACE_STATE=1` before starting the private launcher. It reports counts, focus position, revisions and acceptance without labels.
 
 ### Check window frames · S04
 
@@ -209,7 +211,7 @@ EVERGREEN_TEST_RENDER_NODE=/dev/dri/renderD128 ./scripts/check-f04
 
 Run `./scripts/check-f04` without the variable to compare Pixman and tiny-skia. On the prepared laptop the local wrappers are `../evergreen-dev/test-f04` and `../evergreen-dev/test-f04 --arch` respectively. They supply the tools and caches for this checkout. The [script](../scripts/check-f04) itself has no dependency on those wrappers.
 
-The script checks formatting and Clippy, builds the workspace and runs 39 unit tests. It then runs 16 live tests covering manager replacement, panel state, both frame types, floating windows, a shrinking display, Alt+F4, panel space, composition, outside clicks, focus return, loss of the previous window, panel restart and display removal. Each test starts its own headless River, private runtime directory, temporary home and D-Bus session. It discovers the socket inside that directory and clears inherited display variables before launching clients. The composition test writes a [temporary Fcitx profile](../crates/evergreen-panel/tests/fixtures/fcitx5-profile) and selects Hangul on the private bus.
+The script checks formatting and Clippy, builds the workspace and runs 40 unit tests. It then runs 16 live tests covering manager replacement, panel state, both frame types, floating windows, a shrinking display, Alt+F4, panel space, composition, outside clicks, focus return, loss of the previous window, panel restart and display removal. Each test starts its own headless River, private runtime directory, temporary home and D-Bus session. It discovers the socket inside that directory and clears inherited display variables before launching clients. The composition test writes a [temporary Fcitx profile](../crates/evergreen-panel/tests/fixtures/fcitx5-profile) and selects Hangul on the private bus.
 
 The tests use virtual outputs even when the renderer is hardware accelerated. Child processes are stopped on normal return or test failure. No display manager configuration is needed. River 0.5.2 logs an [inactive text input diagnostic](research/2026-12-18-composition.md) on menu dismissal with Fcitx. Check that all 16 tests pass, including reopening the menu and accepting a task press across a title change.
 

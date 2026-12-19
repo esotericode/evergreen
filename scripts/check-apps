@@ -5,10 +5,10 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 if (( EUID == 0 )); then echo "Run as an ordinary user." >&2; exit 1; fi
 cases=(panel panel125 panel-limit manager recover river bus documents profiles)
-if (( $# == 1 )) && [[ $1 =~ ^[a-z0-9-]+$ && " ${cases[*]} " == *" $1 "* ]]; then
+if (( $# == 1 )) && [[ $1 =~ ^[a-z0-9-]+$ && " ${cases[*]} chrome " == *" $1 "* ]]; then
     cases=("$1")
 elif (( $# )); then
-    echo "Usage: ./scripts/check-apps [${cases[*]}]" >&2
+    echo "Usage: ./scripts/check-apps [${cases[*]} chrome]" >&2
     exit 2
 fi
 for tool in bwrap cargo timeout; do
@@ -18,6 +18,13 @@ done
 cargo +stable build --workspace --locked --bins --example app-pointer
 bin="${CARGO_TARGET_DIR:-target}/debug"
 args=()
+if [[ ${cases[0]} == chrome ]]; then
+    [[ -x /opt/google/chrome/google-chrome ]] || {
+        echo "Install Google Chrome stable to run the chrome case." >&2
+        exit 1
+    }
+    args+=(--ro-bind /opt/google/chrome /opt/google/chrome)
+fi
 for program in evergreen-session evergreen-panel evergreen-wm; do
     args+=(--ro-bind "$bin/$program" "/check/$program")
 done

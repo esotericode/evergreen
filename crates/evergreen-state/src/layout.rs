@@ -4,10 +4,10 @@ use super::{MAX_WINDOWS, invalid};
 use serde::{Deserialize, Serialize};
 use std::{collections::BTreeMap, io, sync::Arc};
 
-// Version 1 used an empty layout to mean "unusable". A real empty desktop
-// now carries a valid layout and invalidation has its own datagram.
-const VERSION: &[u8] = b"EVGL\0\0\0\x02";
-pub const INVALIDATED: &[u8] = b"EVGI\0\0\0\x02";
+// A real empty desktop carries a valid layout. Version 3 also distinguishes
+// a visible window without focus history from one deliberately hidden.
+const VERSION: &[u8] = b"EVGL\0\0\0\x03";
+pub const INVALIDATED: &[u8] = b"EVGI\0\0\0\x03";
 // Includes room for UTF-8 JSON escaping of printable ASCII and four i32s.
 pub const MAX_SIZE: usize = 192 * 1024;
 
@@ -17,6 +17,7 @@ pub struct Layout {
     pub windows: BTreeMap<Arc<str>, [i32; 4]>,
     /// Oldest to newest. Empty if the seat has no stable application focus.
     pub recent: Vec<Arc<str>>,
+    pub minimized: Vec<Arc<str>>,
 }
 
 impl Layout {
@@ -32,6 +33,7 @@ impl Layout {
             && self
                 .recent
                 .iter()
+                .chain(&self.minimized)
                 .all(|id| self.windows.contains_key(id) && seen.insert(id))
     }
 
@@ -80,6 +82,17 @@ mod tests {
         bytes[7] += 1;
         assert!(Layout::decode(&bytes).is_err());
         layout.windows.insert("extra".into(), [1; 4]);
+        assert!(layout.encode().is_err());
+    }
+
+    #[test]
+    fn minimized_windows_must_exist_and_cannot_receive_focus() {
+        let mut layout = Layout::default();
+        layout.minimized.push("a".into());
+        assert!(layout.encode().is_err());
+        layout.windows.insert("a".into(), [1; 4]);
+        assert!(Layout::decode(&layout.encode().unwrap()).unwrap() == layout);
+        layout.recent.push("a".into());
         assert!(layout.encode().is_err());
     }
 

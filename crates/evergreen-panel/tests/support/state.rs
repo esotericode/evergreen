@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! A deliberately slow panel peer connected only to a disposable manager.
 use super::{keep_keyboard, open_client, press, support::with_manager};
-use evergreen_state::{self as wire, Activate, Event, View};
+use evergreen_state::{self as wire, Event, TaskPress, View};
 use std::{
     os::unix::net::{UnixDatagram, UnixStream},
     time::Duration,
@@ -34,7 +34,7 @@ impl Peer {
         None
     }
 
-    async fn request(&mut self, command: Activate, accepted: bool) {
+    async fn request(&mut self, command: TaskPress, accepted: bool) {
         wire::send(&mut self.stream, &command).await.unwrap();
         loop {
             if let Some(response) = self.next().await {
@@ -47,7 +47,7 @@ impl Peer {
     async fn expect(&mut self, count: usize, focus: usize) {
         while self.view.state.windows.len() != count
             || !self.view.state.windows[focus].focused
-            || !self.view.state.can_activate
+            || !self.view.state.can_press
         {
             assert!(self.next().await.is_none());
         }
@@ -87,7 +87,7 @@ fn activation_survives_title_changes_but_not_focus_changes() {
                     }
                     assert!(peer.view.state.revision > first.revision);
                     peer.request(
-                        Activate {
+                        TaskPress {
                             revision: u64::MAX,
                             ..first
                         },
@@ -173,7 +173,7 @@ fn rejects_stale_actions_and_replaces_a_blocked_peer() {
                 let live = fresh.view.action(second);
                 fresh
                     .request(
-                        Activate {
+                        TaskPress {
                             generation: peer.view.generation,
                             ..live
                         },
@@ -182,6 +182,14 @@ fn rejects_stale_actions_and_replaces_a_blocked_peer() {
                     .await;
                 fresh.request(fresh.view.action(first), false).await;
                 fresh.request(live, true).await;
+                while !fresh.view.state.windows[0].minimized {
+                    assert!(fresh.next().await.is_none());
+                }
+                assert!(!fresh.view.state.windows[0].focused);
+                // A delayed second press cannot undo a just-rendered minimize.
+                fresh.request(live, false).await;
+                fresh.request(fresh.view.action(second), true).await;
+                fresh.expect(1, 0).await;
                 press(session, "r");
                 session.expect("second", "utf8: 'r'");
                 assert!(!session.read("second").contains("xdg_toplevel] close"));
@@ -294,7 +302,7 @@ fn manager_replacement_rejects_a_reused_handle_and_clears_missing_focus() {
                 session.run("wlr-randr", &[]);
                 let (_replacement, control) = start(Some(&packet));
                 let mut new = Peer::connect(&control).await;
-                while new.view.state.windows.is_empty() || !new.view.state.can_activate {
+                while new.view.state.windows.is_empty() || !new.view.state.can_press {
                     assert!(new.next().await.is_none());
                 }
                 let windows = &new.view.state.windows;
@@ -307,7 +315,7 @@ fn manager_replacement_rejects_a_reused_handle_and_clears_missing_focus() {
                 let current = new.view.action(survivor.handle);
                 new.request(stale, false).await;
                 new.request(
-                    Activate {
+                    TaskPress {
                         generation: stale.generation,
                         ..current
                     },

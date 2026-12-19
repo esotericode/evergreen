@@ -2,7 +2,7 @@
 //! A panel only displays manager-confirmed windows. Each click captures the
 //! handle and revision at button-down, before a later redraw can reuse a slot.
 use crate::Message;
-use evergreen_state::{self as wire, Activate, Event, View};
+use evergreen_state::{self as wire, Event, TaskPress, View};
 use iced::futures::SinkExt;
 use iced::{
     Color, Element, Fill, Task, alignment, mouse,
@@ -13,9 +13,9 @@ use tokio::sync::mpsc;
 
 #[derive(Clone, Debug)]
 pub enum Change {
-    Connected(mpsc::Sender<Activate>),
+    Connected(mpsc::Sender<TaskPress>),
     View(View),
-    Activate(Activate),
+    TaskPress(TaskPress),
     Disconnected,
 }
 
@@ -125,7 +125,7 @@ fn duplicate_numbers<'a>(labels: impl ExactSizeIterator<Item = &'a str>) -> Vec<
 pub struct Tasks {
     view: Option<View>,
     numbers: Vec<Option<usize>>,
-    sender: Option<mpsc::Sender<Activate>>,
+    sender: Option<mpsc::Sender<TaskPress>>,
 }
 
 impl Tasks {
@@ -141,7 +141,7 @@ impl Tasks {
                 );
                 self.view = Some(view);
             }
-            Change::Activate(command) => {
+            Change::TaskPress(command) => {
                 if let Some(sender) = &self.sender {
                     let _ = sender.try_send(command);
                 }
@@ -162,15 +162,24 @@ impl Tasks {
         let mut buttons = row![].spacing(5);
         for (window, number) in view.state.windows.iter().zip(&self.numbers) {
             let active = window.focused;
+            let minimized = window.minimized;
             let title = text(label(&window.title, &window.app_id))
                 .size(13)
                 .wrapping(text::Wrapping::None)
                 .width(Fill);
             // Reserve the number's space independently of title length and
             // text direction. The entire row remains one activation target.
-            let mut content = row![container(title).width(Fill).clip(true)]
-                .align_y(alignment::Vertical::Center)
-                .spacing(6);
+            let mut content = row![].align_y(alignment::Vertical::Center).spacing(6);
+            if minimized {
+                let dash = container(space::horizontal())
+                    .width(10)
+                    .height(2)
+                    .style(|_| {
+                        container::Style::default().background(Color::from_rgb8(190, 190, 190))
+                    });
+                content = content.push(dash);
+            }
+            content = content.push(container(title).width(Fill).clip(true));
             if let Some(number) = number {
                 let badge = container(text(number.to_string()).size(12).color(Color::WHITE))
                     .height(18)
@@ -190,7 +199,13 @@ impl Tasks {
                 .clip(true)
                 .padding([0, 10])
                 .style(move |_| {
-                    let tone = if active { 62 } else { 43 };
+                    let tone = if active {
+                        62
+                    } else if minimized {
+                        34
+                    } else {
+                        43
+                    };
                     container::Style {
                         text_color: Some(if active {
                             Color::WHITE
@@ -211,10 +226,12 @@ impl Tasks {
                     .background(Color::from_rgb8(tone, tone, tone))
                 });
             let mut target = mouse_area(item);
-            if view.state.can_activate {
+            if view.state.can_press {
                 target = target
                     .interaction(mouse::Interaction::Pointer)
-                    .on_press(Message::Tasks(Change::Activate(view.action(window.handle))));
+                    .on_press(Message::Tasks(Change::TaskPress(
+                        view.action(window.handle),
+                    )));
             }
             buttons = buttons.push(target);
         }

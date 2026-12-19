@@ -2,7 +2,7 @@
 //! A slow or lost panel cannot hold up River. Publish the most recent complete
 //! view after render_finish. Only the manager thread can act on a live window.
 use crate::{Manager, State, recovery};
-use evergreen_state::{self as wire, Activate, Event, layout::Layout};
+use evergreen_state::{self as wire, Event, TaskPress, layout::Layout};
 use std::{
     io::{self, Read},
     os::unix::net::{UnixDatagram, UnixStream},
@@ -18,7 +18,7 @@ use tokio::{
 use wayland_client::Connection;
 
 struct Request {
-    action: Activate,
+    action: TaskPress,
     reply: oneshot::Sender<bool>,
 }
 
@@ -116,7 +116,7 @@ async fn serve(
     // alive until the whole connection ends, independently of the writer.
     let requests = async {
         loop {
-            let action: Activate = wire::read(&mut reader).await?;
+            let action: TaskPress = wire::read(&mut reader).await?;
             let (reply, response) = oneshot::channel();
             let accepted = if action.generation == generation && action.revision >= first_revision {
                 actions
@@ -157,7 +157,7 @@ async fn serve(
 }
 
 impl State {
-    fn can_activate(&self) -> bool {
+    fn can_press(&self) -> bool {
         !self.locked
             && self.inputs.len() == 1
             && self.inputs[0].focus.available()
@@ -183,12 +183,13 @@ impl State {
                 parent: c.parent,
                 rect: [rect.x, rect.y, rect.width, rect.height],
                 focused: focused == Some(&c.window),
+                minimized: c.minimized,
             })
         });
         let mut view = wire::State {
             revision: 0,
             windows: windows.by_ref().take(wire::MAX_WINDOWS).collect(),
-            can_activate: self.can_activate(),
+            can_press: self.can_press(),
             overflow: windows.next().is_some(),
         };
         let last = panel.views.borrow().clone();
@@ -198,18 +199,19 @@ impl State {
             view.revision += 1;
             // Label churn, including another application's page title,
             // does not change what a button press means. Never carry an
-            // action across a focus, policy, geometry or lifetime change.
-            if view.can_activate != last.can_activate
+            // action across a focus, visibility, policy, geometry or lifetime change.
+            if view.can_press != last.can_press
                 || view.overflow != last.overflow
                 || view.windows.len() != last.windows.len()
                 || view.windows.iter().zip(&last.windows).any(|(a, b)| {
                     a.handle != b.handle
                         || a.parent != b.parent
                         || a.focused != b.focused
+                        || a.minimized != b.minimized
                         || a.rect != b.rect
                 })
             {
-                self.activation_since = view.revision;
+                self.press_since = view.revision;
             }
             panel.views.send_replace(Arc::new(view));
         }
@@ -227,7 +229,7 @@ impl State {
     }
 
     pub fn manage_panel(&mut self) {
-        let allowed = self.can_activate();
+        let mut allowed = self.can_press();
         let Some(panel) = &mut self.panel else {
             return;
         };
@@ -237,14 +239,33 @@ impl State {
             };
             let state = panel.views.borrow();
             let valid = allowed
-                && state.can_activate
+                && state.can_press
                 && !reply.is_closed()
                 && action.generation == panel.generation.load(Ordering::Acquire)
-                && (self.activation_since..=state.revision).contains(&action.revision)
-                && state.windows.iter().any(|w| w.handle == action.handle);
-            let target = self.clients.iter().find(|c| c.handle == action.handle);
-            let accepted = if valid && let Some(client) = target {
-                self.inputs[0].focus.select(client.window.clone(), true);
+                && (self.press_since..=state.revision).contains(&action.revision);
+            // Interpret the press against the last rendered view. A pending
+            // focus change must never turn a raise into a minimize.
+            let accepted = if valid
+                && let Some(shown) = state.windows.iter().find(|w| w.handle == action.handle)
+                && let Some(client) = self.clients.iter_mut().find(|c| c.handle == action.handle)
+                && client.minimized == shown.minimized
+                && shown.focused == (self.inputs[0].focus.focused_window() == Some(&client.window))
+            {
+                let input = &mut self.inputs[0];
+                if shown.focused {
+                    client.window.hide();
+                    client.minimized = true;
+                    if input.focus.remove(&client.window) {
+                        input.seat.clear_focus();
+                    }
+                } else {
+                    if client.minimized {
+                        client.window.show();
+                        client.minimized = false;
+                    }
+                    input.focus.select(client.window.clone(), true);
+                }
+                allowed = false;
                 true
             } else {
                 false

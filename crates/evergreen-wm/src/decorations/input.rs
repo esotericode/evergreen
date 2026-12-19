@@ -137,7 +137,7 @@ impl FrameInput {
     // A resize can move the close button without any pointer motion.
     fn target<'a>(&self, clients: &'a [crate::Client]) -> Option<(&'a crate::Window, Hit)> {
         let surface = self.surface.as_ref()?;
-        clients.iter().find_map(|c| {
+        clients.iter().filter(|c| !c.minimized).find_map(|c| {
             let hit = c
                 .chrome
                 .as_ref()?

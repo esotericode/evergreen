@@ -18,7 +18,7 @@ READY = "panel=44 restart="
 FAILURES = {"manager": "Manager", "recover": "Manager", "river": "River",
             "bus": "Bus", "panel-limit": "Panel"}
 RESTARTS = {"panel": 1, "panel125": 1, "panel-limit": 2, "recover": 1,
-            "documents": 1, "profiles": 1}
+            "documents": 1, "profiles": 1, "chrome": 1}
 
 
 def wait(label, test, timeout=10):
@@ -88,7 +88,7 @@ def open_window(log, args, **extra):
     return app
 
 
-def windows():
+def windows(by_handle=False):
     # A replacement manager can reuse protocol IDs. Read only its own binding.
     text = re.split(r'wl_registry#\d+\.bind\(\d+, "river_window_manager_v1"',
                     PROTOCOL.read_text(errors="replace"))[-1]
@@ -101,7 +101,8 @@ def windows():
         if not names or not rects or not coords:
             continue
         name = names[-1].lower().split(".")[-1]
-        result[name] = (window + ".use_ssd()" in text, *map(int, coords[-1] + rects[-1]))
+        key = window if by_handle else name
+        result[key] = (window + ".use_ssd()" in text, *map(int, coords[-1] + rects[-1]))
     return result
 
 
@@ -112,7 +113,7 @@ def frames():
     return rects
 
 
-def buttons(scale, active, numbered=None, count=2):
+def buttons(scale, active, numbered=None, count=2, minimized=None):
     # As in private.rs, wait for visible task fills before sending input.
     shot = sp.check_output(["grim", "-t", "ppm", "-"], timeout=5)
     header = b"P6\n1280 720\n255\n"
@@ -123,7 +124,11 @@ def buttons(scale, active, numbered=None, count=2):
         return all(abs(channel - tone) <= 2 for channel in shot[offset:offset + 3])
 
     for i, x in enumerate((200, 380, 565)):
-        tone = 62 if i == active else 43 if i < count else 26
+        tone = 43 if i < count else 26
+        if i == active:
+            tone = 62
+        elif i == minimized:
+            tone = 34
         if not matches(x, 33, tone):
             return False
         if numbered is not None and i < count:
@@ -154,6 +159,27 @@ def switch(mouse, logs, scale, numbered=None):
     print(f"Cumulative frame warnings before switches={initial} after={warnings()}", flush=True)
 
 
+def toggle_second(mouse, logs, scale, minimize, numbered=None):
+    # Require the same River object to be hidden and shown, and check actual
+    # keyboard delivery independently of the panel's view of focus.
+    before = windows(by_handle=True)
+    assert len(before) == 2
+    target = next(reversed(before))
+    request = target + (".hide()" if minimize else ".show()")
+    initial = warnings()
+    offset = PROTOCOL.stat().st_size
+    active = 0 if minimize else 1
+    previous = enters(logs[active])
+    pointer(mouse, 380, (720 / scale) - 22, scale)
+    wait(request, lambda: request.encode() in PROTOCOL.read_bytes()[offset:])
+    wait("focus after task press", lambda: enters(logs[active]) > previous)
+    wait("minimized task" if minimize else "restored task",
+         lambda: buttons(scale, active, numbered, minimized=1 if minimize else None))
+    assert windows(by_handle=True) == before, "press changed window geometry"
+    print(f"Cumulative frame warnings before {request}={initial} after={warnings()}", flush=True)
+    return before
+
+
 def scale_output(scale):
     run("wlr-randr", "--output", "HEADLESS-1", "--scale", str(scale))
     dimensions = f"{round(1280 / scale)}, {round(720 / scale)}"
@@ -181,6 +207,11 @@ def open_firefox(profile, log):
 def matching_windows(case, mouse, gpu):
     # Use each client's own trace. An app ID cannot identify these windows.
     def open_instance(folder, log):
+        if case == "chrome":
+            return open_window(log, ["google-chrome-stable", "--ozone-platform=wayland",
+                                     f"--user-data-dir={folder}", "--no-first-run",
+                                     "--no-default-browser-check", "--disable-background-networking",
+                                     "about:blank"])
         if case == "profiles":
             return open_firefox(folder, log)
         path = folder / "Draft.txt"
@@ -206,6 +237,8 @@ def matching_windows(case, mouse, gpu):
         wait(f"matching {name}", lambda: attribute(logs[1], name) == value)
     title = attribute(logs[0], "title")
     switch(mouse, logs, 1, numbered=True)
+    toggle_second(mouse, logs, 1, minimize=True, numbered=True)
+    toggle_second(mouse, logs, 1, minimize=False, numbered=True)
     verify_gpu(gpu)
 
     if case == "documents":
@@ -222,10 +255,13 @@ def matching_windows(case, mouse, gpu):
 
     scale_output(1.25)
     switch(mouse, logs, 1.25, numbered=True)
+    before = toggle_second(mouse, logs, 1.25, minimize=True, numbered=True)
     old = pid("Panel")
     crash("Panel")
     wait("new panel", lambda: "work=1024x532 panel=44 restart=1" in events())
     assert pid("Panel") != old and first.poll() is None and second.poll() is None
+    wait("minimized after restart", lambda: buttons(1.25, 0, True, minimized=1))
+    assert toggle_second(mouse, logs, 1.25, minimize=False, numbered=True) == before
     switch(mouse, logs, 1.25, numbered=True)
     verify_gpu(gpu)
 
@@ -242,7 +278,10 @@ def matching_windows(case, mouse, gpu):
     reopened = Path("reopened.log")
     third = open_instance(folders[0], reopened)
     wait("matching title after reopen", lambda: attribute(reopened, "title") == title)
-    switch(mouse, [logs[1], reopened], 2, numbered=True)
+    pair = [logs[1], reopened]
+    switch(mouse, pair, 2, numbered=True)
+    toggle_second(mouse, pair, 2, minimize=True, numbered=True)
+    toggle_second(mouse, pair, 2, minimize=False, numbered=True)
     close(third)
     wait("single task on narrow output", lambda: buttons(2, 0, False, count=1))
     close(second)
@@ -258,7 +297,7 @@ def exercise(case, gpu):
     wait("initial reservation", lambda: READY in events())
     keyboard = sp.Popen(["wtype", "-"], stdin=sp.PIPE)
     mouse = sp.Popen(["/check/pointer"], stdin=sp.PIPE, stdout=sp.PIPE, text=True)
-    if case in ("documents", "profiles"):
+    if case in ("documents", "profiles", "chrome"):
         matching_windows(case, mouse, gpu)
     else:
         recovery(case, gpu, keyboard, mouse)
@@ -331,6 +370,9 @@ def recovery(case, gpu, keyboard, mouse):
         DONE.unlink()
         raise AssertionError("session still running")
 
+    toggle_second(mouse, logs, scale, minimize=True)
+    toggle_second(mouse, logs, scale, minimize=False)
+    assert frames() == before
     _, x, y, w, _ = frames()["kwrite"]
     previous = enters(logs[0])
     pointer(mouse, x + w - 18, y - 18, scale)
@@ -344,7 +386,7 @@ def recovery(case, gpu, keyboard, mouse):
 
 def main(case):
     assert os.getpid() <= 3 and Path.cwd() == Path("/home/test")
-    apps = {"profiles": ("firefox",), "documents": ("kwrite",)}
+    apps = {"profiles": ("firefox",), "documents": ("kwrite",), "chrome": ("google-chrome-stable",)}
     for tool in ("river", "wtype", "grim", "wlr-randr", "dbus-daemon",
                  *apps.get(case, ("firefox", "kwrite"))):
         if not shutil.which(tool):

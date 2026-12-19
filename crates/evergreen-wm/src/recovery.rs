@@ -68,6 +68,9 @@ impl State {
                 return None;
             }
             ids.insert(client.window.id().protocol_id(), id);
+            if client.minimized {
+                layout.minimized.push(id.clone());
+            }
         }
         for window in self.inputs[0].focus.history() {
             let &id = ids.get(&window.id().protocol_id())?;
@@ -78,6 +81,7 @@ impl State {
 
     pub fn restore(&mut self, mut layout: Layout) {
         let mut matched = std::collections::BTreeMap::new();
+        let minimized: std::collections::HashSet<_> = layout.minimized.into_iter().collect();
         if !self.locked && self.inputs.len() == 1 && self.screens.len() == 1 {
             for client in &mut self.clients {
                 let Some(id) = &client.identifier else {
@@ -86,6 +90,12 @@ impl State {
                 let Some([x, y, width, height]) = layout.windows.remove(id) else {
                     continue;
                 };
+                if minimized.contains(id) {
+                    client.minimized = true;
+                    client.window.hide();
+                } else {
+                    client.window.show();
+                }
                 // Floating::place fits this to the current work area using
                 // the actual dimensions committed in response to our offer.
                 client.frame.rect = Some(Rect {

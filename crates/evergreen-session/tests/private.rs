@@ -554,6 +554,10 @@ fn gtk_floating_client_requests_move_and_resize() {
 // Receipt of a state packet can precede the first Iced paint. Wait for the
 // displayed focus treatment before clicking, including after replacement.
 fn expect_buttons(run: &Run, active: usize, count: usize) {
+    expect_tasks(run, Some(active), count, &[]);
+}
+
+fn expect_tasks(run: &Run, active: Option<usize>, count: usize, minimized: &[usize]) {
     let socket = run.socket();
     let end = Instant::now() + Duration::from_secs(8);
     loop {
@@ -574,8 +578,10 @@ fn expect_buttons(run: &Run, active: usize, count: usize) {
                 let at = (y * 1280 + x) * 3;
                 &pixels[at..at + 3]
             };
-            let tone = if i == active {
+            let tone = if Some(i) == active {
                 62
+            } else if minimized.contains(&i) {
+                34
             } else if i < count {
                 43
             } else {
@@ -591,6 +597,18 @@ fn expect_buttons(run: &Run, active: usize, count: usize) {
             let Some(edge) = (x..x + 188).find(|&x| !fill(x)) else {
                 return false;
             };
+            // Check the horizontal dash as well as the darker fill. It
+            // must fit before the label without displacing the number.
+            if minimized.contains(&i)
+                && !(696..701).any(|y| {
+                    (edge - 178..edge - 166)
+                        .filter(|&x| pixel(x, y).iter().all(|v| v.abs_diff(190) <= 3))
+                        .count()
+                        >= 8
+                })
+            {
+                return false;
+            }
             let numbered = (edge - 34..edge - 5)
                 .any(|x| (690..706).any(|y| pixel(x, y).iter().all(|&channel| channel > 160)));
             numbered == (count == 2)
@@ -600,7 +618,7 @@ fn expect_buttons(run: &Run, active: usize, count: usize) {
         }
         assert!(
             Instant::now() < end,
-            "expected {count} task buttons, active index {active}, numbers only for duplicates: {}",
+            "expected {count} tasks, active {active:?}, minimized {minimized:?}, numbers only for duplicates: {}",
             run.read("events")
         );
         sleep(Duration::from_millis(25));
@@ -687,6 +705,9 @@ fn panel_state_recovers_current_windows_and_clicks_by_handle() {
     expect_buttons(&run, 0, 1);
     click(200);
     run.expect_count("events", "panel action accepted=true", 3);
+    expect_tasks(&run, None, 1, &[0]);
+    click(200);
+    expect_buttons(&run, 0, 1);
     run.keys(&["-k", "x"]);
     expect("first", "utf8: 'x'");
     assert!(
@@ -694,6 +715,62 @@ fn panel_state_recovers_current_windows_and_clicks_by_handle() {
             .unwrap()
             .contains("utf8: 'z'")
     );
+    run.keys(&["-M", "alt", "-k", "F4", "-m", "alt"]);
+    run.finish(true);
+}
+
+#[test]
+#[ignore = "requires private River, wev, grim and wtype"]
+fn panel_state_minimize_and_restore_across_restarts() {
+    let mut run = two_clients(true);
+    let mut mouse = Mouse::new(&run.socket());
+    let mut click = |x| {
+        mouse.move_to(x, 698);
+        mouse.button(0x110, true);
+        mouse.button(0x110, false);
+    };
+    expect_buttons(&run, 1, 2);
+    click(380);
+    expect_tasks(&run, Some(0), 2, &[1]);
+    run.keys(&["-k", "a"]);
+    click(200);
+    expect_tasks(&run, None, 2, &[0, 1]);
+    run.expect("events", "checkpoint count=2 focused=false");
+    run.keys(&["-k", "b", "-M", "alt", "-k", "F4", "-m", "alt"]);
+
+    run.stop_component("Panel");
+    run.expect("events", "panel=44 restart=1");
+    expect_tasks(&run, None, 2, &[0, 1]);
+    run.stop_component("Manager");
+    run.expect("events", "manager recovery matched=2 live=2 focus=false");
+    run.expect_count("events", "panel=44 restart=1", 2);
+    expect_tasks(&run, None, 2, &[0, 1]);
+    click(380);
+    expect_tasks(&run, Some(1), 2, &[0]);
+    run.keys(&["-k", "c"]);
+    click(200);
+    expect_buttons(&run, 0, 2);
+    run.keys(&["-k", "d"]);
+    let home = run.root().join("home");
+    let end = Instant::now() + Duration::from_secs(5);
+    loop {
+        let first = fs::read_to_string(home.join("first")).unwrap();
+        let second = fs::read_to_string(home.join("second")).unwrap();
+        for log in [&first, &second] {
+            assert!(!log.contains("utf8: 'b'") && !log.contains("xdg_toplevel] close"));
+        }
+        if first.contains("utf8: 'a'")
+            && first.contains("utf8: 'd'")
+            && second.contains("utf8: 'c'")
+        {
+            break;
+        }
+        assert!(
+            Instant::now() < end,
+            "wrong focus after minimize or restore"
+        );
+        sleep(Duration::from_millis(20));
+    }
     run.keys(&["-M", "alt", "-k", "F4", "-m", "alt"]);
     run.finish(true);
 }

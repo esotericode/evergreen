@@ -64,7 +64,9 @@ impl<T: PartialEq> Focus<T> {
         }
     }
 
-    pub fn closed(&mut self, target: &T) {
+    // Both closing and minimizing remove a window from focus fallback.
+    // Return true if the seat has no previous window to focus.
+    pub fn remove(&mut self, target: &T) -> bool {
         if self.pending.as_ref() == Some(target) {
             self.pending = None;
         }
@@ -72,6 +74,7 @@ impl<T: PartialEq> Focus<T> {
             self.restore = true;
         }
         self.recent.retain(|window| window != target);
+        self.recent.is_empty() && self.pending.is_none()
     }
 
     pub fn history(&self) -> &[T] {
@@ -171,12 +174,12 @@ mod tests {
             focus.select(id, true);
             assert_eq!(focus.take_request(), Some(&id));
         }
-        focus.closed(&2);
+        assert!(!focus.remove(&2));
         assert_eq!(focus.take_request(), None);
-        focus.closed(&1);
+        assert!(!focus.remove(&1));
         assert_eq!(focus.take_request(), Some(&3));
         assert_eq!(focus.take_request(), None);
-        focus.closed(&3);
+        assert!(focus.remove(&3));
         assert_eq!(focus.take_request(), None);
     }
 
@@ -189,7 +192,7 @@ mod tests {
         focus.select(3, false);
         focus.layer_changed(LayerFocus::Exclusive);
         focus.select(4, false);
-        focus.closed(&2);
+        focus.remove(&2);
         assert_eq!(focus.take_request(), None);
         focus.layer_changed(LayerFocus::None);
         assert_eq!(focus.take_request(), Some(&1));
@@ -201,7 +204,7 @@ mod tests {
         let mut focus = Focus::new(Some(1));
         assert_eq!(focus.take_request(), Some(&1));
         focus.layer_changed(LayerFocus::Exclusive);
-        focus.closed(&1);
+        focus.remove(&1);
         focus.select(2, false);
         focus.layer_changed(LayerFocus::None);
         assert_eq!(focus.take_request(), None);
@@ -213,11 +216,11 @@ mod tests {
     fn closed_or_superseded_pending_requests_never_enter_history() {
         let mut focus = Focus::new(Some(1));
         focus.select(2, false);
-        focus.closed(&2);
+        focus.remove(&2);
         assert_eq!(focus.take_request(), None);
         focus.select(3, false);
         assert_eq!(focus.take_request(), Some(&3));
-        focus.closed(&3);
+        focus.remove(&3);
         assert_eq!(focus.take_request(), None);
     }
 
@@ -235,7 +238,7 @@ mod tests {
         let mut focus = Focus::new(Some("enumerated last"));
         focus.recover(vec!["editor", "prompt"]);
         assert_eq!(focus.take_request(), Some(&"prompt"));
-        focus.closed(&"prompt");
+        focus.remove(&"prompt");
         assert_eq!(focus.take_request(), Some(&"editor"));
         focus.layer_changed(LayerFocus::Exclusive);
         assert!(focus.history().is_empty());
@@ -262,11 +265,11 @@ mod tests {
         assert_eq!(focus.focused_window(), None);
         focus.take_request();
         assert_eq!(focus.focused_window(), Some(&2));
-        focus.closed(&2);
+        focus.remove(&2);
         assert_eq!(focus.focused_window(), None);
         focus.take_request();
         assert_eq!(focus.focused_window(), Some(&1));
-        focus.closed(&1);
+        focus.remove(&1);
         assert_eq!(focus.focused_window(), None);
     }
 

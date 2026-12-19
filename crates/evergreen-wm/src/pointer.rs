@@ -180,6 +180,10 @@ impl Dispatch<Button, ()> for State {
             if let Some(window) = pointer.hovered.clone()
                 && pointer.enabled
                 && pointer.drag.is_none()
+                && state
+                    .clients
+                    .iter()
+                    .any(|c| !c.minimized && c.window == window)
             {
                 input.focus.select(window.clone(), true);
                 pointer.request(window, action);
@@ -251,7 +255,11 @@ impl State {
             if busy || self.locked || focus != Some(&window) {
                 continue;
             }
-            let Some(client) = self.clients.iter().find(|c| c.window == window) else {
+            let Some(client) = self
+                .clients
+                .iter()
+                .find(|c| !c.minimized && c.window == window)
+            else {
                 continue;
             };
             let (Some(start), Some(area)) =

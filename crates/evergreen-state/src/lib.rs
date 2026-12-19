@@ -29,7 +29,7 @@ pub fn trace_line(message: std::fmt::Arguments<'_>) {
     let _ = io::stderr().write_all(format!("{message}\n").as_bytes());
 }
 
-const HEADER: &[u8; 8] = b"EVGW\0\0\0\x01";
+const HEADER: &[u8; 8] = b"EVGW\0\0\0\x02";
 const MAX_BYTES: usize = 4 * 1024 * 1024;
 pub const MAX_WINDOWS: usize = 1024;
 
@@ -126,19 +126,20 @@ pub struct Window {
     pub parent: Option<u64>,
     pub rect: [i32; 4],
     pub focused: bool,
+    pub minimized: bool,
 }
 
 #[derive(Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct State {
     pub revision: u64,
     pub windows: Vec<Window>,
-    pub can_activate: bool,
+    pub can_press: bool,
     pub overflow: bool,
 }
 
 #[derive(Clone, Copy, Debug, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-pub struct Activate {
+pub struct TaskPress {
     pub generation: u64,
     pub revision: u64,
     pub handle: u64,
@@ -198,6 +199,7 @@ impl View {
             _ => return Err(invalid()),
         };
         if state.windows.len() > MAX_WINDOWS
+            || state.windows.iter().any(|w| w.focused && w.minimized)
             || !state.windows.windows(2).all(|w| w[0].handle < w[1].handle)
         {
             return Err(invalid());
@@ -205,8 +207,8 @@ impl View {
         Ok(Self { generation, state })
     }
 
-    pub fn action(&self, handle: u64) -> Activate {
-        Activate {
+    pub fn action(&self, handle: u64) -> TaskPress {
+        TaskPress {
             generation: self.generation,
             revision: self.state.revision,
             handle,
@@ -242,7 +244,7 @@ mod tests {
     #[tokio::test(flavor = "current_thread")]
     async fn incompatible_version_and_malformed_messages_fail() {
         let (mut a, mut b) = tokio::io::duplex(64);
-        b.write_all(b"EVGW\0\0\0\x02").await.unwrap();
+        b.write_all(b"EVGW\0\0\0\x01").await.unwrap();
         assert_eq!(
             handshake(&mut a).await.unwrap_err().kind(),
             io::ErrorKind::InvalidData
@@ -250,12 +252,12 @@ mod tests {
         for len in [0, MAX_BYTES as u32 + 1] {
             let bytes = len.to_be_bytes();
             assert_eq!(
-                read::<Activate>(&mut &bytes[..]).await.unwrap_err().kind(),
+                read::<TaskPress>(&mut &bytes[..]).await.unwrap_err().kind(),
                 io::ErrorKind::InvalidData
             );
         }
         assert_eq!(
-            read::<Activate>(&mut &b"\0\0\0\x05{"[..])
+            read::<TaskPress>(&mut &b"\0\0\0\x05{"[..])
                 .await
                 .unwrap_err()
                 .kind(),
@@ -268,7 +270,7 @@ mod tests {
         )
         .await
         .unwrap();
-        assert!(read::<Activate>(&mut bytes.as_slice()).await.is_err());
+        assert!(read::<TaskPress>(&mut bytes.as_slice()).await.is_err());
     }
 
     fn state(revision: u64) -> Arc<State> {
@@ -318,6 +320,7 @@ mod tests {
                     parent: None,
                     rect: [0, 0, 640, 480],
                     focused: false,
+                    minimized: false,
                 })
                 .collect();
             View::apply(
@@ -334,6 +337,10 @@ mod tests {
         };
         let good = view(vec![2, 5]).unwrap();
         assert!(!format!("{good:?}").contains("private"));
+        let mut invalid = (*good.state).clone();
+        invalid.windows[0].focused = true;
+        invalid.windows[0].minimized = true;
+        assert!(View::apply(None, Event::change(1, None, Arc::new(invalid))).is_err());
         assert!(view(vec![2, 2]).is_err());
         assert!(view(vec![5, 2]).is_err());
         assert!(view((1..=MAX_WINDOWS as u64 + 1).collect()).is_err());
