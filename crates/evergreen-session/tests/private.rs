@@ -248,6 +248,30 @@ fn foreground_command_uses_only_the_private_environment() {
         test -S "$WAYLAND_DISPLAY"
         test "${WAYLAND_DISPLAY%/*}" = "$XDG_RUNTIME_DIR"
         test "$1" = 'two words'
+
+        # A D-Bus activated helper must see the same display as a direct client.
+        services="$XDG_RUNTIME_DIR/dbus-1/services"
+        mkdir -p "$services"
+        cat > "$services/org.evergreen.Probe.service" <<EOF
+[D-BUS Service]
+Name=org.evergreen.Probe
+Exec=/bin/sh $HOME/probe
+EOF
+        cat > probe <<'EOF'
+printf '%s\n' "$WAYLAND_DISPLAY" "$XDG_SESSION_TYPE" > "$HOME/seen.tmp"
+mv "$HOME/seen.tmp" "$HOME/seen"
+EOF
+        dbus-send --session --print-reply --dest=org.freedesktop.DBus \
+            /org/freedesktop/DBus org.freedesktop.DBus.ReloadConfig >/dev/null
+        dbus-send --session --type=method_call --dest=org.evergreen.Probe \
+            / org.freedesktop.DBus.Peer.Ping
+        for i in $(seq 1 100); do
+            if test -f seen; then break; fi
+            sleep 0.03
+        done
+        test -f seen || { echo 'activation failed' >&2; exit 1; }
+        test "$(cat seen)" = "$(printf '%s\n' "$WAYLAND_DISPLAY" wayland)" ||
+            { echo 'wrong activated display' >&2; exit 1; }
     "#,
             "check",
             "two words",

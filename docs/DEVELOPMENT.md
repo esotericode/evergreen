@@ -38,7 +38,7 @@ A clean panel exit also ends the session. After an abnormal panel exit, the laun
 
 ### Check the launcher
 
-Install `wev`, `wtype`, coreutils and a POSIX shell. Use an executable temporary directory for the missing-panel test. Run the [session script](../scripts/check-session) from the checkout.
+Install `wev`, `wtype`, `dbus-send`, coreutils and a POSIX shell. Use an executable temporary directory for the missing-panel test. Run the [session script](../scripts/check-session) from the checkout.
 
 ```sh
 EVERGREEN_TEST_RENDER_NODE=/dev/dri/renderD128 ./scripts/check-session

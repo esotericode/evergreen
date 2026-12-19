@@ -90,6 +90,7 @@ impl Session {
             .env("PATH", env::var_os("PATH").unwrap_or_default())
             .env("LANG", "C.UTF-8")
             .env("HOME", root.join("home"))
+            .env("XDG_DATA_HOME", root.join("home/.local/share"))
             .env("TMPDIR", root.join("tmp"))
             .env("XDG_RUNTIME_DIR", root.join("run"))
             .env(
@@ -106,17 +107,6 @@ impl Session {
 
     async fn start(&mut self, children: &mut Children) -> io::Result<Areas> {
         let run = self.dir.path().join("run");
-        let bus = run.join("bus");
-        children.start(
-            Role::Bus,
-            self.command("dbus-daemon")
-                .args(["--session", "--nofork", "--nopidfile"])
-                .arg(format!("--address=unix:path={}", bus.display())),
-        )?;
-        children
-            .during("private D-Bus", socket(&run, "bus"))
-            .await?;
-
         let mut river = self.command("river");
         river
             .env("WLR_BACKENDS", "headless")
@@ -135,6 +125,19 @@ impl Session {
                 .during("private Wayland socket", socket(&run, "wayland-"))
                 .await?,
         );
+
+        // The headless compositor needs no session services. Start D-Bus
+        // once its activated helpers can inherit the private Wayland socket.
+        let bus = run.join("bus");
+        children.start(
+            Role::Bus,
+            self.command("dbus-daemon")
+                .args(["--session", "--nofork", "--nopidfile"])
+                .arg(format!("--address=unix:path={}", bus.display())),
+        )?;
+        children
+            .during("private D-Bus", socket(&run, "bus"))
+            .await?;
 
         let reports = children
             .start(

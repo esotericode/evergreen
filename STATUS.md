@@ -2,7 +2,7 @@
 
 **2026-12-18 · M1 · Run a real session and recover it**
 
-**S01 · Private launch and panel recovery passed.** The [launcher](crates/evergreen-session/src/main.rs) starts River, the manager and the panel directly. Two panel restarts are allowed. A third crash or loss of a core service stops the private session and its clients. [Session results](docs/research/2026-12-18-session.md) cover the native Intel GPU, Arch container and clean VM. Native GTK and Qt checks used virtual displays and input. River logged frame timeouts during GTK startup and the private bus lacked a systemd user manager.
+**S01 · Private launch and panel recovery passed.** The [launcher](crates/evergreen-session/src/main.rs) starts River, the manager and the panel directly. Two panel restarts are allowed. A third crash or loss of a core service stops the private session and its clients. [Session results](docs/research/2026-12-18-session.md) cover the native Intel GPU, Arch container and clean VM. Native GTK and Qt checks used virtual displays and input. D-Bus helpers now inherit the private display. River reported GTK frame timeouts with a cold Mesa shader cache. Three paired runs were clear on reuse.
 
 **R01 · Merged to main in `50c1862`.** The [review fixes](docs/research/2026-12-18-review.md) cover outside clicks, clock updates, composition and test reliability. [Earlier recovery tests](docs/research/2026-12-18-recovery.md) cover focus history and display removal. M1 remains open.
 

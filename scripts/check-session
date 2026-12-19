@@ -3,7 +3,7 @@
 # S01. Always run in a temporary home with a separate bus and headless River.
 set -euo pipefail
 cd "$(dirname "$0")/.."
-for tool in cargo dbus-daemon river sh sleep stdbuf wev wtype; do
+for tool in cargo dbus-daemon dbus-send river sh sleep stdbuf wev wtype; do
     command -v "$tool" >/dev/null || { printf 'Missing executable: %s\n' "$tool" >&2; exit 1; }
 done
 
