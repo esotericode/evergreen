@@ -190,7 +190,7 @@ def switches(bins, mode):
             data.seek(0)
             rows = [json.loads(line) for line in data]
             emit(run=run, samples=rows)
-            if status or [row["target"] for row in rows] != [i % 2 for i in range(count)]:
+            if status or [row["target"] for row in rows] != [1 - i % 2 for i in range(count)]:
                 raise RuntimeError(f"switch session {run} failed after {len(rows)}/{count} samples")
             samples.extend(rows)
     emit(count=len(samples), **{key: distribution([row[key] for row in samples])

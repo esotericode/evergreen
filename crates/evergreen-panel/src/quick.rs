@@ -10,7 +10,7 @@ use iced::{
     widget::{container, image, mouse_area, row, rule, text},
     window,
 };
-use std::{env, sync::Arc, time::Duration};
+use std::{sync::Arc, time::Duration};
 
 pub const PREFERENCE: &str = "EVERGREEN_QUICK_LAUNCH";
 const COUNT: usize = 3;
@@ -30,7 +30,6 @@ struct Slot {
 }
 
 pub struct Shortcuts {
-    ids: Option<String>,
     slots: [Slot; COUNT],
     hover: Option<usize>,
     pressed: Option<usize>,
@@ -41,7 +40,6 @@ pub struct Shortcuts {
 impl Shortcuts {
     pub fn new() -> Self {
         Self {
-            ids: env::var_os(PREFERENCE).map(|s| s.into_string().unwrap_or_default()),
             slots: Default::default(),
             hover: None,
             pressed: None,
@@ -54,15 +52,10 @@ impl Shortcuts {
     // missing entry nor an empty position promotes a neighbour.
     fn targets(&self, catalog: &Catalog) -> [Option<Arc<Application>>; COUNT] {
         let find = |id: &str| catalog.apps.iter().find(|app| app.id == id).cloned();
-        if let Some(ids) = &self.ids {
-            let mut ids = ids.split(':');
-            return std::array::from_fn(|_| ids.next().and_then(find));
-        }
-        [
-            find("org.kde.dolphin.desktop"),
-            find("firefox.desktop"),
-            catalog.terminal.clone(),
-        ]
+        std::array::from_fn(|i| match catalog.quick_launch.get(i)?.as_str() {
+            "@terminal" => catalog.terminal.clone(),
+            id => find(id),
+        })
     }
 
     pub fn refresh(&mut self, catalog: &Catalog) -> Task<Message> {
@@ -284,7 +277,15 @@ mod tests {
     fn exact_desktop_ids_never_fill_gaps_and_stale_presses_do_not_retarget() {
         let dir = tempfile::tempdir().unwrap();
         let file = dir.path().join("editor.desktop");
-        let read = || Catalog::read(std::iter::once(dir.path().to_owned()), None);
+        let read = || {
+            let mut catalog = Catalog::read(std::iter::once(dir.path().to_owned()), None);
+            catalog.quick_launch = vec![
+                "editor".into(),
+                "editor.desktop".into(),
+                "editor.desktop --new".into(),
+            ];
+            catalog
+        };
         let write = |program: &str| {
             fs::write(
                 &file,
@@ -294,7 +295,6 @@ mod tests {
         };
         write("/bin/true");
         let mut bar = Shortcuts::new();
-        bar.ids = Some("editor:editor.desktop:editor.desktop --new".into());
         let _ = bar.refresh(&read());
         assert!(bar.target(0).is_none() && bar.target(2).is_none() && bar.target(255).is_none());
         let old = bar.target(1);

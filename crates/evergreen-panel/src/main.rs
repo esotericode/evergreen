@@ -719,6 +719,10 @@ impl Panel {
                         .size(13)
                         .color(Color::from_rgb8(255, 164, 148))
                 }),
+                self.launcher
+                    .catalog
+                    .settings_error
+                    .map(|error| text(error).size(13).color(Color::from_rgb8(255, 164, 148))),
                 container(text(&self.clock).size(14)).padding([0, 10])
             ]
             .align_y(Alignment::Center),

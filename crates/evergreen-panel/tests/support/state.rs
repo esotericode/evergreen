@@ -71,6 +71,9 @@ fn activation_survives_title_changes_but_not_focus_changes() {
                 Duration::from_secs(10),
                 super::frames::with_title_client(session, async |client| {
                     let mut peer = Peer::connect(&control).await;
+                    peer.expect(2, 0).await;
+                    peer.request(peer.view.action(peer.view.state.windows[1].handle), true)
+                        .await;
                     peer.expect(2, 1).await;
                     let first = peer.view.action(peer.view.state.windows[0].handle);
                     let second = peer.view.action(peer.view.state.windows[1].handle);
@@ -126,6 +129,9 @@ fn rejects_stale_actions_and_replaces_a_blocked_peer() {
                 let first = peer.view.state.windows[0].handle;
                 let old = peer.view.action(first);
                 let _second = open_client(session, "second");
+                peer.expect(2, 0).await;
+                peer.request(peer.view.action(peer.view.state.windows[1].handle), true)
+                    .await;
                 peer.expect(2, 1).await;
                 let windows = &peer.view.state.windows;
                 assert!(windows[0].title == windows[1].title);
@@ -199,6 +205,10 @@ fn rejects_stale_actions_and_replaces_a_blocked_peer() {
                 // Reopen an identically named window. A command carrying
                 // the retired handle must fail even at the latest revision.
                 let _third = open_client(session, "third");
+                fresh.expect(2, 0).await;
+                fresh
+                    .request(fresh.view.action(fresh.view.state.windows[1].handle), true)
+                    .await;
                 fresh.expect(2, 1).await;
                 let windows = &fresh.view.state.windows;
                 assert_eq!(windows[0].handle, second);
@@ -268,7 +278,7 @@ fn manager_replacement_rejects_a_reused_handle_and_clears_missing_focus() {
         let first = open_client(session, "first");
         session.expect("first", "activated");
         let _second = open_client(session, "second");
-        session.expect("second", "activated");
+        super::select_client(session, "second");
         let mut mouse = Mouse::new(&session.socket);
         mouse.move_to(640, 338);
         session.expect("second", "wl_pointer] enter:");

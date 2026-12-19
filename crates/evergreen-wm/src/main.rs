@@ -91,6 +91,21 @@ impl State {
     fn manage(&mut self) {
         if let Some(layout) = self.restore.take() {
             self.restore(layout);
+        } else if !self.locked
+            && let [input] = self.inputs.as_mut_slice()
+            && !input.pointer.busy()
+        {
+            // Parent events follow window creation. Decide only when River
+            // has delivered the whole batch, before processing shortcuts.
+            for client in self.clients.iter().filter(|c| !c.proposed) {
+                let parent = client.parent.and_then(|handle| {
+                    self.clients
+                        .iter()
+                        .find(|c| c.handle == handle && !c.minimized)
+                        .map(|c| &c.window)
+                });
+                input.focus.mapped(client.window.clone(), parent);
+            }
         }
         self.manage_shortcuts();
         self.manage_panel();
@@ -112,7 +127,15 @@ impl State {
             if !client.proposed {
                 let (width, height) = client.frame.rect.map_or((0, 0), |r| (r.width, r.height));
                 client.window.propose_dimensions(width, height);
-                client.node.place_top();
+                if self.private {
+                    // Keep the recipient of typing visible. The focused
+                    // window is raised below. Other tasks await selection.
+                    client.node.place_bottom();
+                } else {
+                    // Bare integration probes have no taskbar to select an
+                    // obscured newcomer. Expose it for an explicit click.
+                    client.node.place_top();
+                }
                 client.proposed = true;
             } else if let Some((width, height)) = client.frame.take_fit_request() {
                 client.window.propose_dimensions(width, height);
@@ -249,21 +272,11 @@ impl Dispatch<Manager, ()> for State {
                     qh,
                 ),
                 seat: id,
-                focus: Focus::new(
-                    state
-                        .clients
-                        .iter()
-                        .rev()
-                        .find(|c| !c.minimized)
-                        .map(|c| c.window.clone()),
-                ),
+                focus: Focus::new(None),
             }),
             Event::Window { id } => {
                 // The new window could be an unsaved-document prompt.
                 state.reset_shortcuts();
-                for input in &mut state.inputs {
-                    input.focus.select(id.clone(), false);
-                }
                 state.next_handle += 1;
                 state.clients.push(Client {
                     handle: state.next_handle,

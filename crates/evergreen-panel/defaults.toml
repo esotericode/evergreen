@@ -1,0 +1,4 @@
+# Copy to $XDG_CONFIG_HOME/evergreen/settings.toml inside the test session.
+# Omit terminal to select the first available terminal by desktop ID.
+# terminal = "Alacritty.desktop"
+quick_launch = ["org.kde.dolphin.desktop", "firefox.desktop", "@terminal"]

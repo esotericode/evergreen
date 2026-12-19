@@ -123,12 +123,13 @@ def cleaned(pids):
 def configure(args=""):
     dropin = UNITS / f"{UNIT}.d"
     dropin.mkdir(exist_ok=True)
-    body = "[Service]\nEnvironment=PATH=/tools/bin:/usr/bin\n"
+    body = ("[Service]\nEnvironment=PATH=/tools/bin:/usr/bin\n"
+            "StandardOutput=append:%t/client\nStandardError=append:%t/events\n")
     if GPU:
         body += f"Environment=EVERGREEN_TEST_RENDER_NODE={GPU}\n"
     if args:
-        body += (f"ExecStart=\nExecStart=%h/.local/lib/evergreen/evergreen-session --private {args}\n"
-                 "Environment=EVERGREEN_TEST_TRACE_STATE=1\nStandardOutput=append:%t/client\nStandardError=append:%t/events\n")
+        body += (f"ExecStart=\nExecStart=%h/.local/lib/evergreen/evergreen-session --private --systemd-scopes {args}\n"
+                 "Environment=EVERGREEN_TEST_TRACE_STATE=1\n")
     (dropin / "fixture.conf").write_text(body)
     ctl("daemon-reload")
 
@@ -147,6 +148,58 @@ def failed():
     info = properties()
     assert info["NRestarts"] == "0" and info["Result"] == "exit-code", info
     ctl("reset-failed", UNIT)
+
+
+def application_scopes():
+    # The private manager has no journal. Use append files for its streams.
+    configure()
+    pid = start()
+    root, = Path("/tmp").glob("evergreen-session-*")
+    home = root / "home"
+    socket, = [p for p in (root / "run").glob("wayland-*") if p.is_socket()]
+    apps = home / ".local/share/applications"
+    apps.mkdir(parents=True, exist_ok=True)
+    config = home / ".config/evergreen"
+    config.mkdir(parents=True, exist_ok=True)
+    (config / "settings.toml").write_text("quick_launch = ['one.desktop', 'two.desktop']\n")
+    (home / "probe").write_text(
+        'set -eu\ntest "$2" = \'$HOME\'\n'
+        'echo "output $1"\necho "diagnostic $1" >&2\n'
+        'echo "$$" >"$1.pid"\nexec sleep infinity\n')
+    for label in ("one", "two"):
+        (apps / f"{label}.desktop").write_text(
+            f"[Desktop Entry]\nType=Application\nName={label}\nExec=/bin/sh probe {label} \"\\\\$HOME\"\n")
+    scopes = set()
+    children_pids = []
+    for index, label in enumerate(("one", "two"), 1):
+        if index == 2:
+            stop_component(pid, "evergreen-panel")
+            wait("replacement panel", lambda: properties()["StatusText"] == READY + "1")
+            assert Path(f"/proc/{children_pids[0]}").exists()
+        sp.run(["wtype", "-s", "700", "-M", "logo", "-k", str(index), "-m", "logo"],
+               check=True, timeout=5, env={"PATH": os.environ["PATH"],
+               "XDG_RUNTIME_DIR": str(socket.parent), "WAYLAND_DISPLAY": str(socket)})
+        marker = home / f"{label}.pid"
+        try:
+            wait(f"{label} launched", marker.exists)
+        except AssertionError:
+            print((RUNTIME / "events").read_text()[-1000:], flush=True)
+            raise
+        child = int(marker.read_text())
+        children_pids.append(child)
+        scope = Path(f"/proc/{child}/cgroup").read_text().strip().split("::")[1]
+        assert scope.startswith("/app.slice/") and scope.endswith(".scope"), scope
+        assert scope not in scopes and UNIT not in scope
+        scopes.add(scope)
+        env = Path(f"/proc/{child}/environ").read_bytes().split(b"\0")
+        for setting in [f"DBUS_SESSION_BUS_ADDRESS=unix:path={socket.parent}/bus",
+                        f"XDG_RUNTIME_DIR={socket.parent}", f"WAYLAND_DISPLAY={socket}", f"HOME={home}"]:
+            assert setting.encode() in env, setting
+        assert f"output {label}" in (RUNTIME / "client").read_text()
+        assert f"diagnostic {label}" in (RUNTIME / "events").read_text()
+    ctl("stop", UNIT)
+    cleaned([pid, *children_pids])
+    print("Distinct application scopes, private environments, output and cleanup passed", flush=True)
 
 
 def exercise():
@@ -220,6 +273,7 @@ def exercise():
     cleaned({*members, *original.values(), *middle.values()})
     assert not group.exists() or not group.read_text().strip()
     print("Panel and manager recovered. Stop removed the live client and session.", flush=True)
+    application_scopes()
 
 
 if __name__ == "__main__":

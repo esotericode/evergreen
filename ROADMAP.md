@@ -20,7 +20,7 @@ In F04, start Evergreen’s Cargo workspace and implement only the manager capab
 
 **Exit** — Document a safe setup, F01 findings, F02 limitations and F04 results. Every blocked case needs a prerequisite, retest step and milestone. A carryover never counts as a pass. Verify cross-workspace links on Evergreen in M3 and full portal flows in M4. Resolve F05 before external distribution of software.
 
-## M1 · Run a real session and recover it
+## M1 · Run a private development session and recover it
 
 **Depends on M0 technical choices.** Build the smallest production path that can grow into the desktop.
 
@@ -34,6 +34,7 @@ In F04, start Evergreen’s Cargo workspace and implement only the manager capab
 
 **Depends on M1.** Deliver the everyday launch and switch loop as one working feature.
 
+- Before expanding the bar further, exercise a [dedicated physical session](docs/QUALITY.md) and record input, display, recovery and exit results separately from the private checks.
 - Reserve the bottom work area with Iced. Follow [Grove](docs/design/README.md) for the neutral dark bar, two-column menu, separate quick launch, labeled window buttons and task actions. Include a way to launch an existing terminal.
 - Filter the [menu entries](docs/decisions/0004-grove.md) in memory. Exercise keyboard navigation, empty results and the Q3 checks for alignment and independence from file and network services.
 - Add tray item registration and removal, hidden items, a clock and Show Desktop. Test keyboard traversal, overflow and layout with long and right-to-left sample labels.

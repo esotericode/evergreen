@@ -2,9 +2,9 @@
 
 **2026-12-19 · M2 · Make the bottom bar useful**
 
-**B07 · [Quick launch](docs/research/2026-12-19-quick-launch.md) complete.** Click a shortcut or press Super+1 for Dolphin, Super+2 for Firefox or Super+3 for the selected terminal. [Choose other desktop IDs](docs/DEVELOPMENT.md) at startup. Build the manager and panel together for private channel version 6. Quick launch stays separate from per-window tasks.
+**H01 · [Physical console check](docs/research/2026-12-19-session-review.md) pending.** The launcher has an opt-in test path. The laptop’s only seat is in use by the ordinary graphical login. No separate test login is available to this process. No physical display, keyboard, touchpad or timing result is claimed.
 
-Dolphin, Firefox, Google Chrome and KWrite each opened three focused windows across panel replacement on the laptop’s Intel GPU and in software. Alacritty and Konsole both accepted typing. Rapid menu paging ignores late scroll reports. [B07-F1](docs/tracking/LOG.md) keeps the next edit after Escape, even before a redraw. [A1 and A2](docs/COMPATIBILITY.md) and [Q3](docs/QUALITY.md) remain partial. Displays and input were virtual. Single-window reuse, physical timing, long labels and the tray remain open.
+**B07-R · [Launch and session review](docs/research/2026-12-19-session-review.md) verified locally.** The panel reloads [TOML](docs/DEVELOPMENT.md) and keeps the last valid choices on an invalid edit. New windows leave current typing alone. Select another task explicitly with a click or Super+T. Confirming exit restores minimized windows before close. The optional systemd service launches applications in separate scopes. [A1 and A2](docs/COMPATIBILITY.md) and [Q3](docs/QUALITY.md) remain partial.
 
 [M1](docs/research/2026-12-19-m1-exit.md) covered private development sessions. [Manager recovery](docs/research/2026-12-18-manager-recovery.md) remains opt-in and limited to one replacement after startup with a valid checkpoint. An empty desktop qualifies. The last layout can lag an in-flight change. River or private bus loss still ends the session.
 
@@ -20,7 +20,8 @@ Dolphin, Firefox, Google Chrome and KWrite each opened three focused windows acr
 
 | ID | State | Next outcome |
 |---|---|---|
-| B08 | Ready | Add [Show Desktop](docs/INTERACTIONS.md) at the right edge of the bar and on Super+D. Restore surviving windows in order without disturbing new work. |
+| H01 | Ready for a dedicated login | Run the [console check](docs/research/2026-12-19-session-review.md) on the built-in panel. Keep logs private and record input, display and recovery evidence. |
+| B08 | After H01 | Add [Show Desktop](docs/INTERACTIONS.md) at the right edge and on Super+D. Preserve prior minimized windows, surviving order, focus and new work. |
 | S08 | Baseline recorded | Use the [GPU measurements](docs/research/2026-12-19-measurements.md) before effects. Verify the delay between focus and the active indication on a dedicated display. Check the two panel commits per press. |
 | S04-F1 | Low severity · Monitor | [Startup](docs/research/2026-12-19-firefox-startup.md) and [early focus changes](docs/research/2026-12-19-m1-exit.md) can miss River’s deadline. Check on a dedicated display, investigate sustained delays and revisit initial sizing with M3 maximize support. |
 | F01 | Partial | Run [browser activation](docs/COMPATIBILITY.md) with two workspaces and explicit selection in M3. Repeat consent, sharing and revocation with a supported application sandbox and interactive provider in M4. |
@@ -31,12 +32,12 @@ Dolphin, Firefox, Google Chrome and KWrite each opened three focused windows acr
 
 ## Resume here
 
-**Next · B08.** Start in [private session tests](crates/evergreen-session/tests/private.rs) with two visible windows and one already minimized. Press Super+D, close one hidden window, open another and use the button to restore. Check the surviving set, stacking and focus with and without new work. Keep the prior minimized window hidden. Implement the toggle in the [manager](crates/evergreen-wm/src/main.rs) and expose it through the [panel](crates/evergreen-panel/src/main.rs).
+**Next · H01.** Verify a spare recovery console in a separate test account, build the workspace and run the [guarded wrapper](scripts/test-console) from that account’s local text VT. Follow the [procedure](docs/research/2026-12-19-session-review.md). Expect direct DRM and libinput, usable controls, visible save prompts and a clean return to the console. Keep the single-output, single-seat limit. Do not switch the active personal login for automation.
 
 Read [AGENTS.md](AGENTS.md) and [Build and test](docs/DEVELOPMENT.md). [Prefer real hardware](docs/QUALITY.md) with `EVERGREEN_TEST_RENDER_NODE` set to the intended GPU render node. Use only disposable sessions.
 
-- Run `./scripts/check-session --gtk`, `./scripts/check-f04` and `./scripts/check-f01` as in [CI](.github/workflows/session.yml). Expect 57 unit tests, 40 live session cases (36 without GTK), 16 live panel cases and one permission case. Seven panel cases overlap. Add `--sandbox` to the permission check where supported.
+- Run `./scripts/check-session --gtk`, `./scripts/check-f04` and `./scripts/check-f01` as in [CI](.github/workflows/session.yml). Expect 61 unit tests, 41 live session cases (37 without GTK), 16 live panel cases and one permission case. Seven panel cases overlap. Add `--sandbox` to the permission check where supported.
 - Run `./scripts/measure-session smoke` for two short sessions and four switches. Use [`./scripts/check-apps`](scripts/check-apps) for nine offline cases, including `documents` and `profiles`. Run `./scripts/check-apps chrome` separately with Google Chrome stable. Add `./scripts/check-apps alacritty` and `./scripts/check-apps konsole` where installed. Test the menu separately with `launch-firefox`, `launch-chrome` and `launch-kwrite`. Check quick launch with `quick-dolphin`, `quick-firefox`, `quick-chrome` and `quick-kwrite`.
-- Run [`./scripts/check-systemd`](scripts/check-systemd) separately with a [delegated cgroup](docs/research/2026-12-18-systemd.md). Expect one session after repeated starts, deliberate failures, recovery and clean shutdown.
+- Run [`./scripts/check-systemd`](scripts/check-systemd) separately with a [delegated cgroup](docs/research/2026-12-18-systemd.md). Expect one session after repeated starts, deliberate failures, recovery, separate app scopes and clean shutdown.
 
 [Roadmap](ROADMAP.md) · [Decision register](docs/decisions/README.md)
