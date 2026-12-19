@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 mod clock;
 mod tasks;
+use evergreen_state::{TaskAction, TaskRequest};
 use iced::{
     Alignment, Border, Color, Element, Event, Fill, Font, Subscription, Task, Theme, event,
     keyboard,
@@ -89,14 +90,22 @@ enum Message {
     Escape,
     Tick(String),
     Tasks(tasks::Change),
+    TaskMenuAt(TaskRequest, i32),
+    SurfaceWidth(window::Id, i32),
+    TaskMenu(TaskRequest),
+    HoverEntry(window::Id),
+    Choose(window::Id, TaskAction),
+    MenuKey(window::Id, keyboard::key::Named),
 }
 
 #[derive(Default)]
 struct Menu {
     popup: Option<window::Id>,
+    show: Option<Task<Message>>,
     backgrounds: Vec<window::Id>,
     query: String,
     about: bool,
+    task: Option<tasks::Menu>,
 }
 
 struct Panel {
@@ -104,6 +113,7 @@ struct Panel {
     // Keep the current bar on the first connected output until it goes away.
     outputs: Vec<u32>,
     bar: Option<window::Id>,
+    bar_width: i32,
     menu: Menu,
     clock: String,
     trace: bool,
@@ -116,6 +126,7 @@ impl Panel {
             events,
             outputs: Vec::new(),
             bar: None,
+            bar_width: 0,
             menu: Menu::default(),
             clock: clock::display(),
             tasks: tasks::Tasks::default(),
@@ -133,6 +144,9 @@ impl Panel {
             }),
             window::close_events().map(Message::Closed),
             event::listen_with(|event, _, id| match event {
+                Event::Window(
+                    window::Event::Opened { size, .. } | window::Event::Resized(size),
+                ) => Some(Message::SurfaceWidth(id, size.width as i32)),
                 Event::Window(window::Event::Focused) => Some(Message::Focused(id)),
                 Event::Window(window::Event::Unfocused) => Some(Message::Dismiss(id)),
                 Event::Mouse(iced::mouse::Event::CursorEntered) => {
@@ -154,6 +168,16 @@ impl Panel {
                     repeat: false,
                     ..
                 }) => Some(Message::Escape),
+                Event::Keyboard(keyboard::Event::KeyPressed {
+                    key:
+                        keyboard::Key::Named(
+                            key @ (keyboard::key::Named::ArrowUp
+                            | keyboard::key::Named::ArrowDown
+                            | keyboard::key::Named::Enter),
+                        ),
+                    repeat: false,
+                    ..
+                }) => Some(Message::MenuKey(id, key)),
                 _ => None,
             }),
         ])
@@ -204,9 +228,53 @@ impl Panel {
         let old = std::mem::take(&mut self.menu);
         Task::batch(
             old.popup
+                .filter(|_| old.show.is_none())
                 .into_iter()
                 .chain(old.backgrounds)
                 .map(window::close),
+        )
+    }
+
+    fn open_menu(&mut self, menu: Option<tasks::Menu>, x: i32) -> Task<Message> {
+        let Some(&output) = self.outputs.first() else {
+            return Task::none();
+        };
+        self.tasks.cancel();
+        let (size, left, namespace) = if let Some(context) = &menu {
+            let max = (self.bar_width - tasks::MENU_WIDTH - 6).max(6);
+            (
+                LayerSize::px(tasks::MENU_WIDTH as u32, context.height()),
+                x.clamp(6, max),
+                "evergreen-task-menu",
+            )
+        } else {
+            (LayerSize::px(386, 178), 6, "evergreen-menu")
+        };
+        let (id, task) = Message::layershell_open(NewLayerShellSettings {
+            size,
+            layer: Layer::Top,
+            anchor: Anchor::Bottom | Anchor::Left,
+            margin: Some(Margin {
+                left,
+                bottom: 6,
+                ..Default::default()
+            }),
+            exclusive_zone: Some(0),
+            keyboard_interactivity: KeyboardInteractivity::OnDemand,
+            output_option: OutputOption::GlobalName(output),
+            namespace: Some(namespace.into()),
+            ..Default::default()
+        });
+        self.menu.popup = Some(id);
+        self.menu.task = menu;
+        // The desktop must accept outside clicks as soon as the menu
+        // appears. Wait for the bar output's background to open first.
+        self.menu.show = Some(task);
+        let outputs = self.outputs.clone();
+        Task::batch(
+            outputs
+                .into_iter()
+                .map(|output| self.open_background(output)),
         )
     }
 
@@ -225,6 +293,7 @@ impl Panel {
                 let lost_bar = self.outputs.first() == Some(&id);
                 self.outputs.retain(|&output| output != id);
                 if lost_bar {
+                    self.tasks.cancel();
                     // River removes surfaces on this output. Close the other backgrounds too.
                     self.bar = None;
                     self.menu.popup = None;
@@ -236,39 +305,41 @@ impl Panel {
                 }
             }
             Message::Toggle if self.menu.popup.is_some() => return self.dismiss(),
-            Message::Toggle => {
-                let Some(&output) = self.outputs.first() else {
-                    return Task::none();
-                };
-                // River gives the new layer focus. OnDemand lets a click
-                // transfer it directly to an application while the menu closes.
-                let (id, task) = Message::layershell_open(NewLayerShellSettings {
-                    size: LayerSize::px(386, 178),
-                    layer: Layer::Top,
-                    anchor: Anchor::Bottom | Anchor::Left,
-                    margin: Some(Margin {
-                        left: 6,
-                        bottom: 6,
-                        ..Default::default()
-                    }),
-                    exclusive_zone: Some(0),
-                    keyboard_interactivity: KeyboardInteractivity::OnDemand,
-                    output_option: OutputOption::GlobalName(output),
-                    namespace: Some("evergreen-menu".into()),
-                    ..Default::default()
-                });
-                self.menu.popup = Some(id);
-                let outputs = self.outputs.clone();
-                return Task::batch(
-                    std::iter::once(task).chain(
-                        outputs
-                            .into_iter()
-                            .map(|output| self.open_background(output)),
-                    ),
-                );
+            Message::Toggle => return self.open_menu(None, 6),
+            Message::TaskMenu(request) if self.menu.popup.is_none() => {
+                return tasks::locate(request);
+            }
+            Message::TaskMenuAt(request, x) if self.menu.popup.is_none() => {
+                if let Some(menu) = self.tasks.open(request) {
+                    return self.open_menu(Some(menu), x);
+                }
+            }
+            Message::MenuKey(id, key) if self.menu.popup == Some(id) => {
+                if let Some(menu) = &mut self.menu.task {
+                    if key == keyboard::key::Named::Enter {
+                        if let Some(action) = menu.selected {
+                            return self.update(Message::Choose(id, action));
+                        }
+                    } else {
+                        menu.navigate(key == keyboard::key::Named::ArrowDown);
+                    }
+                }
+            }
+            Message::HoverEntry(id) if self.menu.popup == Some(id) => {
+                if let Some(menu) = &mut self.menu.task {
+                    menu.selected = None;
+                }
+            }
+            Message::Choose(id, action) if self.menu.popup == Some(id) => {
+                if let Some(menu) = self.menu.task.take() {
+                    self.tasks.choose(menu, action);
+                    return self.dismiss();
+                }
             }
             // An open event can precede the search widget and keyboard enter.
-            Message::Focused(id) if Some(id) == self.menu.popup => return self.focus_search(),
+            Message::Focused(id) if Some(id) == self.menu.popup && self.menu.task.is_none() => {
+                return self.focus_search();
+            }
             Message::Dismiss(id) if Some(id) == self.menu.popup => return self.dismiss(),
             Message::Closed(id) if Some(id) == self.menu.popup => {
                 self.menu.popup = None;
@@ -298,7 +369,22 @@ impl Panel {
             }
             Message::Escape => return self.dismiss(),
             Message::Trace(event) if self.trace => println!("{event}"),
-            Message::Tasks(change) => self.tasks.update(change),
+            Message::SurfaceWidth(id, _) if self.menu.backgrounds.first() == Some(&id) => {
+                if let Some(show) = self.menu.show.take() {
+                    return show;
+                }
+            }
+            Message::SurfaceWidth(id, width) if Some(id) == self.bar && width != self.bar_width => {
+                self.bar_width = width;
+                if self.menu.task.is_some() {
+                    return self.dismiss();
+                }
+            }
+            Message::Tasks(change) => {
+                if self.tasks.update(change, self.menu.task.as_ref()) {
+                    return self.dismiss();
+                }
+            }
             Message::Tick(value) => self.clock = value,
             _ => {}
         }
@@ -307,6 +393,9 @@ impl Panel {
 
     fn view(&self, id: window::Id) -> Element<'_, Message> {
         if self.menu.popup == Some(id) {
+            if let Some(menu) = &self.menu.task {
+                return self.tasks.menu(id, menu);
+            }
             return self.menu_view();
         }
         if Some(id) != self.bar {
@@ -330,7 +419,7 @@ impl Panel {
             let tone = match status {
                 button::Status::Pressed => 43,
                 button::Status::Hovered => 72,
-                _ if self.menu.popup.is_some() => 63,
+                _ if self.menu.popup.is_some() && self.menu.task.is_none() => 63,
                 _ => 48,
             };
             button::Style {

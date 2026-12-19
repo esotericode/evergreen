@@ -463,9 +463,7 @@ fn expired_exit_needs_fresh_confirmation_even_with_a_frozen_panel() {
     assert!(log.contains("Private session exit confirmed."), "{log}");
 }
 
-#[test]
-#[ignore = "requires private River, GTK 4, PyGObject and wtype"]
-fn gtk_unsaved_prompt_can_veto_close_and_exit() {
+fn unsaved_document() -> Run {
     // Keep a keyboard attached so focus changes cannot come from hotplug.
     let mut run = Run::start(
         &binaries()[0],
@@ -479,6 +477,39 @@ fn gtk_unsaved_prompt_can_veto_close_and_exit() {
         ],
     );
     run.expect("client", "owner focused 0");
+    run
+}
+
+#[test]
+#[ignore = "requires private River, GTK 4, PyGObject, grim and wtype"]
+fn gtk_task_menu_close_allows_save_cancellation() {
+    let mut run = unsaved_document();
+    let mut mouse = Mouse::new(&run.socket());
+    expect_buttons(&run, 0, 1);
+    for n in 1..=2 {
+        if n == 2 {
+            press_at(&mut mouse, 200, 698, 0x110);
+            expect_tasks(&run, None, 1, &[0]);
+        }
+        press_at(&mut mouse, 200, 698, 0x111);
+        expect_task_menu(&run, 200, true);
+        press_at(&mut mouse, 200, 645, 0x110);
+        run.expect("client", &format!("dialog focused {n}"));
+        run.keys(&["-k", "Escape"]);
+        run.expect("client", &format!("cancelled {n}"));
+        run.keys(&["-k", "z"]);
+        run.expect("client", &format!("owner received key {n}"));
+        expect_buttons(&run, 0, 1);
+    }
+    assert_eq!(run.read("client").matches("close request").count(), 2);
+    kill_process(Pid::from_child(&run.child), Signal::INT).unwrap();
+    run.finish(true);
+}
+
+#[test]
+#[ignore = "requires private River, GTK 4, PyGObject and wtype"]
+fn gtk_unsaved_prompt_can_veto_close_and_exit() {
+    let mut run = unsaved_document();
     let close = ["-M", "alt", "-k", "F4", "-m", "alt"];
     run.keys(&close);
     run.expect("client", "dialog focused 1");
@@ -557,7 +588,7 @@ fn expect_buttons(run: &Run, active: usize, count: usize) {
     expect_tasks(run, Some(active), count, &[]);
 }
 
-fn expect_tasks(run: &Run, active: Option<usize>, count: usize, minimized: &[usize]) {
+fn expect_frame(run: &Run, description: &str, matches: impl Fn(&[u8]) -> bool) {
     let socket = run.socket();
     let end = Instant::now() + Duration::from_secs(8);
     loop {
@@ -571,9 +602,24 @@ fn expect_tasks(run: &Run, active: Option<usize>, count: usize, minimized: &[usi
             .unwrap();
         assert!(shot.status.success(), "grim: {:?}", shot.stderr);
         let pixels = shot.stdout.strip_prefix(b"P6\n1280 720\n255\n").unwrap();
+        if matches(pixels) {
+            return;
+        }
+        if Instant::now() >= end {
+            panic!("expected {description}: {}", run.read("events"));
+        }
+        sleep(Duration::from_millis(25));
+    }
+}
+
+fn expect_tasks(run: &Run, active: Option<usize>, count: usize, minimized: &[usize]) {
+    let description = format!(
+        "{count} tasks, active {active:?}, minimized {minimized:?}, numbers only for duplicates"
+    );
+    expect_frame(run, &description, |pixels| {
         // Both test windows are called "wev". Find the trailing number
         // from the button edge so this also works with a wider launcher font.
-        let ready = [200, 380].into_iter().enumerate().all(|(i, x)| {
+        [200, 380].into_iter().enumerate().all(|(i, x)| {
             let pixel = |x: usize, y: usize| {
                 let at = (y * 1280 + x) * 3;
                 &pixels[at..at + 3]
@@ -612,17 +658,8 @@ fn expect_tasks(run: &Run, active: Option<usize>, count: usize, minimized: &[usi
             let numbered = (edge - 34..edge - 5)
                 .any(|x| (690..706).any(|y| pixel(x, y).iter().all(|&channel| channel > 160)));
             numbered == (count == 2)
-        });
-        if ready {
-            return;
-        }
-        assert!(
-            Instant::now() < end,
-            "expected {count} tasks, active {active:?}, minimized {minimized:?}, numbers only for duplicates: {}",
-            run.read("events")
-        );
-        sleep(Duration::from_millis(25));
-    }
+        })
+    });
 }
 
 fn two_clients(recover: bool) -> Run {
@@ -651,6 +688,111 @@ fn two_clients(recover: bool) -> Run {
     run.expect("client", "no inherited sockets");
     run.expect("events", "count=2 focus=2");
     run
+}
+
+fn press_at(mouse: &mut Mouse, x: u32, y: u32, button: u32) {
+    mouse.move_to(x, y);
+    mouse.button(button, true);
+    mouse.button(button, false);
+}
+
+fn expect_task_menu(run: &Run, x: usize, open: bool) {
+    expect_frame(
+        run,
+        if open {
+            "task menu"
+        } else {
+            "task menu dismissed"
+        },
+        |pixels| {
+            let gray = |x, y| {
+                let offset: usize = (y * 1280 + x) * 3;
+                pixels[offset..offset + 3]
+                    .iter()
+                    .all(|v| v.abs_diff(35) <= 2)
+            };
+            (gray(x + 105, 652_usize) && gray(x + 105, 620)) == open
+        },
+    );
+}
+
+#[test]
+#[ignore = "requires private River, wev, grim and wtype"]
+fn panel_state_task_menu_tracks_one_window() {
+    let mut run = Run::start(
+        &binaries()[0],
+        &[
+            "--",
+            "sh",
+            "-ec",
+            r#"
+        sleep infinity | wtype - &
+        stdbuf -oL wev >first &
+        first=$!
+        while ! grep -q activated first; do sleep .02; done
+        stdbuf -oL wev >second &
+        second=$!
+        while ! test -e replace; do sleep .02; done
+        kill "$second"
+        wait "$second" || true
+        while ! test -e reopen; do sleep .02; done
+        stdbuf -oL wev >third &
+        wait "$first"
+    "#,
+        ],
+    );
+    run.expect("events", "count=2 focus=2");
+    let mut mouse = Mouse::new(&run.socket());
+    expect_buttons(&run, 1, 2);
+    press_at(&mut mouse, 380, 698, 0x111);
+    expect_task_menu(&run, 380, true);
+    run.keys(&["-k", "Escape"]);
+    expect_task_menu(&run, 380, false);
+    expect_buttons(&run, 1, 2);
+    for (x, y) in [(800, 698), (100, 50)] {
+        press_at(&mut mouse, 380, 698, 0x111);
+        expect_task_menu(&run, 380, true);
+        press_at(&mut mouse, x, y, 0x110);
+        expect_task_menu(&run, 380, false);
+        expect_buttons(&run, 1, 2);
+    }
+    press_at(&mut mouse, 380, 698, 0x111);
+    expect_task_menu(&run, 380, true);
+    // Enter alone must never run an implicit default action.
+    run.keys(&["-k", "Return"]);
+    expect_task_menu(&run, 380, true);
+    let home = run.root().join("home");
+    fs::write(home.join("replace"), "").unwrap();
+    expect_buttons(&run, 0, 1);
+    expect_task_menu(&run, 380, false);
+    fs::write(home.join("reopen"), "").unwrap();
+    run.expect_count("events", "count=2 focus=2", 2);
+    expect_buttons(&run, 1, 2);
+    assert!(!run.read("events").contains("panel action"));
+    press_at(&mut mouse, 200, 698, 0x111);
+    expect_task_menu(&run, 200, true);
+    run.keys(&["-k", "Down"]);
+    run.keys(&["-k", "Return"]);
+    expect_buttons(&run, 0, 2);
+    press_at(&mut mouse, 380, 698, 0x111);
+    expect_task_menu(&run, 380, true);
+    press_at(&mut mouse, 420, 615, 0x110);
+    expect_tasks(&run, Some(0), 2, &[1]);
+    press_at(&mut mouse, 380, 698, 0x111);
+    expect_task_menu(&run, 380, true);
+    press_at(&mut mouse, 420, 615, 0x110);
+    expect_buttons(&run, 1, 2);
+    press_at(&mut mouse, 380, 698, 0x111);
+    expect_task_menu(&run, 380, true);
+    press_at(&mut mouse, 420, 654, 0x110);
+    expect_buttons(&run, 0, 1);
+    assert!(
+        fs::read_to_string(home.join("third"))
+            .unwrap()
+            .contains("xdg_toplevel] close")
+    );
+    run.keys(&["-M", "alt", "-k", "F4", "-m", "alt"]);
+    run.finish(true);
 }
 
 #[test]

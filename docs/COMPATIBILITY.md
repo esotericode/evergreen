@@ -13,7 +13,7 @@
 
 A1 and A2 are both core release checks. Test the Wayland path first. Record any XWayland fallback explicitly. Keep GTK, Qt, legacy clients, sandboxed apps and the configured terminal in the broader [test matrix](QUALITY.md).
 
-**B02 · A1 and A2 partial.** [Google Chrome stable and Firefox](research/2026-12-19-minimize.md) each passed the native Wayland taskbar checks with two independent offline profiles. Matching titles kept separate [numbered buttons](research/2026-12-19-buttons.md) through switching, minimize, panel replacement and restore. Closing and reopening one window preserved the other. Repeat with `./scripts/check-apps chrome` and `./scripts/check-apps profiles` using the [private test setup](DEVELOPMENT.md). Launch from the shell, links, downloads and the other browser workflows below remain open.
+**B02–B03 · A1 and A2 partial.** [Google Chrome stable and Firefox](research/2026-12-19-minimize.md) each passed the native Wayland taskbar checks with two independent offline profiles. Matching titles kept separate [numbered buttons](research/2026-12-19-buttons.md) through switching, minimize, panel replacement and restore. [Close from the task menu](research/2026-12-19-task-menu.md) went to the intended browser window at 125% scale. Its neighbour survived the close and reopen. Repeat with `./scripts/check-apps chrome` and `./scripts/check-apps profiles` using the [private test setup](DEVELOPMENT.md). Launch from the shell, links, downloads and the other browser workflows below remain open.
 
 ## What “at home” means
 

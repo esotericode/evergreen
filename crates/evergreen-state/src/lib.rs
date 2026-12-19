@@ -29,7 +29,7 @@ pub fn trace_line(message: std::fmt::Arguments<'_>) {
     let _ = io::stderr().write_all(format!("{message}\n").as_bytes());
 }
 
-const HEADER: &[u8; 8] = b"EVGW\0\0\0\x02";
+const HEADER: &[u8; 8] = b"EVGW\0\0\0\x03";
 const MAX_BYTES: usize = 4 * 1024 * 1024;
 pub const MAX_WINDOWS: usize = 1024;
 
@@ -129,20 +129,62 @@ pub struct Window {
     pub minimized: bool,
 }
 
+#[derive(Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum TaskAccess {
+    #[default]
+    Blocked,
+    OnDemand,
+    Available,
+}
+
 #[derive(Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct State {
     pub revision: u64,
     pub windows: Vec<Window>,
-    pub can_press: bool,
+    pub access: TaskAccess,
     pub overflow: bool,
 }
 
-#[derive(Clone, Copy, Debug, Serialize, Deserialize)]
+impl State {
+    // Labels can change at any time. An on-demand layer also temporarily
+    // takes focus, so check the underlying targets and focus separately.
+    pub fn same_windows(&self, other: &Self) -> bool {
+        self.overflow == other.overflow
+            && self.windows.len() == other.windows.len()
+            && self.windows.iter().zip(&other.windows).all(|(a, b)| {
+                a.handle == b.handle
+                    && a.parent == b.parent
+                    && a.minimized == b.minimized
+                    && a.rect == b.rect
+            })
+    }
+
+    pub fn same_focus(&self, other: &Self) -> bool {
+        self.windows.iter().find(|w| w.focused).map(|w| w.handle)
+            == other.windows.iter().find(|w| w.focused).map(|w| w.handle)
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum TaskAction {
+    Press,
+    Minimize,
+    Close,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-pub struct TaskPress {
+pub struct TaskRequest {
     pub generation: u64,
     pub revision: u64,
     pub handle: u64,
+    pub action: TaskAction,
+}
+
+impl TaskRequest {
+    pub fn with_action(self, action: TaskAction) -> Self {
+        Self { action, ..self }
+    }
 }
 
 #[derive(Serialize, Deserialize)]
@@ -207,11 +249,12 @@ impl View {
         Ok(Self { generation, state })
     }
 
-    pub fn action(&self, handle: u64) -> TaskPress {
-        TaskPress {
+    pub fn action(&self, handle: u64) -> TaskRequest {
+        TaskRequest {
             generation: self.generation,
             revision: self.state.revision,
             handle,
+            action: TaskAction::Press,
         }
     }
 }
@@ -244,7 +287,7 @@ mod tests {
     #[tokio::test(flavor = "current_thread")]
     async fn incompatible_version_and_malformed_messages_fail() {
         let (mut a, mut b) = tokio::io::duplex(64);
-        b.write_all(b"EVGW\0\0\0\x01").await.unwrap();
+        b.write_all(b"EVGW\0\0\0\x02").await.unwrap();
         assert_eq!(
             handshake(&mut a).await.unwrap_err().kind(),
             io::ErrorKind::InvalidData
@@ -252,12 +295,15 @@ mod tests {
         for len in [0, MAX_BYTES as u32 + 1] {
             let bytes = len.to_be_bytes();
             assert_eq!(
-                read::<TaskPress>(&mut &bytes[..]).await.unwrap_err().kind(),
+                read::<TaskRequest>(&mut &bytes[..])
+                    .await
+                    .unwrap_err()
+                    .kind(),
                 io::ErrorKind::InvalidData
             );
         }
         assert_eq!(
-            read::<TaskPress>(&mut &b"\0\0\0\x05{"[..])
+            read::<TaskRequest>(&mut &b"\0\0\0\x05{"[..])
                 .await
                 .unwrap_err()
                 .kind(),
@@ -266,11 +312,11 @@ mod tests {
         let mut bytes = Vec::new();
         send(
             &mut bytes,
-            &serde_json::json!({"generation":1,"revision":2,"handle":3,"close":true}),
+            &serde_json::json!({"generation":1,"revision":2,"handle":3,"action":"Press","close":true}),
         )
         .await
         .unwrap();
-        assert!(read::<TaskPress>(&mut bytes.as_slice()).await.is_err());
+        assert!(read::<TaskRequest>(&mut bytes.as_slice()).await.is_err());
     }
 
     fn state(revision: u64) -> Arc<State> {

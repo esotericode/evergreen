@@ -98,6 +98,10 @@ impl<T: PartialEq> Focus<T> {
         self.layer != LayerFocus::None
     }
 
+    pub fn on_demand(&self) -> bool {
+        self.layer == LayerFocus::OnDemand && self.pending.is_none()
+    }
+
     // Never fall through to a window under a layer, or to the next
     // survivor while the focus change is still pending in River.
     pub fn focused_window(&self) -> Option<&T> {

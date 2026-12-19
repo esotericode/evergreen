@@ -10,20 +10,26 @@ fn main() {
     let pause = Duration::from_millis(100);
     for command in io::stdin().lines() {
         let line = command.unwrap();
-        let mut coords = line.split_whitespace().map(|n| n.parse::<u32>().unwrap());
-        let [x, y, end_x, end_y] = std::array::from_fn(|_| coords.next().unwrap());
+        let mut coords = line.split_whitespace();
+        let [x, y, end_x, end_y]: [u32; 4] =
+            std::array::from_fn(|_| coords.next().unwrap().parse().unwrap());
+        let button = match coords.next() {
+            Some("right") => 0x111,
+            None | Some("left") => 0x110,
+            _ => panic!("unexpected pointer button"),
+        };
         assert!(coords.next().is_none());
         assert!(x < 1280 && end_x < 1280 && y < 720 && end_y < 720);
 
         mouse.move_to(x, y);
         sleep(pause);
-        mouse.button(0x110, true);
+        mouse.button(button, true);
         if (x, y) != (end_x, end_y) {
             sleep(pause);
             mouse.move_to(end_x, end_y);
             sleep(pause);
         }
-        mouse.button(0x110, false);
+        mouse.button(button, false);
         println!("sent");
     }
 }

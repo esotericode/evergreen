@@ -70,9 +70,9 @@ def rendered(role, node):
     return False
 
 
-def pointer(mouse, x, y, scale, dx=0, dy=0):
+def pointer(mouse, x, y, scale, dx=0, dy=0, button="left"):
     coords = [round(v * scale) for v in (x, y, x + dx, y + dy)]
-    print(*coords, file=mouse.stdin, flush=True)
+    print(*coords, button, file=mouse.stdin, flush=True)
     assert mouse.stdout.readline() == "sent\n"
 
 
@@ -113,8 +113,7 @@ def frames():
     return rects
 
 
-def buttons(scale, active, numbered=None, count=2, minimized=None):
-    # As in private.rs, wait for visible task fills before sending input.
+def screenshot(scale):
     shot = sp.check_output(["grim", "-t", "ppm", "-"], timeout=5)
     header = b"P6\n1280 720\n255\n"
     assert shot.startswith(header) and len(shot) == len(header) + 1280 * 720 * 3
@@ -123,6 +122,12 @@ def buttons(scale, active, numbered=None, count=2, minimized=None):
         offset = len(header) + 3 * (round(720 - y * scale) * 1280 + round(x * scale))
         return all(abs(channel - tone) <= 2 for channel in shot[offset:offset + 3])
 
+    return matches
+
+
+def buttons(scale, active, numbered=None, count=2, minimized=None):
+    # As in private.rs, wait for visible task fills before sending input.
+    matches = screenshot(scale)
     for i, x in enumerate((200, 380, 565)):
         tone = 43 if i < count else 26
         if i == active:
@@ -271,7 +276,13 @@ def matching_windows(case, mouse, gpu):
     pointer(mouse, 200, 576 - 22, 1.25)
     wait("focus first window", lambda: enters(logs[0]) > previous)
     previous = enters(logs[1])
-    close(first)
+    wait("first task active", lambda: buttons(1.25, 0, True))
+    pointer(mouse, 200, 576 - 22, 1.25, button="right")
+    wait("first task menu", lambda: screenshot(1.25)(305, 75, 35))
+    pointer(mouse, 200, 576 - 74, 1.25)
+    assert first.wait(timeout=10) == 0
+    assert re.search(rb"xdg_toplevel#\d+\.close\(", logs[0].read_bytes())
+    assert second.poll() is None
     wait("focus survivor", lambda: enters(logs[1]) > previous)
     wait("single unnumbered task", lambda: buttons(1.25, 0, False, count=1))
     scale_output(2)

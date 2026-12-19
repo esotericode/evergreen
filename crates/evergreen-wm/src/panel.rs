@@ -2,7 +2,7 @@
 //! A slow or lost panel cannot hold up River. Publish the most recent complete
 //! view after render_finish. Only the manager thread can act on a live window.
 use crate::{Manager, State, recovery};
-use evergreen_state::{self as wire, Event, TaskPress, layout::Layout};
+use evergreen_state::{self as wire, Event, TaskAction, TaskRequest, layout::Layout};
 use std::{
     io::{self, Read},
     os::unix::net::{UnixDatagram, UnixStream},
@@ -18,7 +18,7 @@ use tokio::{
 use wayland_client::Connection;
 
 struct Request {
-    action: TaskPress,
+    command: TaskRequest,
     reply: oneshot::Sender<bool>,
 }
 
@@ -116,11 +116,12 @@ async fn serve(
     // alive until the whole connection ends, independently of the writer.
     let requests = async {
         loop {
-            let action: TaskPress = wire::read(&mut reader).await?;
+            let command: TaskRequest = wire::read(&mut reader).await?;
             let (reply, response) = oneshot::channel();
-            let accepted = if action.generation == generation && action.revision >= first_revision {
+            let accepted = if command.generation == generation && command.revision >= first_revision
+            {
                 actions
-                    .send(Request { action, reply })
+                    .send(Request { command, reply })
                     .await
                     .map_err(|_| io::ErrorKind::BrokenPipe)?;
                 manager.manage_dirty();
@@ -131,7 +132,7 @@ async fn serve(
             };
             results
                 .send(Event::Result {
-                    handle: action.handle,
+                    handle: command.handle,
                     accepted,
                 })
                 .await
@@ -157,11 +158,19 @@ async fn serve(
 }
 
 impl State {
-    fn can_press(&self) -> bool {
-        !self.locked
-            && self.inputs.len() == 1
-            && self.inputs[0].focus.available()
-            && !self.inputs[0].pointer.busy()
+    fn task_access(&self) -> wire::TaskAccess {
+        use wire::TaskAccess::*;
+        if self.locked || self.inputs.len() != 1 || self.inputs[0].pointer.busy() {
+            return Blocked;
+        }
+        let focus = &self.inputs[0].focus;
+        if focus.available() {
+            Available
+        } else if focus.on_demand() {
+            OnDemand
+        } else {
+            Blocked
+        }
     }
 
     pub fn publish(&mut self) {
@@ -189,7 +198,7 @@ impl State {
         let mut view = wire::State {
             revision: 0,
             windows: windows.by_ref().take(wire::MAX_WINDOWS).collect(),
-            can_press: self.can_press(),
+            access: self.task_access(),
             overflow: windows.next().is_some(),
         };
         let last = panel.views.borrow().clone();
@@ -199,18 +208,8 @@ impl State {
             view.revision += 1;
             // Label churn, including another application's page title,
             // does not change what a button press means. Never carry an
-            // action across a focus, visibility, policy, geometry or lifetime change.
-            if view.can_press != last.can_press
-                || view.overflow != last.overflow
-                || view.windows.len() != last.windows.len()
-                || view.windows.iter().zip(&last.windows).any(|(a, b)| {
-                    a.handle != b.handle
-                        || a.parent != b.parent
-                        || a.focused != b.focused
-                        || a.minimized != b.minimized
-                        || a.rect != b.rect
-                })
-            {
+            // command across a focus, visibility, policy, geometry or lifetime change.
+            if view.access != last.access || !view.same_windows(&last) || !view.same_focus(&last) {
                 self.press_since = view.revision;
             }
             panel.views.send_replace(Arc::new(view));
@@ -229,41 +228,53 @@ impl State {
     }
 
     pub fn manage_panel(&mut self) {
-        let mut allowed = self.can_press();
+        let mut allowed = self.task_access() == wire::TaskAccess::Available;
         let Some(panel) = &mut self.panel else {
             return;
         };
         for _ in 0..4 {
-            let Ok(Request { action, reply }) = panel.actions.try_recv() else {
+            let Ok(Request { command, reply }) = panel.actions.try_recv() else {
                 break;
             };
             let state = panel.views.borrow();
             let valid = allowed
-                && state.can_press
+                && state.access == wire::TaskAccess::Available
                 && !reply.is_closed()
-                && action.generation == panel.generation.load(Ordering::Acquire)
-                && (self.press_since..=state.revision).contains(&action.revision);
+                && command.generation == panel.generation.load(Ordering::Acquire)
+                && (self.press_since..=state.revision).contains(&command.revision);
             // Interpret the press against the last rendered view. A pending
             // focus change must never turn a raise into a minimize.
             let accepted = if valid
-                && let Some(shown) = state.windows.iter().find(|w| w.handle == action.handle)
-                && let Some(client) = self.clients.iter_mut().find(|c| c.handle == action.handle)
+                && let Some(shown) = state.windows.iter().find(|w| w.handle == command.handle)
+                && !(shown.minimized && command.action == TaskAction::Minimize)
+                && let Some(client) = self.clients.iter_mut().find(|c| c.handle == command.handle)
                 && client.minimized == shown.minimized
                 && shown.focused == (self.inputs[0].focus.focused_window() == Some(&client.window))
             {
                 let input = &mut self.inputs[0];
-                if shown.focused {
-                    client.window.hide();
-                    client.minimized = true;
-                    if input.focus.remove(&client.window) {
-                        input.seat.clear_focus();
+                // A hidden application may show an in-window save prompt.
+                // Show it before close and leave it usable on cancellation.
+                if client.minimized {
+                    client.window.show();
+                    client.minimized = false;
+                }
+                match command.action {
+                    TaskAction::Close => {
+                        if shown.minimized {
+                            input.focus.select(client.window.clone(), true);
+                        }
+                        client.window.close();
                     }
-                } else {
-                    if client.minimized {
-                        client.window.show();
-                        client.minimized = false;
+                    TaskAction::Press if !shown.focused => {
+                        input.focus.select(client.window.clone(), true);
                     }
-                    input.focus.select(client.window.clone(), true);
+                    TaskAction::Press | TaskAction::Minimize => {
+                        client.window.hide();
+                        client.minimized = true;
+                        if input.focus.remove(&client.window) {
+                            input.seat.clear_focus();
+                        }
+                    }
                 }
                 allowed = false;
                 true
