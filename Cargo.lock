@@ -626,8 +626,12 @@ name = "evergreen-wm"
 version = "0.1.0"
 dependencies = [
  "bitflags 2.13.2",
+ "iced_tiny_skia",
+ "rustix 1.1.6",
+ "tiny-skia",
  "wayland-backend",
  "wayland-client",
+ "wayland-protocols",
  "wayland-scanner",
  "xkeysym",
 ]

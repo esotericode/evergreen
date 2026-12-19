@@ -4,7 +4,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-for tool in cargo river dbus-daemon wlr-randr stdbuf wev wtype fcitx5 fcitx5-remote; do
+for tool in cargo river dbus-daemon grim wlr-randr stdbuf wev wtype fcitx5 fcitx5-remote; do
     command -v "$tool" >/dev/null || { printf 'Missing executable: %s\n' "$tool" >&2; exit 1; }
 done
 if [[ -n ${EVERGREEN_TEST_RENDER_NODE:-} ]]; then

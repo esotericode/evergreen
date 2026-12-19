@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+mod decorations;
 mod geometry;
 mod pointer;
 mod policy;
@@ -42,15 +43,20 @@ struct Input {
     focus: Focus<Window>,
     shortcuts: Shortcuts,
     pointer: Pointer,
+    frame_input: decorations::FrameInput,
 }
 struct Client {
     window: Window,
     node: Node,
     proposed: bool,
     frame: Floating,
+    title: std::sync::Arc<str>,
+    wants_frame: bool,
+    chrome: Option<decorations::Frame>,
 }
 struct State {
     layers: LayerShell,
+    decorations: decorations::Resources,
     keys: Bindings,
     private: bool,
     locked: bool,
@@ -75,11 +81,12 @@ impl State {
         if let Some(screen) = self.screen() {
             screen.layer.set_default();
         }
-        let bounds = self
-            .screen()
-            .and_then(|s| s.area)
-            .map(|a| (a.width.max(0), a.height.max(0)));
+        let area = self.screen().and_then(|s| s.area);
         for client in &mut self.clients {
+            client.negotiate(&self.decorations);
+            let bounds = area
+                .map(|a| client.content_area(a))
+                .map(|a| (a.width.max(0), a.height.max(0)));
             if let Some((width, height)) = bounds
                 && client.frame.update_bounds((width, height))
                 && client.window.version() >= 4
@@ -102,6 +109,7 @@ impl State {
                 }
             }
         }
+        self.manage_frame_clicks();
         self.manage_pointer();
     }
 
@@ -128,8 +136,29 @@ impl State {
         let Some(area) = self.screen().and_then(|s| s.area) else {
             return;
         };
+        self.decorations.receive(&mut self.clients);
         for client in &mut self.clients {
-            if let Some(rect) = client.frame.place(area) {
+            if let Some(rect) = client.frame.place(client.content_area(area)) {
+                if let Some(frame) = &mut client.chrome {
+                    let active = self
+                        .inputs
+                        .iter()
+                        .any(|i| i.focus.focused_window() == Some(&client.window));
+                    let hover = self
+                        .inputs
+                        .iter()
+                        .any(|i| i.frame_input.hovering_close(frame));
+                    if frame.render(&self.decorations, rect, client.title.clone(), active, hover)
+                        && let Some(trace) = &self.trace
+                    {
+                        let _ = trace.try_send(format!(
+                            "decoration {} {} {}",
+                            client.window.id().protocol_id(),
+                            rect.width,
+                            frame.scale()
+                        ));
+                    }
+                }
                 client.node.set_position(rect.x, rect.y);
                 if let Some(trace) = &self.trace {
                     let _ = trace.try_send(format!(
@@ -171,6 +200,7 @@ impl Dispatch<Manager, ()> for State {
             }),
             Event::Seat { id } => state.inputs.push(Input {
                 layer: state.layers.get_seat(&id, qh, ()),
+                frame_input: Default::default(),
                 pointer: Pointer::new(&id, &state.keys, qh),
                 shortcuts: Shortcuts::new(&state.keys, &id, state.private, qh),
                 seat: id,
@@ -187,9 +217,15 @@ impl Dispatch<Manager, ()> for State {
                     window: id,
                     proposed: false,
                     frame: Floating::default(),
+                    wants_frame: false,
+                    title: "".into(),
+                    chrome: None,
                 });
             }
             Event::SessionLocked | Event::SessionUnlocked => {
+                for input in &mut state.inputs {
+                    input.frame_input.reset();
+                }
                 state.locked = matches!(event, Event::SessionLocked);
                 state.reset_shortcuts();
             }
@@ -233,6 +269,24 @@ impl Dispatch<Window, ()> for State {
             return;
         };
         match event {
+            Event::DecorationHint { hint } => {
+                state.clients[i].wants_frame = decorations::server_frame(hint);
+                if let Some(trace) = &state.trace {
+                    let _ = trace.try_send(format!(
+                        "decoration-hint {} {hint:?}",
+                        window.id().protocol_id()
+                    ));
+                }
+            }
+            Event::Title { title } => {
+                state.clients[i].title = title
+                    .unwrap_or_default()
+                    .chars()
+                    .filter(|c| !c.is_control())
+                    .take(256)
+                    .collect::<String>()
+                    .into();
+            }
             Event::Dimensions { width, height } => {
                 state.clients[i].frame.dimensions = Some((width, height))
             }
@@ -265,6 +319,7 @@ impl Dispatch<Window, ()> for State {
                 if let Some(trace) = &state.trace {
                     let _ = trace.try_send("window closed".into());
                 }
+                drop(client.chrome);
                 client.node.destroy();
                 window.destroy();
             }
@@ -351,6 +406,7 @@ impl Dispatch<Seat, ()> for State {
                 state.reset_shortcuts();
                 seat.destroy();
             }
+            Event::WlSeat { name } => state.inputs[i].frame_input.bind(name, &state.decorations),
             Event::PointerEnter { window } => state.inputs[i].pointer.hovered = Some(window),
             Event::PointerLeave => state.inputs[i].pointer.hovered = None,
             Event::PointerPosition { x, y } => state.inputs[i].pointer.position = Some((x, y)),
@@ -408,7 +464,7 @@ fn main() -> Result<(), Box<dyn Error>> {
     let connection = Connection::connect_to_env()?;
     let (globals, mut queue) = registry_queue_init::<State>(&connection)?;
     let qh = queue.handle();
-    let _manager: Manager = globals.bind(&qh, 1..=6, ())?;
+    let manager: Manager = globals.bind(&qh, 1..=6, ())?;
     let layers = globals.bind(&qh, 1..=1, ())?;
     let keys = globals.bind(&qh, 1..=1, ())?;
     // Keep the launcher pipe separate from optional human-readable traces.
@@ -427,6 +483,7 @@ fn main() -> Result<(), Box<dyn Error>> {
         tx
     };
     let mut state = State {
+        decorations: decorations::Resources::new(&globals, &qh, manager, &connection)?,
         layers,
         keys,
         private,

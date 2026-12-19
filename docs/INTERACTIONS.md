@@ -74,6 +74,8 @@ Typing filters only entries available through this menu, including applications 
 
 **Floating windows in the private session.** Use a window's own drag controls or hold Super and drag anywhere on the window with the left button to move it. Super and the right button resize from the nearest corner. Release the button to finish. Escape restores the starting position and size, even if Super is still held. The [S03 checks](research/2026-12-18-floating.md) cover one work area.
 
+**Title bars in the private session.** Show one frame. Leave application controls in place when the application draws them. On an [Evergreen frame](research/2026-12-18-frames.md), drag the title to move and any edge or corner to resize. The close button turns red on hover. Press and release on **×** to ask the application to close. Release elsewhere to cancel. An application can prompt or decline, just as with Alt+F4. The title and controls stay separate from the application content and clear of the panel for windows that fit.
+
 **Planned snapping and output behavior**
 
 1. Drag a title bar to a left or right edge. Show a lightweight outline for the proposed half of the usable area. Release to commit. Drag away or press Escape to cancel.

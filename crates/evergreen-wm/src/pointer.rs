@@ -193,7 +193,7 @@ impl State {
     }
 
     pub fn manage_pointer(&mut self) {
-        let area = self.screen().and_then(|screen| screen.area);
+        let work = self.screen().and_then(|screen| screen.area);
         for index in 0..self.inputs.len() {
             let input = &self.inputs[index];
             let pending = input.pointer.pending.as_ref().map(|(w, _)| w);
@@ -212,10 +212,13 @@ impl State {
             pointer
                 .enable(!self.locked && pointer.hovered.is_some() && !input.focus.layer_active());
             if let Some(mut drag) = pointer.drag.take() {
-                if self.locked || area != Some(drag.area) || focus != Some(&drag.window) {
-                    drag.phase = Phase::Cancel;
-                }
                 if let Some(client) = self.clients.iter_mut().find(|c| c.window == drag.window) {
+                    if self.locked
+                        || work.map(|a| client.content_area(a)) != Some(drag.area)
+                        || focus != Some(&drag.window)
+                    {
+                        drag.phase = Phase::Cancel;
+                    }
                     drag.apply(client);
                 } else {
                     drag.phase = Phase::Cancel;
@@ -244,15 +247,12 @@ impl State {
             if busy || self.locked || focus != Some(&window) {
                 continue;
             }
-            let Some(start) = self
-                .clients
-                .iter()
-                .find(|c| c.window == window)
-                .and_then(|c| c.frame.rect)
-            else {
+            let Some(client) = self.clients.iter().find(|c| c.window == window) else {
                 continue;
             };
-            let Some(area) = area else {
+            let (Some(start), Some(area)) =
+                (client.frame.rect, work.map(|a| client.content_area(a)))
+            else {
                 continue;
             };
             let edges = match action {

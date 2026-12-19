@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! Live panel checks confined to the disposable compositor in support.
+#[path = "support/frames.rs"]
+mod frames;
 mod support;
 use evergreen_test_support::pointer::{Mouse, Pointer, click, virtual_pointer};
 use std::{fs, process::Stdio};

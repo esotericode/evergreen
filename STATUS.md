@@ -2,9 +2,9 @@
 
 **2026-12-18 · M1 · Run a real session and recover it**
 
-**S03 · Floating move and resize passed on one output.** Drag with application controls or hold Super with the left button to move or the right button to resize. Escape cancels. [Tests](docs/research/2026-12-18-floating.md) include two windows of one application, a shrinking work area, GTK, KWrite and Firefox. The laptop GPU rendered private sessions with virtual displays and input. M1 remains open.
+**S04 · Window frames passed on one output.** Evergreen draws the title, resize edges and close button for windows that request a desktop frame or declare no preference. Other windows keep their own frames. [S04 results](docs/research/2026-12-18-frames.md) include live preference changes, 1× and 1.25×, KWrite and Firefox side by side and a panel restart. The Intel GPU rendered private sessions. Displays and input were virtual. M1 remains open.
 
-**S01, S02 and R01 are on main.** The [launcher](docs/research/2026-12-18-session.md) restarts a failed panel twice. Losing a core service ends the private session. [Alt+F4 and guarded exit](docs/research/2026-12-18-shortcuts.md), [review fixes](docs/research/2026-12-18-review.md) and [focus recovery](docs/research/2026-12-18-recovery.md) remain covered. Watch for River frame timeouts on cold starts.
+**S01–S03 and R01 are on main.** The [launcher](docs/research/2026-12-18-session.md) restarts a failed panel twice. Losing a core service ends the private session. [Close and guarded exit](docs/research/2026-12-18-shortcuts.md), [floating windows](docs/research/2026-12-18-floating.md), [review fixes](docs/research/2026-12-18-review.md) and [focus recovery](docs/research/2026-12-18-recovery.md) remain covered. Watch for River frame timeouts with Firefox.
 
 ## Settled direction
 
@@ -18,7 +18,7 @@
 
 | ID | State | Next outcome |
 |---|---|---|
-| S04 | Ready | Compare one manager-drawn title bar with a client-drawn frame for input, alignment and scaling. |
+| S05 | Ready | Connect the manager and panel with a private state channel and test recovery and stale action rejection. |
 | F01 | Partial | Run [browser activation](docs/COMPATIBILITY.md) with two workspaces and explicit selection in M3. Repeat consent, sharing and revocation with a supported application sandbox and interactive provider in M4. |
 | F02 | Limits recorded | Check [recovery](docs/LIMITS.md) after manager replacement and with live task state in M1. Test the proposed window chooser with real applications in M3. |
 | F03 | Decided | Maintain the settled foundation. No alternative port. |
@@ -27,10 +27,10 @@
 
 ## Resume here
 
-Read [AGENTS.md](AGENTS.md). Install the prerequisites in [Build and test](docs/DEVELOPMENT.md). From the checkout, run `./scripts/check-session`, `./scripts/check-f04` and `./scripts/check-f01`. Expect 22 unit tests, nine live session tests, 12 live panel tests and one permission test. The session script repeats three panel cases. Add `--gtk` to cover an unsaved document and client-requested drags for 11 session cases. [Prefer real hardware](docs/QUALITY.md) by setting `EVERGREEN_TEST_RENDER_NODE` to the intended GPU render node. Add `--sandbox` to the permission script on a suitable Bubblewrap host. The development guide also gives the commands for a clean Arch VM.
+Read [AGENTS.md](AGENTS.md). Install the prerequisites in [Build and test](docs/DEVELOPMENT.md). From the checkout, run `./scripts/check-session`, `./scripts/check-f04` and `./scripts/check-f01`. Expect 27 unit tests, nine live session tests, 13 live panel tests and one permission test. The session script repeats four panel cases, including the [frame comparison](crates/evergreen-panel/tests/support/frames.rs). Add `--gtk` to cover an unsaved document and client-requested drags for 11 session cases. [Prefer real hardware](docs/QUALITY.md) by setting `EVERGREEN_TEST_RENDER_NODE` to the intended GPU render node. Add `--sandbox` to the permission script on a suitable Bubblewrap host. The development guide also gives the commands for a clean Arch VM.
 
-**Next · S04.** Follow [proposal 0005](docs/decisions/0005-window-manager-and-shell.md) and the [River decoration hints](crates/evergreen-wm/protocols/river-window-management-v1.xml) in the [manager](crates/evergreen-wm/src/main.rs). Use a private pair of clients with different decoration preferences. Verify exactly one frame on each, aligned input at 1× and 1.25×, title drag, resize and close. Extend the [live tests](crates/evergreen-panel/tests/river.rs) and rerun the session and panel scripts.
+**Next · S05.** Follow [proposal 0005](docs/decisions/0005-window-manager-and-shell.md). Start with a versioned, session-owned channel in the [launcher](crates/evergreen-session/src/main.rs). Have the manager provide an initial window snapshot followed by ordered updates. Extend the [private tests](crates/evergreen-session/tests/private.rs) with two same-title windows, a panel restart and a close while disconnected. The new panel must receive current state. A stale action must leave the surviving window untouched. Check that applications inherit no channel endpoints and a blocked reader cannot stall River. Run the session and panel scripts.
 
-M1 still needs optional systemd integration, the manager and shell state channel, manager recovery and baseline measurements. Keep [physical seat checks](docs/QUALITY.md) separate from private GPU runs.
+M1 also needs optional systemd integration, manager recovery and baseline measurements. Keep [physical seat checks](docs/QUALITY.md) separate from private GPU runs.
 
 [Roadmap](ROADMAP.md) · [Decision register](docs/decisions/README.md)

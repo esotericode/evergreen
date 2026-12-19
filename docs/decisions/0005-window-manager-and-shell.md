@@ -33,3 +33,7 @@ For title bars, follow [decoration hints](https://github.com/riverwm/river/blob/
 - **M1** — Verify the manager’s decoration path. Compare a desktop-drawn title bar and a client-drawn frame for scale, input and alignment. Check for duplicate frames. Stop the panel while managing two clients, reconnect, close one client and reject a stale command.
 - **M2** — Repeat recovery with the full panel.
 - **M3** — Exercise Qt and XWayland frames, snap previews and both menus. Interrupt Alt+Tab by stopping the panel, then verify commit, cancellation and recovery. Revisit the split if recovery or measured latency fails.
+
+## Evidence so far
+
+**2026-12-18 · S04.** The [frame comparison](../research/2026-12-18-frames.md) covers manager and client frames, live hint changes, alignment and pointer input at two scales. A native KWrite window remained operable across a panel restart. The state channel, snapshot ordering and stale action checks remain open. This proposal is still under evaluation.

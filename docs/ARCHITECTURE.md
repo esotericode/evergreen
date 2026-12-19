@@ -37,6 +37,14 @@ The [manager](../crates/evergreen-wm/src/main.rs) centers each window on first p
 
 A [pointer operation](../crates/evergreen-wm/src/pointer.rs) belongs to one seat and one window. The manager accepts River move and resize requests from the focused window. Super and a button select the window under the pointer. During management, derive each proposal from the starting rectangle and River's cumulative delta. During rendering, position the window using the size the client actually supplied. This preserves the opposite edge when clients round a size. Closing the window ends the operation. Escape, loss of focus, lock or a changed work area cancel it. See the [S03 results and limits](research/2026-12-18-floating.md).
 
+### Window frames
+
+The [manager](../crates/evergreen-wm/src/decorations.rs) follows each River decoration hint, including changes on an existing window. Client-only, client-preferred, absent and unknown hints leave framing to the application. Server-preferred and explicitly neutral hints select Evergreen when the viewporter is present. A client that cannot fit its minimum size keeps the upper left of its frame reachable.
+
+Four River decoration surfaces surround the content. Evergreen insets the available rectangle before placement, movement, sizing and bounds negotiation. Surface offsets and viewport sizes commit with River's render transaction. Logical coordinates also drive [hit testing](../crates/evergreen-wm/src/decorations/input.rs) through the matching Wayland seat. Close checks the live surface and focus before sending a normal request.
+
+The [Iced renderer](../crates/evergreen-wm/src/decorations/paint.rs) shapes and paints titles on a worker thread. Two bounded queues allow one outstanding paint per frame. While waiting, the manager can reuse the previous buffer at the new size. Results for a destroyed surface or outdated title, size, scale or focus state are discarded. The [S04 comparison](research/2026-12-18-frames.md) covers single-output operation.
+
 ### Integration responsibilities
 
 These are responsibilities for integration and tests. Reuse existing services where possible. Provider selection is open.
@@ -102,7 +110,7 @@ See [build instructions](DEVELOPMENT.md), the [first panel results](research/202
 - Keep the reusable [Rust window manager](../crates/evergreen-wm/src/main.rs) and the [panel](../crates/evergreen-panel/src/main.rs) in the same [Cargo workspace](../Cargo.toml). Connect to upstream River, track the test output and seat, bind [River layer shell](https://isaacfreund.com/docs/wayland/river-layer-shell-v1/) and handle focus and usable-area updates. Without that binding River may close the panel surface. Keep a safe exit path.
 - Run one Iced panel on its own connection. Compare the usable rectangle before mapping it, with it anchored at the bottom and after closing it. Expect exactly one reservation and full restoration. Focus a test client, open a panel popup, type in its field and dismiss it with Escape. Verify focus returns to the client. Check fractional scaling and input methods. Record the adapter and dependency versions.
 - The current [panel](../crates/evergreen-panel/Cargo.toml) uses `iced_exwlshell` 0.21.4 with Iced 0.14.0 for layer surfaces, output events and input. This is the working adapter for the [tested integration](research/2026-12-18-review.md). Check both crates together on upgrades, including the known [text input diagnostic](research/2026-12-18-composition.md). [Decision 0003](decisions/0003-shell-platform.md) leaves adapter selection to engineering.
-- Continue with the same manager in M1 for [title-bar integration](decisions/0005-window-manager-and-shell.md).
+- Use the [manager-owned frames](research/2026-12-18-frames.md) when checking panel reconnection under [proposal 0005](decisions/0005-window-manager-and-shell.md).
 
 ## Subsequent integration
 

@@ -1,0 +1,490 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+//! Two real xdg-toplevels with independently changeable frame preferences.
+//! Use distinctive colors so the captured output can reveal duplicate frames.
+use super::{
+    start_panel,
+    support::{Session, wait_for, with_river},
+};
+use evergreen_test_support::pointer::Mouse;
+use std::{
+    io::Write,
+    os::{fd::AsFd, unix::net::UnixStream},
+};
+use wayland_client::{
+    Connection, Dispatch, EventQueue, QueueHandle, WEnum, delegate_noop,
+    globals::{GlobalListContents, registry_queue_init},
+    protocol::{
+        wl_buffer, wl_compositor, wl_pointer, wl_registry, wl_seat, wl_shm, wl_shm_pool, wl_surface,
+    },
+};
+use wayland_protocols::xdg::{
+    decoration::zv1::client::{
+        zxdg_decoration_manager_v1::ZxdgDecorationManagerV1 as Decorations,
+        zxdg_toplevel_decoration_v1::{
+            self as decoration, Mode, ZxdgToplevelDecorationV1 as Decoration,
+        },
+    },
+    shell::client::{xdg_surface, xdg_toplevel, xdg_wm_base},
+};
+
+struct App {
+    surface: wl_surface::WlSurface,
+    toplevel: xdg_toplevel::XdgToplevel,
+    decoration: Decoration,
+    mode: Option<Mode>,
+    width: i32,
+    height: i32,
+    closes: usize,
+    presses: usize,
+}
+
+struct Pair {
+    compositor: wl_compositor::WlCompositor,
+    shm: wl_shm::WlShm,
+    manager: Decorations,
+    shell: xdg_wm_base::XdgWmBase,
+    seat: wl_seat::WlSeat,
+    apps: Vec<App>,
+    over: Option<usize>,
+    position: (f64, f64),
+}
+
+impl Pair {
+    fn new(session: &Session) -> (Self, EventQueue<Self>) {
+        let connection =
+            Connection::from_socket(UnixStream::connect(&session.socket).unwrap()).unwrap();
+        let (globals, queue) = registry_queue_init::<Self>(&connection).unwrap();
+        let qh = queue.handle();
+        let seat: wl_seat::WlSeat = globals.bind(&qh, 1..=7, ()).unwrap();
+        seat.get_pointer(&qh, ());
+        (
+            Self {
+                compositor: globals.bind(&qh, 1..=4, ()).unwrap(),
+                shm: globals.bind(&qh, 1..=1, ()).unwrap(),
+                manager: globals.bind(&qh, 1..=1, ()).unwrap(),
+                shell: globals.bind(&qh, 1..=1, ()).unwrap(),
+                seat,
+                apps: vec![],
+                over: None,
+                position: (0., 0.),
+            },
+            queue,
+        )
+    }
+
+    fn open(&mut self, qh: &QueueHandle<Self>, mode: Mode) {
+        let index = self.apps.len();
+        let surface = self.compositor.create_surface(qh, ());
+        let xdg = self.shell.get_xdg_surface(&surface, qh, index);
+        let toplevel = xdg.get_toplevel(qh, index);
+        let decoration = self.manager.get_toplevel_decoration(&toplevel, qh, index);
+        decoration.set_mode(mode);
+        toplevel.set_title("Two windows".into());
+        surface.commit();
+        self.apps.push(App {
+            surface,
+            toplevel,
+            decoration,
+            mode: None,
+            width: 320,
+            height: 200,
+            closes: 0,
+            presses: 0,
+        });
+    }
+}
+
+delegate_noop!(Pair: ignore wl_compositor::WlCompositor);
+delegate_noop!(Pair: ignore wl_surface::WlSurface);
+delegate_noop!(Pair: ignore wl_seat::WlSeat);
+delegate_noop!(Pair: ignore wl_shm::WlShm);
+delegate_noop!(Pair: ignore wl_shm_pool::WlShmPool);
+delegate_noop!(Pair: ignore wl_buffer::WlBuffer);
+delegate_noop!(Pair: ignore Decorations);
+
+impl Dispatch<wl_registry::WlRegistry, GlobalListContents> for Pair {
+    fn event(
+        _: &mut Self,
+        _: &wl_registry::WlRegistry,
+        _: wl_registry::Event,
+        _: &GlobalListContents,
+        _: &Connection,
+        _: &QueueHandle<Self>,
+    ) {
+    }
+}
+impl Dispatch<xdg_wm_base::XdgWmBase, ()> for Pair {
+    fn event(
+        _: &mut Self,
+        shell: &xdg_wm_base::XdgWmBase,
+        event: xdg_wm_base::Event,
+        _: &(),
+        _: &Connection,
+        _: &QueueHandle<Self>,
+    ) {
+        if let xdg_wm_base::Event::Ping { serial } = event {
+            shell.pong(serial);
+        }
+    }
+}
+impl Dispatch<Decoration, usize> for Pair {
+    fn event(
+        state: &mut Self,
+        _: &Decoration,
+        event: decoration::Event,
+        index: &usize,
+        _: &Connection,
+        _: &QueueHandle<Self>,
+    ) {
+        if let decoration::Event::Configure {
+            mode: WEnum::Value(mode),
+        } = event
+        {
+            state.apps[*index].mode = Some(mode);
+        }
+    }
+}
+impl Dispatch<xdg_toplevel::XdgToplevel, usize> for Pair {
+    fn event(
+        state: &mut Self,
+        _: &xdg_toplevel::XdgToplevel,
+        event: xdg_toplevel::Event,
+        index: &usize,
+        _: &Connection,
+        _: &QueueHandle<Self>,
+    ) {
+        let app = &mut state.apps[*index];
+        match event {
+            xdg_toplevel::Event::Close => app.closes += 1,
+            xdg_toplevel::Event::Configure { width, height, .. } if width > 0 && height > 0 => {
+                app.width = width;
+                app.height = height;
+            }
+            _ => {}
+        }
+    }
+}
+
+const CONTENT: [u8; 3] = [112, 170, 230];
+const HEADER: [u8; 3] = [20, 126, 105];
+
+impl Dispatch<xdg_surface::XdgSurface, usize> for Pair {
+    fn event(
+        state: &mut Self,
+        xdg: &xdg_surface::XdgSurface,
+        event: xdg_surface::Event,
+        index: &usize,
+        _: &Connection,
+        qh: &QueueHandle<Self>,
+    ) {
+        let xdg_surface::Event::Configure { serial } = event else {
+            return;
+        };
+        let app = &state.apps[*index];
+        xdg.ack_configure(serial);
+        let (w, h) = (app.width, app.height);
+        let pixel = |[r, g, b]: [u8; 3]| [b, g, r, 255];
+        let mut pixels = pixel(CONTENT).repeat((w * h) as usize);
+        if app.mode == Some(Mode::ClientSide) {
+            for row in pixels.chunks_exact_mut(w as usize * 4).take(36) {
+                for (x, p) in row.as_chunks_mut::<4>().0.iter_mut().enumerate() {
+                    p.copy_from_slice(&pixel(if (x as i32) < w - 36 {
+                        HEADER
+                    } else {
+                        [192, 60, 60]
+                    }));
+                }
+            }
+        }
+        let mut file = tempfile::tempfile().unwrap();
+        file.write_all(&pixels).unwrap();
+        let pool = state.shm.create_pool(file.as_fd(), w * h * 4, qh, ());
+        let buffer = pool.create_buffer(0, w, h, w * 4, wl_shm::Format::Argb8888, qh, ());
+        app.surface.attach(Some(&buffer), 0, 0);
+        app.surface.damage(0, 0, w, h);
+        app.surface.commit();
+        buffer.destroy();
+        pool.destroy();
+    }
+}
+
+impl Dispatch<wl_pointer::WlPointer, ()> for Pair {
+    fn event(
+        state: &mut Self,
+        _: &wl_pointer::WlPointer,
+        event: wl_pointer::Event,
+        _: &(),
+        _: &Connection,
+        _: &QueueHandle<Self>,
+    ) {
+        use wl_pointer::{ButtonState, Event};
+        match event {
+            Event::Enter {
+                surface,
+                surface_x,
+                surface_y,
+                ..
+            } => {
+                state.over = state.apps.iter().position(|a| a.surface == surface);
+                state.position = (surface_x, surface_y);
+            }
+            Event::Leave { .. } => state.over = None,
+            Event::Motion {
+                surface_x,
+                surface_y,
+                ..
+            } => state.position = (surface_x, surface_y),
+            Event::Button {
+                serial,
+                state: WEnum::Value(ButtonState::Pressed),
+                ..
+            } => {
+                let app = &mut state.apps[state.over.unwrap()];
+                app.presses += 1;
+                let (x, y) = (state.position.0 as i32, state.position.1 as i32);
+                if app.mode == Some(Mode::ClientSide) {
+                    if y < 36 && x >= app.width - 36 {
+                        app.closes += 1;
+                    } else if y < 36 {
+                        app.toplevel._move(&state.seat, serial);
+                    } else if x >= app.width - 8 && y >= app.height - 8 {
+                        app.toplevel.resize(
+                            &state.seat,
+                            serial,
+                            xdg_toplevel::ResizeEdge::BottomRight,
+                        );
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+}
+
+struct Driver<'a> {
+    pair: Pair,
+    queue: EventQueue<Pair>,
+    mouse: Mouse,
+    session: &'a Session,
+    scale: f64,
+}
+
+impl Driver<'_> {
+    fn until(&mut self, label: &str, mut ready: impl FnMut(&Pair) -> bool) {
+        wait_for(label, || {
+            self.queue.roundtrip(&mut self.pair).unwrap();
+            ready(&self.pair)
+        });
+    }
+
+    fn trace(&mut self, offset: usize, event: &str) {
+        let session = self.session;
+        self.until(event, |_| session.read("wm")[offset..].contains(event));
+    }
+
+    fn point(&mut self, x: i32, y: i32) {
+        let physical = |v: i32| (v as f64 * self.scale).round() as u32;
+        self.mouse.move_to(physical(x), physical(y));
+        self.queue.roundtrip(&mut self.pair).unwrap();
+    }
+
+    fn drag(&mut self, at: (i32, i32), by: (i32, i32), kind: &str, result: &str) {
+        let mark = self.session.read("wm").len();
+        self.point(at.0, at.1);
+        self.mouse.button(0x110, true);
+        self.trace(mark, &format!("drag begin {kind}"));
+        self.mouse.drag_by(by.0, by.1);
+        self.trace(mark, result);
+        self.mouse.button(0x110, false);
+        self.trace(mark, "drag commit");
+    }
+
+    fn click(&mut self, x: i32, y: i32) {
+        self.point(x, y);
+        self.mouse.button(0x110, true);
+        self.mouse.button(0x110, false);
+    }
+
+    // Read pixels only from this test's private socket. Check on both sides
+    // of each boundary so a missing, misplaced or second frame fails.
+    fn pixels(&mut self, samples: &[(i32, i32, [u8; 3])]) {
+        let session = self.session;
+        let scale = self.scale;
+        self.until("frame pixels", |_| {
+            let shot = session
+                .cmd("grim")
+                .args(["-s", &scale.to_string(), "-t", "ppm", "-"])
+                .output()
+                .unwrap();
+            assert!(shot.status.success(), "grim: {:?}", shot.stderr);
+            let mut parts = shot.stdout.splitn(4, |&b| b == b'\n');
+            assert_eq!(parts.next(), Some(&b"P6"[..]));
+            assert_eq!(parts.next(), Some(&b"1280 720"[..]));
+            assert_eq!(parts.next(), Some(&b"255"[..]));
+            let data = parts.next().unwrap();
+            let pixel = |v: i32| ((v as f64 + 0.5) * scale) as usize;
+            samples.iter().all(|&(x, y, rgb)| {
+                let i = (pixel(y) * 1280 + pixel(x)) * 3;
+                data[i..i + 3]
+                    .iter()
+                    .zip(rgb)
+                    .all(|(a, b)| a.abs_diff(b) <= 2)
+            })
+        });
+    }
+}
+
+fn compare(session: &Session, scale: f64) {
+    let _panel = start_panel(session);
+    let (cx, cy, units) = if scale == 1. {
+        (640, 338, 120)
+    } else {
+        session.run("wlr-randr", &["--output", "HEADLESS-1", "--scale", "1.25"]);
+        session.area(1024, 532);
+        (512, 266, 150)
+    };
+    let mouse = Mouse::new(&session.socket);
+    let (pair, queue) = Pair::new(session);
+    let mut d = Driver {
+        pair,
+        queue,
+        mouse,
+        session,
+        scale,
+    };
+    d.pair.open(&d.queue.handle(), Mode::ServerSide);
+    d.until("server-side configure", |p| {
+        p.apps[0].mode == Some(Mode::ServerSide)
+    });
+    d.trace(0, &format!(" 320 {units}"));
+    let (x, y) = (cx - 360, cy - 188);
+    d.drag(
+        (cx, cy - 102),
+        (-200, -104),
+        "move",
+        &format!(" {x} {y} 320 200"),
+    );
+    d.drag(
+        (x + 322, y + 202),
+        (32, 24),
+        "resize",
+        &format!(" {x} {y} 352 224"),
+    );
+    d.trace(0, &format!(" 352 {units}"));
+    d.pixels(&[
+        (x + 160, y - 39, [0; 3]),
+        (x + 160, y - 34, [26; 3]),
+        (x + 160, y - 2, [26; 3]),
+        (x + 160, y + 2, CONTENT),
+        (x - 2, y + 30, [38; 3]),
+        (x - 6, y + 30, [0; 3]),
+        (x + 350, y + 30, CONTENT),
+        (x + 354, y + 30, [38; 3]),
+        (x + 358, y + 30, [0; 3]),
+        (x + 160, y + 226, [38; 3]),
+        (x + 160, y + 230, [0; 3]),
+    ]);
+    assert_eq!(d.pair.apps[0].presses, 0);
+    d.pair.open(&d.queue.handle(), Mode::ClientSide);
+    d.until("client-side configure", |p| {
+        p.apps[1].mode == Some(Mode::ClientSide)
+    });
+    d.trace(0, &format!(" {} {} 320 200", cx - 160, cy - 100));
+    let (a, b) = (cx + 40, cy - 20);
+    d.drag(
+        (cx, cy - 82),
+        (200, 80),
+        "move",
+        &format!(" {a} {b} 320 200"),
+    );
+    d.drag(
+        (a + 316, b + 196),
+        (32, 24),
+        "resize",
+        &format!(" {a} {b} 352 224"),
+    );
+    d.pixels(&[
+        (x + 160, y - 18, [38; 3]),
+        (a + 160, b - 3, [0; 3]),
+        (a + 160, b + 2, HEADER),
+        (a + 160, b + 34, HEADER),
+        (a + 160, b + 38, CONTENT),
+        (a + 350, b + 70, CONTENT),
+        (a + 354, b + 70, [0; 3]),
+    ]);
+    assert_eq!(d.pair.apps[1].presses, 2);
+
+    // Release away from Close. Even a click immediately below the bar must
+    // reach the content unchanged.
+    let close = (x + 338, y - 18);
+    d.point(close.0, close.1);
+    d.pixels(&[(x + 326, y - 24, [183, 68, 61])]);
+    d.mouse.button(0x110, true);
+    d.mouse.drag_by(-80, 0);
+    d.mouse.button(0x110, false);
+    d.click(close.0, y + 3);
+    d.until("content click", |p| p.apps[0].presses == 1);
+    assert_eq!(d.pair.apps[0].closes, 0);
+    d.click(close.0, close.1);
+    d.until("normal close request", |p| p.apps[0].closes == 1);
+    assert_eq!(d.pair.apps[1].closes, 0);
+    d.click(a + 334, b + 18);
+    d.until("client close control", |p| p.apps[1].closes == 1);
+
+    // The application declines close, changes its preference twice and
+    // continues using the same live window.
+    d.pair.apps[0].decoration.set_mode(Mode::ClientSide);
+    d.until("switch to client frame", |p| {
+        p.apps[0].mode == Some(Mode::ClientSide)
+    });
+    d.pixels(&[
+        (x + 160, y - 18, [0; 3]),
+        (x + 160, y + 18, HEADER),
+        (x + 160, y + 38, CONTENT),
+    ]);
+    d.pair.apps[0].decoration.set_mode(Mode::ServerSide);
+    d.until("restore server frame", |p| {
+        p.apps[0].mode == Some(Mode::ServerSide)
+    });
+    d.pixels(&[(x + 160, y - 18, [38; 3]), (x + 160, y + 18, CONTENT)]);
+    assert_eq!(d.pair.apps[0].closes, 1);
+
+    // Scale changes arrive on the existing decoration, independently of
+    // xdg configure. Moving from 1.25 to 1 leaves both windows visible.
+    if units == 150 {
+        let mark = session.read("wm").len();
+        // Keep servicing xdg configure events while River changes the output.
+        // Waiting synchronously for the work area can stall the very clients
+        // River needs to hear from before completing that change.
+        let mut change = session.start(
+            session
+                .cmd("wlr-randr")
+                .args(["--output", "HEADLESS-1", "--scale", "1"]),
+            "scale",
+        );
+        d.until("scale change", |_| {
+            change.0.try_wait().unwrap().is_some_and(|status| {
+                assert!(status.success());
+                true
+            })
+        });
+        d.trace(mark, " 0 0 1280 676");
+        d.trace(mark, " 352 120");
+        d.scale = 1.;
+        d.pixels(&[(x + 160, y - 18, [38; 3]), (x + 160, y + 18, CONTENT)]);
+    }
+    let mark = session.read("wm").len();
+    d.pair.apps[0]
+        .toplevel
+        .set_title("Private test label".repeat(10));
+    d.trace(mark, " 352 120");
+    assert!(!session.read("wm").contains("Private test label"));
+}
+
+#[test]
+#[ignore = "requires private River, grim and wlr-randr"]
+fn frame_ownership_and_input() {
+    for scale in [1., 1.25] {
+        with_river(|session| compare(session, scale));
+    }
+}
