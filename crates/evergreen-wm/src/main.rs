@@ -83,6 +83,16 @@ struct State {
     last_area: Option<((i32, i32), Rect)>,
 }
 
+impl Client {
+    fn visible_parent<'a>(&self, clients: &'a [Client]) -> Option<&'a Window> {
+        let handle = self.parent?;
+        clients
+            .iter()
+            .find(|c| c.handle == handle && !c.minimized)
+            .map(|c| &c.window)
+    }
+}
+
 impl State {
     fn screen(&self) -> Option<&Screen> {
         self.screens.iter().min_by_key(|s| s.origin)
@@ -98,12 +108,7 @@ impl State {
             // Parent events follow window creation. Decide only when River
             // has delivered the whole batch, before processing shortcuts.
             for client in self.clients.iter().filter(|c| !c.proposed) {
-                let parent = client.parent.and_then(|handle| {
-                    self.clients
-                        .iter()
-                        .find(|c| c.handle == handle && !c.minimized)
-                        .map(|c| &c.window)
-                });
+                let parent = client.visible_parent(&self.clients);
                 input.focus.mapped(client.window.clone(), parent);
             }
         }
@@ -408,8 +413,9 @@ impl Dispatch<Window, ()> for State {
                         child.parent = None;
                     }
                 }
+                let parent = client.visible_parent(&state.clients);
                 for input in &mut state.inputs {
-                    input.focus.remove(window);
+                    input.focus.closed(window, parent);
                     if input.pointer.hovered.as_ref() == Some(window) {
                         input.pointer.hovered = None;
                     }

@@ -331,6 +331,7 @@ fn foreground_command_uses_only_the_private_environment() {
             "-ec",
             r#"
         test -z "${DISPLAY+x}"
+        grep -Eq '^CapAmb:[[:space:]]+0+$' /proc/self/status
         test "$PWD" = "$HOME"
         test "$HOME" = "${XDG_RUNTIME_DIR%/run}/home"
         test "$DBUS_SESSION_BUS_ADDRESS" = "unix:path=$XDG_RUNTIME_DIR/bus"
@@ -348,6 +349,7 @@ Name=org.evergreen.Probe
 Exec=/bin/sh $HOME/probe
 EOF
         cat > probe <<'EOF'
+grep -Eq '^CapAmb:[[:space:]]+0+$' /proc/self/status || exit 1
 printf '%s\n' "$WAYLAND_DISPLAY" "$XDG_SESSION_TYPE" > "$HOME/seen.tmp"
 mv "$HOME/seen.tmp" "$HOME/seen"
 EOF
@@ -508,6 +510,46 @@ fn gtk_task_menu_close_allows_save_cancellation() {
         expect_buttons(&run, 0, 1);
     }
     assert_eq!(run.read("client").matches("close request").count(), 2);
+    kill_process(Pid::from_child(&run.child), Signal::INT).unwrap();
+    run.finish(true);
+}
+
+#[test]
+#[ignore = "requires private River, GTK 4, PyGObject, wev, grim and wtype"]
+fn gtk_cancel_returns_to_restored_document_after_other_task_exits() {
+    let mut run = Run::start(
+        &binaries()[0],
+        &[
+            "--",
+            "sh",
+            "-ec",
+            r#"
+                sleep infinity | wtype - &
+                (while [ ! -f open ]; do sleep 0.05; done; exec stdbuf -oL wev) &
+                exec python3 -u -c "$1"
+            "#,
+            "gtk",
+            include_str!("fixtures/document.py"),
+        ],
+    );
+    run.expect("client", "owner focused 0");
+    let mut mouse = Mouse::new(&run.socket());
+    expect_buttons(&run, 0, 1);
+    press_at(&mut mouse, 320, 698, 0x110);
+    expect_tasks(&run, None, 1, &[0]);
+    File::create(run.root().join("home/open")).unwrap();
+    run.expect("client", "activated");
+    run.expect("events", "count=2 focus=2");
+    run.keys(EXIT_KEYS);
+    run.expect("events", "Press Ctrl+Super+Escape again");
+    run.keys(EXIT_KEYS);
+    run.expect("events", "Private session exit cancelled.");
+    run.expect("client", "dialog focused 1");
+    run.keys(&["-k", "Escape"]);
+    run.expect("client", "cancelled 1");
+    expect_buttons(&run, 0, 1);
+    run.keys(&["-k", "z"]);
+    run.expect("client", "owner received key 1");
     kill_process(Pid::from_child(&run.child), Signal::INT).unwrap();
     run.finish(true);
 }

@@ -85,6 +85,21 @@ impl<T: PartialEq> Focus<T> {
         self.recent.is_empty() && self.pending.is_none()
     }
 
+    // Exit can restore a minimized document behind a different active task.
+    // If that task exits first, only the save dialog enters focus history.
+    pub fn closed(&mut self, target: &T, visible_parent: Option<&T>)
+    where
+        T: Clone,
+    {
+        let focused = self.focused_window() == Some(target);
+        if self.remove(target)
+            && focused
+            && let Some(parent) = visible_parent
+        {
+            self.select(parent.clone(), false);
+        }
+    }
+
     pub fn history(&self) -> &[T] {
         if self.available() { &self.recent } else { &[] }
     }
@@ -215,6 +230,22 @@ mod tests {
         assert_eq!(focus.take_request(), Some(&3));
         assert_eq!(focus.take_request(), None);
         assert!(focus.remove(&3));
+        assert_eq!(focus.take_request(), None);
+    }
+
+    #[test]
+    fn closing_the_focused_window_prefers_history_then_the_visible_parent() {
+        let mut focus = Focus::new(Some(1));
+        focus.take_request();
+        focus.closed(&2, Some(&3));
+        assert_eq!(focus.take_request(), None);
+        focus.select(4, true);
+        focus.take_request();
+        focus.closed(&4, Some(&3));
+        assert_eq!(focus.take_request(), Some(&1));
+        focus.closed(&1, Some(&3));
+        assert_eq!(focus.take_request(), Some(&3));
+        focus.closed(&3, None);
         assert_eq!(focus.take_request(), None);
     }
 

@@ -51,9 +51,9 @@ On a fresh profile, check that Daybreak appears. Switch between bright and dark 
 - **Real applications.** Record toolkit and application versions. Run [A1 and A2](COMPATIBILITY.md) in Google Chrome and Firefox independently. Also test an editor, terminal, GTK and Qt applications, XWayland legacy software and a sandboxed app. A simulated client and its real application workflow need separate results.
 - **Physical devices.** Before a support claim, cover a modest integrated-GPU machine and a laptop with an external display. Add other GPUs, input devices and display classes as the support matrix grows. Record unavailable hardware as untested.
 
-### Physical session on the development laptop
+### Physical session on a dedicated test machine
 
-The [H01 check](research/2026-12-19-session-review.md) is due now. Start a separate test login on a local virtual terminal with a fresh test account and synthetic files. Leave the ordinary login configuration intact. Confirm the exit shortcut and an independent recovery path before testing. Run the same build directly on the seat with DRM/KMS and libinput. Record the actual backend, outputs, scale, refresh rates and driver versions. Stop if the session cannot acquire its own seat safely.
+Repeat the [H01 check](research/2026-12-19-session-review.md) against the [first built-in display results](research/2026-12-19-physical-console.md). Start a separate test login on a local virtual terminal with a fresh test account and synthetic files. Leave the ordinary login configuration intact. Confirm the exit shortcut and an independent recovery path before testing. Run the same build directly on the seat with DRM/KMS and libinput. Record the actual backend, outputs, scale, refresh rates and driver versions. Stop if the session cannot acquire its own seat safely.
 
 First verify the built-in panel, keyboard and touchpad. Once the corresponding features exist, repeat Q4–Q6 with a real external monitor, unplug it with a dialog open and verify that focus and work remain reachable. Test Q9 lock and suspend only in a dedicated session with no personal work at risk. Record each unrun case separately. Keep a disposable Arch installation for reference runs.
 

@@ -41,6 +41,8 @@ The [private launcher](DEVELOPMENT.md) receives exit requests over the manager�
 
 The guarded [console test](research/2026-12-19-session-review.md) checks the calling process’s active local login and terminal. It relies on the operator to use a dedicated test account and a separate recovery path. It provides no screen lock. Do not use it for personal work.
 
+The [launcher](../crates/evergreen-session/src/main.rs) clears ambient Linux capabilities before starting any session components. The [console investigation](research/2026-12-19-physical-console.md) found that passing a login capability to GTK prevented its sandboxed icon loader from starting. Keep the sandbox enabled. The session still runs with the test account’s ordinary file and device permissions.
+
 ## Failure handling
 
 - The [private service](research/2026-12-18-systemd.md) accepts readiness from its main process. The launcher leaves `NOTIFY_SOCKET` out of child environments and reports only session geometry and recovery progress. A failed readiness send stops the test tree. Service stop can discard unsaved changes. Use trusted test programs and synthetic data. A private home and bus alone do not isolate arbitrary code from other resources owned by the same user.

@@ -119,7 +119,7 @@ Typing filters only entries available through this menu, including applications 
 | Super + D | Toggle Show Desktop. |
 | Alt + F4 | Request normal close of the focused application window. Leave windows behind an active menu alone. An application may ask to save or decline the request. |
 
-In the [private development session](DEVELOPMENT.md), press Ctrl + Super + Escape twice within three seconds to request session exit. A newly opened prompt cancels the request. The first press alone closes nothing. The [S02 checks](research/2026-12-18-shortcuts.md) cover the development shortcut. The everyday logout interaction is still open.
+In the [private development session](DEVELOPMENT.md), press Ctrl + Super + Escape twice within three seconds to request session exit. A newly opened prompt cancels the request. When a focused prompt closes with no other focus history or selection, return to its still-visible parent. The first press alone closes nothing. The [S02 checks](research/2026-12-18-shortcuts.md) cover the development shortcut. The everyday logout interaction is still open.
 
 Test alternative layouts, remapping, non-Latin input and shortcut conflicts with remote viewers and virtual machines. Make keyboard focus visible. Provide menu equivalents for drag-only actions.
 
