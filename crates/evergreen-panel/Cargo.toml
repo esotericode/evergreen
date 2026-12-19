@@ -7,10 +7,11 @@ repository.workspace = true
 publish.workspace = true
 
 [dependencies]
+evergreen-state = { path = "../evergreen-state" }
 iced = { version = "0.14", default-features = false, features = ["wayland", "tokio", "wgpu", "tiny-skia"] }
 iced_exwlshell = { version = "0.21.4", default-features = false, features = ["macros"] }
 chrono = { version = "0.4", default-features = false, features = ["clock"] }
-tokio = { version = "1", features = ["macros", "net", "time"] }
+tokio = { version = "1", features = ["macros", "net", "sync", "time"] }
 rustix = { version = "1", features = ["fs", "time"] }
 
 [dev-dependencies]

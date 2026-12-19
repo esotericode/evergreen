@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 mod decorations;
 mod geometry;
+mod panel;
 mod pointer;
 mod policy;
 mod protocol;
@@ -50,6 +51,9 @@ struct Client {
     node: Node,
     proposed: bool,
     frame: Floating,
+    handle: u64,
+    parent: Option<u64>,
+    app_id: std::sync::Arc<str>,
     title: std::sync::Arc<str>,
     wants_frame: bool,
     chrome: Option<decorations::Frame>,
@@ -64,6 +68,8 @@ struct State {
     screens: Vec<Screen>,
     inputs: Vec<Input>,
     clients: Vec<Client>,
+    panel: Option<panel::Panel>,
+    next_handle: u64,
     finished: bool,
     unavailable: bool,
     trace: Option<SyncSender<String>>,
@@ -78,6 +84,7 @@ impl State {
 
     fn manage(&mut self) {
         self.manage_shortcuts();
+        self.manage_panel();
         if let Some(screen) = self.screen() {
             screen.layer.set_default();
         }
@@ -212,7 +219,11 @@ impl Dispatch<Manager, ()> for State {
                 for input in &mut state.inputs {
                     input.focus.select(id.clone(), false);
                 }
+                state.next_handle += 1;
                 state.clients.push(Client {
+                    handle: state.next_handle,
+                    app_id: "".into(),
+                    parent: None,
                     node: id.get_node(qh, ()),
                     window: id,
                     proposed: false,
@@ -237,6 +248,7 @@ impl Dispatch<Manager, ()> for State {
             Event::RenderStart => {
                 state.render();
                 manager.render_finish();
+                state.publish();
                 // Size proposals belong to the next manage sequence.
                 if state
                     .clients
@@ -278,6 +290,22 @@ impl Dispatch<Window, ()> for State {
                     ));
                 }
             }
+            Event::Parent { parent } => {
+                state.clients[i].parent = state
+                    .clients
+                    .iter()
+                    .find(|c| parent.as_ref() == Some(&c.window))
+                    .map(|c| c.handle);
+            }
+            Event::AppId { app_id } => {
+                state.clients[i].app_id = app_id
+                    .unwrap_or_default()
+                    .chars()
+                    .filter(|c| !c.is_control())
+                    .take(128)
+                    .collect::<String>()
+                    .into();
+            }
             Event::Title { title } => {
                 state.clients[i].title = title
                     .unwrap_or_default()
@@ -310,6 +338,11 @@ impl Dispatch<Window, ()> for State {
             }
             Event::Closed => {
                 let client = state.clients.remove(i);
+                for child in &mut state.clients {
+                    if child.parent == Some(client.handle) {
+                        child.parent = None;
+                    }
+                }
                 for input in &mut state.inputs {
                     input.focus.closed(window);
                     if input.pointer.hovered.as_ref() == Some(window) {
@@ -482,7 +515,13 @@ fn main() -> Result<(), Box<dyn Error>> {
         });
         tx
     };
+    let panel = std::env::args()
+        .any(|arg| arg == "--panel-state")
+        .then(|| panel::Panel::start(manager.clone(), connection.clone()))
+        .transpose()?;
     let mut state = State {
+        panel,
+        next_handle: 0,
         decorations: decorations::Resources::new(&globals, &qh, manager, &connection)?,
         layers,
         keys,

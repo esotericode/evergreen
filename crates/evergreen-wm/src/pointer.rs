@@ -106,6 +106,10 @@ impl Pointer {
         }
     }
 
+    pub fn busy(&self) -> bool {
+        self.pending.is_some() || self.drag.is_some()
+    }
+
     pub fn request(&mut self, window: Window, action: Action) {
         if self.drag.is_none() && self.pending.is_none() {
             self.pending = Some((window, action));

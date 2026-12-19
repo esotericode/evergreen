@@ -98,6 +98,14 @@ pub fn with_river(test: impl FnOnce(&Session)) {
 }
 
 pub fn with_outputs(count: u32, test: impl FnOnce(&Session)) {
+    with_manager(count, None, test);
+}
+
+pub fn with_manager(
+    count: u32,
+    control: Option<std::os::unix::net::UnixDatagram>,
+    test: impl FnOnce(&Session),
+) {
     static MANAGER: OnceLock<[PathBuf; 1]> = OnceLock::new();
     let [manager] = MANAGER.get_or_init(|| evergreen_test_support::build(["evergreen-wm"]));
     let dir = tempfile::Builder::new()
@@ -146,7 +154,14 @@ pub fn with_outputs(count: u32, test: impl FnOnce(&Session)) {
             false
         }
     });
-    let _wm = session.start(session.cmd(manager).arg("--trace"), "wm");
+    let mut command = session.cmd(manager);
+    if let Some(peer) = control {
+        command
+            .arg("--panel-state")
+            .stdin(std::os::fd::OwnedFd::from(peer));
+    }
+    let _wm = session.start(command.arg("--trace"), "wm");
+    drop(command);
     if count == 1 {
         session.area(1280, 720);
     } else {

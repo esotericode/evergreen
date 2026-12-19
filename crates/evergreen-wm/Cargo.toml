@@ -7,6 +7,7 @@ repository.workspace = true
 publish.workspace = true
 
 [dependencies]
+evergreen-state = { path = "../evergreen-state" }
 bitflags = "2"
 wayland-backend = "0.3"
 wayland-client = "0.31"
@@ -16,3 +17,4 @@ iced_tiny_skia = { version = "0.14", default-features = false, features = ["wayl
 tiny-skia = { version = "0.11", default-features = false, features = ["std"] }
 rustix = { version = "1", features = ["fs"] }
 wayland-protocols = { version = "0.32", features = ["client", "staging", "unstable"] }
+tokio = { version = "1", features = ["net", "macros", "sync", "rt", "time"] }

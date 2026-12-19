@@ -41,12 +41,21 @@ impl Children {
     }
 
     pub fn start(&mut self, role: Role, command: &mut Command) -> io::Result<Option<ChildStdout>> {
+        self.start_with_input(role, command, Stdio::null())
+    }
+
+    pub fn start_with_input(
+        &mut self,
+        role: Role,
+        command: &mut Command,
+        input: Stdio,
+    ) -> io::Result<Option<ChildStdout>> {
         // Terminal signals go to the supervisor. It owns the shutdown order.
         if role == Role::Manager {
             command.stdout(Stdio::piped());
         }
         let mut child = command
-            .stdin(Stdio::null())
+            .stdin(input)
             .process_group(0)
             .spawn()
             .map_err(|e| io::Error::new(e.kind(), format!("cannot start {role:?}: {e}")))?;

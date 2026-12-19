@@ -592,6 +592,7 @@ name = "evergreen-panel"
 version = "0.1.0"
 dependencies = [
  "chrono",
+ "evergreen-state",
  "evergreen-test-support",
  "iced",
  "iced_exwlshell",
@@ -606,9 +607,20 @@ dependencies = [
 name = "evergreen-session"
 version = "0.1.0"
 dependencies = [
+ "evergreen-state",
  "evergreen-test-support",
  "rustix 1.1.6",
  "tempfile",
+ "tokio",
+]
+
+[[package]]
+name = "evergreen-state"
+version = "0.1.0"
+dependencies = [
+ "rustix 1.1.6",
+ "serde",
+ "serde_json",
  "tokio",
 ]
 
@@ -626,9 +638,11 @@ name = "evergreen-wm"
 version = "0.1.0"
 dependencies = [
  "bitflags 2.13.2",
+ "evergreen-state",
  "iced_tiny_skia",
  "rustix 1.1.6",
  "tiny-skia",
+ "tokio",
  "wayland-backend",
  "wayland-client",
  "wayland-protocols",

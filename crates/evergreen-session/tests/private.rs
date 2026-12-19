@@ -32,6 +32,7 @@ impl Run {
             .arg("--private")
             .args(args)
             .env("DISPLAY", ":invalid")
+            .env("EVERGREEN_TEST_TRACE_STATE", "1")
             .env("WAYLAND_DISPLAY", "unrelated-socket")
             .env("DBUS_SESSION_BUS_ADDRESS", "unix:path=/nonexistent-bus")
             .env("XDG_RUNTIME_DIR", dir.path())
@@ -481,6 +482,130 @@ fn gtk_floating_client_requests_move_and_resize() {
     mouse.drag_by(-320, -180);
     run.expect("client", "size 220 160");
     mouse.button(0x111, false);
+    run.keys(&["-M", "alt", "-k", "F4", "-m", "alt"]);
+    run.finish(true);
+}
+
+// Receipt of a state packet can precede the first Iced paint. Wait for the
+// displayed focus treatment before clicking, including after replacement.
+fn expect_buttons(run: &Run, active: usize, count: usize) {
+    let socket = run.socket();
+    let end = Instant::now() + Duration::from_secs(8);
+    loop {
+        let shot = Command::new("grim")
+            .env_clear()
+            .env("PATH", std::env::var_os("PATH").unwrap())
+            .env("XDG_RUNTIME_DIR", socket.parent().unwrap())
+            .env("WAYLAND_DISPLAY", &socket)
+            .args(["-t", "ppm", "-"])
+            .output()
+            .unwrap();
+        assert!(shot.status.success(), "grim: {:?}", shot.stderr);
+        let pixels = shot.stdout.strip_prefix(b"P6\n1280 720\n255\n").unwrap();
+        // Sample the plain fill above the label. Allow renderer rounding.
+        let ready = [200, 380].into_iter().enumerate().all(|(i, x)| {
+            let at = (687 * 1280 + x) * 3;
+            let tone = if i == active {
+                62
+            } else if i < count {
+                43
+            } else {
+                26
+            };
+            pixels[at..at + 3].iter().all(|v| v.abs_diff(tone) <= 2)
+        });
+        if ready {
+            return;
+        }
+        assert!(
+            Instant::now() < end,
+            "task buttons did not appear: {}",
+            run.read("events")
+        );
+        sleep(Duration::from_millis(25));
+    }
+}
+
+#[test]
+#[ignore = "requires private River, wev, grim and wtype"]
+fn panel_state_recovers_current_windows_and_clicks_by_handle() {
+    let mut run = Run::start(
+        &binaries()[0],
+        &[
+            "--",
+            "sh",
+            "-ec",
+            r#"
+        test "$(readlink /proc/$$/fd/0)" = /dev/null
+        for fd in /proc/$$/fd/*; do
+            case "$(readlink "$fd" || true)" in socket:*) exit 3 ;; esac
+        done
+        echo 'no inherited sockets'
+        stdbuf -oL wev >first &
+        first=$!
+        while ! grep -q activated first; do sleep .02; done
+        stdbuf -oL wev >second &
+        wait "$first"
+    "#,
+        ],
+    );
+    run.expect("client", "no inherited sockets");
+    run.expect("events", "count=2 focus=2");
+    let mut mouse = Mouse::new(&run.socket());
+    let mut click = |x| {
+        mouse.move_to(x, 698);
+        mouse.button(0x110, true);
+        mouse.button(0x110, false);
+    };
+    let home = run.root().join("home");
+    let expect = |name: &str, text: &str| {
+        let end = Instant::now() + Duration::from_secs(8);
+        while !fs::read_to_string(home.join(name)).unwrap().contains(text) {
+            assert!(Instant::now() < end, "missing {text} in {name}");
+            sleep(Duration::from_millis(20));
+        }
+    };
+    expect_buttons(&run, 1, 2);
+    click(200);
+    run.expect("events", "panel action accepted=true");
+    run.expect("events", "count=2 focus=1");
+    run.keys(&["-k", "a"]);
+    expect("first", "utf8: 'a'");
+    expect_buttons(&run, 0, 2);
+    click(380);
+    run.expect_count("events", "panel action accepted=true", 2);
+    run.keys(&["-k", "z"]);
+    expect("second", "utf8: 'z'");
+
+    // Hold only this test's launcher to guarantee a disconnected interval.
+    // Always resume it before Run's cleanup, including on an assertion failure.
+    struct Resume(Pid);
+    impl Drop for Resume {
+        fn drop(&mut self) {
+            let _ = kill_process(self.0, Signal::CONT);
+        }
+    }
+    let launcher = Pid::from_child(&run.child);
+    kill_process(launcher, Signal::STOP).unwrap();
+    let resume = Resume(launcher);
+    run.stop_component("Panel");
+    run.keys(&["-M", "alt", "-k", "F4", "-m", "alt"]);
+    expect("second", "xdg_toplevel] close");
+    run.keys(&["-k", "q"]);
+    expect("first", "utf8: 'q'");
+    drop(resume);
+    run.expect("events", "panel=44 restart=1");
+    run.expect("events", "panel snapshot count=1 focus=1");
+    expect_buttons(&run, 0, 1);
+    click(200);
+    run.expect_count("events", "panel action accepted=true", 3);
+    run.keys(&["-k", "x"]);
+    expect("first", "utf8: 'x'");
+    assert!(
+        !fs::read_to_string(home.join("first"))
+            .unwrap()
+            .contains("utf8: 'z'")
+    );
     run.keys(&["-M", "alt", "-k", "F4", "-m", "alt"]);
     run.finish(true);
 }

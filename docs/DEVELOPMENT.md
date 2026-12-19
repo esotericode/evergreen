@@ -2,7 +2,7 @@
 
 [Status](../STATUS.md) · [Architecture](ARCHITECTURE.md) · [Testing preference](QUALITY.md) · [Panel results](research/2026-12-18-panel.md) · [Composition and Arch VM](research/2026-12-18-composition.md)
 
-[evergreen-session](../crates/evergreen-session/src/main.rs) starts River, [evergreen-wm](../crates/evergreen-wm/src/main.rs) and [evergreen-panel](../crates/evergreen-panel/src/main.rs) together in a private development session. The manager draws title bars for floating windows that request them on one output and the panel provides a clock and a small menu. There is no complete login session or task list yet.
+[evergreen-session](../crates/evergreen-session/src/main.rs) starts River, [evergreen-wm](../crates/evergreen-wm/src/main.rs) and [evergreen-panel](../crates/evergreen-panel/src/main.rs) together in a private development session. The manager draws title bars for floating windows that request them on one output and the panel provides a clock, a small menu and labeled buttons for focusing windows. The login session and full taskbar remain in development.
 
 ## Build
 
@@ -17,7 +17,7 @@ cargo +stable test --workspace --locked
 
 The ordinary test command runs the unit tests and skips the live River sessions. The [live test helper](../crates/evergreen-test-support/src/lib.rs) asks Cargo for locked builds of companion binaries and uses the paths Cargo reports. This also picks up manager edits on a direct test run. The checks below run those sessions explicitly. For smaller local builds, set `CARGO_PROFILE_DEV_DEBUG=0` before building. Keep debug information when investigating crashes.
 
-## Start a private session · S01 through S04
+## Start a private session · S01 through S05
 
 Use Linux with `/proc`, a writable `/tmp`, upstream River with window management, layer shell and XKB bindings, and `dbus-daemon`. Run as an ordinary user. Build **the whole workspace** first so the three executables are current and in the same directory. From the checkout, try a software smoke run and then the native GPU path with the render node for your GPU.
 
@@ -57,7 +57,7 @@ Install `wev`, `wtype`, `grim`, `wlr-randr`, `dbus-send`, coreutils and a POSIX 
 EVERGREEN_TEST_RENDER_NODE=/dev/dri/renderD128 ./scripts/check-session
 ```
 
-Omit the variable for software rendering. That path also selects Cairo and disables Vulkan for GTK clients on the private Pixman output. The script checks formatting, Clippy, the locked build, 27 unit tests, nine [live session cases](../crates/evergreen-session/tests/private.rs) and four panel cases covering Alt+F4, move, resize and both types of frame.
+Omit the variable for software rendering. That path also selects Cairo and disables Vulkan for GTK clients on the private Pixman output. The script checks formatting, Clippy, the locked build, 31 unit tests, ten [live session cases](../crates/evergreen-session/tests/private.rs) and five panel cases covering Alt+F4, move, resize, both types of frame and stale panel requests.
 
 For the two extra tests with an [unsaved document](../crates/evergreen-session/tests/fixtures/document.py) and [client-requested move and resize](../crates/evergreen-session/tests/fixtures/drag.py), install GTK 4 and Python with PyGObject (`gtk4` and `python-gobject` on Arch). They are test dependencies only.
 
@@ -66,6 +66,17 @@ EVERGREEN_TEST_RENDER_NODE=/dev/dri/renderD128 ./scripts/check-session --gtk
 ```
 
 The [GitHub workflow](../.github/workflows/session.yml) runs this extended check with software rendering as an ordinary user on Arch Linux for pull requests and pushes to main. Run the full panel and permission checks below for additional coverage.
+
+### Check task buttons and panel recovery · S05
+
+Use the same tools as the session script. For just the [two new cases](research/2026-12-18-panel-state.md) run
+
+```sh
+EVERGREEN_TEST_RENDER_NODE=/dev/dri/renderD128 cargo +stable test --locked -p evergreen-session --test private -- --ignored --nocapture panel_state_
+EVERGREEN_TEST_RENDER_NODE=/dev/dri/renderD128 cargo +stable test --locked -p evergreen-panel --test river -- --ignored --nocapture state::
+```
+
+Expect one pass each. The first test checks where typing goes after pressing each button and replacing the panel. The second submits obsolete actions and stalls a reader while ordinary window controls stay live. For diagnostics, set `EVERGREEN_TEST_TRACE_STATE=1` before starting the private launcher. It reports counts, focus position, revisions and acceptance without labels.
 
 ### Check window frames · S04
 
@@ -102,9 +113,9 @@ EVERGREEN_TEST_RENDER_NODE=/dev/dri/renderD128 ./scripts/check-f04
 
 Run `./scripts/check-f04` without the variable to compare Pixman and tiny-skia. On the prepared laptop the local wrappers are `../evergreen-dev/test-f04` and `../evergreen-dev/test-f04 --arch` respectively. They supply the tools and caches for this checkout. The [script](../scripts/check-f04) itself has no dependency on those wrappers.
 
-The script checks formatting and Clippy, builds the workspace and runs 27 unit tests. It then runs 13 live tests covering both frame types, floating windows, a shrinking display, Alt+F4, panel space, composition, outside clicks, focus return, loss of the previous window, panel restart and display removal. Each test starts its own headless River, private runtime directory, temporary home and D-Bus session. It discovers the socket inside that directory and clears inherited display variables before launching clients. The composition test writes a [temporary Fcitx profile](../crates/evergreen-panel/tests/fixtures/fcitx5-profile) and selects Hangul on the private bus.
+The script checks formatting and Clippy, builds the workspace and runs 31 unit tests. It then runs 14 live tests covering panel state, both frame types, floating windows, a shrinking display, Alt+F4, panel space, composition, outside clicks, focus return, loss of the previous window, panel restart and display removal. Each test starts its own headless River, private runtime directory, temporary home and D-Bus session. It discovers the socket inside that directory and clears inherited display variables before launching clients. The composition test writes a [temporary Fcitx profile](../crates/evergreen-panel/tests/fixtures/fcitx5-profile) and selects Hangul on the private bus.
 
-The tests use virtual outputs even when the renderer is hardware accelerated. Child processes are stopped on normal return or test failure. No display manager configuration is needed. River 0.5.2 logs an [inactive text input diagnostic](research/2026-12-18-composition.md) on menu dismissal with Fcitx. Check that all 13 tests pass, including reopening the menu.
+The tests use virtual outputs even when the renderer is hardware accelerated. Child processes are stopped on normal return or test failure. No display manager configuration is needed. River 0.5.2 logs an [inactive text input diagnostic](research/2026-12-18-composition.md) on menu dismissal with Fcitx. Check that all 14 tests pass, including reopening the menu.
 
 ## Repeat the Arch reference checks
 

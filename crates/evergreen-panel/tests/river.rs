@@ -2,6 +2,8 @@
 //! Live panel checks confined to the disposable compositor in support.
 #[path = "support/frames.rs"]
 mod frames;
+#[path = "support/state.rs"]
+mod state;
 mod support;
 use evergreen_test_support::pointer::{Mouse, Pointer, click, virtual_pointer};
 use std::{fs, process::Stdio};

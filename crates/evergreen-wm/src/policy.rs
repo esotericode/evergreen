@@ -74,6 +74,10 @@ impl<T: PartialEq> Focus<T> {
         self.recent.retain(|window| window != target);
     }
 
+    pub fn available(&self) -> bool {
+        self.layer == LayerFocus::None && !self.restore && self.pending.is_none()
+    }
+
     pub fn layer_active(&self) -> bool {
         self.layer != LayerFocus::None
     }
@@ -81,7 +85,7 @@ impl<T: PartialEq> Focus<T> {
     // Never fall through to a window under a layer, or to the next
     // survivor while the focus change is still pending in River.
     pub fn focused_window(&self) -> Option<&T> {
-        if self.layer != LayerFocus::None || self.restore || self.pending.is_some() {
+        if !self.available() {
             return None;
         }
         self.recent.last()

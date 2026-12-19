@@ -23,7 +23,7 @@ Implement the [window management protocol](https://isaacfreund.com/docs/wayland/
 
 The [S01 launcher](../crates/evergreen-session/src/main.rs) starts headless River first. Once its socket exists, the launcher starts the private D-Bus with that display in its activation environment, then the manager. No systemd user manager is needed. The manager reports the initial usable size once a seat is present and then reports changes as `area-v1 WIDTH HEIGHT` on a one-way pipe. A bounded writer keeps pipe I/O off the Wayland transaction path. The launcher uses the first report to start the panel and the reduced work area to start a test client. This covers a single fixed output. Readiness measures a reservation, before proof of presentation.
 
-On panel failure the manager and application keep their connections. The launcher checks for the original area before starting a replacement. [Shutdown and failure cases](research/2026-12-18-session.md) exercise the Linux child subreaper and cleanup. The proposed bidirectional window state and action channel, manager recovery and optional systemd units remain open.
+On panel failure the manager and application keep their connections. The launcher checks for the original area before starting a replacement. [Shutdown and failure cases](research/2026-12-18-session.md) exercise the Linux child subreaper and cleanup. [S05](research/2026-12-18-panel-state.md) tests the bidirectional window channel. Manager recovery and optional systemd units remain open.
 
 ### Keyboard shortcuts in the private session
 
@@ -70,6 +70,14 @@ The manager reconciles compositor observations with Evergreen policy. It publish
 | Output | Logical bounds, usable area, scale, transform and availability | Apply work area reservations exactly once. Keep rounding at coordinate boundaries. |
 | Focus | Active seat, focused window or shell surface, prior valid focus, attention | Focus order, stacking order and user task order are separate. |
 | Shortcut | Desktop entry identity and launch action | A launcher may exist with zero or many running windows. |
+
+### Private window state channel · S05
+
+The launcher passes an unnamed Unix datagram socket to the manager on standard input. For each panel start it creates a fresh Unix stream pair, passes one endpoint to the manager with `SCM_RIGHTS` and the other to the panel on standard input. Only those two children receive endpoints. They mark standard input close-on-exec. The foreground client and private bus receive `/dev/null` on standard input. There is no path for applications to connect to.
+
+Both peers exchange the same eight-byte version header before sending state. An incompatible version or a five-second handshake timeout closes the connection. Frames contain a four-byte big-endian length and at most 4 MiB of JSON. Each connection has a fresh generation. The [manager](../crates/evergreen-wm/src/panel.rs) publishes up to 1,024 placed windows in handle order with an overflow flag, parent handle, bounded title and app ID, logical rectangle and focus. It omits windows while locked. A full snapshot starts the stream. Contiguous updates identify the previous revision and replace the ordered window list. When writes lag, the manager retains the newest revision and sends a new full snapshot after a gap. An unexpected gap at the panel or loss of the stream invalidates its controls and ends that panel attempt. The launcher applies the existing two-restart limit.
+
+Activation is the only panel action in M1. The manager checks the connection generation, revision, live handle, single-seat focus policy and lock before requesting focus. A response acknowledges the request. The panel displays only manager-confirmed state. A worker handles socket I/O. The manager publishes the latest view after sending `render_finish` and accepts requests during management. The four-slot request queues never make the UI or manager wait for the peer. Each connection processes one action at a time. The wire does not yet represent workspaces, minimization or a complete task model.
 
 ### Example transaction
 

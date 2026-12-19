@@ -1,5 +1,5 @@
 [workspace]
-members = ["crates/evergreen-wm", "crates/evergreen-panel", "crates/evergreen-session", "crates/evergreen-test-support"]
+members = ["crates/evergreen-state", "crates/evergreen-wm", "crates/evergreen-panel", "crates/evergreen-session", "crates/evergreen-test-support"]
 resolver = "3"
 
 [workspace.package]

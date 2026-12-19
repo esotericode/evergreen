@@ -37,3 +37,5 @@ For title bars, follow [decoration hints](https://github.com/riverwm/river/blob/
 ## Evidence so far
 
 **2026-12-18 · S04.** The [frame comparison](../research/2026-12-18-frames.md) covers manager and client frames, live hint changes, alignment and pointer input at two scales. A native KWrite window remained operable across a panel restart. The state channel, snapshot ordering and stale action checks remain open. This proposal is still under evaluation.
+
+**2026-12-18 · S05.** The [private channel tests](../research/2026-12-18-panel-state.md) exercise an inherited socket pair per panel, versioned length-prefixed JSON, manager-owned handles, ordered state, activation and replacement while a reader is stalled. The provisional encoding reuses locked dependencies and publishes a complete window list for each revision. Measure the cost with many windows before extending it. Keep the proposal open for manager recovery, performance and full taskbar checks.

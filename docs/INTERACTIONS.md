@@ -12,6 +12,8 @@
 [Evergreen] [Launchers] | [Draft A] [Draft B] [Browser]   | [Tray] [Clock] [Show desktop]
 ```
 
+**M1 implementation.** The [private panel](research/2026-12-18-panel-state.md) shows labeled buttons in window creation order. Click one to focus and raise that window. The outline follows manager focus. Clicking the active button keeps focus. The table below describes the intended full taskbar. Minimization, dialog handling and the other task commands remain open.
+
 The center belongs to running windows. It gets the remaining width. Align the outside targets to screen edges and keep essential controls reachable at narrow widths. Use the logical start and end edges in right-to-left locales.
 
 | Interaction | Expected result |

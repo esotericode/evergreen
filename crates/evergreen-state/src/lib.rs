@@ -1,0 +1,332 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+//! Private window-state protocol. No named listener and no application entry point.
+use rustix::{
+    io::{FdFlags, fcntl_setfd},
+    net::{
+        RecvAncillaryBuffer, RecvAncillaryMessage, RecvFlags, SendAncillaryBuffer,
+        SendAncillaryMessage, SendFlags, recvmsg, sendmsg,
+    },
+};
+use serde::{Deserialize, Serialize, de::DeserializeOwned};
+use std::{
+    io::{self, IoSlice, IoSliceMut},
+    mem::MaybeUninit,
+    os::{
+        fd::{AsFd, OwnedFd},
+        unix::net::{UnixDatagram, UnixStream},
+    },
+    sync::Arc,
+    time::Duration,
+};
+use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
+
+const HEADER: &[u8; 8] = b"EVGW\0\0\0\x01";
+const MAX_BYTES: usize = 4 * 1024 * 1024;
+pub const MAX_WINDOWS: usize = 1024;
+
+fn invalid() -> io::Error {
+    io::Error::new(io::ErrorKind::InvalidData, "invalid window state message")
+}
+
+/// Called before starting the event loop or spawning any descendants.
+pub fn inherited() -> io::Result<OwnedFd> {
+    let input = io::stdin();
+    fcntl_setfd(&input, FdFlags::CLOEXEC)?;
+    input.as_fd().try_clone_to_owned()
+}
+
+/// Pass the supervisor's new peer to the manager without reopening a path.
+pub fn attach(control: &UnixDatagram, peer: &UnixStream) -> io::Result<()> {
+    let mut space = [MaybeUninit::uninit(); rustix::cmsg_space!(ScmRights(1))];
+    let mut buf = SendAncillaryBuffer::new(&mut space);
+    let fds = [peer.as_fd()];
+    if !buf.push(SendAncillaryMessage::ScmRights(&fds)) {
+        return Err(invalid());
+    }
+    sendmsg(
+        control,
+        &[IoSlice::new(b"P")],
+        &mut buf,
+        SendFlags::DONTWAIT,
+    )?;
+    Ok(())
+}
+
+pub fn receive(control: impl AsFd) -> io::Result<UnixStream> {
+    let mut space = [MaybeUninit::uninit(); rustix::cmsg_space!(ScmRights(1))];
+    let mut buf = RecvAncillaryBuffer::new(&mut space);
+    let mut marker = [0; 2];
+    let read = recvmsg(
+        control,
+        &mut [IoSliceMut::new(&mut marker)],
+        &mut buf,
+        RecvFlags::CMSG_CLOEXEC | RecvFlags::DONTWAIT,
+    )?;
+    if read.bytes != 1 || marker[0] != b'P' || read.flags.contains(rustix::net::ReturnFlags::CTRUNC)
+    {
+        return Err(invalid());
+    }
+    let mut messages = buf.drain();
+    let Some(RecvAncillaryMessage::ScmRights(mut descriptors)) = messages.next() else {
+        return Err(invalid());
+    };
+    let peer = descriptors.next().ok_or_else(invalid)?;
+    if descriptors.next().is_some() {
+        return Err(invalid());
+    }
+    Ok(peer.into())
+}
+
+pub async fn handshake(stream: &mut (impl AsyncRead + AsyncWrite + Unpin)) -> io::Result<()> {
+    tokio::time::timeout(Duration::from_secs(5), async {
+        stream.write_all(HEADER).await?;
+        let mut version = [0; 8];
+        stream.read_exact(&mut version).await?;
+        if &version != HEADER {
+            return Err(invalid());
+        }
+        Ok(())
+    })
+    .await?
+}
+
+pub async fn send(writer: &mut (impl AsyncWrite + Unpin), msg: &impl Serialize) -> io::Result<()> {
+    let bytes = serde_json::to_vec(msg).map_err(|_| invalid())?;
+    if bytes.len() > MAX_BYTES {
+        return Err(invalid());
+    }
+    writer.write_u32(bytes.len() as u32).await?;
+    writer.write_all(&bytes).await
+}
+
+pub async fn read<T: DeserializeOwned>(reader: &mut (impl AsyncRead + Unpin)) -> io::Result<T> {
+    let len = reader.read_u32().await? as usize;
+    if !(1..=MAX_BYTES).contains(&len) {
+        return Err(invalid());
+    }
+    let mut bytes = vec![0; len];
+    reader.read_exact(&mut bytes).await?;
+    serde_json::from_slice(&bytes).map_err(|_| invalid())
+}
+
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Window {
+    pub handle: u64,
+    pub title: Arc<str>,
+    pub app_id: Arc<str>,
+    pub parent: Option<u64>,
+    pub rect: [i32; 4],
+    pub focused: bool,
+}
+
+#[derive(Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct State {
+    pub revision: u64,
+    pub windows: Vec<Window>,
+    pub can_activate: bool,
+    pub overflow: bool,
+}
+
+#[derive(Clone, Copy, Debug, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Activate {
+    pub generation: u64,
+    pub revision: u64,
+    pub handle: u64,
+}
+
+#[derive(Serialize, Deserialize)]
+pub enum Event {
+    Snapshot { generation: u64, state: Arc<State> },
+    Update { base: u64, state: Arc<State> },
+    Result { handle: u64, accepted: bool },
+}
+
+impl Event {
+    pub fn change(generation: u64, previous: Option<u64>, state: Arc<State>) -> Self {
+        if let Some(base) = previous
+            && base.checked_add(1) == Some(state.revision)
+        {
+            Self::Update { base, state }
+        } else {
+            Self::Snapshot { generation, state }
+        }
+    }
+}
+
+#[derive(Clone)]
+pub struct View {
+    pub generation: u64,
+    pub state: Arc<State>,
+}
+
+// Window labels are untrusted and may contain private document names.
+impl std::fmt::Debug for View {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("View")
+            .field("revision", &self.state.revision)
+            .field("count", &self.state.windows.len())
+            .finish()
+    }
+}
+
+impl View {
+    pub fn apply(current: Option<&Self>, event: Event) -> io::Result<Self> {
+        let (generation, state) = match event {
+            Event::Snapshot { generation, state }
+                if current.is_none_or(|v| {
+                    v.generation == generation && state.revision > v.state.revision
+                }) =>
+            {
+                (generation, state)
+            }
+            Event::Update { base, state } if base.checked_add(1) == Some(state.revision) => {
+                let view = current
+                    .filter(|v| v.state.revision == base)
+                    .ok_or_else(invalid)?;
+                (view.generation, state)
+            }
+            _ => return Err(invalid()),
+        };
+        if state.windows.len() > MAX_WINDOWS
+            || !state.windows.windows(2).all(|w| w[0].handle < w[1].handle)
+        {
+            return Err(invalid());
+        }
+        Ok(Self { generation, state })
+    }
+
+    pub fn action(&self, handle: u64) -> Activate {
+        Activate {
+            generation: self.generation,
+            revision: self.state.revision,
+            handle,
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn descriptor_is_connected_and_close_on_exec() {
+        use std::io::{Read, Write};
+        let (supervisor, manager) = UnixDatagram::pair().unwrap();
+        let (peer, mut panel) = UnixStream::pair().unwrap();
+        attach(&supervisor, &peer).unwrap();
+        drop(peer);
+        let mut received = receive(&manager).unwrap();
+        assert!(
+            rustix::io::fcntl_getfd(&received)
+                .unwrap()
+                .contains(FdFlags::CLOEXEC)
+        );
+        panel.write_all(b"view").unwrap();
+        let mut data = [0; 4];
+        received.read_exact(&mut data).unwrap();
+        assert_eq!(&data, b"view");
+        supervisor.send(b"P").unwrap();
+        assert!(receive(&manager).is_err());
+    }
+
+    #[tokio::test(flavor = "current_thread")]
+    async fn incompatible_version_and_malformed_messages_fail() {
+        let (mut a, mut b) = tokio::io::duplex(64);
+        b.write_all(b"EVGW\0\0\0\x02").await.unwrap();
+        assert_eq!(
+            handshake(&mut a).await.unwrap_err().kind(),
+            io::ErrorKind::InvalidData
+        );
+        for len in [0, MAX_BYTES as u32 + 1] {
+            let bytes = len.to_be_bytes();
+            assert_eq!(
+                read::<Activate>(&mut &bytes[..]).await.unwrap_err().kind(),
+                io::ErrorKind::InvalidData
+            );
+        }
+        assert_eq!(
+            read::<Activate>(&mut &b"\0\0\0\x05{"[..])
+                .await
+                .unwrap_err()
+                .kind(),
+            io::ErrorKind::UnexpectedEof
+        );
+        let mut bytes = Vec::new();
+        send(
+            &mut bytes,
+            &serde_json::json!({"generation":1,"revision":2,"handle":3,"close":true}),
+        )
+        .await
+        .unwrap();
+        assert!(read::<Activate>(&mut bytes.as_slice()).await.is_err());
+    }
+
+    fn state(revision: u64) -> Arc<State> {
+        Arc::new(State {
+            revision,
+            ..State::default()
+        })
+    }
+
+    #[test]
+    fn only_snapshots_start_a_stream_or_bridge_skipped_revisions() {
+        let initial = View::apply(None, Event::change(7, None, state(2))).unwrap();
+        let advance = || Event::change(7, Some(2), state(3));
+        assert!(View::apply(None, advance()).is_err());
+        let current = View::apply(Some(&initial), advance()).unwrap();
+        assert!(View::apply(Some(&current), advance()).is_err());
+        assert!(
+            View::apply(
+                Some(&current),
+                Event::Update {
+                    base: 3,
+                    state: state(5)
+                }
+            )
+            .is_err()
+        );
+        assert!(View::apply(Some(&current), Event::change(8, None, state(5))).is_err());
+        let next = Event::change(7, Some(3), state(6));
+        assert!(matches!(next, Event::Snapshot { .. }));
+        let caught_up = View::apply(Some(&current), next).unwrap();
+        let action = caught_up.action(11);
+        assert_eq!(
+            (action.generation, action.revision, action.handle),
+            (7, 6, 11)
+        );
+    }
+
+    #[test]
+    fn titles_are_private_and_handles_are_distinct_and_ordered() {
+        let view = |handles: Vec<u64>| {
+            let windows = handles
+                .into_iter()
+                .map(|handle| Window {
+                    handle,
+                    title: "private title".into(),
+                    app_id: "private id".into(),
+                    parent: None,
+                    rect: [0, 0, 640, 480],
+                    focused: false,
+                })
+                .collect();
+            View::apply(
+                None,
+                Event::change(
+                    1,
+                    None,
+                    Arc::new(State {
+                        windows,
+                        ..State::default()
+                    }),
+                ),
+            )
+        };
+        let good = view(vec![2, 5]).unwrap();
+        assert!(!format!("{good:?}").contains("private"));
+        assert!(view(vec![2, 2]).is_err());
+        assert!(view(vec![5, 2]).is_err());
+        assert!(view((1..=MAX_WINDOWS as u64 + 1).collect()).is_err());
+    }
+}

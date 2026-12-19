@@ -7,7 +7,13 @@ use std::{
     env,
     ffi::{OsStr, OsString},
     fs, io,
-    os::unix::fs::{FileTypeExt, PermissionsExt},
+    os::{
+        fd::OwnedFd,
+        unix::{
+            fs::{FileTypeExt, PermissionsExt},
+            net::{UnixDatagram, UnixStream},
+        },
+    },
     path::{Path, PathBuf},
     process::Command,
     time::Duration,
@@ -112,7 +118,11 @@ impl Session {
         cmd
     }
 
-    async fn start(&mut self, children: &mut Children) -> io::Result<Reports> {
+    async fn start(
+        &mut self,
+        children: &mut Children,
+        control: UnixDatagram,
+    ) -> io::Result<Reports> {
         let run = self.dir.path().join("run");
         let mut river = self.command("river");
         river
@@ -147,23 +157,25 @@ impl Session {
             .await?;
 
         let reports = children
-            .start(
+            .start_with_input(
                 Role::Manager,
                 self.command(self.bin.join("evergreen-wm"))
-                    .arg("--private-session"),
+                    .args(["--private-session", "--panel-state"]),
+                OwnedFd::from(control).into(),
             )?
             .expect("manager stdout is piped");
         Ok(BufReader::new(ChildStdout::from_std(reports)?).lines())
     }
 
     async fn run(&mut self, children: &mut Children, mode: Mode) -> io::Result<()> {
-        let reports = self.start(children).await?;
+        let (supervisor, control) = UnixDatagram::pair()?;
+        let reports = self.start(children, control).await?;
         // Keep reading while a child is running or the panel is restarting.
         // Only the manager has the write end of this pipe.
         let (tx, rx) = mpsc::channel(8);
         tokio::select! {
             result = watch_manager(reports, tx) => result,
-            result = self.run_panel(children, mode, rx) => result,
+            result = self.run_panel(children, mode, rx, supervisor) => result,
         }
     }
 
@@ -172,6 +184,7 @@ impl Session {
         children: &mut Children,
         mode: Mode,
         mut reports: mpsc::Receiver<Area>,
+        supervisor: UnixDatagram,
     ) -> io::Result<()> {
         let full = children
             .during("manager readiness", area(&mut reports))
@@ -185,7 +198,22 @@ impl Session {
             } else {
                 panel.env("ICED_BACKEND", "tiny-skia");
             }
-            children.start(Role::Panel, &mut panel)?;
+            panel.arg("--panel-state");
+            if env::var_os("EVERGREEN_TEST_TRACE_STATE").is_some() {
+                panel.arg("--trace-state");
+            }
+            // A new, unnamed pair for every launch. Drop both local copies
+            // before starting a foreground client or waiting for readiness.
+            {
+                let (peer, endpoint) = UnixStream::pair()?;
+                evergreen_state::attach(&supervisor, &peer)?;
+                children.start_with_input(
+                    Role::Panel,
+                    &mut panel,
+                    OwnedFd::from(endpoint).into(),
+                )?;
+            }
+            drop(panel);
             let work = children
                 .during("panel reservation", area(&mut reports))
                 .await?;

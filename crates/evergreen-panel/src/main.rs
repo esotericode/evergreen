@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 mod clock;
+mod tasks;
 use iced::{
     Alignment, Border, Color, Element, Event, Fill, Font, Subscription, Task, Theme, event,
     keyboard,
@@ -22,9 +23,10 @@ const HEIGHT: u32 = 44;
 const QUERY: &str = "menu-search";
 
 fn main() -> Result<(), iced_exwlshell::Error> {
+    let endpoint = tasks::endpoint();
     let (shell_broadcast, events) = shell::channel();
     daemon(
-        move || Panel::new(events.clone()),
+        move || (Panel::new(events.clone()), tasks::start(endpoint.as_ref())),
         || "evergreen-panel".to_owned(),
         Panel::update,
         Panel::view,
@@ -86,6 +88,7 @@ enum Message {
     Activate(Entry),
     Escape,
     Tick(String),
+    Tasks(tasks::Change),
 }
 
 #[derive(Default)]
@@ -104,6 +107,7 @@ struct Panel {
     menu: Menu,
     clock: String,
     trace: bool,
+    tasks: tasks::Tasks,
 }
 
 impl Panel {
@@ -114,6 +118,7 @@ impl Panel {
             bar: None,
             menu: Menu::default(),
             clock: clock::display(),
+            tasks: tasks::Tasks::default(),
             trace: std::env::args().any(|arg| arg == "--trace"),
         }
     }
@@ -293,6 +298,7 @@ impl Panel {
             }
             Message::Escape => return self.dismiss(),
             Message::Trace(event) if self.trace => println!("{event}"),
+            Message::Tasks(change) => self.tasks.update(change),
             Message::Tick(value) => self.clock = value,
             _ => {}
         }
@@ -342,7 +348,7 @@ impl Panel {
         let bar = container(
             row![
                 launcher,
-                space::horizontal(),
+                self.tasks.buttons(),
                 container(text(&self.clock).size(14)).padding([0, 10])
             ]
             .align_y(Alignment::Center),
