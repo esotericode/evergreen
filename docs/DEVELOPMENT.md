@@ -82,15 +82,26 @@ Install `wev`, `wtype`, `grim`, `wlr-randr`, `dbus-send`, coreutils and a POSIX 
 EVERGREEN_TEST_RENDER_NODE=/dev/dri/renderD128 ./scripts/check-session
 ```
 
-Omit the variable for software rendering. That path also selects Cairo and disables Vulkan for GTK clients on the private Pixman output. The script checks formatting, Clippy, the locked build, 71 unit tests, 41 [live session cases](../crates/evergreen-session/tests/private.rs) and seven panel cases covering Alt+F4, move, resize, both types of frame, title changes, stale panel requests and manager replacement.
+Omit the variable for software rendering. That path also selects Cairo and disables Vulkan for GTK clients on the private Pixman output. The script checks formatting, Clippy, the locked build, 73 unit tests, 41 [live session cases](../crates/evergreen-session/tests/private.rs) and seven panel cases covering Alt+F4, move, resize, both types of frame, title changes, stale panel requests and manager replacement.
 
-Three of the eight extra cases use a [Gio tray service](../crates/evergreen-session/tests/fixtures/tray.py) to exercise a stalled read, registration, hidden items at two widths, keyboard and pointer activation, status changes, loss of selection and recovery. The other five cover Alt+F4, task menu close, focus after cancelled exit and manager replacement with an [unsaved document](../crates/evergreen-session/tests/fixtures/document.py) and [client-requested move and resize](../crates/evergreen-session/tests/fixtures/drag.py). Install GTK 4 and Python with PyGObject (`gtk4` and `python-gobject` on Arch). They are test dependencies only.
+Four of the nine extra cases use a [Gio tray service](../crates/evergreen-session/tests/fixtures/tray.py) to exercise a stalled read, registration, hidden items at two widths, keyboard and pointer activation, status changes, loss of selection and recovery. One combines the tray with eight [English and Arabic document titles](../crates/evergreen-session/tests/fixtures/tasks.py). The other five cover Alt+F4, task menu close, focus after cancelled exit and manager replacement with an [unsaved document](../crates/evergreen-session/tests/fixtures/document.py) and [client-requested move and resize](../crates/evergreen-session/tests/fixtures/drag.py). Install GTK 4 and Python with PyGObject (`gtk4` and `python-gobject` on Arch). They are test dependencies only.
 
 ```sh
 EVERGREEN_TEST_RENDER_NODE=/dev/dri/renderD128 ./scripts/check-session --gtk
 ```
 
 Use a work branch for changes. Open a pull request and wait for the private session job to pass on the current revision before merging into main. The [GitHub workflow](../.github/workflows/session.yml) runs this extended check with software rendering as an ordinary user on Arch Linux for pull requests and pushes to main. It also runs `./scripts/check-f04`, `./scripts/check-f01` and the short S08 measurement check. Hardware rendering, the optional sandbox and the isolated systemd check remain separate.
+
+### Test crowded tasks · B11
+
+Build the workspace together, then run the two focused [overflow checks](research/2026-12-19-task-overflow.md) with the dependencies above.
+
+```sh
+cargo +stable test --locked -p evergreen-session --test private -- --ignored \
+    panel_state_keyboard_tasks_overflow gtk_task_overflow
+```
+
+For a manual run inside the disposable console session, open a terminal in the checkout and run `python3 -u crates/evergreen-session/tests/fixtures/tasks.py 16`. Add the crowded tray below. The count should match the number of windows missing from the task strip, including the test terminals. Click the count, select a row and type `z` in the document. Check the document number printed in the terminal. Use Super+T, End and Escape and confirm that typing still goes to the same document. Repeat at fractional scale and a narrow logical width.
 
 ### Test status items · B09 and B10
 
@@ -299,7 +310,7 @@ EVERGREEN_TEST_RENDER_NODE=/dev/dri/renderD128 ./scripts/check-f04
 
 Run `./scripts/check-f04` without the variable to compare Pixman and tiny-skia. On the prepared laptop the local wrappers are `../evergreen-dev/test-f04` and `../evergreen-dev/test-f04 --arch` respectively. They supply the tools and caches for this checkout. The [script](../scripts/check-f04) itself has no dependency on those wrappers.
 
-The script checks formatting and Clippy, builds the workspace and runs 71 unit tests. It then runs 16 live tests covering manager replacement, panel state, both frame types, floating windows, a shrinking display, Alt+F4, panel space, composition, outside clicks, focus return, loss of the previous window, panel restart and display removal. Each test starts its own headless River, private runtime directory, temporary home and D-Bus session. It discovers the socket inside that directory and clears inherited display variables before launching clients. The composition test writes a [temporary Fcitx profile](../crates/evergreen-panel/tests/fixtures/fcitx5-profile) and selects Hangul on the private bus.
+The script checks formatting and Clippy, builds the workspace and runs 73 unit tests. It then runs 16 live tests covering manager replacement, panel state, both frame types, floating windows, a shrinking display, Alt+F4, panel space, composition, outside clicks, focus return, loss of the previous window, panel restart and display removal. Each test starts its own headless River, private runtime directory, temporary home and D-Bus session. It discovers the socket inside that directory and clears inherited display variables before launching clients. The composition test writes a [temporary Fcitx profile](../crates/evergreen-panel/tests/fixtures/fcitx5-profile) and selects Hangul on the private bus.
 
 The tests use virtual outputs even when the renderer is hardware accelerated. Child processes are stopped on normal return or test failure. No display manager configuration is needed. River 0.5.2 logs an [inactive text input diagnostic](research/2026-12-18-composition.md) on menu dismissal with Fcitx. Check that all 16 tests pass, including reopening the menu and accepting a task press across a title change.
 

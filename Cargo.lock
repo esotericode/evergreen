@@ -681,6 +681,8 @@ dependencies = [
  "tempfile",
  "tokio",
  "toml",
+ "unicode-segmentation",
+ "unicode-width",
  "wayland-client",
  "wayland-protocols",
  "zbus",

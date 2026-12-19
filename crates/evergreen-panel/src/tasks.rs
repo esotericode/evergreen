@@ -1,17 +1,16 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! A panel only displays manager-confirmed windows. Each click captures the
 //! handle and revision at button-down, before a later redraw can reuse a slot.
+mod layout;
 use crate::Message;
 use evergreen_state::{self as wire, Event, TaskAccess, TaskAction, TaskRequest, View};
 use iced::futures::SinkExt;
 use iced::{
     Color, Element, Fill, Task, alignment, mouse,
-    widget::{
-        button, column, container, mouse_area, operation, row, rule, scrollable, selector, space,
-        text,
-    },
+    widget::{button, column, container, mouse_area, responsive, row, rule, selector, space, text},
     window,
 };
+use layout::{Layout, ROWS};
 use std::{collections::HashMap, io, os::unix::net::UnixStream};
 use tokio::sync::mpsc;
 
@@ -134,55 +133,30 @@ fn duplicate_numbers<'a>(labels: impl ExactSizeIterator<Item = &'a str>) -> Vec<
 }
 
 const STRIP: &str = "task-list";
-const BUTTON_WIDTH: f32 = 188.;
-const GAP: f32 = 5.;
-
 #[derive(Clone, Copy, Debug)]
 pub struct Strip {
     left: f32,
     width: f32,
-    offset: f32,
 }
 
-impl Strip {
-    fn scroll(self) -> Task<Message> {
-        operation::scroll_to(
-            STRIP,
-            scrollable::AbsoluteOffset {
-                x: self.offset,
-                y: 0.,
-            },
-        )
-    }
-
-    // Scroll only enough to reveal the whole selection. At very small
-    // widths keep the start of the label and the focus ring in view.
-    fn reveal(&mut self, index: usize) -> i32 {
-        let start = index as f32 * (BUTTON_WIDTH + GAP);
-        let end = start + BUTTON_WIDTH.min(self.width);
-        self.offset = self.offset.clamp((end - self.width).max(0.), start);
-        (self.left + start - self.offset).round() as i32
-    }
+#[derive(Clone, Copy, Debug)]
+pub enum Start {
+    Keys(wire::PanelShortcut),
+    More(TaskRequest),
 }
 
-pub fn locate_strip(press: wire::PanelShortcut) -> Task<Message> {
+pub fn locate_strip(start: Start) -> Task<Message> {
     selector::find(selector::id(STRIP)).then(move |target| {
-        let Some(selector::Target::Scrollable {
-            bounds,
-            translation,
-            ..
-        }) = target
-        else {
-            return Task::none();
-        };
-        Task::done(Message::TaskList(
-            press,
-            Strip {
-                left: bounds.x,
-                width: bounds.width,
-                offset: translation.x,
-            },
-        ))
+        match target.and_then(|t| t.visible_bounds()) {
+            Some(rect) => Task::done(Message::TaskList(
+                start,
+                Strip {
+                    left: rect.x,
+                    width: rect.width,
+                },
+            )),
+            None => Task::none(),
+        }
     })
 }
 
@@ -190,8 +164,7 @@ fn button_id(handle: u64) -> String {
     format!("task-{handle}")
 }
 
-// Query only on demand. The visible bounds include horizontal scrolling
-// and the actual launcher width for this font and scale.
+// Query only on demand. Use the actual launcher width for this font and scale.
 pub fn locate(request: TaskRequest) -> Task<Message> {
     selector::find(selector::id(button_id(request.handle))).then(move |target| {
         match target.and_then(|t| t.visible_bounds()) {
@@ -201,12 +174,23 @@ pub fn locate(request: TaskRequest) -> Task<Message> {
     })
 }
 
+#[derive(Clone, Copy, Debug)]
+pub enum Pointer {
+    Enter,
+    Leave,
+    Press,
+    Release,
+}
+
 // Keep the opening view until River returns focus. Never infer a target
 // from the current button position, title or focused application.
 pub struct Menu {
+    hover: Option<u64>,
+    pressed: Option<u64>,
     origin: View,
     index: usize,
     strip: Option<Strip>,
+    list: bool,
     commands: bool,
     pub selected: Option<TaskAction>,
 }
@@ -254,6 +238,16 @@ impl Menu {
     pub fn height(&self) -> u32 {
         if self.commands {
             42 + 32 * self.entries().count() as u32
+        } else if self.list {
+            104 + 32 * self.origin.state.windows.len().min(ROWS) as u32
+        } else if self
+            .origin
+            .state
+            .windows
+            .iter()
+            .any(|w| label(&w.title, &w.app_id).chars().count() > 18)
+        {
+            112
         } else {
             64
         }
@@ -263,18 +257,57 @@ impl Menu {
         if self.strip.is_some() { 256 } else { 208 }
     }
 
-    pub fn reveal(&mut self) -> (i32, Task<Message>) {
-        let strip = self.strip.as_mut().expect("keyboard task list");
-        let x = strip.reveal(self.index);
-        (x, strip.scroll())
+    pub fn position(&self) -> i32 {
+        let strip = self.strip.expect("task selector");
+        let layout = Layout::new(strip.width, self.origin.state.windows.len(), self.index);
+        let offset = if self.list {
+            (strip.width - self.width() as f32).max(0.)
+        } else {
+            layout.x(self.index)
+        };
+        (strip.left + offset).round() as i32
+    }
+
+    // A page change or a drag off the pressed row cancels the gesture.
+    pub fn pointer(&mut self, handle: u64, event: Pointer) -> bool {
+        if self.commands || !self.list {
+            return false;
+        }
+        match event {
+            Pointer::Enter => self.hover = Some(handle),
+            Pointer::Leave => {
+                if self.hover == Some(handle) {
+                    self.hover = None;
+                }
+                if self.pressed == Some(handle) {
+                    self.pressed = None;
+                }
+            }
+            Pointer::Press => self.pressed = Some(handle),
+            Pointer::Release => {
+                let windows = &self.origin.state.windows;
+                if self.pressed.take() == Some(handle)
+                    && let Some(index) = layout::page(windows.len(), self.index, ROWS)
+                        .find(|&i| windows[i].handle == handle)
+                {
+                    self.index = index;
+                    return true;
+                }
+            }
+        }
+        false
     }
 
     pub fn step(&mut self, key: iced::keyboard::key::Named) {
         use iced::keyboard::key::Named::*;
+        self.hover = None;
+        self.pressed = None;
         let count = self.origin.state.windows.len();
         self.index = match key {
             ArrowLeft | ArrowUp => (self.index + count - 1) % count,
             ArrowRight | ArrowDown => (self.index + 1) % count,
+            PageUp if self.list => self.index.saturating_sub(ROWS),
+            PageDown if self.list => (self.index + ROWS).min(count - 1),
             Home => 0,
             End => count - 1,
             _ => self.index,
@@ -318,38 +351,31 @@ impl Tasks {
         self.view.as_ref().is_some_and(|view| press.matches(view))
     }
 
-    // A cancelled traversal may have scrolled the original window out
-    // of view. Resolve its current position by handle in case a task left.
-    pub fn restore_scroll(&self, menu: &Menu) -> Task<Message> {
-        if let Some(mut strip) = menu.strip
-            && let Some(view) = &self.view
-            && view.generation == menu.origin.generation
-            && let Some(original) = menu.origin.state.windows.iter().find(|w| w.focused)
-            && let Some(index) = view
-                .state
-                .windows
-                .iter()
-                .position(|w| w.handle == original.handle)
-        {
-            strip.reveal(index);
-            return strip.scroll();
-        }
-        Task::none()
-    }
-
-    pub fn keyboard(&self, press: wire::PanelShortcut, strip: Strip) -> Option<Menu> {
+    pub fn select(&self, start: Start, strip: Strip) -> Option<Menu> {
         let view = self.view.as_ref()?;
-        if !press.matches(view) || view.state.windows.is_empty() || strip.width <= 0. {
+        let windows = &view.state.windows;
+        if windows.is_empty() || strip.width <= 0. || view.state.access != TaskAccess::Available {
             return None;
         }
+        let active = windows.iter().position(|w| w.focused).unwrap_or(0);
+        let plan = Layout::new(strip.width, windows.len(), active);
+        let index = match start {
+            Start::Keys(press) if press.matches(view) => active,
+            Start::More(request) if view.action(request.handle) == request => {
+                let first = plan.first_hidden()?;
+                if windows[first].handle != request.handle {
+                    return None;
+                }
+                first
+            }
+            _ => return None,
+        };
         Some(Menu {
+            hover: None,
+            pressed: None,
             origin: view.clone(),
-            index: view
-                .state
-                .windows
-                .iter()
-                .position(|w| w.focused)
-                .unwrap_or(0),
+            index,
+            list: plan.hidden > 0,
             strip: Some(strip),
             commands: false,
             selected: None,
@@ -373,9 +399,12 @@ impl Tasks {
             .iter()
             .position(|w| w.handle == request.handle)?;
         Some(Menu {
+            hover: None,
+            pressed: None,
             origin: view.clone(),
             index,
             strip: None,
+            list: false,
             commands: true,
             selected: None,
         })
@@ -470,12 +499,101 @@ impl Tasks {
         false
     }
 
+    fn window_list(&self, id: window::Id, menu: &Menu) -> Element<'_, Message> {
+        use iced::keyboard::key::Named;
+        let windows = &self.view.as_ref().unwrap().state.windows;
+        let count = windows.len();
+        let page = layout::page(count, menu.index, ROWS);
+        let control = |name: &'static str, key, enabled: bool| {
+            button(text(name).size(12))
+                .padding([4, 8])
+                .style(button::secondary)
+                .on_press_maybe(enabled.then_some(Message::MenuKey(id, key)))
+        };
+        let header = row![
+            control("Prev", Named::PageUp, page.start > 0),
+            space::horizontal(),
+            text(format!("{} of {count}", menu.index + 1)).size(13),
+            space::horizontal(),
+            control("Next", Named::PageDown, page.end < count),
+        ]
+        .align_y(alignment::Vertical::Center);
+        let mut rows = column![container(header).center_y(32)];
+        for i in page {
+            let w = &windows[i];
+            let selected = i == menu.index;
+            let number = self.numbers[i];
+            let width = if number.is_some() { 178. } else { 212. };
+            let label = text(layout::compact(label(&w.title, &w.app_id), width))
+                .size(13)
+                .shaping(text::Shaping::Advanced)
+                .wrapping(text::Wrapping::None);
+            let content = row![container(label).width(Fill).clip(true), number.map(badge),]
+                .spacing(6)
+                .align_y(alignment::Vertical::Center);
+            let fill = if menu.pressed == Some(w.handle) {
+                Color::from_rgb8(72, 86, 102)
+            } else if selected {
+                Color::from_rgb8(55, 83, 111)
+            } else if menu.hover == Some(w.handle) {
+                Color::from_rgb8(65, 65, 65)
+            } else {
+                Color::from_rgb8(35, 35, 35)
+            };
+            let item = container(content)
+                .width(Fill)
+                .height(32)
+                .padding([6, 8])
+                .style(move |_| {
+                    container::Style {
+                        text_color: Some(Color::WHITE),
+                        border: iced::Border::default().rounded(4),
+                        ..Default::default()
+                    }
+                    .background(fill)
+                });
+            let event = |action| Message::TaskPointer(id, w.handle, action);
+            let item = mouse_area(item)
+                .interaction(mouse::Interaction::Pointer)
+                .on_enter(event(Pointer::Enter))
+                .on_exit(event(Pointer::Leave))
+                .on_press(event(Pointer::Press))
+                .on_release(event(Pointer::Release));
+            rows = rows.push(item);
+        }
+        let selected = &windows[menu.index];
+        let detail = text(layout::readable(
+            label(&selected.title, &selected.app_id).into(),
+        ))
+        .size(13)
+        .shaping(text::Shaping::Advanced)
+        .wrapping(text::Wrapping::WordOrGlyph);
+        let body = rows.push(
+            container(detail)
+                .width(Fill)
+                .center_y(54)
+                .padding([0, 6])
+                .clip(true),
+        );
+        popup(body.into())
+    }
+
     pub fn menu(&self, id: window::Id, menu: &Menu) -> Element<'_, Message> {
+        if menu.list && !menu.commands {
+            return self.window_list(id, menu);
+        }
         let w = &self.view.as_ref().unwrap().state.windows[menu.index];
-        let title = text(label(&w.title, &w.app_id))
+        let tall = !menu.commands && menu.height() > 64;
+        let height = if tall { 73 } else { 25 };
+        let title = text(layout::readable(label(&w.title, &w.app_id).into()))
+            .shaping(text::Shaping::Advanced)
             .size(13)
-            .wrapping(text::Wrapping::None);
-        let mut heading = row![container(title).width(Fill).clip(true)]
+            .wrapping(if tall {
+                text::Wrapping::WordOrGlyph
+            } else {
+                text::Wrapping::None
+            });
+        let mut heading = row![container(title).width(Fill).center_y(height).clip(true)]
             .spacing(6)
             .align_y(alignment::Vertical::Center);
         if menu.commands
@@ -491,7 +609,7 @@ impl Tasks {
                     .color(Color::from_rgb8(182, 196, 210)),
             );
         }
-        let mut items = column![container(heading).padding([0, 10]).center_y(25)];
+        let mut items = column![container(heading).padding([0, 10]).center_y(height)];
         if !menu.commands {
             let hint = if w.minimized { "Restore" } else { "Activate" };
             items = items.push(
@@ -535,22 +653,7 @@ impl Tasks {
                 .on_press(Message::Choose(id, action));
             items = items.push(mouse_area(item).on_enter(Message::HoverEntry(id)));
         }
-        container(items)
-            .padding(8)
-            .height(Fill)
-            .width(Fill)
-            .style(|_| {
-                container::Style {
-                    border: iced::Border {
-                        color: Color::from_rgb8(88, 88, 88),
-                        width: 1.,
-                        radius: 6.into(),
-                    },
-                    ..Default::default()
-                }
-                .background(Color::from_rgb8(35, 35, 35))
-            })
-            .into()
+        popup(items.into())
     }
 
     // The full right edge is clickable, including the bottom corner.
@@ -592,21 +695,53 @@ impl Tasks {
         Some(target.into())
     }
 
-    pub fn buttons(&self, menu: Option<&Menu>) -> Element<'_, Message> {
+    pub fn buttons<'a>(&'a self, menu: Option<&'a Menu>) -> Element<'a, Message> {
         let Some(view) = &self.view else {
             return space::horizontal().into();
         };
-        let mut buttons = row![].spacing(GAP);
-        // The background and keyboard layer open asynchronously. Drawing
-        // the ring early would invite an arrow key in the application.
+        // The on-demand layer temporarily clears focus. Preserve the opening
+        // button until the manager confirms keyboard input belongs to us.
         let keyboard =
             menu.filter(|m| m.strip.is_some() && view.state.access == TaskAccess::OnDemand);
-        for (window, number) in view.state.windows.iter().zip(&self.numbers) {
-            let selected = keyboard.is_some_and(|m| m.target().handle == window.handle);
+        let active = keyboard.map(|m| m.index).unwrap_or_else(|| {
+            menu.map_or(view, |m| &m.origin)
+                .state
+                .windows
+                .iter()
+                .position(|w| w.focused)
+                .unwrap_or(0)
+        });
+        let strip = responsive(move |size| {
+            let plan = Layout::new(size.width, view.state.windows.len(), active);
+            self.strip(view, plan, keyboard.map(|m| m.index))
+        })
+        .height(32);
+        container(container(strip).id(STRIP).width(Fill))
+            .padding([0, 8])
+            .width(Fill)
+            .into()
+    }
+
+    fn strip<'a>(
+        &'a self,
+        view: &'a View,
+        plan: Layout,
+        focus: Option<usize>,
+    ) -> Element<'a, Message> {
+        let mut buttons = row![].spacing(plan.gap);
+        for index in plan.visible.clone() {
+            let window = &view.state.windows[index];
+            let number = self.numbers[index];
+            let selected = focus == Some(index);
             let active = window.focused;
             let minimized = window.minimized;
-            let title = text(label(&window.title, &window.app_id))
+            let width = plan.button
+                - 20.
+                - if minimized { 16. } else { 0. }
+                - if number.is_some() { 30. } else { 0. };
+            let title = text(layout::compact(label(&window.title, &window.app_id), width))
                 .size(13)
+                .shaping(text::Shaping::Advanced)
                 .wrapping(text::Wrapping::None)
                 .width(Fill);
             // Reserve the number's space independently of title length and
@@ -623,11 +758,11 @@ impl Tasks {
             }
             content = content.push(container(title).width(Fill).clip(true));
             if let Some(number) = number {
-                content = content.push(badge(*number));
+                content = content.push(badge(number));
             }
             let item = container(content)
                 .id(button_id(window.handle))
-                .width(BUTTON_WIDTH)
+                .width(plan.button)
                 .height(32)
                 .align_y(alignment::Vertical::Center)
                 .clip(true)
@@ -670,19 +805,55 @@ impl Tasks {
             }
             buttons = buttons.push(target);
         }
-        if view.state.overflow {
-            buttons = buttons.push(text("More windows").size(13));
+        if let Some(first) = plan.first_hidden() {
+            let suffix = if view.state.overflow { "+" } else { "" };
+            let count = text(format!("+{}{suffix}", plan.hidden)).size(13);
+            let more =
+                button(container(count).center_x(layout::MORE).center_y(32))
+                    .padding(0)
+                    .style(move |_, state| {
+                        let tone =
+                            if matches!(state, button::Status::Hovered | button::Status::Pressed) {
+                                72
+                            } else {
+                                48
+                            };
+                        button::Style {
+                            text_color: Color::WHITE,
+                            border: iced::Border::default()
+                                .rounded(5)
+                                .width(1)
+                                .color(Color::from_rgb8(88, 88, 88)),
+                            ..Default::default()
+                        }
+                        .with_background(Color::from_rgb8(tone, tone, tone))
+                    })
+                    .on_press_maybe((view.state.access == TaskAccess::Available).then(|| {
+                        Message::TaskOverflow(view.action(view.state.windows[first].handle))
+                    }));
+            buttons = buttons.push(more);
         }
-        container(
-            scrollable(buttons)
-                .id(STRIP)
-                .direction(scrollable::Direction::Horizontal(Default::default()))
-                .width(Fill),
-        )
-        .padding([0, 8])
-        .width(Fill)
-        .into()
+        buttons.into()
     }
+}
+
+fn popup(items: Element<'_, Message>) -> Element<'_, Message> {
+    container(items)
+        .padding(8)
+        .height(Fill)
+        .width(Fill)
+        .style(|_| {
+            container::Style {
+                border: iced::Border {
+                    color: Color::from_rgb8(88, 88, 88),
+                    width: 1.,
+                    radius: 6.into(),
+                },
+                ..Default::default()
+            }
+            .background(Color::from_rgb8(35, 35, 35))
+        })
+        .into()
 }
 
 fn key_hint(key: &'static str, action: &'static str) -> Element<'static, Message> {
@@ -753,22 +924,53 @@ mod tests {
     }
 
     #[test]
-    fn reveal_scrolls_only_far_enough_for_the_whole_button() {
-        let mut strip = Strip {
-            left: 137.,
-            width: 440.,
-            offset: 0.,
+    fn overflow_uses_current_count_and_cancels_an_unfinished_click() {
+        use iced::keyboard::key::Named;
+        let mut tasks = Tasks::default();
+        let mut current = view(1, TaskAccess::Available);
+        let state = Arc::make_mut(&mut current.state);
+        let first = state.windows[0].clone();
+        for handle in 8..15 {
+            state.windows.push(wire::Window {
+                handle,
+                focused: false,
+                ..first.clone()
+            });
+        }
+        tasks.update(Change::View(current.clone()), None);
+        let strip = Strip {
+            left: 120.,
+            width: 300.,
         };
-        assert_eq!(strip.reveal(1), 330);
-        assert_eq!(strip.offset, 0.);
-        assert_eq!(strip.reveal(4), 389);
-        let last = strip.offset;
-        assert_eq!(strip.reveal(3), 196);
-        assert_eq!(strip.offset, last);
-        assert_eq!(strip.reveal(0), 137);
-        assert_eq!(strip.offset, 0.);
-        strip.width = 100.;
-        assert_eq!(strip.reveal(3), 137);
+        let press = Start::More(current.action(9));
+        assert!(
+            tasks
+                .select(Start::More(current.action(8)), strip)
+                .is_none()
+        );
+        assert!(
+            tasks
+                .select(
+                    press,
+                    Strip {
+                        width: 1000.,
+                        ..strip
+                    }
+                )
+                .is_none()
+        );
+        let mut menu = tasks.select(press, strip).unwrap();
+        assert_eq!(menu.target().handle, 9);
+        assert!(!menu.pointer(9, Pointer::Press));
+        menu.step(Named::PageDown);
+        assert_eq!(menu.target().handle, 14);
+        assert!(!menu.pointer(12, Pointer::Release));
+        assert!(!menu.pointer(12, Pointer::Press));
+        assert!(!menu.pointer(12, Pointer::Leave));
+        assert!(!menu.pointer(12, Pointer::Release));
+        assert!(!menu.pointer(12, Pointer::Press));
+        assert!(menu.pointer(12, Pointer::Release));
+        assert_eq!(menu.target().handle, 12);
     }
 
     #[test]
@@ -777,13 +979,12 @@ mod tests {
         let strip = Strip {
             left: 137.,
             width: 440.,
-            offset: 0.,
         };
         let press = wire::PanelShortcut::new(wire::PanelTarget::Tasks, 1, 1);
-        assert!(tasks.keyboard(press, strip).is_none());
+        assert!(tasks.select(Start::Keys(press), strip).is_none());
         let active = view(1, TaskAccess::Available);
         tasks.update(Change::View(active.clone()), None);
-        let mut menu = tasks.keyboard(press, strip).unwrap();
+        let mut menu = tasks.select(Start::Keys(press), strip).unwrap();
         menu.step(iced::keyboard::key::Named::ArrowLeft);
         assert_eq!(menu.activation(), None);
         menu.show_commands();
@@ -794,13 +995,13 @@ mod tests {
             wire::PanelShortcut::new(wire::PanelTarget::Tasks, 2, 1),
             wire::PanelShortcut::new(wire::PanelTarget::Tasks, 1, 0),
         ] {
-            assert!(tasks.keyboard(stale, strip).is_none());
+            assert!(tasks.select(Start::Keys(stale), strip).is_none());
         }
         tasks.update(Change::View(view(2, TaskAccess::Blocked)), None);
         assert!(
             tasks
-                .keyboard(
-                    wire::PanelShortcut::new(wire::PanelTarget::Tasks, 1, 2),
+                .select(
+                    Start::Keys(wire::PanelShortcut::new(wire::PanelTarget::Tasks, 1, 2)),
                     strip
                 )
                 .is_none()
@@ -810,8 +1011,8 @@ mod tests {
         tasks.update(Change::View(empty), None);
         assert!(
             tasks
-                .keyboard(
-                    wire::PanelShortcut::new(wire::PanelTarget::Tasks, 1, 3),
+                .select(
+                    Start::Keys(wire::PanelShortcut::new(wire::PanelTarget::Tasks, 1, 3)),
                     strip
                 )
                 .is_none()
