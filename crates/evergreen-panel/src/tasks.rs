@@ -58,9 +58,9 @@ pub fn start(endpoint: Option<&UnixStream>) -> Task<Message> {
                     let mut last = None;
                     loop {
                         let event: Event = wire::read(&mut reader).await?;
-                        if let Event::FocusTasks(press) = event {
+                        if let Event::PanelShortcut(press) = event {
                             output
-                                .send(Message::FocusTasks(press))
+                                .send(Message::PanelShortcut(press))
                                 .await
                                 .map_err(|_| io::ErrorKind::BrokenPipe)?;
                             continue;
@@ -164,7 +164,7 @@ impl Strip {
     }
 }
 
-pub fn locate_strip(press: wire::FocusTasks) -> Task<Message> {
+pub fn locate_strip(press: wire::PanelShortcut) -> Task<Message> {
     selector::find(selector::id(STRIP)).then(move |target| {
         let Some(selector::Target::Scrollable {
             bounds,
@@ -308,6 +308,14 @@ pub struct Tasks {
 }
 
 impl Tasks {
+    pub fn access(&self) -> Option<TaskAccess> {
+        self.view.as_ref().map(|view| view.state.access)
+    }
+
+    pub fn accepts(&self, press: wire::PanelShortcut) -> bool {
+        self.view.as_ref().is_some_and(|view| press.matches(view))
+    }
+
     // A cancelled traversal may have scrolled the original window out
     // of view. Resolve its current position by handle in case a task left.
     pub fn restore_scroll(&self, menu: &Menu) -> Task<Message> {
@@ -327,7 +335,7 @@ impl Tasks {
         Task::none()
     }
 
-    pub fn keyboard(&self, press: wire::FocusTasks, strip: Strip) -> Option<Menu> {
+    pub fn keyboard(&self, press: wire::PanelShortcut, strip: Strip) -> Option<Menu> {
         let view = self.view.as_ref()?;
         if !press.matches(view) || view.state.windows.is_empty() || strip.width <= 0. {
             return None;
@@ -728,7 +736,7 @@ mod tests {
             width: 440.,
             offset: 0.,
         };
-        let press = wire::FocusTasks::new(1, 1);
+        let press = wire::PanelShortcut::new(wire::PanelTarget::Tasks, 1, 1);
         assert!(tasks.keyboard(press, strip).is_none());
         let active = view(1, TaskAccess::Available);
         tasks.update(Change::View(active.clone()), None);
@@ -739,15 +747,32 @@ mod tests {
         assert_eq!(menu.activation(), None);
         menu.navigate(true);
         assert_eq!(menu.activation(), Some(TaskAction::Minimize));
-        for stale in [wire::FocusTasks::new(2, 1), wire::FocusTasks::new(1, 0)] {
+        for stale in [
+            wire::PanelShortcut::new(wire::PanelTarget::Tasks, 2, 1),
+            wire::PanelShortcut::new(wire::PanelTarget::Tasks, 1, 0),
+        ] {
             assert!(tasks.keyboard(stale, strip).is_none());
         }
         tasks.update(Change::View(view(2, TaskAccess::Blocked)), None);
-        assert!(tasks.keyboard(wire::FocusTasks::new(1, 2), strip).is_none());
+        assert!(
+            tasks
+                .keyboard(
+                    wire::PanelShortcut::new(wire::PanelTarget::Tasks, 1, 2),
+                    strip
+                )
+                .is_none()
+        );
         let mut empty = view(3, TaskAccess::Available);
         Arc::make_mut(&mut empty.state).windows.clear();
         tasks.update(Change::View(empty), None);
-        assert!(tasks.keyboard(wire::FocusTasks::new(1, 3), strip).is_none());
+        assert!(
+            tasks
+                .keyboard(
+                    wire::PanelShortcut::new(wire::PanelTarget::Tasks, 1, 3),
+                    strip
+                )
+                .is_none()
+        );
     }
 
     #[test]

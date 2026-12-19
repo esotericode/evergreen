@@ -1,11 +1,13 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 mod clock;
+mod launcher;
 mod tasks;
+mod terminal;
 use evergreen_state::{TaskAction, TaskRequest};
 use iced::{
     Alignment, Border, Color, Element, Event, Fill, Font, Subscription, Task, Theme, event,
     keyboard,
-    widget::{button, column, container, operation, row, rule, space, text, text_input},
+    widget::{button, column, container, operation, row, space, text},
     window,
 };
 use iced_exwlshell::reexport::core::input_method;
@@ -19,6 +21,9 @@ use iced_exwlshell::{
     shell::{self, ShellEvent, ShellReceiver},
     to_exwlshell_message,
 };
+use launcher::{Entry, Launcher};
+use std::{sync::Arc, time::Duration};
+use terminal::Terminal;
 
 const HEIGHT: u32 = 44;
 const QUERY: &str = "menu-search";
@@ -27,7 +32,15 @@ fn main() -> Result<(), iced_exwlshell::Error> {
     let endpoint = tasks::endpoint();
     let (shell_broadcast, events) = shell::channel();
     daemon(
-        move || (Panel::new(events.clone()), tasks::start(endpoint.as_ref())),
+        move || {
+            (
+                Panel::new(events.clone()),
+                Task::batch([
+                    tasks::start(endpoint.as_ref()),
+                    Task::perform(Terminal::discover(), Message::TerminalFound),
+                ]),
+            )
+        },
         || "evergreen-panel".to_owned(),
         Panel::update,
         Panel::view,
@@ -50,31 +63,6 @@ fn main() -> Result<(), iced_exwlshell::Error> {
     .run()
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Entry {
-    About,
-    Dismiss,
-    Exit,
-}
-
-impl Entry {
-    const ALL: [Self; 3] = [Self::About, Self::Dismiss, Self::Exit];
-
-    fn label(self) -> &'static str {
-        match self {
-            Self::About => "About Evergreen",
-            Self::Dismiss => "Close menu",
-            Self::Exit => "Exit panel",
-        }
-    }
-
-    fn matches(self, query: &str) -> bool {
-        self.label()
-            .to_lowercase()
-            .contains(&query.trim().to_lowercase())
-    }
-}
-
 #[to_exwlshell_message]
 #[derive(Clone, Debug)]
 enum Message {
@@ -85,13 +73,18 @@ enum Message {
     Dismiss(window::Id),
     Focused(window::Id),
     Closed(window::Id),
-    Search(String),
-    Activate(Entry),
+    Search(window::Id, String),
+    Submit(window::Id),
+    Activate(window::Id, Entry),
+    TerminalFound(Option<Arc<Terminal>>),
+    Launched(window::Id, bool),
+    LaunchExpired(window::Id),
+    ClearError(window::Id),
     Escape,
     Tick(String),
     Tasks(tasks::Change),
-    FocusTasks(evergreen_state::FocusTasks),
-    TaskList(evergreen_state::FocusTasks, tasks::Strip),
+    PanelShortcut(evergreen_state::PanelShortcut),
+    TaskList(evergreen_state::PanelShortcut, tasks::Strip),
     TaskMenuAt(TaskRequest, i32),
     SurfaceWidth(window::Id, i32),
     TaskMenu(TaskRequest),
@@ -105,9 +98,15 @@ struct Menu {
     popup: Option<window::Id>,
     show: Option<Task<Message>>,
     backgrounds: Vec<window::Id>,
-    query: String,
-    about: bool,
     task: Option<tasks::Menu>,
+}
+
+#[derive(PartialEq, Eq)]
+enum Launch {
+    Idle,
+    Waiting(window::Id, Duration),
+    Running,
+    Failed(window::Id),
 }
 
 struct Panel {
@@ -120,6 +119,8 @@ struct Panel {
     clock: String,
     trace: bool,
     tasks: tasks::Tasks,
+    launcher: Launcher,
+    launch: Launch,
 }
 
 impl Panel {
@@ -132,6 +133,8 @@ impl Panel {
             menu: Menu::default(),
             clock: clock::display(),
             tasks: tasks::Tasks::default(),
+            launcher: Launcher::default(),
+            launch: Launch::Idle,
             trace: std::env::args().any(|arg| arg == "--trace"),
         }
     }
@@ -235,6 +238,7 @@ impl Panel {
     }
 
     fn dismiss(&mut self) -> Task<Message> {
+        self.launcher.edit(String::new());
         let old = std::mem::take(&mut self.menu);
         let restore = old
             .task
@@ -251,6 +255,9 @@ impl Panel {
     }
 
     fn open_menu(&mut self, menu: Option<tasks::Menu>, x: i32) -> Task<Message> {
+        if matches!(self.launch, Launch::Waiting(..) | Launch::Failed(_)) {
+            self.launch = Launch::Idle;
+        }
         let Some(&output) = self.outputs.first() else {
             return Task::none();
         };
@@ -263,7 +270,7 @@ impl Panel {
                 "evergreen-task-menu",
             )
         } else {
-            (LayerSize::px(386, 178), 6, "evergreen-menu")
+            (LayerSize::px(386, 216), 6, "evergreen-menu")
         };
         let (id, task) = Message::layershell_open(NewLayerShellSettings {
             size,
@@ -336,11 +343,42 @@ impl Panel {
         Task::none()
     }
 
+    fn start_terminal(&mut self, id: window::Id, deadline: Duration) -> Task<Message> {
+        let terminal = self.launcher.terminal.clone().expect("visible terminal");
+        self.launch = Launch::Running;
+        Task::perform(terminal.launch(deadline), move |ok| {
+            Message::Launched(id, ok)
+        })
+    }
+
     fn update(&mut self, message: Message) -> Task<Message> {
         match message {
-            Message::FocusTasks(press) if self.menu.popup.is_none() => {
-                return tasks::locate_strip(press);
+            Message::TerminalFound(terminal) => self.launcher.terminal = terminal,
+            Message::Launched(id, success) => {
+                if success {
+                    self.launch = Launch::Idle;
+                } else {
+                    self.launch = Launch::Failed(id);
+                    return Task::perform(
+                        async { tokio::time::sleep(Duration::from_secs(5)).await },
+                        move |_| Message::ClearError(id),
+                    );
+                }
             }
+            Message::ClearError(id) if self.launch == Launch::Failed(id) => {
+                self.launch = Launch::Idle
+            }
+            Message::LaunchExpired(id) if matches!(self.launch, Launch::Waiting(old, _) if old == id) =>
+            {
+                return self.update(Message::Launched(id, false));
+            }
+            Message::PanelShortcut(press) if self.menu.popup.is_none() => match press.target {
+                evergreen_state::PanelTarget::Launcher if self.tasks.accepts(press) => {
+                    return self.open_menu(None, 6);
+                }
+                evergreen_state::PanelTarget::Tasks => return tasks::locate_strip(press),
+                _ => {}
+            },
             Message::TaskList(press, strip) if self.menu.popup.is_none() => {
                 if let Some(mut menu) = self.tasks.keyboard(press, strip) {
                     let (x, scroll) = menu.reveal();
@@ -382,7 +420,13 @@ impl Panel {
                 }
             }
             Message::MenuKey(id, key) if self.menu.popup == Some(id) => {
-                return self.task_key(id, key);
+                if self.menu.task.is_some() {
+                    return self.task_key(id, key);
+                }
+                use keyboard::key::Named::{ArrowDown, ArrowUp};
+                if matches!(key, ArrowDown | ArrowUp) {
+                    self.launcher.navigate(key == ArrowDown);
+                }
             }
             Message::HoverEntry(id) if self.menu.popup == Some(id) => {
                 if let Some(menu) = &mut self.menu.task {
@@ -395,8 +439,12 @@ impl Panel {
                     return self.dismiss();
                 }
             }
-            // An open event can precede the search widget and keyboard enter.
-            Message::Focused(id) if Some(id) == self.menu.popup && self.menu.task.is_none() => {
+            // A burst of keys can arrive in the same batch as keyboard
+            // enter. Focus on creation and retry on enter in case the
+            // initial event preceded the search widget.
+            Message::SurfaceWidth(id, _) | Message::Focused(id)
+                if Some(id) == self.menu.popup && self.menu.task.is_none() =>
+            {
                 return self.focus_search();
             }
             Message::Dismiss(id) if Some(id) == self.menu.popup => return self.dismiss(),
@@ -405,21 +453,53 @@ impl Panel {
                 return self.dismiss();
             }
             Message::Closed(id) => self.menu.backgrounds.retain(|&bg| bg != id),
-            Message::Search(value) if self.menu.popup.is_some() => {
-                if self.trace && self.menu.query.is_empty() && !value.is_empty() {
+            Message::Search(id, value)
+                if self.menu.popup == Some(id) && self.menu.task.is_none() =>
+            {
+                if self.trace && self.launcher.query.is_empty() && !value.is_empty() {
                     println!("menu input accepted");
                 }
-                self.menu.query = value;
-                self.menu.about = false;
+                self.launcher.edit(value);
             }
-            Message::Activate(Entry::Exit) => return iced::exit(),
-            Message::Activate(Entry::Dismiss) => return self.dismiss(),
-            Message::Activate(Entry::About) => {
-                self.menu.query.clear();
-                self.menu.about = !self.menu.about;
+            // A single input batch can include the last edit and Return.
+            // Resolve the selection here, after all preceding edits.
+            Message::Submit(id) if self.menu.popup == Some(id) && self.menu.task.is_none() => {
+                if let Some(entry) = self.launcher.choice() {
+                    return self.update(Message::Activate(id, entry));
+                }
             }
-            Message::Escape if !self.menu.query.is_empty() => {
-                self.menu.query.clear();
+            Message::Activate(id, entry)
+                if self.menu.popup == Some(id)
+                    && self.menu.task.is_none()
+                    && (entry != Entry::Terminal || self.launch != Launch::Running)
+                    && self.launcher.entries().contains(&entry) =>
+            {
+                match entry {
+                    Entry::Exit => return iced::exit(),
+                    Entry::Dismiss => return self.dismiss(),
+                    Entry::Terminal => {
+                        let deadline = terminal::now() + terminal::LAUNCH_TIMEOUT;
+                        let close = self.dismiss();
+                        if self.tasks.access().is_none() {
+                            return close.chain(self.start_terminal(id, deadline));
+                        }
+                        // A fast application mapping beneath a focused layer
+                        // cannot take keyboard focus. Await the manager's reply.
+                        self.launch = Launch::Waiting(id, deadline);
+                        let expiry = Task::perform(
+                            async { tokio::time::sleep(terminal::LAUNCH_TIMEOUT).await },
+                            move |_| Message::LaunchExpired(id),
+                        );
+                        return Task::batch([close, expiry]);
+                    }
+                    Entry::About => {
+                        self.launcher.toggle_about();
+                        return self.focus_search();
+                    }
+                }
+            }
+            Message::Escape if !self.launcher.query.is_empty() => {
+                self.launcher.edit(String::new());
                 if self.trace {
                     println!("menu filter cleared");
                 }
@@ -440,8 +520,18 @@ impl Panel {
                 }
             }
             Message::Tasks(change) => {
+                let view_changed = matches!(change, tasks::Change::View(_));
                 if self.tasks.update(change, self.menu.task.as_ref()) {
                     return self.dismiss();
+                }
+                if view_changed && let Launch::Waiting(id, deadline) = self.launch {
+                    match self.tasks.access() {
+                        Some(evergreen_state::TaskAccess::Available) => {
+                            return self.start_terminal(id, deadline);
+                        }
+                        Some(evergreen_state::TaskAccess::OnDemand) => {}
+                        _ => self.launch = Launch::Idle,
+                    }
                 }
             }
             Message::Tick(value) => self.clock = value,
@@ -455,7 +545,7 @@ impl Panel {
             if let Some(menu) = &self.menu.task {
                 return self.tasks.menu(id, menu);
             }
-            return self.menu_view();
+            return self.launcher.view(id, self.launch == Launch::Running);
         }
         if Some(id) != self.bar {
             return self.outside(iced::widget::Space::new().width(Fill).height(Fill).into());
@@ -497,6 +587,11 @@ impl Panel {
             row![
                 launcher,
                 self.tasks.buttons(self.menu.task.as_ref()),
+                matches!(self.launch, Launch::Failed(_)).then(|| {
+                    text("Could not open Terminal")
+                        .size(13)
+                        .color(Color::from_rgb8(255, 164, 148))
+                }),
                 container(text(&self.clock).size(14)).padding([0, 10])
             ]
             .align_y(Alignment::Center),
@@ -519,71 +614,6 @@ impl Panel {
             .on_right_press(Message::Dismiss(popup))
             .into()
     }
-
-    fn menu_view(&self) -> Element<'_, Message> {
-        let entry = |item: Entry| {
-            button(text(item.label()).size(14))
-                .width(Fill)
-                .style(button::text)
-                .padding([7, 8])
-                .on_press(Message::Activate(item))
-        };
-        let query = &self.menu.query;
-        let matches: Vec<_> = Entry::ALL
-            .into_iter()
-            .filter(|item| item.matches(query))
-            .collect();
-        let content: Element<'_, Message> = if query.is_empty() {
-            row![
-                column![
-                    section("EVERGREEN"),
-                    entry(Entry::About),
-                    text(if self.menu.about {
-                        concat!("Version ", env!("CARGO_PKG_VERSION"))
-                    } else {
-                        ""
-                    })
-                    .size(13)
-                ],
-                rule::vertical(1),
-                column![section("PANEL"), entry(Entry::Dismiss), entry(Entry::Exit)]
-            ]
-            .height(94)
-            .spacing(12)
-            .into()
-        } else {
-            if matches.is_empty() {
-                text("No matches").size(14).into()
-            } else {
-                column(matches.iter().map(|&item| entry(item).into())).into()
-            }
-        };
-        let mut search = text_input("Search menu", query)
-            .id(QUERY)
-            .size(15)
-            .padding(9)
-            .style(|theme, status| {
-                let mut style = text_input::default(theme, status);
-                style.background = Color::from_rgb8(25, 25, 25).into();
-                style.border.color = if matches!(status, text_input::Status::Focused { .. }) {
-                    Color::from_rgb8(191, 213, 242)
-                } else {
-                    Color::from_rgb8(92, 92, 92)
-                };
-                style
-            })
-            .on_input(Message::Search);
-        // Enter only dispatches an unambiguous entry. Never submit queries to providers.
-        if let [only] = matches.as_slice() {
-            search = search.on_submit(Message::Activate(*only));
-        }
-        container(column![content, space::vertical(), search])
-            .padding(14)
-            .width(Fill)
-            .height(Fill)
-            .style(|_| container::Style::default().background(Color::from_rgb8(35, 35, 35)))
-            .into()
-    }
 }
 
 fn stripe(width: u32) -> Element<'static, Message> {
@@ -594,37 +624,23 @@ fn stripe(width: u32) -> Element<'static, Message> {
         .into()
 }
 
-fn section(label: &'static str) -> Element<'static, Message> {
-    container(text(label).size(12).color(Color::from_rgb8(190, 190, 190)))
-        .padding([6, 8])
-        .into()
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-    #[test]
-    fn filter_stays_within_menu_entries() {
-        assert!(Entry::About.matches("EVER"));
-        for miss in ["notes.txt", "https://example.org", "; exit"] {
-            assert!(!Entry::ALL.iter().any(|entry| entry.matches(miss)));
-        }
-    }
-
     #[test]
     fn output_changes_keep_one_bar_and_discard_a_lost_menu() {
         let mut panel = Panel::new(shell::channel().1);
         let _ = panel.update(Message::OutputAdded(7));
         let _ = panel.update(Message::Toggle);
-        let _ = panel.update(Message::Search("close".into()));
+        let _ = panel.update(Message::Search(panel.menu.popup.unwrap(), "close".into()));
         for id in [9, 7, 9] {
             let _ = panel.update(Message::OutputAdded(id));
         }
         assert_eq!(panel.outputs, [7, 9]);
         let _ = panel.update(Message::OutputRemoved(9));
-        assert_eq!(panel.menu.query, "close");
+        assert_eq!(panel.launcher.query, "close");
         let _ = panel.update(Message::OutputRemoved(7));
-        assert!(panel.menu.popup.is_none() && panel.menu.query.is_empty());
+        assert!(panel.menu.popup.is_none() && panel.launcher.query.is_empty());
         let _ = panel.update(Message::Toggle);
         assert!(panel.menu.popup.is_none());
         let _ = panel.update(Message::OutputAdded(11));
@@ -638,9 +654,9 @@ mod tests {
         let mut panel = Panel::new(shell::channel().1);
         let _ = panel.update(Message::OutputAdded(1));
         let _ = panel.update(Message::Toggle);
-        let _ = panel.update(Message::Search("close".into()));
+        let _ = panel.update(Message::Search(panel.menu.popup.unwrap(), "close".into()));
         let _ = panel.update(Message::Escape);
-        assert!(panel.menu.query.is_empty());
+        assert!(panel.launcher.query.is_empty());
         assert!(panel.menu.popup.is_some());
         let _ = panel.update(Message::Escape);
         assert!(panel.menu.popup.is_none());

@@ -10,6 +10,7 @@ use crate::{
         wm::river_seat_v1::Modifiers,
     },
 };
+use evergreen_state::PanelTarget;
 use std::time::{Duration, Instant};
 use wayland_client::{Connection, Dispatch, QueueHandle, delegate_noop};
 use xkeysym::key;
@@ -20,7 +21,8 @@ pub struct Shortcuts {
     close: Binding,
     exit: Option<Binding>,
     tasks: Option<Binding>,
-    focus_tasks: bool,
+    launcher: Option<Binding>,
+    panel_target: Option<PanelTarget>,
     enabled: bool,
     close_request: Option<Window>,
     guard: ExitGuard,
@@ -38,7 +40,8 @@ impl Shortcuts {
         Self {
             close: keys.get_xkb_binding(seat, key::F4, Modifiers::Mod1, qh, ()),
             tasks: panel.then(|| keys.get_xkb_binding(seat, key::t, Modifiers::Mod4, qh, ())),
-            focus_tasks: false,
+            launcher: panel.then(|| keys.get_xkb_binding(seat, key::F1, Modifiers::Mod1, qh, ())),
+            panel_target: None,
             exit: private.then(|| {
                 keys.get_xkb_binding(seat, key::Escape, Modifiers::Ctrl | Modifiers::Mod4, qh, ())
             }),
@@ -54,6 +57,9 @@ impl Shortcuts {
         if let Some(tasks) = self.tasks {
             tasks.destroy();
         }
+        if let Some(launcher) = self.launcher {
+            launcher.destroy();
+        }
         if let Some(exit) = self.exit {
             exit.destroy();
         }
@@ -64,6 +70,7 @@ impl Shortcuts {
             for binding in std::iter::once(&self.close)
                 .chain(&self.exit)
                 .chain(&self.tasks)
+                .chain(&self.launcher)
             {
                 if enabled {
                     binding.enable();
@@ -79,7 +86,7 @@ impl Shortcuts {
         self.guard = ExitGuard::default();
         self.confirmed = false;
         self.close_request = None;
-        self.focus_tasks = false;
+        self.panel_target = None;
     }
 }
 
@@ -103,9 +110,17 @@ impl Dispatch<Binding, ()> for State {
             if binding == &keys.close && matches!(event, Event::Pressed) {
                 keys.guard = ExitGuard::default();
                 keys.close_request = input.focus.focused_window().cloned();
-            } else if keys.tasks.as_ref() == Some(binding) && matches!(event, Event::Pressed) {
+            } else if matches!(event, Event::Pressed)
+                && (keys.tasks.as_ref() == Some(binding) || keys.launcher.as_ref() == Some(binding))
+            {
                 keys.guard = ExitGuard::default();
-                keys.focus_tasks = input.focus.available() && !input.pointer.busy();
+                if input.focus.available() && !input.pointer.busy() {
+                    keys.panel_target = Some(if keys.tasks.as_ref() == Some(binding) {
+                        PanelTarget::Tasks
+                    } else {
+                        PanelTarget::Launcher
+                    });
+                }
             } else if keys.exit.as_ref() == Some(binding) {
                 match event {
                     Event::Pressed => match keys.guard.press(Instant::now()) {
@@ -143,12 +158,12 @@ impl State {
     // Enable bindings and send window requests only inside manage_start.
     pub fn manage_shortcuts(&mut self) {
         let mut confirmed = false;
-        let mut focus_tasks = false;
+        let mut panel_target = None;
         for input in &mut self.inputs {
             let keys = &mut input.shortcuts;
             keys.enable(!self.locked);
             confirmed |= std::mem::take(&mut keys.confirmed);
-            focus_tasks |= std::mem::take(&mut keys.focus_tasks);
+            panel_target = keys.panel_target.take().or(panel_target);
             if let Some(target) = keys.close_request.take()
                 && input.focus.focused_window() == Some(&target)
             {
@@ -156,8 +171,11 @@ impl State {
             }
         }
 
-        if focus_tasks && !confirmed && self.exit_deadline.is_none() {
-            self.focus_tasks();
+        if let Some(target) = panel_target
+            && !confirmed
+            && self.exit_deadline.is_none()
+        {
+            self.focus_panel(target);
         }
 
         // Let each application choose whether to close. Never carry an exit

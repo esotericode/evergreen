@@ -49,7 +49,9 @@ For M4, support icons on the desktop surface. Home and Trash in [Grove](design/R
 
 ## Grove menu
 
-Open a compact menu directly above the Evergreen button. Keep the account and lock control at the top. In left-to-right layouts, show Favorites and All applications on the left, Places and System on the right. Align **Search menu** and the power controls along the bottom. Mirror the layout for right-to-left text.
+**Current private session.** Click Evergreen or press [Alt+F1](research/2026-12-19-terminal.md). Select Terminal with the pointer, or type `term` and press Enter. The name beneath Terminal shows which application will open. You can search for that name too. Up and Down cycle through matches. Enter uses the highlighted entry or a single match. Escape clears a filter before closing. An unavailable terminal has no action. A launch failure appears on the bar for five seconds.
+
+**Full menu target.** Open a compact menu directly above the Evergreen button. Keep the account and lock control at the top. In left-to-right layouts, show Favorites and All applications on the left, Places and System on the right. Align **Search menu** and the power controls along the bottom. Mirror the layout for right-to-left text.
 
 Typing filters only entries available through this menu, including applications beyond Favorites, place shortcuts, settings and session actions. Match their labels in memory. Keep selection stable as icons arrive. Clearing the query restores the normal menu. A miss shows an empty state and Enter does nothing.
 
@@ -97,6 +99,7 @@ Typing filters only entries available through this menu, including applications 
 
 | Keys | Intent |
 |---|---|
+| Alt + F1 | Open the applications menu in a private session. |
 | Super alone | Toggle the applications menu on release. A Super chord cancels the standalone action. |
 | Super + T | Focus the task list. Arrows, Home and End navigate. Enter activates, Menu or Shift+F10 shows commands and Escape returns. |
 | Super + B | Focus the tray, including its hidden-items control. |

@@ -26,7 +26,7 @@ pub struct Panel {
     layouts: Option<watch::Sender<Option<Arc<Layout>>>>,
     views: watch::Sender<Arc<wire::State>>,
     actions: mpsc::Receiver<Request>,
-    shortcuts: mpsc::Sender<wire::FocusTasks>,
+    shortcuts: mpsc::Sender<wire::PanelShortcut>,
     generation: Arc<AtomicU64>,
 }
 
@@ -102,7 +102,7 @@ async fn serve(
     generation: u64,
     mut views: watch::Receiver<Arc<wire::State>>,
     actions: &mpsc::Sender<Request>,
-    presses: &mut mpsc::Receiver<wire::FocusTasks>,
+    presses: &mut mpsc::Receiver<wire::PanelShortcut>,
     manager: &Manager,
     connection: &Connection,
 ) -> io::Result<()> {
@@ -159,7 +159,7 @@ async fn serve(
                     if press.generation != generation || press.revision != revision {
                         continue;
                     }
-                    Event::FocusTasks(press)
+                    Event::PanelShortcut(press)
                 }
             };
             wire::send(&mut writer, &packet).await?;
@@ -169,7 +169,7 @@ async fn serve(
 }
 
 impl State {
-    pub fn focus_tasks(&self) {
+    pub fn focus_panel(&self, target: wire::PanelTarget) {
         if let Some(panel) = &self.panel
             && self.task_access() == wire::TaskAccess::Available
         {
@@ -177,11 +177,13 @@ impl State {
             let view = panel.views.borrow();
             if generation != 0
                 && view.access == wire::TaskAccess::Available
-                && !view.windows.is_empty()
+                && (target == wire::PanelTarget::Launcher || !view.windows.is_empty())
             {
-                let _ = panel
-                    .shortcuts
-                    .try_send(wire::FocusTasks::new(generation, view.revision));
+                let _ = panel.shortcuts.try_send(wire::PanelShortcut::new(
+                    target,
+                    generation,
+                    view.revision,
+                ));
             }
         }
     }

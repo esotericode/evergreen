@@ -15,6 +15,7 @@ PROTOCOL = Path("/tmp/river.log")
 DONE = Path("/tmp/completed")
 LAUNCHER = Path("/check/evergreen-session")
 READY = "panel=44 restart="
+TERMINALS = {"alacritty": "Alacritty.desktop", "konsole": "org.kde.konsole.desktop"}
 FAILURES = {"manager": "Manager", "recover": "Manager", "river": "River",
             "bus": "Bus", "panel-limit": "Panel"}
 RESTARTS = {"panel": 1, "panel125": 1, "panel-limit": 2, "recover": 1,
@@ -324,6 +325,31 @@ def matching_windows(case, mouse, gpu):
     close(second)
 
 
+def terminal(case, mouse, gpu):
+    scale = 1.25 if case == "alacritty" else 2
+    scale_output(scale)
+    wait("empty bar", lambda: buttons(scale, None, count=0))
+    if case == "alacritty":
+        run("wtype", "-M", "alt", "-k", "F1", "-m", "alt")
+    else:
+        pointer(mouse, 48, 720 / scale - 22, scale)
+    wait("launcher", lambda: screenshot(scale)(13, 70, 35))
+    if case == "alacritty":
+        run("wtype", "term", "-k", "Return")
+    else:
+        pointer(mouse, 70, 720 / scale - 204, scale)
+    wait("focused terminal", lambda: case in windows() and "count=1 focus=1" in events())
+    wait("single active task", lambda: buttons(scale, 0, count=1))
+    verify_gpu(gpu)
+    # The shell and this marker are in the same disposable, offline home.
+    run("wtype", "echo evergreen > typed", "-k", "Return")
+    marker = Path("typed")
+    wait("typing reached terminal", lambda: marker.exists() and marker.read_text() == "evergreen\n")
+    run("wtype", "exit", "-k", "Return")
+    wait("terminal task removed", lambda: buttons(scale, None, count=0))
+    assert "count=2" not in events()
+
+
 def exercise(case, gpu):
     runtime = Path(os.environ["XDG_RUNTIME_DIR"])
     display = Path(os.environ["WAYLAND_DISPLAY"])
@@ -334,7 +360,9 @@ def exercise(case, gpu):
     wait("initial reservation", lambda: READY in events())
     keyboard = sp.Popen(["wtype", "-"], stdin=sp.PIPE)
     mouse = sp.Popen(["/check/pointer"], stdin=sp.PIPE, stdout=sp.PIPE, text=True)
-    if case in ("documents", "profiles", "chrome"):
+    if case in TERMINALS:
+        terminal(case, mouse, gpu)
+    elif case in ("documents", "profiles", "chrome"):
         matching_windows(case, mouse, gpu)
     else:
         recovery(case, gpu, keyboard, mouse)
@@ -424,6 +452,7 @@ def recovery(case, gpu, keyboard, mouse):
 def main(case):
     assert os.getpid() <= 3 and Path.cwd() == Path("/home/test")
     apps = {"profiles": ("firefox",), "documents": ("kwrite",), "chrome": ("google-chrome-stable",)}
+    apps.update({name: (name,) for name in TERMINALS})
     for tool in ("river", "wtype", "grim", "wlr-randr", "dbus-daemon",
                  *apps.get(case, ("firefox", "kwrite"))):
         if not shutil.which(tool):
@@ -438,6 +467,8 @@ def main(case):
     gpu = os.environ.get("EVERGREEN_TEST_RENDER_NODE", "")
     cmd.extend(["--", sys.executable, "-I", __file__, case, "client", gpu])
     env = dict(os.environ, PATH="/tmp:" + os.environ["PATH"], EVERGREEN_TEST_TRACE_STATE="1")
+    if case in TERMINALS:
+        env["EVERGREEN_TERMINAL_DESKTOP"] = TERMINALS[case]
     baseline = set(Path("/proc").glob("[0-9]*"))
     with EVENTS.open("w") as log:
         status = sp.run(cmd, env=env, stderr=log).returncode

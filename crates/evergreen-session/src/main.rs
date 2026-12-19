@@ -245,6 +245,9 @@ impl Session {
                 panel.env("ICED_BACKEND", "tiny-skia");
             }
             panel.arg("--panel-state");
+            if let Some(id) = env::var_os("EVERGREEN_TERMINAL_DESKTOP") {
+                panel.env("EVERGREEN_TERMINAL_DESKTOP", id);
+            }
             if env::var_os("EVERGREEN_TEST_TRACE_STATE").is_some() {
                 panel.arg("--trace-state");
             }

@@ -33,8 +33,11 @@ impl Run {
     }
 
     fn with_notify(exe: &Path, args: &[&str], notify: Option<&OsStr>) -> Self {
+        Self::configured(Command::new(exe), args, notify)
+    }
+
+    fn configured(mut command: Command, args: &[&str], notify: Option<&OsStr>) -> Self {
         let dir = tempfile::tempdir().unwrap();
-        let mut command = Command::new(exe);
         command.env_remove("NOTIFY_SOCKET");
         if let Some(address) = notify {
             command.env("NOTIFY_SOCKET", address);
@@ -430,10 +433,7 @@ fn confirmed_exit_closes_the_window_under_the_menu_and_reaps_helpers() {
     run.expect("client", "wl_pointer] leave:");
     // Leaving wev alone doesn't tell us that the launcher has processed
     // the pointer enter. Wait for the hover fill before sending the click.
-    expect_frame(&run, "launcher hover", |pixels| {
-        let at = (698 * 1280 + 13) * 3;
-        pixels[at..at + 3].iter().all(|v| v.abs_diff(72) <= 2)
-    });
+    expect_launcher_hover(&run);
     click(&conn, &pointer, 2);
     run.expect("client", "wl_keyboard] leave:");
 
@@ -724,6 +724,217 @@ fn press_at(mouse: &mut Mouse, x: u32, y: u32, button: u32) {
 }
 
 const TASK_KEYS: &[&str] = &["-M", "logo", "-k", "t", "-m", "logo"];
+
+const LAUNCHER_KEYS: &[&str] = &["-M", "alt", "-k", "F1", "-m", "alt"];
+
+fn terminal_session() -> Run {
+    let mut command = Command::new(&binaries()[0]);
+    command.env(
+        "EVERGREEN_TERMINAL_DESKTOP",
+        "evergreen-test-terminal.desktop",
+    );
+    let mut run = Run::configured(
+        command,
+        &[
+            "--",
+            "sh",
+            "-ec",
+            "sleep infinity | wtype - & echo ready; exec sleep infinity",
+        ],
+        None,
+    );
+    run.expect("client", "ready");
+    let home = run.root().join("home");
+    let applications = home.join(".local/share/applications");
+    fs::create_dir_all(&applications).unwrap();
+    let program = home.join("test-terminal");
+    fs::write(
+        &program,
+        r#"#!/bin/sh
+set -eu
+test "$#" = 1 && test "$1" = "one argument" || exit 1
+test "$PWD" = "$HOME" && test -S "$WAYLAND_DISPLAY" || exit 1
+test "$DBUS_SESSION_BUS_ADDRESS" = "unix:path=$XDG_RUNTIME_DIR/bus" || exit 1
+test -z "${ICED_BACKEND-}${WGPU_BACKEND-}${EVERGREEN_TERMINAL_DESKTOP-}" || exit 1
+for fd in /proc/self/fd/*; do
+    case "$(readlink "$fd" || true)" in socket:*) exit 1 ;; esac
+done
+echo "$$" >> launches
+exec wev >/dev/null
+"#,
+    )
+    .unwrap();
+    fs::set_permissions(&program, fs::Permissions::from_mode(0o700)).unwrap();
+    fs::write(applications.join("evergreen-test-terminal.desktop"), format!(
+        "[Desktop Entry]\nType=Application\nName=Test console\nCategories=System;TerminalEmulator;\nExec={} \"one argument\" %U\n",
+        program.display()
+    )).unwrap();
+    // Discover this session's new entry in a fresh panel.
+    run.stop_component("Panel");
+    run.expect("events", "panel=44 restart=1");
+    run
+}
+
+fn expect_launcher_hover(run: &Run) {
+    expect_frame(run, "launcher hover", |pixels| {
+        let at = (698 * 1280 + 13) * 3;
+        pixels[at..at + 3].iter().all(|v| v.abs_diff(72) <= 2)
+    });
+}
+
+fn expect_launcher(run: &Run, open: bool) {
+    expect_frame(run, "launcher visibility", |pixels| {
+        let at = (650 * 1280 + 13) * 3;
+        pixels[at..at + 3].iter().all(|v| v.abs_diff(35) <= 2) == open
+    });
+}
+
+fn expect_terminal_selection(run: &Run, filtered: bool) {
+    expect_frame(run, "highlighted terminal entry", |pixels| {
+        let y = if filtered { 487 } else { 516 };
+        let at = (y * 1280 + 150) * 3;
+        pixels[at..at + 3] == [45, 58, 72]
+    });
+}
+
+fn expect_launch_failure(run: &Run) {
+    expect_launcher(run, false);
+    expect_frame(run, "terminal failure message on the bar", |pixels| {
+        pixels[676 * 1280 * 3..]
+            .as_chunks::<3>()
+            .0
+            .iter()
+            .filter(|c| c[0] > 180 && c[0].saturating_sub(c[1]) > 55 && c[2] < c[1])
+            .count()
+            > 20
+    });
+}
+
+#[test]
+#[ignore = "requires private River, wev, wtype and grim"]
+fn launcher_terminal_navigation_cancellation_and_no_match() {
+    let mut run = terminal_session();
+    let home = run.root().join("home");
+    run.keys(LAUNCHER_KEYS);
+    expect_launcher(&run, true);
+    run.keys(&["-k", "Down"]);
+    expect_terminal_selection(&run, false);
+    run.keys(&["-k", "Escape"]);
+    expect_launcher(&run, false);
+    run.keys(LAUNCHER_KEYS);
+    expect_launcher(&run, true);
+    run.keys(&["console"]);
+    expect_terminal_selection(&run, true);
+    run.keys(&["-k", "Escape", "touch querymarker", "-k", "Return"]);
+    expect_launcher(&run, true);
+    run.keys(&["-k", "Escape", "-k", "Escape"]);
+    expect_launcher(&run, false);
+    assert!(!home.join("launches").exists());
+    assert!(!home.join("querymarker").exists());
+    run.keys(LAUNCHER_KEYS);
+    expect_launcher(&run, true);
+    run.keys(&["-k", "Down", "-k", "Down", "-k", "Up"]);
+    expect_terminal_selection(&run, false);
+    run.keys(&["-k", "Return"]);
+    run.expect("events", "count=1 focus=1");
+    assert_eq!(
+        fs::read_to_string(home.join("launches"))
+            .unwrap()
+            .lines()
+            .count(),
+        1
+    );
+    kill_process(Pid::from_child(&run.child), Signal::INT).unwrap();
+    let log = run.finish(true);
+    assert!(!log.contains("querymarker"));
+}
+
+#[test]
+#[ignore = "requires private River, wev, wtype and grim"]
+fn launcher_terminal_rechecks_entry_and_reports_failed_spawn() {
+    let mut run = terminal_session();
+    let home = run.root().join("home");
+    let program = home.join("test-terminal");
+    let entry = home.join(".local/share/applications/evergreen-test-terminal.desktop");
+    let saved = fs::read_to_string(&entry).unwrap();
+    let script = fs::read(&program).unwrap();
+    for change in ["changed", "missing", "broken"] {
+        run.keys(LAUNCHER_KEYS);
+        expect_launcher(&run, true);
+        run.keys(&["term"]);
+        expect_terminal_selection(&run, true);
+        match change {
+            "changed" => fs::write(
+                &entry,
+                format!(
+                    "{}Exec=touch redirected\n",
+                    saved.split_once("Exec=").unwrap().0
+                ),
+            )
+            .unwrap(),
+            "missing" => fs::rename(&program, home.join("saved")).unwrap(),
+            _ => fs::write(&program, "#!/missing-evergreen-interpreter\n").unwrap(),
+        }
+        run.keys(&["-k", "Return"]);
+        expect_launch_failure(&run);
+        assert!(!home.join("redirected").exists() && !home.join("launches").exists());
+        match change {
+            "changed" => fs::write(&entry, &saved).unwrap(),
+            "missing" => fs::rename(home.join("saved"), &program).unwrap(),
+            _ => fs::write(&program, &script).unwrap(),
+        }
+    }
+    run.keys(LAUNCHER_KEYS);
+    expect_launcher(&run, true);
+    run.keys(&["term", "-k", "Return"]);
+    run.expect("events", "count=1 focus=1");
+    kill_process(Pid::from_child(&run.child), Signal::INT).unwrap();
+    run.finish(true);
+}
+
+#[test]
+#[ignore = "requires private River, wev, wtype and grim"]
+fn launcher_terminal_by_keyboard_and_pointer() {
+    let mut run = terminal_session();
+    let launches = run.root().join("home/launches");
+    run.keys(LAUNCHER_KEYS);
+    expect_launcher(&run, true);
+    // Send a burst immediately after the first visible menu frame.
+    run.display_command("wtype", &[], &["term", "-k", "Return", "-k", "Return"]);
+    run.expect("events", "count=1 focus=1");
+    expect_launcher(&run, false);
+    expect_buttons(&run, 0, 1);
+    let first = fs::read_to_string(&launches).unwrap();
+    assert_eq!(first.lines().count(), 1);
+
+    run.stop_component("Panel");
+    run.expect("events", "panel=44 restart=2");
+    expect_buttons(&run, 0, 1);
+    let mut mouse = Mouse::new(&run.socket());
+    mouse.move_to(52, 698);
+    expect_launcher_hover(&run);
+    mouse.button(0x110, true);
+    mouse.button(0x110, false);
+    expect_launcher(&run, true);
+    mouse.move_to(75, 516);
+    expect_frame(&run, "terminal row hover", |pixels| {
+        let at = (516 * 1280 + 150) * 3;
+        pixels[at..at + 3].iter().all(|v| v.abs_diff(57) <= 2)
+    });
+    mouse.button(0x110, true);
+    mouse.button(0x110, false);
+    run.expect("events", "count=2 focus=2");
+    expect_buttons(&run, 1, 2);
+    let both = fs::read_to_string(&launches).unwrap();
+    assert!(both.starts_with(&first));
+    assert_eq!(both.lines().count(), 2);
+    kill_process(Pid::from_child(&run.child), Signal::INT).unwrap();
+    let log = run.finish(true);
+    assert!(!log.contains("one argument"));
+    for pid in both.lines() {
+        assert!(!Path::new(&format!("/proc/{pid}")).exists());
+    }
+}
 
 fn expect_selection(run: &Run, x: Option<usize>) {
     expect_frame(run, &format!("keyboard selection at {x:?}"), |pixels| {

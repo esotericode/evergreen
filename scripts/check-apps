@@ -5,10 +5,10 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 if (( EUID == 0 )); then echo "Run as an ordinary user." >&2; exit 1; fi
 cases=(panel panel125 panel-limit manager recover river bus documents profiles)
-if (( $# == 1 )) && [[ $1 =~ ^[a-z0-9-]+$ && " ${cases[*]} chrome " == *" $1 "* ]]; then
+if (( $# == 1 )) && [[ $1 =~ ^[a-z0-9-]+$ && " ${cases[*]} chrome alacritty konsole " == *" $1 "* ]]; then
     cases=("$1")
 elif (( $# )); then
-    echo "Usage: ./scripts/check-apps [${cases[*]} chrome]" >&2
+    echo "Usage: ./scripts/check-apps [${cases[*]} chrome alacritty konsole]" >&2
     exit 2
 fi
 for tool in bwrap cargo timeout; do
