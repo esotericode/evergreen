@@ -161,7 +161,7 @@ impl State {
     }
 
     fn render(&mut self) {
-        let Some(area) = self.screen().and_then(|s| s.area) else {
+        let Some((area, origin)) = self.screen().and_then(|s| Some((s.area?, s.origin))) else {
             return;
         };
         self.decorations.receive(&mut self.clients);
@@ -176,8 +176,18 @@ impl State {
                         .inputs
                         .iter()
                         .any(|i| i.frame_input.hovering_close(frame));
-                    if frame.render(&self.decorations, rect, client.title.clone(), active, hover)
-                        && let Some(trace) = &self.trace
+                    let local = Rect {
+                        x: rect.x.saturating_sub(origin.0),
+                        y: rect.y.saturating_sub(origin.1),
+                        ..rect
+                    };
+                    if frame.render(
+                        &self.decorations,
+                        local,
+                        client.title.clone(),
+                        active,
+                        hover,
+                    ) && let Some(trace) = &self.trace
                     {
                         let _ = trace.try_send(format!(
                             "decoration {} {} {}",

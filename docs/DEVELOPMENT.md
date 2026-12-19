@@ -184,7 +184,7 @@ After installing the session prerequisites, run just the [frame comparison](../c
 EVERGREEN_TEST_RENDER_NODE=/dev/dri/renderD128 cargo +stable test --locked -p evergreen-panel --test river -- --ignored --nocapture frames::
 ```
 
-Expect one passing test with two private sessions. At 1× and 1.25×, two windows with identical titles request different frames. The test samples pixels with `grim` on the private display only. It checks both windows' input, changes frame preference on a live window, changes scale and checks a title update. See [results and limitations](research/2026-12-18-frames.md).
+Expect one passing test with two private sessions. At 1× and 1.25×, two windows with identical titles request different frames. The test samples pixels with `grim` on the private display only. During a [held resize](research/2026-12-19-title-resize.md) it compares the title and close mark across large changes, one-pixel steps and recovery from a width too small for text. It also checks both windows' input, changes frame preference on a live window, changes scale and checks a title update. See [results and limitations](research/2026-12-18-frames.md).
 
 ## Compare client permissions · F01
 

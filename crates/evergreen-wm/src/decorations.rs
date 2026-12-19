@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! The manager owns all four decoration surfaces on its River connection.
+//! The manager owns the decoration surfaces on its River connection.
 //! None overlap the client. Their logical extents also define the input regions.
 mod input;
 mod paint;
@@ -36,6 +36,36 @@ use wayland_protocols::wp::{
 const HEIGHT: i32 = 36;
 const EDGE: i32 = 4;
 
+// One immutable pool per paint. Both title strips can attach from it,
+// including after a strip was too narrow to map. Drop the local fd now.
+struct Texture {
+    pool: WlShmPool,
+    width: i32,
+    height: i32,
+}
+
+impl Texture {
+    fn new(shm: &WlShm, qh: &QueueHandle<State>, image: Image) -> Self {
+        let Image {
+            file,
+            width,
+            height,
+        } = image;
+        let pool = shm.create_pool(file.as_fd(), width * height * 4, qh, ());
+        Self {
+            pool,
+            width,
+            height,
+        }
+    }
+}
+
+impl Drop for Texture {
+    fn drop(&mut self) {
+        self.pool.destroy();
+    }
+}
+
 pub struct Resources {
     manager: Manager,
     compositor: WlCompositor,
@@ -44,7 +74,8 @@ pub struct Resources {
     scales: Option<Scales>,
     cursors: Option<Cursors>,
     registry: wayland_client::protocol::wl_registry::WlRegistry,
-    solid: Image,
+    solid: Texture,
+    active: Texture,
     painter: Painter,
     qh: QueueHandle<State>,
 }
@@ -56,14 +87,20 @@ impl Resources {
         manager: Manager,
         connection: &Connection,
     ) -> Result<Self, Box<dyn std::error::Error>> {
+        let shm = globals.bind(qh, 1..=1, ())?;
+        let solid = |tone| -> io::Result<Texture> {
+            let image = Image::new(&paint::argb8888([tone; 3]), 1, 1)?;
+            Ok(Texture::new(&shm, qh, image))
+        };
         Ok(Self {
             compositor: globals.bind(qh, 1..=6, ())?,
-            shm: globals.bind(qh, 1..=1, ())?,
             viewporter: globals.bind(qh, 1..=1, ()).ok(),
             scales: globals.bind(qh, 1..=1, ()).ok(),
             cursors: globals.bind(qh, 1..=1, ()).ok(),
             registry: globals.registry().clone(),
-            solid: Image::new(&paint::argb8888([38; 3]), 1, 1)?,
+            solid: solid(38)?,
+            active: solid(26)?,
+            shm,
             painter: Painter::new(manager.clone(), connection.clone()),
             manager,
             qh: qh.clone(),
@@ -75,7 +112,7 @@ impl Resources {
             if let Some(frame) = clients
                 .iter_mut()
                 .filter_map(|c| c.chrome.as_mut())
-                .find(|f| f.top.surface == surface)
+                .find(|f| f.close.surface == surface)
             {
                 frame.busy = false;
                 frame.ready = Some((style, result));
@@ -89,6 +126,8 @@ struct Strip {
     role: Role,
     viewport: Viewport,
     rect: Option<Rect>,
+    source: (f64, f64),
+    attached: Option<WlShmPool>,
 }
 
 impl Strip {
@@ -99,38 +138,49 @@ impl Strip {
             viewport: viewporter.get_viewport(&surface, &res.qh, ()),
             surface,
             rect: None,
+            source: (0., 0.),
+            attached: None,
         }
     }
 
-    fn commit(&mut self, res: &Resources, rect: Rect, image: Option<&Image>) {
-        if self.rect == Some(rect) && image.is_none() {
+    fn solid(&mut self, res: &Resources, rect: Rect) {
+        self.commit(res, rect, &res.solid, (0., 1.));
+    }
+
+    fn commit(&mut self, res: &Resources, rect: Rect, image: &Texture, source: (f64, f64)) {
+        if rect.width == 0 {
+            // A narrow window can leave no room for a label or spacer.
+            if self.rect.take().is_some() {
+                self.attached = None;
+                self.surface.attach(None, 0, 0);
+                self.role.sync_next_commit();
+                self.surface.commit();
+            }
+            return;
+        }
+        let attach = self.attached.as_ref() != Some(&image.pool);
+        if self.rect == Some(rect) && self.source == source && !attach {
             return;
         }
         self.role.set_offset(rect.x, rect.y);
+        self.viewport
+            .set_source(source.0, 0., source.1, image.height as f64);
         self.viewport.set_destination(rect.width, rect.height);
-        // An immutable one-pixel backing covers edges and the initial title
-        // while fonts load. A resize can retain the previous title for a frame.
-        let buffer = image
-            .or_else(|| self.rect.is_none().then_some(&res.solid))
-            .map(|image| {
-                let stride = image.width * 4;
-                let pool =
-                    res.shm
-                        .create_pool(image.file.as_fd(), stride * image.height, &res.qh, ());
-                let buffer = pool.create_buffer(
-                    0,
-                    image.width,
-                    image.height,
-                    stride,
-                    wl_shm::Format::Argb8888,
-                    &res.qh,
-                    (),
-                );
-                pool.destroy();
-                self.surface.attach(Some(&buffer), 0, 0);
-                self.surface.damage(0, 0, rect.width, rect.height);
-                buffer
-            });
+        let buffer = attach.then(|| {
+            let buffer = image.pool.create_buffer(
+                0,
+                image.width,
+                image.height,
+                image.width * 4,
+                wl_shm::Format::Argb8888,
+                &res.qh,
+                (),
+            );
+            self.surface.attach(Some(&buffer), 0, 0);
+            self.attached = Some(image.pool.clone());
+            buffer
+        });
+        self.surface.damage(0, 0, rect.width, rect.height);
         self.role.sync_next_commit();
         self.surface.commit();
         // The backing data stays immutable after destroying the proxy.
@@ -138,6 +188,7 @@ impl Strip {
             buffer.destroy();
         }
         self.rect = Some(rect);
+        self.source = source;
     }
 }
 
@@ -150,13 +201,15 @@ impl Drop for Strip {
 }
 
 pub struct Frame {
-    top: Strip,
+    label: Strip,
+    gap: Strip,
+    close: Strip,
     left: Strip,
     right: Strip,
     bottom: Strip,
     fractional: Option<Scale>,
     scale: u32,
-    current: Option<Style>,
+    current: Option<(Style, Option<Texture>)>,
     busy: bool,
     ready: Option<(Style, io::Result<Image>)>,
 }
@@ -164,13 +217,15 @@ pub struct Frame {
 impl Frame {
     fn new(window: &Window, res: &Resources, viewporter: &Viewporter) -> Self {
         let strip = || Strip::new(window, res, viewporter);
-        let top = strip();
+        let close = strip();
         let fractional = res
             .scales
             .as_ref()
-            .map(|m| m.get_fractional_scale(&top.surface, &res.qh, ()));
+            .map(|m| m.get_fractional_scale(&close.surface, &res.qh, ()));
         Self {
-            top,
+            label: strip(),
+            gap: strip(),
+            close,
             left: strip(),
             right: strip(),
             bottom: strip(),
@@ -193,39 +248,30 @@ impl Frame {
         let w = rect.width.saturating_add(EDGE * 2);
         let style = Style {
             title,
-            width: w,
             scale: self.scale,
             active,
             hover,
         };
-        let mut image = None;
+        let mut repaint = false;
         if let Some((key, result)) = self.ready.take()
             && key == style
         {
-            self.current = Some(key);
-            match result {
-                Ok(value) => image = Some(value),
-                Err(err) => eprintln!("Could not paint a window title bar ({err})"),
-            }
+            let image = result
+                .inspect_err(|err| eprintln!("Could not paint a window title bar ({err})"))
+                .ok()
+                .map(|image| Texture::new(&res.shm, &res.qh, image));
+            repaint = image.is_some();
+            self.current = Some((key, image));
         }
-        if self.current.as_ref() != Some(&style) && !self.busy {
+        if self.current.as_ref().is_none_or(|(key, _)| *key != style) && !self.busy {
             self.busy = res
                 .painter
                 .jobs
-                .try_send((self.top.surface.clone(), style))
+                .try_send((self.close.surface.clone(), style))
                 .is_ok();
         }
-        self.top.commit(
-            res,
-            Rect {
-                x: -EDGE,
-                y: -HEIGHT,
-                width: w,
-                height: HEIGHT,
-            },
-            image.as_ref(),
-        );
-        self.left.commit(
+        self.render_title(res, rect.x.saturating_sub(EDGE), w);
+        self.left.solid(
             res,
             Rect {
                 x: -EDGE,
@@ -233,9 +279,8 @@ impl Frame {
                 width: EDGE,
                 height: rect.height,
             },
-            None,
         );
-        self.right.commit(
+        self.right.solid(
             res,
             Rect {
                 x: rect.width,
@@ -243,9 +288,8 @@ impl Frame {
                 width: EDGE,
                 height: rect.height,
             },
-            None,
         );
-        self.bottom.commit(
+        self.bottom.solid(
             res,
             Rect {
                 x: -EDGE,
@@ -253,9 +297,56 @@ impl Frame {
                 width: w,
                 height: EDGE,
             },
-            None,
         );
-        image.is_some()
+        repaint
+    }
+
+    fn render_title(&mut self, res: &Resources, x: i32, width: i32) {
+        // River leaves overlapping decorations unordered. Partition the bar
+        // into adjacent strips and only stretch the uniform colour between
+        // the label and the close mark. Keep the old raster's own scale
+        // until the painter finishes a scale or style change.
+        let rect = |x, width| Rect {
+            x: x - EDGE,
+            y: -HEIGHT,
+            width,
+            height: HEIGHT,
+        };
+        let button = HEIGHT.min(width);
+        let left = width - button;
+        let Some((style, Some(image))) = &self.current else {
+            self.label.solid(res, rect(0, 0));
+            self.gap.solid(res, rect(0, left));
+            self.close.solid(res, rect(left, button));
+            return;
+        };
+        let factor = f64::from(style.factor());
+        let capacity = (f64::from(image.width - image.height) / factor).floor() as i32;
+        let label = capacity.min((left - 12).max(0));
+        // Fractional outputs round the two edges separately. Rounding
+        // just the width can resample the entire label by one pixel.
+        let start = f64::from(x);
+        let pixels = ((start + f64::from(label)) * factor).round() - (start * factor).round();
+        self.label.commit(
+            res,
+            rect(0, label),
+            image,
+            (
+                0.,
+                pixels.max(1.).min(f64::from(image.width - image.height)),
+            ),
+        );
+        let background = if style.active {
+            &res.active
+        } else {
+            &res.solid
+        };
+        self.gap
+            .commit(res, rect(label, left - label), background, (0., 1.));
+        let crop = f64::from(image.height) * f64::from(button) / f64::from(HEIGHT);
+        let origin = f64::from(image.width) - (f64::from(image.height) + crop) / 2.;
+        self.close
+            .commit(res, rect(left, button), image, (origin, crop));
     }
 
     pub fn scale(&self) -> u32 {

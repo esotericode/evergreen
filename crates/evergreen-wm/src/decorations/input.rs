@@ -59,16 +59,26 @@ fn title_hit(x: i32, y: i32, width: i32) -> Hit {
 
 impl Frame {
     fn hit(&self, surface: &Surface, x: i32, y: i32) -> Option<Hit> {
-        let strip = [&self.top, &self.bottom, &self.left, &self.right]
-            .into_iter()
-            .find(|s| s.surface == *surface)?;
+        let strip = [
+            &self.label,
+            &self.gap,
+            &self.close,
+            &self.bottom,
+            &self.left,
+            &self.right,
+        ]
+        .into_iter()
+        .find(|s| s.surface == *surface)?;
         let rect = strip.rect?;
         // An implicit pointer grab can deliver motion outside the surface.
         if !(0..rect.width).contains(&x) || !(0..rect.height).contains(&y) {
             return None;
         }
-        if self.top.surface == *surface {
-            return Some(title_hit(x, y, rect.width));
+        if rect.y == -HEIGHT {
+            // Hit-test in bar coordinates so the top resize edge and its
+            // corners continue across the three independently cropped parts.
+            let end = self.close.rect?;
+            return Some(title_hit(x + rect.x + EDGE, y, end.x + EDGE + end.width));
         }
         if self.bottom.surface == *surface {
             return Some(Hit::Edge(Edges::Bottom | horizontal(x, rect.width)));
@@ -147,7 +157,7 @@ impl FrameInput {
     }
 
     pub fn hovering_close(&self, frame: &Frame) -> bool {
-        self.surface.as_ref() == Some(&frame.top.surface) && self.hit == Some(Hit::Close)
+        self.surface.as_ref() == Some(&frame.close.surface) && self.hit == Some(Hit::Close)
     }
 }
 
@@ -302,10 +312,11 @@ impl State {
         for input in &mut self.inputs {
             if let Some(surface) = input.frame_input.close.take()
                 && !self.locked
-                && let Some(client) = self
-                    .clients
-                    .iter()
-                    .find(|c| c.chrome.as_ref().is_some_and(|f| f.top.surface == surface))
+                && let Some(client) = self.clients.iter().find(|c| {
+                    c.chrome
+                        .as_ref()
+                        .is_some_and(|f| f.close.surface == surface)
+                })
                 && input.focus.focused_window() == Some(&client.window)
             {
                 client.window.close();

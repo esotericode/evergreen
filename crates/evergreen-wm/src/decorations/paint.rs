@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! Rasterize bounded title bars away from River transactions. Each surface has
-//! at most one job in flight. A later redraw picks up its newest title/size.
+//! at most one job in flight. Resizing only changes the visible crop.
 use super::{HEIGHT, Surface};
 use crate::Manager;
 use iced_tiny_skia::{
@@ -8,9 +8,9 @@ use iced_tiny_skia::{
     core::{
         Color, Font, Pixels, Point, Rectangle, Renderer as _, Size, Text, alignment, font,
         renderer::Quad,
-        text::{self, Renderer as _},
+        text::{self, Paragraph as _, Renderer as _},
     },
-    graphics::Viewport,
+    graphics::{Viewport, text::Paragraph},
 };
 use rustix::fs::{MemfdFlags, memfd_create};
 use std::{
@@ -26,7 +26,6 @@ use wayland_client::{Connection, Proxy};
 #[derive(Clone, PartialEq)]
 pub(super) struct Style {
     pub title: Arc<str>,
-    pub width: i32,
     pub scale: u32,
     pub active: bool,
     pub hover: bool,
@@ -57,16 +56,36 @@ pub(super) fn argb8888([r, g, b]: [u8; 3]) -> [u8; 4] {
 }
 
 impl Style {
+    pub fn factor(&self) -> f32 {
+        self.scale.clamp(60, 480) as f32 / 120.
+    }
+
     fn draw(&self, renderer: &mut Renderer) -> io::Result<Image> {
-        let scale = self.scale.clamp(60, 480) as f32 / 120.;
-        // Even a client reporting a pathological width can't exhaust memory.
-        let width = (self.width as f32 * scale).round().clamp(1., 16384.) as u32;
+        let scale = self.factor();
+        // Shape once at the natural width. The last square of this immutable
+        // raster is the close control. Keep even pathological titles bounded.
+        let paragraph = Paragraph::with_text(Text {
+            content: &self.title,
+            bounds: Size::new(16384. / scale, HEIGHT as f32),
+            size: Pixels(13.),
+            line_height: text::LineHeight::Absolute(Pixels(18.)),
+            font: Font {
+                weight: font::Weight::Semibold,
+                ..Font::DEFAULT
+            },
+            align_x: text::Alignment::Left,
+            align_y: alignment::Vertical::Center,
+            shaping: text::Shaping::Advanced,
+            wrapping: text::Wrapping::None,
+        });
         let height = (HEIGHT as f32 * scale).round() as u32;
+        let label = ((paragraph.min_width() + 24.) * scale).ceil() as u32;
+        let width = label.min(16384 - height) + height;
         let viewport = Viewport::with_physical_size(Size::new(width, height), scale);
         let size = viewport.logical_size();
         let bounds = Rectangle::with_size(size);
         renderer.reset(bounds);
-        let button = size.width.min(HEIGHT as f32);
+        let button = height as f32 / scale;
         let left = size.width - button;
         if self.hover {
             renderer.fill_quad(
@@ -90,21 +109,8 @@ impl Style {
                 ..bounds
             };
             renderer.start_layer(clip);
-            renderer.fill_text(
-                Text {
-                    content: self.title.to_string(),
-                    bounds: clip.size(),
-                    size: Pixels(13.),
-                    line_height: text::LineHeight::Absolute(Pixels(18.)),
-                    font: Font {
-                        weight: font::Weight::Semibold,
-                        ..Font::DEFAULT
-                    },
-                    align_x: text::Alignment::Left,
-                    align_y: alignment::Vertical::Center,
-                    shaping: text::Shaping::Advanced,
-                    wrapping: text::Wrapping::None,
-                },
+            renderer.fill_paragraph(
+                &paragraph,
                 Point::new(12., size.height / 2.),
                 if self.active {
                     Color::WHITE
@@ -195,40 +201,45 @@ mod tests {
         let mut renderer = Renderer::new(Font::DEFAULT, Pixels(13.));
         let style = Style {
             title: "Window title ".repeat(20).into(),
-            width: 320,
             scale: 150,
             active: true,
             hover: true,
         };
         let image = style.draw(&mut renderer).unwrap();
-        assert_eq!((image.width, image.height), (400, 45));
+        assert_eq!(image.height, 45);
+        assert!((400..=16384).contains(&image.width));
         let read = |image: &Image| {
-            let mut bytes = vec![0; 400 * 45 * 4];
+            let mut bytes = vec![0; (image.width * image.height * 4) as usize];
             image.file.read_exact_at(&mut bytes, 0).unwrap();
             bytes
         };
         let actual = read(&image);
         // The red close-button hover uses Iced's quad path. A directly
         // written pixel of that color must have the same channel order.
-        let offset = (5 * 400 + 360) * 4;
+        let offset = ((5 * image.width + (image.width - image.height) + 5) * 4) as usize;
         assert_eq!(&actual[offset..offset + 4], &argb8888([183, 68, 61]));
         assert_eq!(argb8888([183, 68, 61]), [61, 68, 183, 255]);
-        let blank = read(
-            &Style {
-                title: "".into(),
-                ..style
-            }
-            .draw(&mut renderer)
-            .unwrap(),
-        );
-        assert_ne!(actual, blank);
+        let empty = Style {
+            title: "".into(),
+            ..style
+        }
+        .draw(&mut renderer)
+        .unwrap();
+        let blank = read(&empty);
+        let button = (image.height * 4) as usize;
+        let stride = (image.width * 4) as usize;
+        assert!(actual.chunks_exact(stride).any(|row| {
+            row[..stride - button]
+                .as_chunks::<4>()
+                .0
+                .iter()
+                .any(|pixel| pixel[0] > 150)
+        }));
         for (left, right) in actual
-            .as_chunks::<1600>()
-            .0
-            .iter()
-            .zip(blank.as_chunks::<1600>().0)
+            .chunks_exact(stride)
+            .zip(blank.chunks_exact((empty.width * 4) as usize))
         {
-            assert_eq!(&left[355 * 4..], &right[355 * 4..]);
+            assert_eq!(&left[left.len() - button..], &right[right.len() - button..]);
         }
     }
 }

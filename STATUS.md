@@ -2,6 +2,8 @@
 
 **2026-12-19 · M2 · Make the bottom bar useful**
 
+**S04-R1 · Title-bar resizing fixed.** [Evergreen titles](docs/research/2026-12-19-title-resize.md) retain their size during a drag. Private checks at 100% and 125% passed on Intel and in software. A rapid KWrite resize on Intel changed 11 of 177 captured title samples before the fix and zero of 177 after it. Physical display testing remains open.
+
 **B02 · Task-button minimize and restore complete.** [Google Chrome, Firefox and KWrite](docs/research/2026-12-19-minimize.md) each kept two matching tasks separate through minimize, panel replacement, restore, close and reopen. Focus moved to the previous visible window and the restored window kept its placement. The checks passed on the Intel GPU and in software with a virtual display and input. [A1 and A2](docs/COMPATIBILITY.md) remain partial.
 
 [M1](docs/research/2026-12-19-m1-exit.md) covered private development sessions. [Manager recovery](docs/research/2026-12-18-manager-recovery.md) remains opt-in and limited to one replacement after startup with a valid checkpoint. An empty desktop qualifies. The last layout can lag an in-flight change. River or private bus loss still ends the session.

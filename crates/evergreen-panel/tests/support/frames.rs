@@ -307,9 +307,10 @@ impl Driver<'_> {
 
     // Read pixels only from this test's private socket. Check on both sides
     // of each boundary so a missing, misplaced or second frame fails.
-    fn pixels(&mut self, samples: &[(i32, i32, [u8; 3])]) {
+    fn pixels(&mut self, samples: &[(i32, i32, [u8; 3])]) -> Vec<u8> {
         let session = self.session;
         let scale = self.scale;
+        let mut frame = Vec::new();
         self.until("frame pixels", |_| {
             let shot = session
                 .cmd("grim")
@@ -323,14 +324,83 @@ impl Driver<'_> {
             assert_eq!(parts.next(), Some(&b"255"[..]));
             let data = parts.next().unwrap();
             let pixel = |v: i32| ((v as f64 + 0.5) * scale) as usize;
-            samples.iter().all(|&(x, y, rgb)| {
+            let ready = samples.iter().all(|&(x, y, rgb)| {
                 let i = (pixel(y) * 1280 + pixel(x)) * 3;
                 data[i..i + 3]
                     .iter()
                     .zip(rgb)
                     .all(|(a, b)| a.abs_diff(b) <= 2)
-            })
+            });
+            if ready {
+                frame = data.to_vec();
+            }
+            ready
         });
+        frame
+    }
+
+    // Sample the first captured frame with the requested content width,
+    // without waiting for a new title paint or releasing the pointer.
+    fn title_ink(&mut self, x: i32, y: i32, width: i32) -> [Vec<u8>; 2] {
+        let frame = self.pixels(&[
+            (x + width - 3, y + 20, CONTENT),
+            (x + width + 6, y + 20, [0; 3]),
+        ]);
+        let pixel = |v: i32| (v as f64 * self.scale).round() as usize;
+        [(x + 4, x + 72), (x + width - 24, x + width - 4)].map(|(start, end)| {
+            let mut ink = Vec::new();
+            for row in pixel(y - 30)..pixel(y - 6) {
+                for col in pixel(start)..pixel(end) {
+                    ink.push(frame[3 * (1280 * row + col)]);
+                }
+            }
+            assert!(ink.iter().any(|&v| v > 150), "missing title or close mark");
+            ink
+        })
+    }
+
+    fn resize_title(&mut self, x: i32, y: i32) {
+        let original = self.title_ink(x, y, 352);
+        let mark = self.session.read("wm").len();
+        self.point(x + 354, y + 226);
+        self.mouse.button(0x110, true);
+        self.trace(mark, "drag begin resize");
+        let mut previous = 352;
+        // Include partially clipped text and a window too small for a label.
+        for width in [496, 132, 133, 134, 135, 624, 36, 16, 216, 352] {
+            let step = self.session.read("wm").len();
+            self.mouse.drag_by(width - previous, 0);
+            self.trace(step, &format!(" {x} {y} {width} 224"));
+            previous = width;
+            if width <= 36 {
+                self.pixels(&[
+                    (x + width - 3, y + 20, CONTENT),
+                    (x + width / 2, y - 31, [26; 3]),
+                    (x + width + 6, y - 18, [0; 3]),
+                ]);
+                continue;
+            }
+            let ink = self.title_ink(x, y, width);
+            for (i, what) in ["title", "close"].into_iter().enumerate() {
+                assert_eq!(ink[i].len(), original[i].len());
+                let changed = ink[i]
+                    .iter()
+                    .zip(&original[i])
+                    .filter(|(a, b)| a.abs_diff(**b) > 3)
+                    .count();
+                assert_eq!(
+                    changed, 0,
+                    "{what} distorted at width {width} and scale {}",
+                    self.scale
+                );
+            }
+        }
+        self.mouse.button(0x110, false);
+        self.trace(mark, "drag commit");
+        assert!(
+            !self.session.read("wm")[mark..].contains("decoration "),
+            "width-only resize repainted the title"
+        );
     }
 }
 
@@ -379,10 +449,10 @@ fn compare(session: &Session, scale: f64) {
         p.apps[0].mode == Some(Mode::ServerSide)
     });
     d.trace(0, &format!(" 320 {units}"));
-    let (x, y) = (cx - 360, cy - 188);
+    let (x, y) = (cx - 359, cy - 188);
     d.drag(
-        (cx, cy - 102),
-        (-200, -104),
+        (cx - 136, cy - 102),
+        (-199, -104),
         "move",
         &format!(" {x} {y} 320 200"),
     );
@@ -392,7 +462,6 @@ fn compare(session: &Session, scale: f64) {
         "resize",
         &format!(" {x} {y} 352 224"),
     );
-    d.trace(0, &format!(" 352 {units}"));
     d.pixels(&[
         (x + 160, y - 39, [0; 3]),
         (x + 160, y - 34, [26; 3]),
@@ -406,6 +475,7 @@ fn compare(session: &Session, scale: f64) {
         (x + 160, y + 226, [38; 3]),
         (x + 160, y + 230, [0; 3]),
     ]);
+    d.resize_title(x, y);
     assert_eq!(d.pair.apps[0].presses, 0);
     d.pair.open(&d.queue.handle(), Mode::ClientSide);
     d.until("client-side configure", |p| {
