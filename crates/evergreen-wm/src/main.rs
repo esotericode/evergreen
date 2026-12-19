@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 mod decorations;
+mod desktop;
 mod geometry;
 mod panel;
 mod pointer;
@@ -8,6 +9,7 @@ mod protocol;
 mod recovery;
 mod shortcuts;
 
+use desktop::Visibility;
 use geometry::{Floating, Limits};
 use pointer::{Action, Pointer};
 use policy::{Focus, LayerFocus, Rect};
@@ -59,7 +61,7 @@ struct Client {
     app_id: std::sync::Arc<str>,
     title: std::sync::Arc<str>,
     wants_frame: bool,
-    minimized: bool,
+    visibility: Visibility,
     chrome: Option<decorations::Frame>,
 }
 struct State {
@@ -84,11 +86,20 @@ struct State {
 }
 
 impl Client {
+    fn visible(&self) -> bool {
+        self.visibility == Visibility::Visible
+    }
+
+    fn show(&mut self) {
+        self.visibility = Visibility::Visible;
+        self.window.show();
+    }
+
     fn visible_parent<'a>(&self, clients: &'a [Client]) -> Option<&'a Window> {
         let handle = self.parent?;
         clients
             .iter()
-            .find(|c| c.handle == handle && !c.minimized)
+            .find(|c| c.handle == handle && c.visible())
             .map(|c| &c.window)
     }
 }
@@ -293,7 +304,7 @@ impl Dispatch<Manager, ()> for State {
                     proposed: false,
                     frame: Floating::default(),
                     wants_frame: false,
-                    minimized: false,
+                    visibility: Visibility::Visible,
                     title: "".into(),
                     chrome: None,
                 });
@@ -523,7 +534,7 @@ impl Dispatch<Seat, ()> for State {
                 if state
                     .clients
                     .iter()
-                    .any(|c| !c.minimized && c.window == window) =>
+                    .any(|c| c.visible() && c.window == window) =>
             {
                 state.inputs[i].focus.select(window, true)
             }

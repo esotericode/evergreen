@@ -2,7 +2,11 @@
 
 [Status](../STATUS.md) · [Architecture](ARCHITECTURE.md) · [Testing preference](QUALITY.md) · [Panel results](research/2026-12-18-panel.md) · [Composition and Arch VM](research/2026-12-18-composition.md)
 
-[evergreen-session](../crates/evergreen-session/src/main.rs) starts River, [evergreen-wm](../crates/evergreen-wm/src/main.rs) and [evergreen-panel](../crates/evergreen-panel/src/main.rs) together in a private development session. The manager draws title bars for floating windows that request them on one output and the panel provides a clock, [quick launch](research/2026-12-19-quick-launch.md), an [application launcher](research/2026-12-19-applications.md) and labeled buttons for focusing, minimizing, restoring and closing windows. The login session and full taskbar remain in development.
+[evergreen-session](../crates/evergreen-session/src/main.rs) starts River, [evergreen-wm](../crates/evergreen-wm/src/main.rs) and [evergreen-panel](../crates/evergreen-panel/src/main.rs) together in a private development session. The manager draws title bars for floating windows that request them on one output and the panel provides a clock, [quick launch](research/2026-12-19-quick-launch.md), an [application launcher](research/2026-12-19-applications.md) and labeled buttons for focusing, minimizing, restoring and closing windows. A control at the far right shows the desktop. The login session and full taskbar remain in development.
+
+## Test environment
+
+Use the [designated test laptop](QUALITY.md) first. Install the development and test dependencies there as needed. Development work and installation of build tools are also authorized on the primary laptop. SSH can drive the build, private tests and setup of a local test login. For direct output the [console wrapper](../scripts/test-console) must run inside that active login with its real terminal attached. Verify a separate recovery path first.
 
 ## Build
 
@@ -60,6 +64,7 @@ Use only input devices attached to the disposable session. The tests below attac
 - Launch an application from its shortcut or press **Super+1**, **Super+2** or **Super+3**. Hover over a shortcut to see its name.
 - The first window gets keyboard focus. When a second window opens, keep typing in the original or explicitly select the new task. A dialog of the active window may take focus.
 - Click the active task to minimize it. Click its button again to restore it. A short dash marks a minimized window.
+- Toggle [Show Desktop](research/2026-12-19-show-desktop.md) with **Super+D** or the right edge of the bar.
 - Press [Super+T](research/2026-12-19-keyboard-tasks.md) and look for the blue outline. Move with the arrows or Home and End. Enter activates or restores, Menu or Shift+F10 shows commands and Escape returns to your application.
 - Right-click a task to open the [task menu](research/2026-12-19-task-menu.md). Click a command or use Up, Down and Enter. Escape cancels. Close lets the application decide whether to ask about unsaved work.
 - **Alt+F4** asks the focused application to close normally. It may ask to save. Cancel to keep working. With the launcher menu focused, dismiss it with Escape first.
@@ -77,7 +82,7 @@ Install `wev`, `wtype`, `grim`, `wlr-randr`, `dbus-send`, coreutils and a POSIX 
 EVERGREEN_TEST_RENDER_NODE=/dev/dri/renderD128 ./scripts/check-session
 ```
 
-Omit the variable for software rendering. That path also selects Cairo and disables Vulkan for GTK clients on the private Pixman output. The script checks formatting, Clippy, the locked build, 62 unit tests, 37 [live session cases](../crates/evergreen-session/tests/private.rs) and seven panel cases covering Alt+F4, move, resize, both types of frame, title changes, stale panel requests and manager replacement.
+Omit the variable for software rendering. That path also selects Cairo and disables Vulkan for GTK clients on the private Pixman output. The script checks formatting, Clippy, the locked build, 63 unit tests, 41 [live session cases](../crates/evergreen-session/tests/private.rs) and seven panel cases covering Alt+F4, move, resize, both types of frame, title changes, stale panel requests and manager replacement.
 
 For the five extra tests covering Alt+F4, task menu close, focus after cancelled exit and manager replacement with an [unsaved document](../crates/evergreen-session/tests/fixtures/document.py) and [client-requested move and resize](../crates/evergreen-session/tests/fixtures/drag.py), install GTK 4 and Python with PyGObject (`gtk4` and `python-gobject` on Arch). They are test dependencies only.
 
@@ -87,9 +92,13 @@ EVERGREEN_TEST_RENDER_NODE=/dev/dri/renderD128 ./scripts/check-session --gtk
 
 Use a work branch for changes. Open a pull request and wait for the private session job to pass on the current revision before merging into main. The [GitHub workflow](../.github/workflows/session.yml) runs this extended check with software rendering as an ordinary user on Arch Linux for pull requests and pushes to main. It also runs `./scripts/check-f04`, `./scripts/check-f01` and the short S08 measurement check. Hardware rendering, the optional sandbox and the isolated systemd check remain separate.
 
+### Show Desktop · B08
+
+Press Super+D or click the last 12 logical pixels at the right end of the bar, including the bottom corner. The edge lights up while windows are hidden. Use either control again to bring them back. Try [the two-window and restart cases](research/2026-12-19-show-desktop.md) with a window minimized first, then with an application opened between toggles. Build all three components together after the protocol change.
+
 ### Choose and test quick launch shortcuts · B07
 
-Build the manager, session and panel together for private channel version 6. Copy or edit the [TOML defaults](../crates/evergreen-panel/defaults.toml) at `$XDG_CONFIG_HOME/evergreen/settings.toml`, falling back to `$HOME/.config/evergreen/settings.toml`. Use the dedicated account’s path for the console test. For `--private`, use the disposable home under the printed session directory. Its settings disappear when the session ends. Create the directory if missing.
+Build the manager, session and panel together for private channel version 7. Copy or edit the [TOML defaults](../crates/evergreen-panel/defaults.toml) at `$XDG_CONFIG_HOME/evergreen/settings.toml`, falling back to `$HOME/.config/evergreen/settings.toml`. Use the dedicated account’s path for the console test. For `--private`, use the disposable home under the printed session directory. Its settings disappear when the session ends. Create the directory if missing.
 
 ```toml
 terminal = "Alacritty.desktop"
@@ -259,13 +268,13 @@ EVERGREEN_TEST_RENDER_NODE=/dev/dri/renderD128 ./scripts/check-f04
 
 Run `./scripts/check-f04` without the variable to compare Pixman and tiny-skia. On the prepared laptop the local wrappers are `../evergreen-dev/test-f04` and `../evergreen-dev/test-f04 --arch` respectively. They supply the tools and caches for this checkout. The [script](../scripts/check-f04) itself has no dependency on those wrappers.
 
-The script checks formatting and Clippy, builds the workspace and runs 62 unit tests. It then runs 16 live tests covering manager replacement, panel state, both frame types, floating windows, a shrinking display, Alt+F4, panel space, composition, outside clicks, focus return, loss of the previous window, panel restart and display removal. Each test starts its own headless River, private runtime directory, temporary home and D-Bus session. It discovers the socket inside that directory and clears inherited display variables before launching clients. The composition test writes a [temporary Fcitx profile](../crates/evergreen-panel/tests/fixtures/fcitx5-profile) and selects Hangul on the private bus.
+The script checks formatting and Clippy, builds the workspace and runs 63 unit tests. It then runs 16 live tests covering manager replacement, panel state, both frame types, floating windows, a shrinking display, Alt+F4, panel space, composition, outside clicks, focus return, loss of the previous window, panel restart and display removal. Each test starts its own headless River, private runtime directory, temporary home and D-Bus session. It discovers the socket inside that directory and clears inherited display variables before launching clients. The composition test writes a [temporary Fcitx profile](../crates/evergreen-panel/tests/fixtures/fcitx5-profile) and selects Hangul on the private bus.
 
 The tests use virtual outputs even when the renderer is hardware accelerated. Child processes are stopped on normal return or test failure. No display manager configuration is needed. River 0.5.2 logs an [inactive text input diagnostic](research/2026-12-18-composition.md) on menu dismissal with Fcitx. Check that all 16 tests pass, including reopening the menu and accepting a task press across a title change.
 
 ## Repeat the Arch reference checks
 
-Use a disposable Arch VM or installation with the packages above. From a fresh checkout as an ordinary user, run the following without a render node for the software path. The repository scripts are sufficient. A network connection or a populated Cargo cache is needed for the first build.
+Use an Arch host such as the dedicated laptop or an Arch VM with the packages above. From a fresh checkout as an ordinary user, run the following without a render node for the software path. The repository scripts are sufficient. A network connection or a populated Cargo cache is needed for the first build.
 
 ```sh
 (

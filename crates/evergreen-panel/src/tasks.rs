@@ -20,6 +20,7 @@ pub enum Change {
     Connected(mpsc::Sender<TaskRequest>),
     View(View),
     Press(TaskRequest),
+    DesktopHover(bool),
     Disconnected,
 }
 
@@ -305,6 +306,7 @@ pub struct Tasks {
     numbers: Vec<Option<usize>>,
     sender: Option<mpsc::Sender<TaskRequest>>,
     pending: Option<Pending>,
+    desktop_hover: bool,
 }
 
 impl Tasks {
@@ -457,6 +459,7 @@ impl Tasks {
                 return dismiss;
             }
             Change::Press(command) => self.send(command),
+            Change::DesktopHover(hover) => self.desktop_hover = hover,
             Change::Disconnected => {
                 // Standalone panels never subscribe. In a supervised session
                 // a nonzero exit asks the launcher for a fresh connection.
@@ -548,6 +551,45 @@ impl Tasks {
                 .background(Color::from_rgb8(35, 35, 35))
             })
             .into()
+    }
+
+    // The full right edge is clickable, including the bottom corner.
+    pub fn desktop(&self) -> Option<Element<'_, Message>> {
+        let view = self.view.as_ref()?;
+        let enabled = view.state.access == TaskAccess::Available
+            && !view.state.overflow
+            && (view.state.showing_desktop || view.state.windows.iter().any(|w| !w.minimized));
+        let active = view.state.showing_desktop;
+        let hover = self.desktop_hover && enabled;
+        let edge = container(space::vertical()).width(1).style(move |_| {
+            container::Style::default().background(if active {
+                Color::from_rgb8(136, 202, 255)
+            } else {
+                Color::from_rgb8(81, 81, 81)
+            })
+        });
+        let strip = container(edge)
+            .width(12)
+            .height(crate::HEIGHT as f32)
+            .style(move |_| {
+                let tone = if hover {
+                    72
+                } else if active {
+                    52
+                } else {
+                    34
+                };
+                container::Style::default().background(Color::from_rgb8(tone, tone, tone))
+            });
+        let mut target = mouse_area(strip)
+            .on_enter(Message::Tasks(Change::DesktopHover(true)))
+            .on_exit(Message::Tasks(Change::DesktopHover(false)));
+        if enabled {
+            target = target
+                .interaction(mouse::Interaction::Pointer)
+                .on_press(Message::Tasks(Change::Press(view.desktop_request())));
+        }
+        Some(target.into())
     }
 
     pub fn buttons(&self, menu: Option<&Menu>) -> Element<'_, Message> {
@@ -691,6 +733,7 @@ mod tests {
                     minimized: false,
                 }],
                 overflow: false,
+                showing_desktop: false,
             }
             .into(),
         }

@@ -4,10 +4,10 @@ use super::{MAX_WINDOWS, invalid};
 use serde::{Deserialize, Serialize};
 use std::{collections::BTreeMap, io, sync::Arc};
 
-// A real empty desktop carries a valid layout. Version 3 also distinguishes
-// a visible window without focus history from one deliberately hidden.
-const VERSION: &[u8] = b"EVGL\0\0\0\x03";
-pub const INVALIDATED: &[u8] = b"EVGI\0\0\0\x03";
+// A real empty desktop carries a valid layout. Version 4 distinguishes
+// Show Desktop from ordinary minimization across manager replacement.
+const VERSION: &[u8] = b"EVGL\0\0\0\x04";
+pub const INVALIDATED: &[u8] = b"EVGI\0\0\0\x04";
 // Includes room for UTF-8 JSON escaping of printable ASCII and four i32s.
 pub const MAX_SIZE: usize = 192 * 1024;
 
@@ -18,11 +18,14 @@ pub struct Layout {
     /// Oldest to newest. Empty if the seat has no stable application focus.
     pub recent: Vec<Arc<str>>,
     pub minimized: Vec<Arc<str>>,
+    /// Temporarily hidden identifiers with one-based focus ranks. Zero means never focused.
+    pub desktop: BTreeMap<Arc<str>, usize>,
 }
 
 impl Layout {
     fn valid(&self) -> bool {
         let mut seen = std::collections::BTreeSet::new();
+        let mut ranks = std::collections::BTreeSet::new();
         self.windows.len() <= MAX_WINDOWS
             && self.windows.iter().all(|(id, [_, _, w, h])| {
                 (1..=32).contains(&id.len())
@@ -34,7 +37,12 @@ impl Layout {
                 .recent
                 .iter()
                 .chain(&self.minimized)
+                .chain(self.desktop.keys())
                 .all(|id| self.windows.contains_key(id) && seen.insert(id))
+            && self
+                .desktop
+                .values()
+                .all(|&rank| rank == 0 || (rank <= MAX_WINDOWS && ranks.insert(rank)))
     }
 
     pub fn encode(&self) -> io::Result<Vec<u8>> {
@@ -81,6 +89,8 @@ mod tests {
         assert!(Layout::decode(&bytes[..bytes.len() - 1]).is_err());
         bytes[7] += 1;
         assert!(Layout::decode(&bytes).is_err());
+        layout.desktop = layout.recent.drain(..).zip(1..).collect();
+        assert!(Layout::decode(&layout.encode().unwrap()).unwrap() == layout);
         layout.windows.insert("extra".into(), [1; 4]);
         assert!(layout.encode().is_err());
     }
@@ -93,6 +103,25 @@ mod tests {
         layout.windows.insert("a".into(), [1; 4]);
         assert!(Layout::decode(&layout.encode().unwrap()).unwrap() == layout);
         layout.recent.push("a".into());
+        assert!(layout.encode().is_err());
+    }
+
+    #[test]
+    fn desktop_ranks_are_bounded_unique_and_separate_from_minimization() {
+        let mut layout = Layout::default();
+        for id in ["a", "b"] {
+            layout.windows.insert(id.into(), [1; 4]);
+            layout.desktop.insert(id.into(), 0);
+        }
+        assert!(Layout::decode(&layout.encode().unwrap()).unwrap() == layout);
+        layout.desktop.insert("a".into(), 2);
+        layout.desktop.insert("b".into(), 2);
+        assert!(layout.encode().is_err());
+        layout.desktop.insert("b".into(), MAX_WINDOWS + 1);
+        assert!(layout.encode().is_err());
+        layout.desktop.insert("b".into(), 1);
+        assert!(layout.encode().is_ok());
+        layout.minimized.push("b".into());
         assert!(layout.encode().is_err());
     }
 

@@ -20,6 +20,8 @@ delegate_noop!(State: ignore Bindings);
 pub struct Shortcuts {
     close: Binding,
     exit: Option<Binding>,
+    desktop: Option<Binding>,
+    toggle_desktop: bool,
     panel: Vec<(Binding, PanelTarget)>,
     panel_target: Option<PanelTarget>,
     enabled: bool,
@@ -50,6 +52,8 @@ impl Shortcuts {
         }
         Self {
             close: keys.get_xkb_binding(seat, key::F4, Modifiers::Mod1, qh, ()),
+            desktop: panel.then(|| keys.get_xkb_binding(seat, key::d, Modifiers::Mod4, qh, ())),
+            toggle_desktop: false,
             panel: bindings,
             panel_target: None,
             exit: private.then(|| {
@@ -67,6 +71,9 @@ impl Shortcuts {
         for (binding, _) in self.panel {
             binding.destroy();
         }
+        if let Some(desktop) = self.desktop {
+            desktop.destroy();
+        }
         if let Some(exit) = self.exit {
             exit.destroy();
         }
@@ -76,6 +83,7 @@ impl Shortcuts {
         if self.enabled != enabled {
             for binding in std::iter::once(&self.close)
                 .chain(&self.exit)
+                .chain(&self.desktop)
                 .chain(self.panel.iter().map(|(binding, _)| binding))
             {
                 if enabled {
@@ -92,6 +100,7 @@ impl Shortcuts {
         self.guard = ExitGuard::default();
         self.confirmed = false;
         self.close_request = None;
+        self.toggle_desktop = false;
         self.panel_target = None;
     }
 }
@@ -116,6 +125,11 @@ impl Dispatch<Binding, ()> for State {
             if binding == &keys.close && matches!(event, Event::Pressed) {
                 keys.guard = ExitGuard::default();
                 keys.close_request = input.focus.focused_window().cloned();
+            } else if keys.desktop.as_ref() == Some(binding) && matches!(event, Event::Pressed) {
+                keys.guard = ExitGuard::default();
+                if input.focus.available() && !input.pointer.busy() {
+                    keys.toggle_desktop = !keys.toggle_desktop;
+                }
             } else if matches!(event, Event::Pressed)
                 && let Some((_, target)) = keys.panel.iter().find(|(key, _)| key == binding)
             {
@@ -161,10 +175,12 @@ impl State {
     pub fn manage_shortcuts(&mut self) {
         let mut confirmed = false;
         let mut panel_target = None;
+        let mut toggle_desktop = false;
         for input in &mut self.inputs {
             let keys = &mut input.shortcuts;
             keys.enable(!self.locked);
             confirmed |= std::mem::take(&mut keys.confirmed);
+            toggle_desktop |= std::mem::take(&mut keys.toggle_desktop);
             panel_target = keys.panel_target.take().or(panel_target);
             if let Some(target) = keys.close_request.take()
                 && input.focus.focused_window() == Some(&target)
@@ -173,7 +189,14 @@ impl State {
             }
         }
 
-        if let Some(target) = panel_target
+        if toggle_desktop
+            && !self.locked
+            && !confirmed
+            && self.exit_deadline.is_none()
+            && let [input] = self.inputs.as_mut_slice()
+        {
+            crate::desktop::toggle(&mut self.clients, input);
+        } else if let Some(target) = panel_target
             && !confirmed
             && self.exit_deadline.is_none()
         {
@@ -184,9 +207,8 @@ impl State {
         // through a newly mapped prompt or a later, unrelated window close.
         if confirmed {
             for client in &mut self.clients {
-                if client.minimized {
-                    client.window.show();
-                    client.minimized = false;
+                if !client.visible() {
+                    client.show();
                     if let [input] = self.inputs.as_mut_slice()
                         && input.focus.available()
                         && input.focus.focused_window().is_none()

@@ -58,6 +58,7 @@ In F04, start Evergreen’s Cargo workspace and implement only the manager capab
 
 - Integrate notifications, desktop icons and files, an existing file manager, clipboard, default applications, input methods, shortcuts and appearance. Apply TOML and graphical settings changes live, with safe recovery from invalid edits.
 - Default new profiles to [Daybreak](docs/design/README.md). Verify wallpaper selection, readability, focus and persistence under Q8.
+- Offer Evergreen as a session in an existing login manager. Follow the [login and locking proposal](docs/research/2026-12-19-login-and-lock.md) for manual, idle and pre-suspend locking.
 - Connect network, Bluetooth, audio, brightness, battery, power, authentication, locking and session actions to existing providers. Handle service unavailability and changes.
 - Verify file pickers, screenshots, consent and screen sharing, including revocation in both priority browsers. Provide clear user-facing failure states.
 - Exercise installed translations, right-to-left navigation, alternate keyboard layouts and composed text. Repeat Q3 in real locales.

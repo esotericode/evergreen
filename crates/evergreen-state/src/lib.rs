@@ -29,7 +29,7 @@ pub fn trace_line(message: std::fmt::Arguments<'_>) {
     let _ = io::stderr().write_all(format!("{message}\n").as_bytes());
 }
 
-const HEADER: &[u8; 8] = b"EVGW\0\0\0\x06";
+const HEADER: &[u8; 8] = b"EVGW\0\0\0\x07";
 const MAX_BYTES: usize = 4 * 1024 * 1024;
 pub const MAX_WINDOWS: usize = 1024;
 
@@ -143,13 +143,15 @@ pub struct State {
     pub windows: Vec<Window>,
     pub access: TaskAccess,
     pub overflow: bool,
+    pub showing_desktop: bool,
 }
 
 impl State {
     // Labels can change at any time. An on-demand layer also temporarily
     // takes focus, so check the underlying targets and focus separately.
     pub fn same_windows(&self, other: &Self) -> bool {
-        self.overflow == other.overflow
+        self.showing_desktop == other.showing_desktop
+            && self.overflow == other.overflow
             && self.windows.len() == other.windows.len()
             && self.windows.iter().zip(&other.windows).all(|(a, b)| {
                 a.handle == b.handle
@@ -170,6 +172,8 @@ pub enum TaskAction {
     Press,
     Minimize,
     Close,
+    /// A session action. Window handles start at one, so zero is reserved.
+    ShowDesktop,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -288,12 +292,17 @@ impl View {
             _ => return Err(invalid()),
         };
         if state.windows.len() > MAX_WINDOWS
+            || state.windows.first().is_some_and(|w| w.handle == 0)
             || state.windows.iter().any(|w| w.focused && w.minimized)
             || !state.windows.windows(2).all(|w| w[0].handle < w[1].handle)
         {
             return Err(invalid());
         }
         Ok(Self { generation, state })
+    }
+
+    pub fn desktop_request(&self) -> TaskRequest {
+        self.action(0).with_action(TaskAction::ShowDesktop)
     }
 
     pub fn action(&self, handle: u64) -> TaskRequest {
@@ -334,7 +343,7 @@ mod tests {
     #[tokio::test(flavor = "current_thread")]
     async fn incompatible_version_and_malformed_messages_fail() {
         let (mut a, mut b) = tokio::io::duplex(64);
-        b.write_all(b"EVGW\0\0\0\x05").await.unwrap();
+        b.write_all(b"EVGW\0\0\0\x06").await.unwrap();
         assert_eq!(
             handshake(&mut a).await.unwrap_err().kind(),
             io::ErrorKind::InvalidData
@@ -434,6 +443,7 @@ mod tests {
         invalid.windows[0].focused = true;
         invalid.windows[0].minimized = true;
         assert!(View::apply(None, Event::change(1, None, Arc::new(invalid))).is_err());
+        assert!(view(vec![0]).is_err());
         assert!(view(vec![2, 2]).is_err());
         assert!(view(vec![5, 2]).is_err());
         assert!(view((1..=MAX_WINDOWS as u64 + 1).collect()).is_err());

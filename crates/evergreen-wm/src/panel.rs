@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! A slow or lost panel cannot hold up River. Publish the most recent complete
 //! view after render_finish. Only the manager thread can act on a live window.
-use crate::{Manager, State, recovery};
+use crate::{Manager, State, Visibility, desktop, recovery};
 use evergreen_state::{self as wire, Event, TaskAction, TaskRequest, layout::Layout};
 use std::{
     io::{self, Read},
@@ -222,7 +222,7 @@ impl State {
                 parent: c.parent,
                 rect: [rect.x, rect.y, rect.width, rect.height],
                 focused: focused == Some(&c.window),
-                minimized: c.minimized,
+                minimized: !c.visible(),
             })
         });
         let mut view = wire::State {
@@ -230,6 +230,7 @@ impl State {
             windows: windows.by_ref().take(wire::MAX_WINDOWS).collect(),
             access: self.task_access(),
             overflow: windows.next().is_some(),
+            showing_desktop: desktop::active(visible),
         };
         let last = panel.views.borrow().clone();
         view.revision = last.revision;
@@ -272,23 +273,44 @@ impl State {
                 && !reply.is_closed()
                 && command.generation == panel.generation.load(Ordering::Acquire)
                 && (self.press_since..=state.revision).contains(&command.revision);
+            if command.action == TaskAction::ShowDesktop {
+                // A global press must still describe this set of windows. In
+                // particular, don't hide a client mapped since button-down.
+                let accepted = valid
+                    && command.handle == 0
+                    && self.exit_deadline.is_none()
+                    && !state.overflow
+                    && state.showing_desktop == desktop::active(&self.clients)
+                    && state.windows.len() == self.clients.len()
+                    && state
+                        .windows
+                        .iter()
+                        .zip(&self.clients)
+                        .all(|(shown, live)| {
+                            shown.handle == live.handle && shown.minimized != live.visible()
+                        })
+                    && desktop::toggle(&mut self.clients, &mut self.inputs[0]);
+                allowed &= !accepted;
+                let _ = reply.send(accepted);
+                continue;
+            }
             // Interpret the press against the last rendered view. A pending
             // focus change must never turn a raise into a minimize.
             let accepted = if valid
                 && let Some(shown) = state.windows.iter().find(|w| w.handle == command.handle)
                 && !(shown.minimized && command.action == TaskAction::Minimize)
                 && let Some(client) = self.clients.iter_mut().find(|c| c.handle == command.handle)
-                && client.minimized == shown.minimized
+                && client.visible() != shown.minimized
                 && shown.focused == (self.inputs[0].focus.focused_window() == Some(&client.window))
             {
                 let input = &mut self.inputs[0];
                 // A hidden application may show an in-window save prompt.
                 // Show it before close and leave it usable on cancellation.
-                if client.minimized {
-                    client.window.show();
-                    client.minimized = false;
+                if !client.visible() {
+                    client.show();
                 }
                 match command.action {
+                    TaskAction::ShowDesktop => unreachable!(),
                     TaskAction::Close => {
                         if shown.minimized {
                             input.focus.select(client.window.clone(), true);
@@ -300,7 +322,7 @@ impl State {
                     }
                     TaskAction::Press | TaskAction::Minimize => {
                         client.window.hide();
-                        client.minimized = true;
+                        client.visibility = Visibility::Minimized;
                         if input.focus.remove(&client.window) {
                             input.seat.clear_focus();
                         }
