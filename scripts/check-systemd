@@ -1,0 +1,65 @@
+#!/usr/bin/env bash
+# SPDX-License-Identifier: GPL-3.0-or-later
+# A second, disposable user manager. Never call systemctl on the login bus.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+if (( EUID == 0 )); then echo 'Run as an ordinary user.' >&2; exit 1; fi
+if (( $# == 0 )); then
+    cargo +stable build --locked --workspace
+    bin="${CARGO_TARGET_DIR:-target}/debug"
+elif [[ $# == 2 && $1 == --bin-dir ]]; then
+    bin=$2
+else
+    echo 'Usage: ./scripts/check-systemd [--bin-dir DIRECTORY]' >&2
+    exit 2
+fi
+for tool in bwrap python3 systemctl systemd-run systemd-analyze dbus-daemon; do
+    command -v "$tool" >/dev/null || { echo "Missing executable $tool" >&2; exit 1; }
+done
+home=$(getent passwd "$EUID" | cut -d: -f6)
+[[ $home == /home/* && $home == "$(realpath -m "$home")" ]] || {
+    echo 'Expected a user home under /home.' >&2; exit 1;
+}
+args=()
+for program in evergreen-session evergreen-wm evergreen-panel; do
+    [[ -x "$bin/$program" ]] || { echo "Missing $bin/$program" >&2; exit 1; }
+    args+=(--ro-bind "$bin/$program" "$home/.local/lib/evergreen/$program")
+done
+if [[ -n ${EVERGREEN_TEST_RENDER_NODE:-} ]]; then
+    node=$EVERGREEN_TEST_RENDER_NODE
+    [[ $node =~ ^/dev/dri/renderD[0-9]+$ && -c $node ]] || {
+        echo 'Expected a GPU render node.' >&2; exit 1;
+    }
+    args+=(--dev-bind "$node" "$node" --setenv EVERGREEN_TEST_RENDER_NODE "$node")
+fi
+# Optional standalone development tools outside /usr. Expose only this prefix.
+if [[ -n ${EVERGREEN_TEST_TOOLS:-} ]]; then
+    args+=(--ro-bind "$EVERGREEN_TEST_TOOLS" /tools)
+fi
+relative=$(sed -n 's/^0:://p' /proc/self/cgroup)
+parent="/sys/fs/cgroup$relative"
+if [[ $relative != /* || ! -w $parent/cgroup.procs || ! -w $parent ]]; then
+    echo 'Need a writable delegated cgroup v2 subtree for the test process.' >&2
+    exit 1
+fi
+tree=$(mktemp -d "$parent/evergreen-check.XXXXXXXX")
+cleanup() {
+    find "$tree" -depth -type d -exec rmdir {} \;
+    test ! -d "$tree"
+}
+trap cleanup EXIT
+(
+    # Move only this child into a new cgroup before unsharing. The new manager
+    # can see and manage only that subtree. No host home or runtime directory.
+    echo "$BASHPID" > "$tree/cgroup.procs"
+    exec timeout -k 5 110 bwrap --die-with-parent --new-session --unshare-all \
+        --ro-bind /usr /usr --ro-bind /etc /etc --symlink usr/bin /bin --symlink usr/bin /sbin \
+        --symlink usr/lib /lib --symlink usr/lib /lib64 --proc /proc --dev /dev --tmpfs /dev/shm \
+        --ro-bind /sys /sys --bind "$tree" /sys/fs/cgroup \
+        --tmpfs /tmp --tmpfs /run --dir /run/systemd/system --dir /var --dir "$home" \
+        --ro-bind systemd/user/evergreen-private.service /check/evergreen-private.service \
+        --ro-bind scripts/tests/systemd_session.py /check/test.py \
+        --chdir "$home" --clearenv --setenv HOME "$home" --setenv LANG C.UTF-8 \
+        --setenv USER "$(id -un)" --setenv XDG_RUNTIME_DIR "/run/user/$EUID" \
+        --setenv PATH "/tools/bin:/usr/bin" "${args[@]}" -- /usr/bin/python3 -I /check/test.py
+)

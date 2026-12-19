@@ -22,6 +22,13 @@ use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 
 pub mod layout;
 
+/// The panel and launcher share stderr. Format each short record before
+/// writing so concurrent processes cannot splice fields into one another.
+pub fn trace_line(message: std::fmt::Arguments<'_>) {
+    use std::io::Write;
+    let _ = io::stderr().write_all(format!("{message}\n").as_bytes());
+}
+
 const HEADER: &[u8; 8] = b"EVGW\0\0\0\x01";
 const MAX_BYTES: usize = 4 * 1024 * 1024;
 pub const MAX_WINDOWS: usize = 1024;

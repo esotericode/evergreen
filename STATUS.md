@@ -2,9 +2,9 @@
 
 **2026-12-18 · M1 · Run a real session and recover it**
 
-**S06 · Manager replacement passed in private sessions.** With `--private --recover-manager` the [launcher](docs/research/2026-12-18-manager-recovery.md) makes one attempt using an in-memory layout and River identifiers. The default still shuts down on manager loss. Firefox and KWrite kept their positions and sizes at 1× and 1.25×. Cancelling a restored save prompt returned typing to the document. Stale actions were rejected. The laptop GPU rendered the tests. Display and input were virtual. M1 remains open.
+**S07 · Optional systemd user startup passed in isolation.** The [manual service](docs/research/2026-12-18-systemd.md) uses the direct private launcher. Repeated starts reused one session. A missing client failed startup. Panel and opt-in manager replacement preserved the test client and keyboard input. Stopping the unit cleared its processes and temporary home. Firefox and KWrite survived recovery at 1× and 1.25× on the laptop GPU. Display and input were virtual. M1 remains open.
 
-[Panel recovery](docs/research/2026-12-18-panel-state.md), [guarded exit](docs/research/2026-12-18-shortcuts.md), [floating windows](docs/research/2026-12-18-floating.md) and [frames](docs/research/2026-12-18-frames.md) remain covered. The [original failure checks](docs/research/2026-12-18-session.md) still apply without the opt-in flag. Compositor or bus failure ends the session. The last layout can lag a change in progress. Track [Firefox frame timeouts](docs/research/2026-12-18-frames.md) before M1 exit.
+[Manager recovery](docs/research/2026-12-18-manager-recovery.md) remains opt-in. By default, manager loss ends the session, as does compositor or private bus failure. A saved layout can lag an in-flight change. [Panel recovery](docs/research/2026-12-18-panel-state.md), [guarded exit](docs/research/2026-12-18-shortcuts.md), [floating windows](docs/research/2026-12-18-floating.md) and [frames](docs/research/2026-12-18-frames.md) remain covered. Track [Firefox frame timeouts](docs/research/2026-12-18-frames.md) before M1 exit.
 
 ## Settled direction
 
@@ -18,7 +18,7 @@
 
 | ID | State | Next outcome |
 |---|---|---|
-| S07 | Ready | Verify optional systemd user integration without duplicate startup or restart loops. Preserve direct launch. |
+| S08 | Ready | Measure initial input latency, idle activity and proportional memory on the private desktop before adding effects. |
 | F01 | Partial | Run [browser activation](docs/COMPATIBILITY.md) with two workspaces and explicit selection in M3. Repeat consent, sharing and revocation with a supported application sandbox and interactive provider in M4. |
 | F02 | Limits recorded | Repeat [manager and panel recovery](docs/LIMITS.md) with the full M2 taskbar. Test the proposed window chooser with real applications in M3. |
 | F03 | Decided | Maintain the settled foundation. No alternative port. |
@@ -27,10 +27,10 @@
 
 ## Resume here
 
-Read [AGENTS.md](AGENTS.md). Install the prerequisites in [Build and test](docs/DEVELOPMENT.md). From the checkout, run `./scripts/check-session`, `./scripts/check-f04` and `./scripts/check-f01`. Expect 35 unit tests, 12 live session tests, 15 live panel tests and one permission test. The session script repeats six panel cases, including the [reused handle test](crates/evergreen-panel/tests/support/state.rs). Add `--gtk` to cover save prompt recovery and client-requested drags for 15 session cases. [Prefer real hardware](docs/QUALITY.md) by setting `EVERGREEN_TEST_RENDER_NODE` to the intended GPU render node. Add `--sandbox` to the permission script on a suitable Bubblewrap host. The development guide also gives the commands for a clean Arch VM.
+Read [AGENTS.md](AGENTS.md). Install the prerequisites in [Build and test](docs/DEVELOPMENT.md). From the checkout, run `./scripts/check-session`, `./scripts/check-f04` and `./scripts/check-f01`. Expect 35 unit tests, 15 live session tests, 15 live panel tests and one permission test. The session script repeats six panel cases, including the [reused handle test](crates/evergreen-panel/tests/support/state.rs). Add `--gtk` to cover save prompt recovery and client-requested drags for 18 session cases. [Prefer real hardware](docs/QUALITY.md) by setting `EVERGREEN_TEST_RENDER_NODE` to the intended GPU render node. Add `--sandbox` to the permission script on a suitable Bubblewrap host. The development guide also gives the commands for a clean Arch VM.
 
-**Next · S07.** Use the [private launcher](crates/evergreen-session/src/main.rs) as the single supervisor. Start by running its documented `--private --smoke` command under a disposable systemd user manager. Verify one reservation, clean shutdown and no duplicate starts. Exercise a panel crash, manager loss and stop with a live client. Keep the personal user manager and login untouched. Recheck the direct path with `./scripts/check-session` and record the isolated setup in [Development](docs/DEVELOPMENT.md).
+Run [`./scripts/check-systemd`](scripts/check-systemd) separately on a host with a delegated cgroup v2 subtree. Expect one active session after repeated starts, two deliberate failures, successful recovery and clean shutdown. See [S07](docs/research/2026-12-18-systemd.md) for the isolation requirements.
 
-M1 also needs first latency, idle and memory measurements. Keep [physical seat checks](docs/QUALITY.md) separate from private GPU runs.
+**Next · S08.** Follow the [measurement plan](docs/QUALITY.md). Start with a reproducible private GPU workload that alternates two task buttons. Measure input to focus and visible feedback separately with monotonic timestamps. Label any proxy. Collect at least 100 warm switches across multiple runs and report failures, median, p95 and worst. For idle, settle for two minutes, then sample CPU, wakeups where available and proportional memory for five minutes. Save the command, configuration, scope and results in the repository. Keep physical input and display checks separate.
 
 [Roadmap](ROADMAP.md) · [Decision register](docs/decisions/README.md)

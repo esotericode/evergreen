@@ -56,7 +56,7 @@ pub fn start(endpoint: Option<&UnixStream>) -> Task<Message> {
                         let event: Event = wire::read(&mut reader).await?;
                         if let Event::Result { accepted, .. } = event {
                             if trace {
-                                eprintln!("panel action accepted={accepted}");
+                                wire::trace_line(format_args!("panel action accepted={accepted}"));
                             }
                             continue;
                         }
@@ -73,12 +73,12 @@ pub fn start(endpoint: Option<&UnixStream>) -> Task<Message> {
                                 .iter()
                                 .position(|w| w.focused)
                                 .map_or(0, |i| i + 1);
-                            eprintln!(
+                            wire::trace_line(format_args!(
                                 "panel {kind} count={} focus={} revision={}",
                                 state.windows.len(),
                                 focus,
                                 state.revision
-                            );
+                            ));
                         }
                         output
                             .send(Change::View(view.clone()))

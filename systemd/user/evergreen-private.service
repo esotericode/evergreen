@@ -1,0 +1,14 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Manual, headless development session. The launcher owns component recovery.
+[Unit]
+Description=Evergreen private desktop session
+
+[Service]
+Type=notify
+NotifyAccess=main
+ExecStart=%h/.local/lib/evergreen/evergreen-session --private
+Restart=no
+KillMode=mixed
+TimeoutStartSec=50s
+TimeoutStopSec=10s
+UMask=0077

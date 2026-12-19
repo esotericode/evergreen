@@ -21,11 +21,11 @@ impl Checkpoints {
     fn update(&mut self, len: usize) -> io::Result<()> {
         let layout = Layout::decode(&self.buffer[..len])?;
         if self.trace {
-            eprintln!(
+            evergreen_state::trace_line(format_args!(
                 "checkpoint count={} focused={}",
                 layout.windows.len(),
                 !layout.recent.is_empty()
-            );
+            ));
         }
         self.latest = (!layout.windows.is_empty()).then_some(layout);
         Ok(())

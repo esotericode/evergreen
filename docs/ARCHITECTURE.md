@@ -23,7 +23,13 @@ Implement the [window management protocol](https://isaacfreund.com/docs/wayland/
 
 The [S01 launcher](../crates/evergreen-session/src/main.rs) starts headless River first. Once its socket exists, the launcher starts the private D-Bus with that display in its activation environment, then the manager. No systemd user manager is needed. The manager reports the initial usable size once a seat is present and then reports changes as `area-v1 WIDTH HEIGHT` on a one-way pipe. A bounded writer keeps pipe I/O off the Wayland transaction path. The launcher uses the first report to start the panel and the reduced work area to start a test client. This covers a single fixed output. Readiness measures a reservation, before proof of presentation.
 
-On panel failure the manager and application keep their connections. The launcher checks for the original area before starting a replacement. [Shutdown and failure cases](research/2026-12-18-session.md) exercise the Linux child subreaper and cleanup. [S05](research/2026-12-18-panel-state.md) tests the bidirectional window channel. [S06](research/2026-12-18-manager-recovery.md) adds opt-in manager replacement. Optional systemd units remain open.
+On panel failure the manager and application keep their connections. The launcher checks for the original area before starting a replacement. [Shutdown and failure cases](research/2026-12-18-session.md) exercise the Linux child subreaper and cleanup. [S05](research/2026-12-18-panel-state.md) tests the bidirectional window channel. [S06](research/2026-12-18-manager-recovery.md) adds opt-in manager replacement.
+
+### Optional user service · S07
+
+The [manual unit](../systemd/user/evergreen-private.service) runs the same private launcher. Only the launcher supervises the components and applies retry limits. Repeated starts of the active unit reuse it. Independent direct runs still create separate sessions. No component needs to connect to the systemd user bus.
+
+With `NOTIFY_SOCKET` set, the [launcher](../crates/evergreen-session/src/notify.rs) sends `READY=1` once after the panel reservation and successful spawn of any requested foreground program. Failure to send readiness unwinds startup. Replacement progress, updated reservations and the final `STOPPING=1` are best effort. See [S07 results](research/2026-12-18-systemd.md) for shutdown and failure behavior.
 
 ### Keyboard shortcuts in the private session
 
@@ -120,7 +126,7 @@ Integrate what is already available before writing another daemon. Keep the desk
 
 See [build instructions](DEVELOPMENT.md), the [first panel results](research/2026-12-18-panel.md) and [composition on the native GPU and Arch VM](research/2026-12-18-composition.md) for current coverage.
 
-- Use a disposable Arch installation or VM for reference runs. Other hosts and containers can provide build evidence. Label the actual runtime and reserve physical display, power and suspend claims for hardware tests. Document dependencies, isolated startup and shutdown. In M1, test direct launch without relying on a systemd user manager, then optional units without duplicate starts.
+- Use a disposable Arch installation or VM for reference runs. Other hosts and containers can provide build evidence. Label the actual runtime and reserve physical display, power and suspend claims for hardware tests. Recheck both [startup paths](DEVELOPMENT.md) after changes to supervision.
 - Keep the reusable [Rust window manager](../crates/evergreen-wm/src/main.rs) and the [panel](../crates/evergreen-panel/src/main.rs) in the same [Cargo workspace](../Cargo.toml). Connect to upstream River, track the test output and seat, bind [River layer shell](https://isaacfreund.com/docs/wayland/river-layer-shell-v1/) and handle focus and usable-area updates. Without that binding River may close the panel surface. Keep a safe exit path.
 - Run one Iced panel on its own connection. Compare the usable rectangle before mapping it, with it anchored at the bottom and after closing it. Expect exactly one reservation and full restoration. Focus a test client, open a panel popup, type in its field and dismiss it with Escape. Verify focus returns to the client. Check fractional scaling and input methods. Record the adapter and dependency versions.
 - The current [panel](../crates/evergreen-panel/Cargo.toml) uses `iced_exwlshell` 0.21.4 with Iced 0.14.0 for layer surfaces, output events and input. This is the working adapter for the [tested integration](research/2026-12-18-review.md). Check both crates together on upgrades, including the known [text input diagnostic](research/2026-12-18-composition.md). [Decision 0003](decisions/0003-shell-platform.md) leaves adapter selection to engineering.

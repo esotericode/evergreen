@@ -61,7 +61,7 @@ impl Children {
             .map_err(|e| io::Error::new(e.kind(), format!("cannot start {role:?}: {e}")))?;
         let pid = Pid::from_child(&child);
         self.running.push((pid, role));
-        eprintln!("started {role:?} {}", pid.as_raw_pid());
+        evergreen_state::trace_line(format_args!("started {role:?} {}", pid.as_raw_pid()));
         // wait() below handles both direct children and adopted descendants.
         Ok(child.stdout.take())
     }

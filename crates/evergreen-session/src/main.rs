@@ -1,9 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! Direct launcher for a disposable, single-output River session.
+mod notify;
 mod processes;
 mod recovery;
 
-use evergreen_state::layout::Layout;
+use evergreen_state::{layout::Layout, trace_line};
 use processes::{Children, Role};
 use recovery::Checkpoints;
 use std::{
@@ -64,6 +65,7 @@ struct Session {
     display: Option<PathBuf>,
     launched: bool,
     panel_restarts: usize,
+    notify: notify::Notify,
 }
 
 impl Session {
@@ -96,6 +98,7 @@ impl Session {
             display: None,
             launched: false,
             panel_restarts: 0,
+            notify: notify::Notify::from_env()?,
         })
     }
 
@@ -201,6 +204,7 @@ impl Session {
                 Err(error) => return Err(error),
                 Ok(End::ManagerLost) => return Err(io::Error::other("manager report pipe closed")),
             }
+            self.notify.status("Replacing window manager and panel");
             children.stop_shell().await?;
             restore = Some(checkpoints.finish(&supervisor)?);
             eprintln!("manager lost, starting one replacement");
@@ -248,7 +252,7 @@ impl Session {
             if work.0 != full.0 || work.1 >= full.1 {
                 return Err(io::Error::other("invalid panel reservation"));
             }
-            eprintln!(
+            let status = format!(
                 "ready {}x{} work={}x{} panel={} restart={attempt}",
                 full.0,
                 full.1,
@@ -257,21 +261,25 @@ impl Session {
                 full.1 - work.1
             );
             if !self.launched {
-                self.launched = true;
-                match mode {
-                    Mode::Interactive => {}
-                    Mode::Smoke => return Ok(()),
-                    Mode::Client(args) => {
-                        children.start(Role::Client, self.command(&args[0]).args(&args[1..]))?;
-                    }
+                if let Mode::Client(args) = mode {
+                    children.start(Role::Client, self.command(&args[0]).args(&args[1..]))?;
                 }
+                self.notify.ready(&status)?;
+                self.launched = true;
+            } else {
+                self.notify.status(&status);
+            }
+            trace_line(format_args!("{status}"));
+            if matches!(mode, Mode::Smoke) {
+                return Ok(());
             }
             let (role, status) = children.exited().await?;
             match role {
                 Role::Panel | Role::Client if status.success() => return Ok(()),
                 Role::Panel if attempt < MAX_PANEL_RESTARTS => {
                     self.panel_restarts += 1;
-                    eprintln!("panel failed ({status}), restarting");
+                    self.notify.status("Replacing panel");
+                    trace_line(format_args!("panel failed ({status}), restarting"));
                     if children
                         .during("released panel space", area(&mut reports))
                         .await?
@@ -332,7 +340,9 @@ async fn watch_manager(mut reports: Reports, tx: mpsc::Sender<Area>) -> io::Resu
                         focus.parse::<bool>(),
                     )
                 {
-                    eprintln!("manager recovery matched={matched} live={live} focus={focus}");
+                    trace_line(format_args!(
+                        "manager recovery matched={matched} live={live} focus={focus}"
+                    ));
                 } else {
                     return Err(io::Error::other("invalid recovery report"));
                 }
@@ -389,6 +399,9 @@ async fn main() -> io::Result<()> {
         _ = hangup.recv() => Ok(()),
         result = session.run(&mut children, mode, recover) => result,
     };
+    if session.launched {
+        session.notify.stopping();
+    }
     children.shutdown().await?;
     session.dir.close()?;
     result

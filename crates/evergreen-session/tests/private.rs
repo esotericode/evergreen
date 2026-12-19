@@ -4,8 +4,10 @@
 use evergreen_test_support::pointer::{Mouse, click, virtual_pointer};
 use rustix::process::{Pid, Signal, kill_process};
 use std::{
+    ffi::OsStr,
     fs::{self, File},
     os::unix::fs::{FileTypeExt, PermissionsExt, symlink},
+    os::unix::net::UnixDatagram,
     path::{Path, PathBuf},
     process::{Child, Command},
     sync::OnceLock,
@@ -27,8 +29,17 @@ struct Run {
 
 impl Run {
     fn start(exe: &Path, args: &[&str]) -> Self {
+        Self::with_notify(exe, args, None)
+    }
+
+    fn with_notify(exe: &Path, args: &[&str], notify: Option<&OsStr>) -> Self {
         let dir = tempfile::tempdir().unwrap();
-        let child = Command::new(exe)
+        let mut command = Command::new(exe);
+        command.env_remove("NOTIFY_SOCKET");
+        if let Some(address) = notify {
+            command.env("NOTIFY_SOCKET", address);
+        }
+        let child = command
             .arg("--private")
             .args(args)
             .env("DISPLAY", ":invalid")
@@ -725,4 +736,78 @@ fn gtk_manager_recovery_returns_from_save_prompt_to_document() {
     assert_eq!(run.read("client").matches("close request").count(), 1);
     kill_process(Pid::from_child(&run.child), Signal::INT).unwrap();
     run.finish(true);
+}
+
+// Exercise both address forms without a systemd dependency in the direct
+// session suite. The optional unit itself is covered by check-systemd.
+#[test]
+#[ignore = "requires private River and D-Bus"]
+fn service_notifications_are_private_and_only_announce_startup_once() {
+    use std::os::{linux::net::SocketAddrExt, unix::net::SocketAddr};
+    let name = format!("evergreen-private-test-{}", std::process::id());
+    let socket = UnixDatagram::bind_addr(&SocketAddr::from_abstract_name(&name).unwrap()).unwrap();
+    socket
+        .set_read_timeout(Some(Duration::from_secs(12)))
+        .unwrap();
+    let receive = || {
+        let mut packet = [0; 256];
+        let n = socket.recv(&mut packet).unwrap();
+        String::from_utf8(packet[..n].to_owned()).unwrap()
+    };
+    let mut run = Run::with_notify(
+        &binaries()[0],
+        &[
+            "--",
+            "sh",
+            "-ec",
+            r#"test -z "${NOTIFY_SOCKET+x}"; echo private; exec sleep 60"#,
+        ],
+        Some(OsStr::new(&format!("@{name}"))),
+    );
+    let ready = "STATUS=ready 1280x720 work=1280x676 panel=44 restart=";
+    assert_eq!(receive(), format!("READY=1\n{ready}0"));
+    run.expect("client", "private");
+    run.stop_component("Panel");
+    assert_eq!(receive(), "STATUS=Replacing panel");
+    assert_eq!(receive(), format!("{ready}1"));
+    kill_process(Pid::from_child(&run.child), Signal::TERM).unwrap();
+    assert!(receive().starts_with("STOPPING=1\n"));
+    run.finish(true);
+}
+
+#[test]
+#[ignore = "requires private River and D-Bus"]
+fn service_notifications_do_not_announce_a_failed_client_start() {
+    let dir = tempfile::tempdir_in("/tmp").unwrap();
+    let path = dir.path().join("notify");
+    let socket = UnixDatagram::bind(&path).unwrap();
+    let log = Run::with_notify(
+        &binaries()[0],
+        &["--", "/no/such/client"],
+        Some(path.as_os_str()),
+    )
+    .finish(false);
+    assert!(log.contains("cannot start Client"), "{log}");
+    socket.set_nonblocking(true).unwrap();
+    assert_eq!(
+        socket.recv(&mut [0; 256]).unwrap_err().kind(),
+        std::io::ErrorKind::WouldBlock
+    );
+}
+
+#[test]
+#[ignore = "requires private River and D-Bus"]
+fn service_notifications_unwind_the_session_if_the_listener_disappears() {
+    let dir = tempfile::tempdir_in("/tmp").unwrap();
+    let path = dir.path().join("notify");
+    drop(UnixDatagram::bind(&path).unwrap());
+    let log = Run::with_notify(
+        &binaries()[0],
+        &["--", "sleep", "60"],
+        Some(path.as_os_str()),
+    )
+    .finish(false);
+    assert!(log.contains("started Client "), "{log}");
+    assert!(log.contains("cannot send readiness"), "{log}");
+    assert!(!log.contains("ready 1280x720"), "{log}");
 }

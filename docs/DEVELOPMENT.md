@@ -17,7 +17,7 @@ cargo +stable test --workspace --locked
 
 The ordinary test command runs the unit tests and skips the live River sessions. The [live test helper](../crates/evergreen-test-support/src/lib.rs) asks Cargo for locked builds of companion binaries and uses the paths Cargo reports. This also picks up manager edits on a direct test run. The checks below run those sessions explicitly. For smaller local builds, set `CARGO_PROFILE_DEV_DEBUG=0` before building. Keep debug information when investigating crashes.
 
-## Start a private session · S01 through S06
+## Start a private session · S01 through S07
 
 Use Linux with `/proc`, a writable `/tmp`, upstream River with window management, layer shell and XKB bindings, and `dbus-daemon`. Run as an ordinary user. Build **the whole workspace** first so the three executables are current and in the same directory. From the checkout, try a software smoke run and then the native GPU path with the render node for your GPU.
 
@@ -65,7 +65,7 @@ Install `wev`, `wtype`, `grim`, `wlr-randr`, `dbus-send`, coreutils and a POSIX 
 EVERGREEN_TEST_RENDER_NODE=/dev/dri/renderD128 ./scripts/check-session
 ```
 
-Omit the variable for software rendering. That path also selects Cairo and disables Vulkan for GTK clients on the private Pixman output. The script checks formatting, Clippy, the locked build, 35 unit tests, 12 [live session cases](../crates/evergreen-session/tests/private.rs) and six panel cases covering Alt+F4, move, resize, both types of frame, stale panel requests and manager replacement.
+Omit the variable for software rendering. That path also selects Cairo and disables Vulkan for GTK clients on the private Pixman output. The script checks formatting, Clippy, the locked build, 35 unit tests, 15 [live session cases](../crates/evergreen-session/tests/private.rs) and six panel cases covering Alt+F4, move, resize, both types of frame, stale panel requests and manager replacement.
 
 For the three extra tests covering close and manager replacement with an [unsaved document](../crates/evergreen-session/tests/fixtures/document.py) and [client-requested move and resize](../crates/evergreen-session/tests/fixtures/drag.py), install GTK 4 and Python with PyGObject (`gtk4` and `python-gobject` on Arch). They are test dependencies only.
 
@@ -74,6 +74,36 @@ EVERGREEN_TEST_RENDER_NODE=/dev/dri/renderD128 ./scripts/check-session --gtk
 ```
 
 The [GitHub workflow](../.github/workflows/session.yml) runs this extended check with software rendering as an ordinary user on Arch Linux for pull requests and pushes to main. Run the full panel and permission checks below for additional coverage.
+
+### Check optional systemd startup · S07
+
+The direct launcher works without a systemd user manager. The session suite above checks the notification messages with temporary sockets. To exercise the [actual unit](../systemd/user/evergreen-private.service) under a separate user manager, run the [isolated check](../scripts/check-systemd) from the checkout.
+
+```sh
+EVERGREEN_TEST_RENDER_NODE=/dev/dri/renderD128 ./scripts/check-systemd
+```
+
+Omit the render variable for software. Use the Arch setup above with systemd, Python 3, Bubblewrap, `dbus-daemon`, River, `wev` and `wtype`. Run as a regular user with a home under `/home`, unprivileged user namespaces and a writable delegated cgroup v2 subtree. If delegation is unavailable, use a [disposable Arch VM](research/2026-12-18-systemd.md). Keep the login manager and its bus out of the test.
+
+The script builds the workspace unless given `--bin-dir DIRECTORY` for an explicit build. It mounts only the three Evergreen executables from that directory. For standalone test tools outside `/usr`, set `EVERGREEN_TEST_TOOLS` to a dedicated prefix with a `bin` subdirectory. It appears at `/tools` in the test. Expect a successful smoke run, one session across repeated starts, two deliberate failures and recovery with a live client followed by complete shutdown. The script installs nothing into your account.
+
+#### Try the unit manually in a disposable VM account
+
+Use a clean account with River and the other tools in `/usr/bin`. Run these commands **only in that account**. The unit starts a headless private desktop with no foreground application. Stopping it discards the temporary home and can lose unsaved work.
+
+```sh
+cargo +stable build --workspace --locked
+bin="${CARGO_TARGET_DIR:-target}/debug"
+install -d "$HOME/.local/lib/evergreen"
+install -m755 "$bin/evergreen-session" "$bin/evergreen-wm" "$bin/evergreen-panel" "$HOME/.local/lib/evergreen/"
+install -Dm644 systemd/user/evergreen-private.service "$HOME/.config/systemd/user/evergreen-private.service"
+systemctl --user daemon-reload
+systemctl --user start evergreen-private.service
+systemctl --user show evergreen-private.service -p MainPID -p ActiveState -p StatusText
+systemctl --user stop evergreen-private.service
+```
+
+Expect `ActiveState=active` and `StatusText=ready 1280x720 work=1280x676 panel=44 restart=0` before stopping. Starting the unit again while active reuses the same launcher. The unit has no automatic login start. For a recovery check with a foreground client, use the isolated script above. The installed unit keeps the direct launcher's default of shutting down on manager loss.
 
 ### Check manager replacement · S06
 
