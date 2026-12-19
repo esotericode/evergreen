@@ -19,6 +19,8 @@ delegate_noop!(State: ignore Bindings);
 pub struct Shortcuts {
     close: Binding,
     exit: Option<Binding>,
+    tasks: Option<Binding>,
+    focus_tasks: bool,
     enabled: bool,
     close_request: Option<Window>,
     guard: ExitGuard,
@@ -26,9 +28,17 @@ pub struct Shortcuts {
 }
 
 impl Shortcuts {
-    pub fn new(keys: &Bindings, seat: &Seat, private: bool, qh: &QueueHandle<State>) -> Self {
+    pub fn new(
+        keys: &Bindings,
+        seat: &Seat,
+        private: bool,
+        panel: bool,
+        qh: &QueueHandle<State>,
+    ) -> Self {
         Self {
             close: keys.get_xkb_binding(seat, key::F4, Modifiers::Mod1, qh, ()),
+            tasks: panel.then(|| keys.get_xkb_binding(seat, key::t, Modifiers::Mod4, qh, ())),
+            focus_tasks: false,
             exit: private.then(|| {
                 keys.get_xkb_binding(seat, key::Escape, Modifiers::Ctrl | Modifiers::Mod4, qh, ())
             }),
@@ -41,6 +51,9 @@ impl Shortcuts {
 
     pub fn destroy(self) {
         self.close.destroy();
+        if let Some(tasks) = self.tasks {
+            tasks.destroy();
+        }
         if let Some(exit) = self.exit {
             exit.destroy();
         }
@@ -48,7 +61,10 @@ impl Shortcuts {
 
     fn enable(&mut self, enabled: bool) {
         if self.enabled != enabled {
-            for binding in std::iter::once(&self.close).chain(&self.exit) {
+            for binding in std::iter::once(&self.close)
+                .chain(&self.exit)
+                .chain(&self.tasks)
+            {
                 if enabled {
                     binding.enable();
                 } else {
@@ -63,6 +79,7 @@ impl Shortcuts {
         self.guard = ExitGuard::default();
         self.confirmed = false;
         self.close_request = None;
+        self.focus_tasks = false;
     }
 }
 
@@ -86,6 +103,9 @@ impl Dispatch<Binding, ()> for State {
             if binding == &keys.close && matches!(event, Event::Pressed) {
                 keys.guard = ExitGuard::default();
                 keys.close_request = input.focus.focused_window().cloned();
+            } else if keys.tasks.as_ref() == Some(binding) && matches!(event, Event::Pressed) {
+                keys.guard = ExitGuard::default();
+                keys.focus_tasks = input.focus.available() && !input.pointer.busy();
             } else if keys.exit.as_ref() == Some(binding) {
                 match event {
                     Event::Pressed => match keys.guard.press(Instant::now()) {
@@ -123,15 +143,21 @@ impl State {
     // Enable bindings and send window requests only inside manage_start.
     pub fn manage_shortcuts(&mut self) {
         let mut confirmed = false;
+        let mut focus_tasks = false;
         for input in &mut self.inputs {
             let keys = &mut input.shortcuts;
             keys.enable(!self.locked);
             confirmed |= std::mem::take(&mut keys.confirmed);
+            focus_tasks |= std::mem::take(&mut keys.focus_tasks);
             if let Some(target) = keys.close_request.take()
                 && input.focus.focused_window() == Some(&target)
             {
                 target.close();
             }
+        }
+
+        if focus_tasks && !confirmed && self.exit_deadline.is_none() {
+            self.focus_tasks();
         }
 
         // Let each application choose whether to close. Never carry an exit

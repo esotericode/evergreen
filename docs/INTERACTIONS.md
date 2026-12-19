@@ -14,7 +14,9 @@
 
 **Current private panel.** The [panel](research/2026-12-18-panel-state.md) shows a button for each window in creation order. The outline follows manager focus. Click an inactive button to raise and focus its window. [Click the active button](research/2026-12-19-minimize.md) to minimize it and return to the most recently focused visible window. When none remains, keyboard focus clears. A darker button with a short dash marks a minimized window. Click it to restore the window in place and give it focus. The table below includes planned behavior for dialogs, snapping and other task commands.
 
-**[Task menu](research/2026-12-19-task-menu.md).** Right-click a task to open its menu above the button. Activate brings an inactive window forward. Minimize hides a visible window. Restore brings a minimized window back. Close requests normal application close and leaves the application free to ask about unsaved work. A minimized window is shown first. Up and Down select an action, Enter runs the selection and Escape or a click outside dismisses the menu. Nothing is selected at first. If the target disappears, the menu closes. Keyboard access to the task list itself is still planned.
+**[Task menu](research/2026-12-19-task-menu.md).** Right-click a task to open its menu above the button. Activate brings an inactive window forward. Minimize hides a visible window. Restore brings a minimized window back. Close requests normal application close and leaves the application free to ask about unsaved work. A minimized window is shown first. Up and Down select an action, Enter runs the selection and Escape or a click outside dismisses the menu. Nothing is selected at first. If the target disappears, the menu closes.
+
+**[Keyboard selection](research/2026-12-19-keyboard-tasks.md).** Press Super+T to outline the active task in blue. When all windows are minimized, selection starts on the first task. Left and Up move back, Right and Down move forward and the arrows wrap. Home and End jump to the first and last task. The bar scrolls to reveal the selection. Enter activates or restores the window. Choosing the active window leaves it visible. Menu or Shift+F10 shows commands for the selection in the same popup. Escape dismisses the popup and returns to the original window and button if they still exist.
 
 **Matching labels.** When two or more buttons have the same [display label](research/2026-12-19-buttons.md), a small number at the right of each button shows its place among the matches. The number and title share one click target. Numbers update when labels change or windows close. A unique label needs no number. A reopened document gets a new button at the end. The manager handle identifies the window throughout.
 
@@ -96,7 +98,7 @@ Typing filters only entries available through this menu, including applications 
 | Keys | Intent |
 |---|---|
 | Super alone | Toggle the applications menu on release. A Super chord cancels the standalone action. |
-| Super + T | Focus the task list. Arrows navigate, Enter activates and Escape returns. |
+| Super + T | Focus the task list. Arrows, Home and End navigate. Enter activates, Menu or Shift+F10 shows commands and Escape returns. |
 | Super + B | Focus the tray, including its hidden-items control. |
 | Alt + Tab / Alt + Shift + Tab | Traverse eligible windows in recent-use order. Commit on release. Escape cancels. |
 | Super + Page Up / Page Down | Switch to the previous or next workspace. |

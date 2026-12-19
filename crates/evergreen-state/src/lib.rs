@@ -29,7 +29,7 @@ pub fn trace_line(message: std::fmt::Arguments<'_>) {
     let _ = io::stderr().write_all(format!("{message}\n").as_bytes());
 }
 
-const HEADER: &[u8; 8] = b"EVGW\0\0\0\x03";
+const HEADER: &[u8; 8] = b"EVGW\0\0\0\x04";
 const MAX_BYTES: usize = 4 * 1024 * 1024;
 pub const MAX_WINDOWS: usize = 1024;
 
@@ -189,9 +189,43 @@ impl TaskRequest {
 
 #[derive(Serialize, Deserialize)]
 pub enum Event {
+    FocusTasks(FocusTasks),
     Snapshot { generation: u64, state: Arc<State> },
     Update { base: u64, state: Arc<State> },
     Result { handle: u64, accepted: bool },
+}
+
+// A shortcut is transient. A slow panel must not take keyboard focus
+// long after the press, including across suspend or a panel restart.
+#[derive(Clone, Copy, Debug, Serialize, Deserialize)]
+pub struct FocusTasks {
+    pub generation: u64,
+    pub revision: u64,
+    pressed: Duration,
+}
+
+impl FocusTasks {
+    fn now() -> Duration {
+        use rustix::time::{ClockId, clock_gettime};
+        clock_gettime(ClockId::Boottime).try_into().unwrap()
+    }
+
+    pub fn new(generation: u64, revision: u64) -> Self {
+        Self {
+            generation,
+            revision,
+            pressed: Self::now(),
+        }
+    }
+
+    pub fn matches(&self, view: &View) -> bool {
+        self.generation == view.generation
+            && self.revision == view.state.revision
+            && view.state.access == TaskAccess::Available
+            && Self::now()
+                .checked_sub(self.pressed)
+                .is_some_and(|age| age < Duration::from_secs(1))
+    }
 }
 
 impl Event {
@@ -287,7 +321,7 @@ mod tests {
     #[tokio::test(flavor = "current_thread")]
     async fn incompatible_version_and_malformed_messages_fail() {
         let (mut a, mut b) = tokio::io::duplex(64);
-        b.write_all(b"EVGW\0\0\0\x02").await.unwrap();
+        b.write_all(b"EVGW\0\0\0\x03").await.unwrap();
         assert_eq!(
             handshake(&mut a).await.unwrap_err().kind(),
             io::ErrorKind::InvalidData

@@ -241,7 +241,13 @@ impl Dispatch<Manager, ()> for State {
                 layer: state.layers.get_seat(&id, qh, ()),
                 frame_input: Default::default(),
                 pointer: Pointer::new(&id, &state.keys, qh),
-                shortcuts: Shortcuts::new(&state.keys, &id, state.private, qh),
+                shortcuts: Shortcuts::new(
+                    &state.keys,
+                    &id,
+                    state.private,
+                    state.panel.is_some(),
+                    qh,
+                ),
                 seat: id,
                 focus: Focus::new(
                     state

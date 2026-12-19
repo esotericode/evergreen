@@ -120,7 +120,9 @@ def screenshot(scale):
 
     def matches(x, y, tone):
         offset = len(header) + 3 * (round(720 - y * scale) * 1280 + round(x * scale))
-        return all(abs(channel - tone) <= 2 for channel in shot[offset:offset + 3])
+        color = (tone,) * 3 if isinstance(tone, int) else tone
+        return all(abs(channel - target) <= 2
+                   for channel, target in zip(shot[offset:offset + 3], color))
 
     return matches
 
@@ -162,6 +164,28 @@ def switch(mouse, logs, scale, numbered=None):
         wait(f"new focus in {log}", lambda: enters(log) > previous)
         wait(f"active button {i}", lambda: buttons(scale, i, numbered))
     print(f"Cumulative frame warnings before switches={initial} after={warnings()}", flush=True)
+
+
+def keyboard_tasks(logs, scale):
+    def selected(index):
+        matches = screenshot(scale)
+        return all(matches(x, 37, (136, 202, 255)) == (i == index)
+                   for i, x in enumerate((200, 380)))
+
+    for original, key, commit in [(1, "Left", False), (1, "Left", True), (0, "Right", True)]:
+        target = 1 - original
+        previous = [enters(log) for log in logs]
+        run("wtype", "-M", "logo", "-k", "t", "-m", "logo")
+        wait("keyboard selection on active task", lambda: selected(original))
+        run("wtype", "-k", key)
+        wait("only selected button outlined", lambda: selected(target))
+        assert enters(logs[target]) == previous[target]
+        run("wtype", "-k", "Return" if commit else "Escape")
+        active = target if commit else original
+        wait("application keyboard focus", lambda: enters(logs[active]) > previous[active])
+        wait("active button after task selection", lambda: buttons(scale, active, True))
+        if not commit:
+            assert enters(logs[target]) == previous[target]
 
 
 def toggle_second(mouse, logs, scale, minimize, numbered=None):
@@ -268,6 +292,7 @@ def matching_windows(case, mouse, gpu):
     wait("minimized after restart", lambda: buttons(1.25, 0, True, minimized=1))
     assert toggle_second(mouse, logs, 1.25, minimize=False, numbered=True) == before
     switch(mouse, logs, 1.25, numbered=True)
+    keyboard_tasks(logs, 1.25)
     verify_gpu(gpu)
 
     # Remove the first window. The survivor moves left, the reopened one
@@ -291,6 +316,7 @@ def matching_windows(case, mouse, gpu):
     wait("matching title after reopen", lambda: attribute(reopened, "title") == title)
     pair = [logs[1], reopened]
     switch(mouse, pair, 2, numbered=True)
+    keyboard_tasks(pair, 2)
     toggle_second(mouse, pair, 2, minimize=True, numbered=True)
     toggle_second(mouse, pair, 2, minimize=False, numbered=True)
     close(third)

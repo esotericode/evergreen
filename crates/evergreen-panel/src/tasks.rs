@@ -6,7 +6,10 @@ use evergreen_state::{self as wire, Event, TaskAccess, TaskAction, TaskRequest, 
 use iced::futures::SinkExt;
 use iced::{
     Color, Element, Fill, Task, alignment, mouse,
-    widget::{button, column, container, mouse_area, row, rule, scrollable, selector, space, text},
+    widget::{
+        button, column, container, mouse_area, operation, row, rule, scrollable, selector, space,
+        text,
+    },
     window,
 };
 use std::{collections::HashMap, io, os::unix::net::UnixStream};
@@ -42,7 +45,7 @@ pub fn start(endpoint: Option<&UnixStream>) -> Task<Message> {
                 let (mut reader, mut writer) = peer.split();
                 let (actions, mut requests) = mpsc::channel(4);
                 output
-                    .send(Change::Connected(actions))
+                    .send(Message::Tasks(Change::Connected(actions)))
                     .await
                     .map_err(|_| io::ErrorKind::BrokenPipe)?;
                 let send = async {
@@ -55,6 +58,13 @@ pub fn start(endpoint: Option<&UnixStream>) -> Task<Message> {
                     let mut last = None;
                     loop {
                         let event: Event = wire::read(&mut reader).await?;
+                        if let Event::FocusTasks(press) = event {
+                            output
+                                .send(Message::FocusTasks(press))
+                                .await
+                                .map_err(|_| io::ErrorKind::BrokenPipe)?;
+                            continue;
+                        }
                         if let Event::Result { accepted, .. } = event {
                             if trace {
                                 wire::trace_line(format_args!("panel action accepted={accepted}"));
@@ -82,7 +92,7 @@ pub fn start(endpoint: Option<&UnixStream>) -> Task<Message> {
                             ));
                         }
                         output
-                            .send(Change::View(view.clone()))
+                            .send(Message::Tasks(Change::View(view.clone())))
                             .await
                             .map_err(|_| io::ErrorKind::BrokenPipe)?;
                         last = Some(view);
@@ -91,10 +101,10 @@ pub fn start(endpoint: Option<&UnixStream>) -> Task<Message> {
                 tokio::select! { result=send=>result,result=receive=>result }
             };
             if run.await.is_err() {
-                let _ = output.send(Change::Disconnected).await;
+                let _ = output.send(Message::Tasks(Change::Disconnected)).await;
             }
         }),
-        Message::Tasks,
+        std::convert::identity,
     )
 }
 
@@ -122,7 +132,58 @@ fn duplicate_numbers<'a>(labels: impl ExactSizeIterator<Item = &'a str>) -> Vec<
     numbers
 }
 
-pub const MENU_WIDTH: i32 = 208;
+const STRIP: &str = "task-list";
+const BUTTON_WIDTH: f32 = 188.;
+const GAP: f32 = 5.;
+
+#[derive(Clone, Copy, Debug)]
+pub struct Strip {
+    left: f32,
+    width: f32,
+    offset: f32,
+}
+
+impl Strip {
+    fn scroll(self) -> Task<Message> {
+        operation::scroll_to(
+            STRIP,
+            scrollable::AbsoluteOffset {
+                x: self.offset,
+                y: 0.,
+            },
+        )
+    }
+
+    // Scroll only enough to reveal the whole selection. At very small
+    // widths keep the start of the label and the focus ring in view.
+    fn reveal(&mut self, index: usize) -> i32 {
+        let start = index as f32 * (BUTTON_WIDTH + GAP);
+        let end = start + BUTTON_WIDTH.min(self.width);
+        self.offset = self.offset.clamp((end - self.width).max(0.), start);
+        (self.left + start - self.offset).round() as i32
+    }
+}
+
+pub fn locate_strip(press: wire::FocusTasks) -> Task<Message> {
+    selector::find(selector::id(STRIP)).then(move |target| {
+        let Some(selector::Target::Scrollable {
+            bounds,
+            translation,
+            ..
+        }) = target
+        else {
+            return Task::none();
+        };
+        Task::done(Message::TaskList(
+            press,
+            Strip {
+                left: bounds.x,
+                width: bounds.width,
+                offset: translation.x,
+            },
+        ))
+    })
+}
 
 fn button_id(handle: u64) -> String {
     format!("task-{handle}")
@@ -144,10 +205,29 @@ pub fn locate(request: TaskRequest) -> Task<Message> {
 pub struct Menu {
     origin: View,
     index: usize,
+    strip: Option<Strip>,
+    commands: bool,
     pub selected: Option<TaskAction>,
 }
 
 impl Menu {
+    pub fn showing_commands(&self) -> bool {
+        self.commands
+    }
+
+    pub fn show_commands(&mut self) {
+        self.commands = true;
+    }
+
+    pub fn activation(&self) -> Option<TaskAction> {
+        if self.commands {
+            self.selected
+        } else {
+            // Re-selecting the active window should never toggle minimize.
+            (!self.target().focused).then_some(TaskAction::Press)
+        }
+    }
+
     fn target(&self) -> &wire::Window {
         &self.origin.state.windows[self.index]
     }
@@ -171,7 +251,33 @@ impl Menu {
     }
 
     pub fn height(&self) -> u32 {
-        42 + 32 * self.entries().count() as u32
+        if self.commands {
+            42 + 32 * self.entries().count() as u32
+        } else {
+            64
+        }
+    }
+
+    pub fn width(&self) -> u32 {
+        if self.strip.is_some() { 256 } else { 208 }
+    }
+
+    pub fn reveal(&mut self) -> (i32, Task<Message>) {
+        let strip = self.strip.as_mut().expect("keyboard task list");
+        let x = strip.reveal(self.index);
+        (x, strip.scroll())
+    }
+
+    pub fn step(&mut self, key: iced::keyboard::key::Named) {
+        use iced::keyboard::key::Named::*;
+        let count = self.origin.state.windows.len();
+        self.index = match key {
+            ArrowLeft | ArrowUp => (self.index + count - 1) % count,
+            ArrowRight | ArrowDown => (self.index + 1) % count,
+            Home => 0,
+            End => count - 1,
+            _ => self.index,
+        };
     }
 
     pub fn navigate(&mut self, down: bool) {
@@ -202,6 +308,44 @@ pub struct Tasks {
 }
 
 impl Tasks {
+    // A cancelled traversal may have scrolled the original window out
+    // of view. Resolve its current position by handle in case a task left.
+    pub fn restore_scroll(&self, menu: &Menu) -> Task<Message> {
+        if let Some(mut strip) = menu.strip
+            && let Some(view) = &self.view
+            && view.generation == menu.origin.generation
+            && let Some(original) = menu.origin.state.windows.iter().find(|w| w.focused)
+            && let Some(index) = view
+                .state
+                .windows
+                .iter()
+                .position(|w| w.handle == original.handle)
+        {
+            strip.reveal(index);
+            return strip.scroll();
+        }
+        Task::none()
+    }
+
+    pub fn keyboard(&self, press: wire::FocusTasks, strip: Strip) -> Option<Menu> {
+        let view = self.view.as_ref()?;
+        if !press.matches(view) || view.state.windows.is_empty() || strip.width <= 0. {
+            return None;
+        }
+        Some(Menu {
+            origin: view.clone(),
+            index: view
+                .state
+                .windows
+                .iter()
+                .position(|w| w.focused)
+                .unwrap_or(0),
+            strip: Some(strip),
+            commands: false,
+            selected: None,
+        })
+    }
+
     fn send(&self, command: TaskRequest) {
         if let Some(sender) = &self.sender {
             let _ = sender.try_send(command);
@@ -221,6 +365,8 @@ impl Tasks {
         Some(Menu {
             origin: view.clone(),
             index,
+            strip: None,
+            commands: true,
             selected: None,
         })
     }
@@ -321,11 +467,36 @@ impl Tasks {
         let mut heading = row![container(title).width(Fill).clip(true)]
             .spacing(6)
             .align_y(alignment::Vertical::Center);
-        if let Some(number) = self.numbers[menu.index] {
+        if menu.commands
+            && let Some(number) = self.numbers[menu.index]
+        {
             heading = heading.push(badge(number));
         }
+        if !menu.commands {
+            let count = self.numbers.len();
+            heading = heading.push(
+                text(format!("{} of {count}", menu.index + 1))
+                    .size(12)
+                    .color(Color::from_rgb8(182, 196, 210)),
+            );
+        }
         let mut items = column![container(heading).padding([0, 10]).center_y(25)];
-        for (name, action) in menu.entries() {
+        if !menu.commands {
+            let hint = if w.minimized { "Restore" } else { "Activate" };
+            items = items.push(
+                container(row![
+                    key_hint("Enter", hint),
+                    space::horizontal(),
+                    key_hint("Shift+F10", "Menu"),
+                ])
+                .padding([1, 10])
+                .style(|_| container::Style {
+                    text_color: Some(Color::from_rgb8(192, 202, 213)),
+                    ..Default::default()
+                }),
+            );
+        }
+        for (name, action) in menu.entries().filter(|_| menu.commands) {
             if action == TaskAction::Close {
                 items = items.push(rule::horizontal(1));
             }
@@ -371,12 +542,17 @@ impl Tasks {
             .into()
     }
 
-    pub fn buttons(&self) -> Element<'_, Message> {
+    pub fn buttons(&self, menu: Option<&Menu>) -> Element<'_, Message> {
         let Some(view) = &self.view else {
             return space::horizontal().into();
         };
-        let mut buttons = row![].spacing(5);
+        let mut buttons = row![].spacing(GAP);
+        // The background and keyboard layer open asynchronously. Drawing
+        // the ring early would invite an arrow key in the application.
+        let keyboard =
+            menu.filter(|m| m.strip.is_some() && view.state.access == TaskAccess::OnDemand);
         for (window, number) in view.state.windows.iter().zip(&self.numbers) {
+            let selected = keyboard.is_some_and(|m| m.target().handle == window.handle);
             let active = window.focused;
             let minimized = window.minimized;
             let title = text(label(&window.title, &window.app_id))
@@ -401,7 +577,7 @@ impl Tasks {
             }
             let item = container(content)
                 .id(button_id(window.handle))
-                .width(188)
+                .width(BUTTON_WIDTH)
                 .height(32)
                 .align_y(alignment::Vertical::Center)
                 .clip(true)
@@ -421,12 +597,14 @@ impl Tasks {
                             Color::from_rgb8(222, 222, 222)
                         }),
                         border: iced::Border {
-                            color: if active {
+                            color: if selected {
+                                Color::from_rgb8(136, 202, 255)
+                            } else if active {
                                 Color::from_rgb8(168, 194, 222)
                             } else {
                                 Color::from_rgb8(69, 69, 69)
                             },
-                            width: 1.,
+                            width: if selected { 2. } else { 1. },
                             radius: 5.into(),
                         },
                         ..Default::default()
@@ -447,6 +625,7 @@ impl Tasks {
         }
         container(
             scrollable(buttons)
+                .id(STRIP)
                 .direction(scrollable::Direction::Horizontal(Default::default()))
                 .width(Fill),
         )
@@ -454,6 +633,20 @@ impl Tasks {
         .width(Fill)
         .into()
     }
+}
+
+fn key_hint(key: &'static str, action: &'static str) -> Element<'static, Message> {
+    let cap = container(text(key).size(11).color(Color::WHITE))
+        .padding([2, 5])
+        .style(|_| container::Style {
+            background: Some(Color::from_rgb8(62, 62, 62).into()),
+            border: iced::Border::default().rounded(4),
+            ..Default::default()
+        });
+    row![cap, text(action).size(12)]
+        .spacing(5)
+        .align_y(alignment::Vertical::Center)
+        .into()
 }
 
 fn badge(number: usize) -> Element<'static, Message> {
@@ -506,6 +699,55 @@ mod tests {
         assert!(!tasks.update(Change::View(view(2, TaskAccess::OnDemand)), Some(&menu)));
         tasks.choose(menu, TaskAction::Close);
         (tasks, rx)
+    }
+
+    #[test]
+    fn reveal_scrolls_only_far_enough_for_the_whole_button() {
+        let mut strip = Strip {
+            left: 137.,
+            width: 440.,
+            offset: 0.,
+        };
+        assert_eq!(strip.reveal(1), 330);
+        assert_eq!(strip.offset, 0.);
+        assert_eq!(strip.reveal(4), 389);
+        let last = strip.offset;
+        assert_eq!(strip.reveal(3), 196);
+        assert_eq!(strip.offset, last);
+        assert_eq!(strip.reveal(0), 137);
+        assert_eq!(strip.offset, 0.);
+        strip.width = 100.;
+        assert_eq!(strip.reveal(3), 137);
+    }
+
+    #[test]
+    fn keyboard_tasks_require_a_current_view_and_never_toggle_the_active_window() {
+        let mut tasks = Tasks::default();
+        let strip = Strip {
+            left: 137.,
+            width: 440.,
+            offset: 0.,
+        };
+        let press = wire::FocusTasks::new(1, 1);
+        assert!(tasks.keyboard(press, strip).is_none());
+        let active = view(1, TaskAccess::Available);
+        tasks.update(Change::View(active.clone()), None);
+        let mut menu = tasks.keyboard(press, strip).unwrap();
+        menu.step(iced::keyboard::key::Named::ArrowLeft);
+        assert_eq!(menu.activation(), None);
+        menu.show_commands();
+        assert_eq!(menu.activation(), None);
+        menu.navigate(true);
+        assert_eq!(menu.activation(), Some(TaskAction::Minimize));
+        for stale in [wire::FocusTasks::new(2, 1), wire::FocusTasks::new(1, 0)] {
+            assert!(tasks.keyboard(stale, strip).is_none());
+        }
+        tasks.update(Change::View(view(2, TaskAccess::Blocked)), None);
+        assert!(tasks.keyboard(wire::FocusTasks::new(1, 2), strip).is_none());
+        let mut empty = view(3, TaskAccess::Available);
+        Arc::make_mut(&mut empty.state).windows.clear();
+        tasks.update(Change::View(empty), None);
+        assert!(tasks.keyboard(wire::FocusTasks::new(1, 3), strip).is_none());
     }
 
     #[test]

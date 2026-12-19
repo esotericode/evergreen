@@ -90,6 +90,8 @@ enum Message {
     Escape,
     Tick(String),
     Tasks(tasks::Change),
+    FocusTasks(evergreen_state::FocusTasks),
+    TaskList(evergreen_state::FocusTasks, tasks::Strip),
     TaskMenuAt(TaskRequest, i32),
     SurfaceWidth(window::Id, i32),
     TaskMenu(TaskRequest),
@@ -169,15 +171,23 @@ impl Panel {
                     ..
                 }) => Some(Message::Escape),
                 Event::Keyboard(keyboard::Event::KeyPressed {
-                    key:
-                        keyboard::Key::Named(
-                            key @ (keyboard::key::Named::ArrowUp
-                            | keyboard::key::Named::ArrowDown
-                            | keyboard::key::Named::Enter),
-                        ),
-                    repeat: false,
+                    key: keyboard::Key::Named(key),
+                    modifiers,
+                    repeat,
                     ..
-                }) => Some(Message::MenuKey(id, key)),
+                }) => {
+                    use keyboard::key::Named::*;
+                    match key {
+                        F10 if !repeat && modifiers == keyboard::Modifiers::SHIFT => {
+                            Some(Message::MenuKey(id, ContextMenu))
+                        }
+                        ContextMenu | Enter if !repeat => Some(Message::MenuKey(id, key)),
+                        ArrowLeft | ArrowRight | ArrowUp | ArrowDown | Home | End => {
+                            Some(Message::MenuKey(id, key))
+                        }
+                        _ => None,
+                    }
+                }
                 _ => None,
             }),
         ])
@@ -226,12 +236,17 @@ impl Panel {
 
     fn dismiss(&mut self) -> Task<Message> {
         let old = std::mem::take(&mut self.menu);
+        let restore = old
+            .task
+            .as_ref()
+            .map(|menu| self.tasks.restore_scroll(menu));
         Task::batch(
             old.popup
                 .filter(|_| old.show.is_none())
                 .into_iter()
                 .chain(old.backgrounds)
-                .map(window::close),
+                .map(window::close)
+                .chain(restore),
         )
     }
 
@@ -241,9 +256,9 @@ impl Panel {
         };
         self.tasks.cancel();
         let (size, left, namespace) = if let Some(context) = &menu {
-            let max = (self.bar_width - tasks::MENU_WIDTH - 6).max(6);
+            let max = (self.bar_width - context.width() as i32 - 6).max(6);
             (
-                LayerSize::px(tasks::MENU_WIDTH as u32, context.height()),
+                LayerSize::px(context.width(), context.height()),
                 x.clamp(6, max),
                 "evergreen-task-menu",
             )
@@ -278,8 +293,60 @@ impl Panel {
         )
     }
 
+    fn task_key(&mut self, id: window::Id, key: keyboard::key::Named) -> Task<Message> {
+        use keyboard::key::Named::*;
+        let Some(menu) = self.menu.task.as_mut() else {
+            return Task::none();
+        };
+        if key == Enter {
+            if let Some(action) = menu.activation() {
+                return self.update(Message::Choose(id, action));
+            }
+            if !menu.showing_commands() {
+                return self.dismiss();
+            }
+        } else if menu.showing_commands() {
+            if matches!(key, ArrowUp | ArrowDown) {
+                menu.navigate(key == ArrowDown);
+            }
+        } else if key == ContextMenu {
+            // Keep the same focused layer and window identity throughout.
+            menu.show_commands();
+            return Task::done(Message::LayoutChange {
+                id,
+                anchor: Anchor::Bottom | Anchor::Left,
+                size: LayerSize::px(menu.width(), menu.height()),
+            });
+        } else {
+            menu.step(key);
+            let (x, scroll) = menu.reveal();
+            let left = x.clamp(6, (self.bar_width - menu.width() as i32 - 6).max(6));
+            return Task::batch([
+                scroll,
+                Task::done(Message::MarginChange {
+                    id,
+                    margin: Margin {
+                        left,
+                        bottom: 6,
+                        ..Default::default()
+                    },
+                }),
+            ]);
+        }
+        Task::none()
+    }
+
     fn update(&mut self, message: Message) -> Task<Message> {
         match message {
+            Message::FocusTasks(press) if self.menu.popup.is_none() => {
+                return tasks::locate_strip(press);
+            }
+            Message::TaskList(press, strip) if self.menu.popup.is_none() => {
+                if let Some(mut menu) = self.tasks.keyboard(press, strip) {
+                    let (x, scroll) = menu.reveal();
+                    return Task::batch([scroll, self.open_menu(Some(menu), x)]);
+                }
+            }
             Message::OutputAdded(id) if !self.outputs.contains(&id) => {
                 self.outputs.push(id);
                 if self.outputs.len() == 1 {
@@ -315,15 +382,7 @@ impl Panel {
                 }
             }
             Message::MenuKey(id, key) if self.menu.popup == Some(id) => {
-                if let Some(menu) = &mut self.menu.task {
-                    if key == keyboard::key::Named::Enter {
-                        if let Some(action) = menu.selected {
-                            return self.update(Message::Choose(id, action));
-                        }
-                    } else {
-                        menu.navigate(key == keyboard::key::Named::ArrowDown);
-                    }
-                }
+                return self.task_key(id, key);
             }
             Message::HoverEntry(id) if self.menu.popup == Some(id) => {
                 if let Some(menu) = &mut self.menu.task {
@@ -437,7 +496,7 @@ impl Panel {
         let bar = container(
             row![
                 launcher,
-                self.tasks.buttons(),
+                self.tasks.buttons(self.menu.task.as_ref()),
                 container(text(&self.clock).size(14)).padding([0, 10])
             ]
             .align_y(Alignment::Center),

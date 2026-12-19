@@ -403,7 +403,7 @@ const EXIT_KEYS: &[&str] = &[
 ];
 
 #[test]
-#[ignore = "requires private River, wev and wtype"]
+#[ignore = "requires private River, wev, grim and wtype"]
 fn confirmed_exit_closes_the_window_under_the_menu_and_reaps_helpers() {
     // Keep the foreground command alive after wev exits. Only a manager
     // request can finish this session successfully.
@@ -428,6 +428,12 @@ fn confirmed_exit_closes_the_window_under_the_menu_and_reaps_helpers() {
     pointer.frame();
     conn.roundtrip().unwrap();
     run.expect("client", "wl_pointer] leave:");
+    // Leaving wev alone doesn't tell us that the launcher has processed
+    // the pointer enter. Wait for the hover fill before sending the click.
+    expect_frame(&run, "launcher hover", |pixels| {
+        let at = (698 * 1280 + 13) * 3;
+        pixels[at..at + 3].iter().all(|v| v.abs_diff(72) <= 2)
+    });
     click(&conn, &pointer, 2);
     run.expect("client", "wl_keyboard] leave:");
 
@@ -589,6 +595,13 @@ fn expect_buttons(run: &Run, active: usize, count: usize) {
 }
 
 fn expect_frame(run: &Run, description: &str, matches: impl Fn(&[u8]) -> bool) {
+    expect_capture(run, description, |width, height, pixels| {
+        assert_eq!((width, height), (1280, 720));
+        matches(pixels)
+    });
+}
+
+fn expect_capture(run: &Run, description: &str, matches: impl Fn(usize, usize, &[u8]) -> bool) {
     let socket = run.socket();
     let end = Instant::now() + Duration::from_secs(8);
     loop {
@@ -601,8 +614,21 @@ fn expect_frame(run: &Run, description: &str, matches: impl Fn(&[u8]) -> bool) {
             .output()
             .unwrap();
         assert!(shot.status.success(), "grim: {:?}", shot.stderr);
-        let pixels = shot.stdout.strip_prefix(b"P6\n1280 720\n255\n").unwrap();
-        if matches(pixels) {
+        // Fractional scales can round a headless capture by one pixel.
+        let mut parts = shot.stdout.splitn(4, |&c| c == b'\n');
+        assert_eq!(parts.next().unwrap(), b"P6");
+        let (width, height) = std::str::from_utf8(parts.next().unwrap())
+            .unwrap()
+            .split_once(' ')
+            .unwrap();
+        let (width, height) = (
+            width.parse::<usize>().unwrap(),
+            height.parse::<usize>().unwrap(),
+        );
+        assert_eq!(parts.next().unwrap(), b"255");
+        let pixels = parts.next().unwrap();
+        assert_eq!(pixels.len(), width * height * 3);
+        if matches(width, height, pixels) {
             return;
         }
         if Instant::now() >= end {
@@ -677,6 +703,7 @@ fn two_clients(recover: bool) -> Run {
             case "$(readlink "$fd" || true)" in socket:*) exit 3 ;; esac
         done
         echo 'no inherited sockets'
+        sleep infinity | wtype - &
         stdbuf -oL wev >first &
         first=$!
         while ! grep -q activated first; do sleep .02; done
@@ -694,6 +721,267 @@ fn press_at(mouse: &mut Mouse, x: u32, y: u32, button: u32) {
     mouse.move_to(x, y);
     mouse.button(button, true);
     mouse.button(button, false);
+}
+
+const TASK_KEYS: &[&str] = &["-M", "logo", "-k", "t", "-m", "logo"];
+
+fn expect_selection(run: &Run, x: Option<usize>) {
+    expect_frame(run, &format!("keyboard selection at {x:?}"), |pixels| {
+        let ring = |column| {
+            (681_usize..686).any(|y| {
+                let at: usize = (y * 1280 + column) * 3;
+                pixels[at..at + 3]
+                    .iter()
+                    .zip([136, 202, 255])
+                    .all(|(v, color)| v.abs_diff(color) <= 3)
+            })
+        };
+        [200, 380]
+            .into_iter()
+            .all(|column| ring(column) == (x == Some(column)))
+    });
+}
+
+fn expect_keyboard_popup(run: &Run, scale: f32, commands: bool) {
+    let description = format!("task selection at {scale}x, commands={commands}");
+    expect_capture(run, &description, |width, height, pixels| {
+        let pixel = |x: usize, above: usize| {
+            let at = ((height - above) * width + x) * 3;
+            &pixels[at..at + 3]
+        };
+        // Resampling can blend the thin outline with the dark fill. Check
+        // its blue tint and full width, distinct from the ordinary border.
+        let blue = ((36. * scale) as usize..=(39. * scale) as usize).any(|y| {
+            (0..width)
+                .filter(|&x| {
+                    let rgb = pixel(x, y);
+                    rgb[2].saturating_sub(rgb[0]) > 60 && rgb[1].saturating_sub(rgb[0]) > 30
+                })
+                .count()
+                > (160. * scale) as usize
+        });
+        let row = |y: f32| {
+            (0..width)
+                .filter(|&x| {
+                    pixel(x, (y * scale).round() as usize)
+                        .iter()
+                        .all(|v| v.abs_diff(35) <= 4)
+                })
+                .count()
+                > (180. * scale) as usize
+        };
+        blue && row(55.) && row(149.) == commands
+    });
+}
+
+#[test]
+#[ignore = "requires private River, wev, grim, wlr-randr and wtype"]
+fn panel_state_keyboard_tasks_scale_and_menu() {
+    let mut run = two_clients(false);
+    expect_buttons(&run, 1, 2);
+    for (i, scale) in [
+        1.0_f32,
+        1.1,
+        1.125,
+        1.2,
+        1.25,
+        1.3,
+        4. / 3.,
+        1.4,
+        1.5,
+        1.6,
+        1.75,
+        1.8,
+        1.9,
+        2.,
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        run.display_command(
+            "wlr-randr",
+            &["--output", "HEADLESS-1"],
+            &["--scale", &scale.to_string()],
+        );
+        run.keys(TASK_KEYS);
+        expect_keyboard_popup(&run, scale, false);
+        // Include both two- and three-command menus at fractional scales.
+        if i % 2 == 0 {
+            run.keys(&["-M", "shift", "-k", "F10", "-m", "shift"]);
+        } else {
+            run.keys(&["-k", "Home", "-k", "Menu"]);
+        }
+        expect_keyboard_popup(&run, scale, true);
+        run.keys(&["-k", "Escape"]);
+        run.expect_count("events", "count=2 focus=2", i + 2);
+    }
+    assert!(!run.read("events").contains("panel action"));
+    assert_eq!(run.read("events").matches("started Panel ").count(), 1);
+    kill_process(Pid::from_child(&run.child), Signal::INT).unwrap();
+    run.finish(true);
+}
+
+#[test]
+#[ignore = "requires private River, wev, grim, wlr-randr and wtype"]
+fn panel_state_keyboard_tasks_overflow_and_target_loss() {
+    let mut run = Run::start(
+        &binaries()[0],
+        &[
+            "--",
+            "sh",
+            "-ec",
+            r#"
+        sleep infinity | wtype - &
+        for i in 1 2 3 4 5; do
+            stdbuf -oL wev >"window$i" &
+            if test "$i" = 1; then first=$!; fi
+            while ! grep -q activated "window$i"; do sleep .02; done
+        done
+        while ! test -e remove; do sleep .02; done
+        kill "$first"
+        wait "$first" || true
+        sleep infinity
+    "#,
+        ],
+    );
+    run.expect("events", "count=5 focus=5");
+    run.display_command("wlr-randr", &["--output", "HEADLESS-1"], &["--scale", "2"]);
+    run.keys(TASK_KEYS);
+    expect_keyboard_popup(&run, 2., false);
+    run.keys(&["-k", "Home"]);
+    expect_keyboard_popup(&run, 2., false);
+    run.keys(&["-k", "Return"]);
+    run.expect("events", "count=5 focus=1");
+    run.keys(TASK_KEYS);
+    expect_keyboard_popup(&run, 2., false);
+    run.keys(&["-k", "End"]);
+    expect_keyboard_popup(&run, 2., false);
+    run.keys(&["-k", "Return"]);
+    run.expect_count("events", "count=5 focus=5", 2);
+
+    run.keys(TASK_KEYS);
+    expect_keyboard_popup(&run, 2., false);
+    run.keys(&["-k", "Home"]);
+    expect_frame(&run, "first task outlined after scrolling left", |pixels| {
+        let at = (645 * 1280 + 400) * 3;
+        pixels[at..at + 3] == [136, 202, 255]
+    });
+    run.keys(&["-k", "Escape"]);
+    expect_frame(
+        &run,
+        "active fifth task visible again after Escape",
+        |pixels| {
+            let at = (654 * 1280 + 890) * 3;
+            pixels[at..at + 3].iter().all(|v| v.abs_diff(62) <= 2)
+        },
+    );
+
+    run.keys(TASK_KEYS);
+    expect_keyboard_popup(&run, 2., false);
+    run.keys(&["-k", "Home", "-k", "Menu"]);
+    expect_keyboard_popup(&run, 2., true);
+    run.keys(&["-k", "Up"]); // highlight Close, without confirming
+    let home = run.root().join("home");
+    fs::write(home.join("remove"), "").unwrap();
+    run.expect("events", "count=4 focus=4");
+    run.keys(&["-k", "Return", "-k", "z"]);
+    assert!(
+        fs::read_to_string(home.join("window5"))
+            .unwrap()
+            .contains("utf8: 'z'")
+    );
+    assert_eq!(run.read("events").matches("panel action").count(), 2);
+    assert_eq!(run.read("events").matches("started Panel ").count(), 1);
+    kill_process(Pid::from_child(&run.child), Signal::INT).unwrap();
+    run.finish(true);
+}
+
+#[test]
+#[ignore = "requires private River, wev, grim and wtype"]
+fn panel_state_keyboard_tasks_expire_and_reset_on_restart() {
+    let mut run = two_clients(false);
+    let mut mouse = Mouse::new(&run.socket());
+    expect_buttons(&run, 1, 2);
+    run.signal_component("Panel", Signal::STOP);
+    run.keys(TASK_KEYS);
+    sleep(Duration::from_millis(1200));
+    run.signal_component("Panel", Signal::CONT);
+    // Wait for proof the panel is processing input again before checking
+    // that the expired shortcut never took focus.
+    press_at(&mut mouse, 200, 698, 0x110);
+    expect_buttons(&run, 0, 2);
+    assert!(!run.read("events").contains("count=2 focus=0"));
+    run.keys(TASK_KEYS);
+    expect_selection(&run, Some(200));
+    run.keys(&["-k", "Right"]);
+    expect_selection(&run, Some(380));
+    run.stop_component("Panel");
+    run.expect("events", "panel=44 restart=1");
+    expect_buttons(&run, 0, 2);
+    expect_selection(&run, None);
+    run.keys(&["-k", "z"]);
+    assert!(
+        fs::read_to_string(run.root().join("home/first"))
+            .unwrap()
+            .contains("utf8: 'z'")
+    );
+    run.keys(TASK_KEYS);
+    expect_selection(&run, Some(200));
+    run.keys(&["-k", "Right", "-k", "Return"]);
+    expect_buttons(&run, 1, 2);
+    kill_process(Pid::from_child(&run.child), Signal::INT).unwrap();
+    run.finish(true);
+}
+
+#[test]
+#[ignore = "requires private River, wev, grim and wtype"]
+fn panel_state_keyboard_tasks_activate_and_cancel() {
+    let mut run = two_clients(false);
+    expect_buttons(&run, 1, 2);
+    run.keys(TASK_KEYS);
+    run.expect("events", "count=2 focus=0");
+    expect_selection(&run, Some(380));
+    run.keys(&["-k", "Return"]);
+    expect_buttons(&run, 1, 2);
+    assert!(!run.read("events").contains("panel action"));
+    run.keys(TASK_KEYS);
+    expect_selection(&run, Some(380));
+    run.keys(&["-k", "Left"]);
+    expect_selection(&run, Some(200));
+    run.keys(&["-k", "Escape"]);
+    expect_selection(&run, None);
+    expect_buttons(&run, 1, 2);
+    run.keys(&["-k", "z"]);
+    let home = run.root().join("home");
+    assert!(
+        fs::read_to_string(home.join("second"))
+            .unwrap()
+            .contains("utf8: 'z'")
+    );
+
+    run.keys(TASK_KEYS);
+    expect_selection(&run, Some(380));
+    run.keys(&["-k", "Right"]);
+    expect_selection(&run, Some(200));
+    run.keys(&["-k", "Return"]);
+    expect_selection(&run, None);
+    expect_buttons(&run, 0, 2);
+    run.keys(&["-k", "y"]);
+    assert!(
+        fs::read_to_string(home.join("first"))
+            .unwrap()
+            .contains("utf8: 'y'")
+    );
+    run.keys(TASK_KEYS);
+    expect_selection(&run, Some(200));
+    run.keys(&["-k", "Menu", "-k", "Down", "-k", "Return"]);
+    expect_tasks(&run, Some(1), 2, &[0]);
+    run.keys(TASK_KEYS);
+    expect_selection(&run, Some(380));
+    run.keys(&["-k", "Left", "-k", "Return"]);
+    expect_buttons(&run, 0, 2);
+    run.keys(&["-M", "alt", "-k", "F4", "-m", "alt"]);
+    run.finish(true);
 }
 
 fn expect_task_menu(run: &Run, x: usize, open: bool) {
@@ -886,6 +1174,12 @@ fn panel_state_minimize_and_restore_across_restarts() {
     run.stop_component("Manager");
     run.expect("events", "manager recovery matched=2 live=2 focus=false");
     run.expect_count("events", "panel=44 restart=1", 2);
+    expect_tasks(&run, None, 2, &[0, 1]);
+    // With no visible focus, start at the first task and allow cancellation.
+    run.keys(TASK_KEYS);
+    expect_selection(&run, Some(200));
+    run.keys(&["-k", "Escape"]);
+    expect_selection(&run, None);
     expect_tasks(&run, None, 2, &[0, 1]);
     click(380);
     expect_tasks(&run, Some(1), 2, &[0]);

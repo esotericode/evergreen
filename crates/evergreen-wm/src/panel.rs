@@ -26,6 +26,7 @@ pub struct Panel {
     layouts: Option<watch::Sender<Option<Arc<Layout>>>>,
     views: watch::Sender<Arc<wire::State>>,
     actions: mpsc::Receiver<Request>,
+    shortcuts: mpsc::Sender<wire::FocusTasks>,
     generation: Arc<AtomicU64>,
 }
 
@@ -44,6 +45,7 @@ impl Panel {
         let save = std::env::args().any(|a| a == "--checkpoint");
         let (views, rx) = watch::channel(Arc::new(wire::State::default()));
         let (tx, actions) = mpsc::channel(4);
+        let (shortcuts, mut presses) = mpsc::channel(1);
         let generation = Arc::new(AtomicU64::new(0));
         let active = generation.clone();
         let runtime = tokio::runtime::Builder::new_current_thread()
@@ -72,7 +74,7 @@ impl Panel {
                         let replacement = tokio::select! {
                             biased;
                             result=next()=>Some(result),
-                            _=serve(peer,id,rx.clone(),&tx,&manager,&connection)=>None,
+                            _=serve(peer,id,rx.clone(),&tx,&mut presses,&manager,&connection)=>None,
                         };
                         active.store(0, Ordering::Release);
                         peer = match replacement {
@@ -89,6 +91,7 @@ impl Panel {
             layouts: save.then_some(layouts),
             views,
             actions,
+            shortcuts,
             generation,
         })
     }
@@ -99,6 +102,7 @@ async fn serve(
     generation: u64,
     mut views: watch::Receiver<Arc<wire::State>>,
     actions: &mpsc::Sender<Request>,
+    presses: &mut mpsc::Receiver<wire::FocusTasks>,
     manager: &Manager,
     connection: &Connection,
 ) -> io::Result<()> {
@@ -150,6 +154,13 @@ async fn serve(
                     Event::change(generation,Some(previous),state)
                 }
                 reply=replies.recv()=>reply.ok_or(io::ErrorKind::BrokenPipe)?,
+                press=presses.recv()=>{
+                    let press=press.ok_or(io::ErrorKind::BrokenPipe)?;
+                    if press.generation != generation || press.revision != revision {
+                        continue;
+                    }
+                    Event::FocusTasks(press)
+                }
             };
             wire::send(&mut writer, &packet).await?;
         }
@@ -158,6 +169,23 @@ async fn serve(
 }
 
 impl State {
+    pub fn focus_tasks(&self) {
+        if let Some(panel) = &self.panel
+            && self.task_access() == wire::TaskAccess::Available
+        {
+            let generation = panel.generation.load(Ordering::Acquire);
+            let view = panel.views.borrow();
+            if generation != 0
+                && view.access == wire::TaskAccess::Available
+                && !view.windows.is_empty()
+            {
+                let _ = panel
+                    .shortcuts
+                    .try_send(wire::FocusTasks::new(generation, view.revision));
+            }
+        }
+    }
+
     fn task_access(&self) -> wire::TaskAccess {
         use wire::TaskAccess::*;
         if self.locked || self.inputs.len() != 1 || self.inputs[0].pointer.busy() {
