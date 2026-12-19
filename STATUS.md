@@ -1,10 +1,10 @@
 # Current status and handoff
 
-**2026-12-19 · M1 · Run a real session and recover it**
+**2026-12-19 · M2 · Make the bottom bar useful**
 
-**S08 · Initial measurements complete.** [Private Intel GPU results](docs/research/2026-12-19-measurements.md) cover task switching and an empty desktop. Across 120 warm presses, p95 was 1.61 ms to keyboard focus and 38.01 ms to a capture showing the active task. Five session processes used 91.71 MiB median proportional memory and 13.28 ms of CPU over five minutes. The display and input were virtual. Physical feedback timing remains open. M1 is still in progress.
+**S09 · M1 complete for private sessions.** The [exit checks](docs/research/2026-12-19-m1-exit.md) passed from a clean checkout on the Intel GPU with virtual display and input. Both Firefox and KWrite survived panel replacement and one opt-in manager replacement. All seven application cases left no processes behind. The launcher now requires a reply from River before announcing a replacement. This is still a development session.
 
-The [manual service](docs/research/2026-12-18-systemd.md) and direct launcher share the [recovery fixes](docs/research/2026-12-19-recovery-review.md). Rebuild the launcher and manager together. [Manager recovery](docs/research/2026-12-18-manager-recovery.md) remains opt-in and limited to one replacement after startup with a valid checkpoint. An empty desktop qualifies. The last layout can lag an in-flight change. River or private bus loss still ends the session.
+[Manager recovery](docs/research/2026-12-18-manager-recovery.md) remains opt-in and limited to one replacement after startup with a valid checkpoint. An empty desktop qualifies. The last layout can lag an in-flight change. River or private bus loss still ends the session.
 
 ## Settled direction
 
@@ -18,23 +18,23 @@ The [manual service](docs/research/2026-12-18-systemd.md) and direct launcher sh
 
 | ID | State | Next outcome |
 |---|---|---|
-| S09 | Ready | Check the [M1 exit criteria](ROADMAP.md) from a clean checkout. Record any gaps and the expected fate of both applications for each failure. |
-| S08 | Baseline recorded | Before effects, verify the delay between focus and the active indication on a dedicated display. Check the two panel commits per press. |
-| S04-F1 | Low severity · Monitor | [Startup traces](docs/research/2026-12-19-firefox-startup.md) separated Firefox's first buffer from the later fit request. No warnings during 16 task switches. Check visible impact on a dedicated display and revisit initial sizing with M3 maximize support. |
+| B01 | Ready | Verify two same-app documents keep independent buttons in order through duplicate titles, rename, close, reopen and panel replacement. Start [Q1](docs/QUALITY.md). |
+| S08 | Baseline recorded | Use the [GPU measurements](docs/research/2026-12-19-measurements.md) before effects. Verify the delay between focus and the active indication on a dedicated display. Check the two panel commits per press. |
+| S04-F1 | Low severity · Monitor | [Startup](docs/research/2026-12-19-firefox-startup.md) and [early focus changes](docs/research/2026-12-19-m1-exit.md) can miss River’s deadline. Check on a dedicated display, investigate sustained delays and revisit initial sizing with M3 maximize support. |
 | F01 | Partial | Run [browser activation](docs/COMPATIBILITY.md) with two workspaces and explicit selection in M3. Repeat consent, sharing and revocation with a supported application sandbox and interactive provider in M4. |
 | F02 | Limits recorded | Repeat [manager and panel recovery](docs/LIMITS.md) with the full M2 taskbar. Test the proposed window chooser with real applications in M3. |
 | F03 | Decided | Maintain the settled foundation. No alternative port. |
-| F04 | Intermittent input failures | Investigate [an extra key during composition and a menu timeout under load](docs/research/2026-12-18-floating.md) alongside River’s inactive input diagnostic on dismissal. Keep the one-key assertion. Physical seat testing follows M1 exit and recovery. The [process split](docs/decisions/0005-window-manager-and-shell.md) remains proposed. |
+| F04 | Intermittent input failures | Investigate [an extra key during composition and a menu timeout under load](docs/research/2026-12-18-floating.md) alongside River’s inactive input diagnostic on dismissal. Keep the one-key assertion. Repeat on a dedicated seat when available. The [process split](docs/decisions/0005-window-manager-and-shell.md) remains proposed. |
 | F05 | Software license and metadata present | Review dependency and artwork terms, third-party marks, resolutions and package names before packaging. |
 
 ## Resume here
 
-Read [AGENTS.md](AGENTS.md). Install the prerequisites in [Build and test](docs/DEVELOPMENT.md). From the checkout, run `./scripts/check-session`, `./scripts/check-f04` and `./scripts/check-f01`. Expect 37 unit tests, 18 live session tests, 16 live panel tests and one permission test. The session script repeats seven panel cases, including the [reused handle test](crates/evergreen-panel/tests/support/state.rs). Add `--gtk` to cover save prompt recovery and client-requested drags for 21 session cases. [CI](.github/workflows/session.yml) now includes all three scripts. [Prefer real hardware](docs/QUALITY.md) by setting `EVERGREEN_TEST_RENDER_NODE` to the intended GPU render node. Add `--sandbox` to the permission script on a suitable Bubblewrap host. The development guide also gives the commands for a clean Arch VM.
+**Next · B01.** Start with [task buttons](crates/evergreen-panel/src/tasks.rs) and [live identity checks](crates/evergreen-panel/tests/support/state.rs). Exercise two windows with the same app ID and title. Rename one, restart the panel, activate each and close and reopen one. Check order, fresh focus events and rejection of the retired handle. Keep the later task menu and minimize checks open.
 
-Run [`./scripts/check-systemd`](scripts/check-systemd) separately on a host with a delegated cgroup v2 subtree. Expect one active session after repeated starts, two deliberate failures, successful recovery and clean shutdown. See [S07](docs/research/2026-12-18-systemd.md) for the isolation requirements.
+Read [AGENTS.md](AGENTS.md) and [Build and test](docs/DEVELOPMENT.md). [Prefer real hardware](docs/QUALITY.md) with `EVERGREEN_TEST_RENDER_NODE` set to the intended GPU render node. Use only disposable sessions.
 
-Run [`./scripts/measure-session smoke`](scripts/measure-session) for the short CI check. Expect two successful private sessions and four measured switches. The [full measurements](docs/research/2026-12-19-measurements.md) run separately from CI.
-
-**Next · S09.** Start from a fresh checkout and repeat the [two-application recovery test](docs/research/2026-12-19-recovery-review.md) using only repository instructions. Confirm switching, both frame types, client survival after panel replacement and cleanup. Check default shutdown, opt-in manager replacement and compositor loss separately.
+- Run `./scripts/check-session --gtk`, `./scripts/check-f04` and `./scripts/check-f01` as in [CI](.github/workflows/session.yml). Expect 37 unit tests, 22 live session cases (19 without GTK), 16 live panel cases and one permission case. Seven panel cases overlap. Add `--sandbox` to the permission check where supported.
+- Run `./scripts/measure-session smoke` for two short sessions and four switches. Use [`./scripts/check-apps`](scripts/check-apps) for seven offline two-application cases. Repeat these after taskbar changes.
+- Run [`./scripts/check-systemd`](scripts/check-systemd) separately with a [delegated cgroup](docs/research/2026-12-18-systemd.md). Expect one session after repeated starts, deliberate failures, recovery and clean shutdown.
 
 [Roadmap](ROADMAP.md) · [Decision register](docs/decisions/README.md)
