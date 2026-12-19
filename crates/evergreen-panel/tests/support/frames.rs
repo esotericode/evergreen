@@ -349,12 +349,26 @@ impl Driver<'_> {
         let pixel = |v: i32| (v as f64 * self.scale).round() as usize;
         [(x + 4, x + 72), (x + width - 24, x + width - 4)].map(|(start, end)| {
             let mut ink = Vec::new();
-            for row in pixel(y - 30)..pixel(y - 6) {
+            for row in pixel(y - 36)..pixel(y) {
                 for col in pixel(start)..pixel(end) {
                     ink.push(frame[3 * (1280 * row + col)]);
                 }
             }
-            assert!(ink.iter().any(|&v| v > 150), "missing title or close mark");
+            // A stable but misplaced baseline would pass a comparison
+            // against the resting image. Check its position independently.
+            let rows = ink.chunks_exact(pixel(end) - pixel(start));
+            let visible = |row: &[u8]| row.iter().any(|&v| v > 150);
+            let top = rows
+                .clone()
+                .position(visible)
+                .expect("missing title or close mark");
+            let bottom = rows.rev().position(visible).unwrap();
+            // Allow three logical pixels of optical variation across fonts.
+            assert!(
+                top.abs_diff(bottom) as f64 <= 6. * self.scale,
+                "off-center title or close mark at scale {}: {top}px above, {bottom}px below",
+                self.scale
+            );
             ink
         })
     }

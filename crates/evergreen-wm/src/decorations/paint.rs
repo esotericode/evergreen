@@ -74,7 +74,7 @@ impl Style {
                 ..Font::DEFAULT
             },
             align_x: text::Alignment::Left,
-            align_y: alignment::Vertical::Center,
+            align_y: alignment::Vertical::Top,
             shaping: text::Shaping::Advanced,
             wrapping: text::Wrapping::None,
         });
@@ -109,9 +109,11 @@ impl Style {
                 ..bounds
             };
             renderer.start_layer(clip);
+            // tiny-skia draws a shaped paragraph at its top-left origin.
+            // Center the measured line box inside the actual scaled bar.
             renderer.fill_paragraph(
                 &paragraph,
-                Point::new(12., size.height / 2.),
+                Point::new(12., (size.height - paragraph.min_height()) / 2.),
                 if self.active {
                     Color::WHITE
                 } else {

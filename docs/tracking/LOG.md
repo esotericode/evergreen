@@ -228,3 +228,10 @@ Use a second entry for additional work on the same ID. Evidence should let anoth
 - Evidence — The [resize report](../research/2026-12-19-title-resize.md) covers the initial failure, a second rounding defect at 125% and the rapid KWrite comparison. The live regression passed with Intel graphics and in software. Formatting, Clippy, locked build, 40 unit tests, 23 live session cases, 16 live panel cases, sandboxed permissions, measurement smoke, isolated systemd and all nine default application cases plus Google Chrome passed.
 - Remaining — The display and pointer were virtual. No dedicated physical seat was available. Browser frame warnings and the input method diagnostic remain separate observations.
 - Resume — B03. Test task menu dismissal and obsolete close requests in [private sessions](../../crates/evergreen-session/tests/private.rs) before adding the task menu.
+
+### 2026-12-19 · S04-R2 · Center the title line on its control
+
+- State — Complete on main. The [title painter](../../crates/evergreen-wm/src/decorations/paint.rs) centers the measured line height. The [frame test](../../crates/evergreen-panel/tests/support/frames.rs) checks resting alignment as well as stability. Updated [interaction guidance](../INTERACTIONS.md) and [test instructions](../DEVELOPMENT.md).
+- Evidence — The [alignment follow-up](../research/2026-12-19-title-resize.md) records the nine-pixel regression, the failing test, the corrected GPU and software runs and five KWrite documents at four scales. Formatting, Clippy, locked build, 40 unit tests, 23 live session cases, 16 live panel cases, sandboxed permissions and measurement smoke passed.
+- Remaining — The display and input were virtual. A dedicated seat and mixed-scale outputs remain unverified. The existing frame and input diagnostics remain under observation.
+- Resume — B03. In [private tests](../../crates/evergreen-session/tests/private.rs), verify that the task menu disappears when its window closes and a reopened window cannot inherit a pending close.

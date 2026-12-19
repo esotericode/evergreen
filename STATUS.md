@@ -2,7 +2,7 @@
 
 **2026-12-19 · M2 · Make the bottom bar useful**
 
-**S04-R1 · Title-bar resizing fixed.** [Evergreen titles](docs/research/2026-12-19-title-resize.md) retain their size during a drag. Private checks at 100% and 125% passed on Intel and in software. A rapid KWrite resize on Intel changed 11 of 177 captured title samples before the fix and zero of 177 after it. Physical display testing remains open.
+**S04-R2 · Title alignment fixed.** [Evergreen titles](docs/research/2026-12-19-title-resize.md) are vertically centered and keep a steady baseline during resizing and title changes. The private regression passed at 100% and 125% on Intel and in software. Five KWrite titles were checked on Intel at four scales from 100% to 200%. Physical display testing remains open.
 
 **B02 · Task-button minimize and restore complete.** [Google Chrome, Firefox and KWrite](docs/research/2026-12-19-minimize.md) each kept two matching tasks separate through minimize, panel replacement, restore, close and reopen. Focus moved to the previous visible window and the restored window kept its placement. The checks passed on the Intel GPU and in software with a virtual display and input. [A1 and A2](docs/COMPATIBILITY.md) remain partial.
 

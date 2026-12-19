@@ -34,3 +34,13 @@ The extra stress run used KWrite 26.12.0 and Qt 6.12.1 with a synthetic `Draft.t
 Both returned to the resting image on release. Samples cover only the captured area and times. They do not count displayed frames. This failure was reproducible without [browser startup warnings](2026-12-19-firefox-startup.md).
 
 The tests used a ThinkPad T14 Gen 5, Intel Core Ultra 5 135U integrated graphics, i915, Mesa 26.3.2, CachyOS 7.3.9-1-cachyos, Rust 1.100.1 and upstream River 0.5.2. The KWrite runs verified GPU activity for River and the panel. The test display and input were virtual. A dedicated physical seat and mixed-scale outputs remain unverified. Applications that draw their own title bars retain control of their rendering.
+
+## S04-R2 · Center the title line
+
+The first resize check compared a moving title with its resting image on the same build. It missed a change in the resting position. At 100%, the same `Draft.txt` caption in KWrite moved down nine pixels between `9566ed7` and `fe2eb07`. The horizontal position stayed the same. The new paragraph drawing path took the provided point as the top of the line. Passing the bar’s midpoint there put the whole line too low.
+
+Following [Grove](../design/README.md), keep the caption left aligned with a 12 logical pixel inset. Center its measured line height in the 36 logical pixel bar. This leaves room for accents and descenders while keeping the baseline independent of the letters in a particular title. The cropped region can still change while the user drags.
+
+The extended [frame regression](../../crates/evergreen-panel/tests/support/frames.rs) checks the space above and below the title and close mark independently. It failed on the earlier renderer with 22 pixels above and four below the text. The corrected renderer passed the same command at 100% and 125% on Intel and in software. At 100% the KWrite caption matched the original resting capture exactly. All 175 title samples from a repeat of the rapid drag matched the corrected resting capture.
+
+An extra check in the same private GPU environment opened five temporary KWrite documents at 100%, 125%, 150% and 200%. The names were `Draft.txt`, `DESIGN NOTES.txt`, `Typography and layout.txt`, `Été à Reykjavík.txt` and `Resize check.txt`. At each scale the shared KWrite suffix occupied the same rows across all five names. Its vertical center was within one physical pixel of the close mark. The full title’s ink naturally extended higher or lower depending on the letters.
