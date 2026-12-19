@@ -74,6 +74,19 @@ impl<T: PartialEq> Focus<T> {
         self.recent.retain(|window| window != target);
     }
 
+    pub fn history(&self) -> &[T] {
+        if self.available() { &self.recent } else { &[] }
+    }
+
+    pub fn recover(&mut self, mut recent: Vec<T>) {
+        if self.layer_active() {
+            recent.clear();
+        }
+        self.pending = recent.pop();
+        self.recent = recent;
+        self.restore = false;
+    }
+
     pub fn available(&self) -> bool {
         self.layer == LayerFocus::None && !self.restore && self.pending.is_none()
     }
@@ -215,6 +228,21 @@ mod tests {
         assert_eq!(focus.take_request(), None);
         focus.select(7, true);
         assert_eq!(focus.take_request(), Some(&7));
+    }
+
+    #[test]
+    fn replacement_restores_focus_after_dismissing_a_prompt() {
+        let mut focus = Focus::new(Some("enumerated last"));
+        focus.recover(vec!["editor", "prompt"]);
+        assert_eq!(focus.take_request(), Some(&"prompt"));
+        focus.closed(&"prompt");
+        assert_eq!(focus.take_request(), Some(&"editor"));
+        focus.layer_changed(LayerFocus::Exclusive);
+        assert!(focus.history().is_empty());
+        focus.recover(vec!["editor"]);
+        assert_eq!(focus.take_request(), None);
+        focus.layer_changed(LayerFocus::None);
+        assert_eq!(focus.take_request(), None);
     }
 
     #[test]

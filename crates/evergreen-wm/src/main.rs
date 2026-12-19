@@ -5,6 +5,7 @@ mod panel;
 mod pointer;
 mod policy;
 mod protocol;
+mod recovery;
 mod shortcuts;
 
 use geometry::{Floating, Limits};
@@ -52,6 +53,7 @@ struct Client {
     proposed: bool,
     frame: Floating,
     handle: u64,
+    identifier: Option<std::sync::Arc<str>>,
     parent: Option<u64>,
     app_id: std::sync::Arc<str>,
     title: std::sync::Arc<str>,
@@ -70,6 +72,7 @@ struct State {
     clients: Vec<Client>,
     panel: Option<panel::Panel>,
     next_handle: u64,
+    restore: Option<evergreen_state::layout::Layout>,
     finished: bool,
     unavailable: bool,
     trace: Option<SyncSender<String>>,
@@ -83,6 +86,9 @@ impl State {
     }
 
     fn manage(&mut self) {
+        if let Some(layout) = self.restore.take() {
+            self.restore(layout);
+        }
         self.manage_shortcuts();
         self.manage_panel();
         if let Some(screen) = self.screen() {
@@ -101,7 +107,8 @@ impl State {
                 client.window.set_dimension_bounds(width, height);
             }
             if !client.proposed {
-                client.window.propose_dimensions(0, 0);
+                let (width, height) = client.frame.rect.map_or((0, 0), |r| (r.width, r.height));
+                client.window.propose_dimensions(width, height);
                 client.node.place_top();
                 client.proposed = true;
             } else if let Some((width, height)) = client.frame.take_fit_request() {
@@ -222,6 +229,7 @@ impl Dispatch<Manager, ()> for State {
                 state.next_handle += 1;
                 state.clients.push(Client {
                     handle: state.next_handle,
+                    identifier: None,
                     app_id: "".into(),
                     parent: None,
                     node: id.get_node(qh, ()),
@@ -243,12 +251,14 @@ impl Dispatch<Manager, ()> for State {
             Event::ManageStart => {
                 state.manage();
                 manager.manage_finish();
-                state.report_area();
             }
             Event::RenderStart => {
                 state.render();
                 manager.render_finish();
                 state.publish();
+                // The launcher may attach a new panel as soon as it sees
+                // the area report. Publish the recovered view first.
+                state.report_area();
                 // Size proposals belong to the next manage sequence.
                 if state
                     .clients
@@ -289,6 +299,9 @@ impl Dispatch<Window, ()> for State {
                         window.id().protocol_id()
                     ));
                 }
+            }
+            Event::Identifier { identifier } => {
+                state.clients[i].identifier = Some(identifier.into());
             }
             Event::Parent { parent } => {
                 state.clients[i].parent = state
@@ -515,11 +528,13 @@ fn main() -> Result<(), Box<dyn Error>> {
         });
         tx
     };
+    let mut restore = None;
     let panel = std::env::args()
         .any(|arg| arg == "--panel-state")
-        .then(|| panel::Panel::start(manager.clone(), connection.clone()))
+        .then(|| panel::Panel::start(manager.clone(), connection.clone(), &mut restore))
         .transpose()?;
     let mut state = State {
+        restore,
         panel,
         next_handle: 0,
         decorations: decorations::Resources::new(&globals, &qh, manager, &connection)?,

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: GPL-3.0-or-later
-# S01 through S05. Always run in a temporary home with a separate bus and headless River.
+# S01 through S06. Always run in a temporary home with a separate bus and headless River.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 args=(--skip gtk_)

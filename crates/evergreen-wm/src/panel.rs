@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! A slow or lost panel cannot hold up River. Publish the most recent complete
 //! view after render_finish. Only the manager thread can act on a live window.
-use crate::{Manager, State};
-use evergreen_state::{self as wire, Activate, Event};
+use crate::{Manager, State, recovery};
+use evergreen_state::{self as wire, Activate, Event, layout::Layout};
 use std::{
     io::{self, Read},
     os::unix::net::{UnixDatagram, UnixStream},
@@ -23,15 +23,25 @@ struct Request {
 }
 
 pub struct Panel {
+    layouts: Option<watch::Sender<Arc<Layout>>>,
     views: watch::Sender<Arc<wire::State>>,
     actions: mpsc::Receiver<Request>,
     generation: Arc<AtomicU64>,
 }
 
 impl Panel {
-    pub fn start(manager: Manager, connection: Connection) -> io::Result<Self> {
+    pub fn start(
+        manager: Manager,
+        connection: Connection,
+        restore: &mut Option<Layout>,
+    ) -> io::Result<Self> {
         let control = UnixDatagram::from(wire::inherited()?);
         control.set_nonblocking(true)?;
+        if std::env::args().any(|a| a == "--restore") {
+            *restore = Some(recovery::receive(&control)?);
+        }
+        let (layouts, updates) = watch::channel(Arc::new(Layout::default()));
+        let save = std::env::args().any(|a| a == "--checkpoint");
         let (views, rx) = watch::channel(Arc::new(wire::State::default()));
         let (tx, actions) = mpsc::channel(4);
         let generation = Arc::new(AtomicU64::new(0));
@@ -43,6 +53,14 @@ impl Panel {
             .name("panel-state".into())
             .spawn(move || {
                 let result: io::Result<()> = runtime.block_on(async {
+                    if save {
+                        let return_path = control.try_clone()?;
+                        tokio::spawn(async move {
+                            if recovery::send(return_path, updates).await.is_err() {
+                                eprintln!("Manager layout channel failed");
+                            }
+                        });
+                    }
                     let control = tokio::net::UnixDatagram::from_std(control)?;
                     let next = || control.async_io(Interest::READABLE, || wire::receive(&control));
                     let mut peer = next().await?;
@@ -68,6 +86,7 @@ impl Panel {
                 }
             })?;
         Ok(Self {
+            layouts: save.then_some(layouts),
             views,
             actions,
             generation,
@@ -176,6 +195,12 @@ impl State {
         if view != *last {
             view.revision += 1;
             panel.views.send_replace(Arc::new(view));
+            if let Some(layouts) = &panel.layouts {
+                let next = self.layout();
+                if next != **layouts.borrow() {
+                    layouts.send_replace(Arc::new(next));
+                }
+            }
         }
     }
 

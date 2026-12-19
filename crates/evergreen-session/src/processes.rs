@@ -95,6 +95,32 @@ impl Children {
         }
     }
 
+    pub fn running(&self, role: Role) -> bool {
+        self.running.iter().any(|&(_, child)| child == role)
+    }
+
+    pub async fn stop_shell(&mut self) -> io::Result<()> {
+        // The dead manager, its panel and the report pipe can signal loss
+        // in any order. Reap both children before reusing their roles.
+        for &(pid, role) in &self.running {
+            if matches!(role, Role::Panel | Role::Manager) {
+                send(pid, Signal::KILL)?;
+            }
+        }
+        timeout(Duration::from_secs(2), async {
+            while self.running(Role::Panel) || self.running(Role::Manager) {
+                let (role, status) = self.exited().await?;
+                if !matches!(role, Role::Panel | Role::Manager) {
+                    return Err(io::Error::other(format!(
+                        "{role:?} exited during recovery: {status}"
+                    )));
+                }
+            }
+            Ok(())
+        })
+        .await?
+    }
+
     pub async fn shutdown(&mut self) -> io::Result<()> {
         // No wait between identifying and signalling a child, so its PID
         // cannot be reused. Stop clients before withdrawing their services.

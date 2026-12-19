@@ -138,3 +138,124 @@ fn rejects_stale_actions_and_replaces_a_blocked_peer() {
         });
     });
 }
+
+// Exercise manager replacement independently of the launcher. Delete the
+// focused window while disconnected so its old handle aliases the survivor.
+#[test]
+#[ignore = "requires private River, wev and wtype"]
+fn manager_replacement_rejects_a_reused_handle_and_clears_missing_focus() {
+    use super::{Mouse, begin_drag, support::with_server};
+    use std::os::fd::OwnedFd;
+    use wire::layout::{Layout, MAX_SIZE};
+
+    with_server(1, |session, manager| {
+        let start = |saved: Option<&[u8]>| {
+            let (control, endpoint) = UnixDatagram::pair().unwrap();
+            let mut command = session.cmd(manager);
+            command
+                .args(["--panel-state", "--trace"])
+                .stdin(OwnedFd::from(endpoint));
+            if let Some(packet) = saved {
+                control.send(packet).unwrap();
+                command.arg("--restore");
+            } else {
+                command.arg("--checkpoint");
+            }
+            let wm = session.start(&mut command, "wm");
+            session.area(1280, 720);
+            (wm, control)
+        };
+        let (wm, control) = start(None);
+        let _keyboard = keep_keyboard(session);
+        let first = open_client(session, "first");
+        session.expect("first", "activated");
+        let _second = open_client(session, "second");
+        session.expect("second", "activated");
+        let mut mouse = Mouse::new(&session.socket);
+        mouse.move_to(640, 338);
+        session.expect("second", "wl_pointer] enter:");
+        begin_drag(session, &mut mouse, "second", 0x110);
+        mouse.drag_by(180, 0);
+        session.expect("wm", " 500 120 640 480");
+        mouse.button(0x110, false);
+        session.expect("wm", "drag commit");
+        mouse.move_to(1030, 500);
+        begin_drag(session, &mut mouse, "second", 0x111);
+        mouse.drag_by(-60, -30);
+        session.expect("wm", " 500 120 580 450");
+        let mark = session.read("wm").len();
+        mouse.button(0x111, false);
+        session.expect_after("wm", mark, "drag commit");
+
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap();
+        runtime.block_on(async {
+            timeout(Duration::from_secs(15), async {
+                let mut old = Peer::connect(&control).await;
+                old.expect(2, 1).await;
+                let first_handle = old.view.state.windows[0].handle;
+                old.request(old.view.action(first_handle), true).await;
+                old.expect(2, 0).await;
+                let stale = old.view.action(first_handle);
+                control.set_nonblocking(true).unwrap();
+                let control = tokio::net::UnixDatagram::from_std(control).unwrap();
+                let mut packet = vec![0; MAX_SIZE + 1];
+                loop {
+                    let len = control.recv(&mut packet).await.unwrap();
+                    let saved = Layout::decode(&packet[..len]).unwrap();
+                    if saved.windows.len() == 2
+                        && saved
+                            .recent
+                            .last()
+                            .is_some_and(|id| saved.windows[id][0] == 320)
+                        && saved.windows.values().any(|r| *r == [500, 120, 580, 450])
+                    {
+                        packet.truncate(len);
+                        break;
+                    }
+                }
+                drop(wm);
+                drop(first);
+                // Round-trip the private server after closing the client.
+                session.run("wlr-randr", &[]);
+                let (_replacement, control) = start(Some(&packet));
+                let mut new = Peer::connect(&control).await;
+                while new.view.state.windows.is_empty() || !new.view.state.can_activate {
+                    assert!(new.next().await.is_none());
+                }
+                let windows = &new.view.state.windows;
+                assert_eq!(windows.len(), 1);
+                let survivor = &windows[0];
+                assert_eq!(survivor.handle, first_handle);
+                assert_ne!(new.view.generation, stale.generation);
+                assert!(!survivor.focused);
+                assert_eq!(survivor.rect, [500, 120, 580, 450]);
+                let current = new.view.action(survivor.handle);
+                new.request(stale, false).await;
+                new.request(
+                    Activate {
+                        generation: stale.generation,
+                        ..current
+                    },
+                    false,
+                )
+                .await;
+                press(session, "x");
+                new.request(current, true).await;
+                new.expect(1, 0).await;
+                press(session, "z");
+                session.expect("second", "utf8: 'z'");
+                assert!(!session.read("second").contains("utf8: 'x'"));
+                // Verify the recovered location through River's hit testing.
+                let offset = session.read("second").len();
+                mouse.move_to(400, 200);
+                mouse.move_to(1050, 200);
+                session.expect_after("second", offset, "wl_pointer] enter:");
+            })
+            .await
+            .expect("manager replacement stalled");
+        });
+    });
+}

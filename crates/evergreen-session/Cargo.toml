@@ -10,7 +10,7 @@ publish.workspace = true
 evergreen-state = { path = "../evergreen-state" }
 rustix = { version = "1", features = ["process"] }
 tempfile = "3"
-tokio = { version = "1", features = ["io-util", "macros", "process", "rt", "signal", "sync", "time"] }
+tokio = { version = "1", features = ["io-util", "macros", "net", "process", "rt", "signal", "sync", "time"] }
 
 [dev-dependencies]
 evergreen-test-support = { path = "../evergreen-test-support" }

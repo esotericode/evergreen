@@ -42,6 +42,7 @@ The [private launcher](DEVELOPMENT.md) receives exit requests over the managerâ€
 
 - A failed menu, notification or tray provider must leave switching and session recovery usable. Cap retries and provide a visible degraded state.
 - A failed locker must never be treated as an unlock. Test recovery with a disposable account and a known safe exit path. If lock cannot be confirmed, report the failure and avoid claiming the session is secure.
+- [Opt-in manager replacement](research/2026-12-18-manager-recovery.md) retains only River identifiers, rectangles and focus order on the private supervisor channel. Recheck the live set before restoring focus. Clear focus on a mismatch. Start a new panel generation, discard any pending close, exit confirmation or activation, and retain no layout file. The manager omits locked state from checkpoints. Lock transitions during replacement have not been tested.
 - Compositor termination can end client connections. Separate that outcome from panel and manager restarts in diagnostics and user guidance.
 - Run capture, input, hotplug, lock, power and failure tests in an isolated session or on explicitly designated test hardware. Stop if the target could be a personal session. Use synthetic documents, identities and notifications. Check artifacts for sensitive data before sharing.
 

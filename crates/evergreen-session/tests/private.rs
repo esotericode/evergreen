@@ -526,16 +526,16 @@ fn expect_buttons(run: &Run, active: usize, count: usize) {
     }
 }
 
-#[test]
-#[ignore = "requires private River, wev, grim and wtype"]
-fn panel_state_recovers_current_windows_and_clicks_by_handle() {
-    let mut run = Run::start(
-        &binaries()[0],
-        &[
-            "--",
-            "sh",
-            "-ec",
-            r#"
+fn two_clients(recover: bool) -> Run {
+    let mut args = Vec::new();
+    if recover {
+        args.push("--recover-manager");
+    }
+    args.extend([
+        "--",
+        "sh",
+        "-ec",
+        r#"
         test "$(readlink /proc/$$/fd/0)" = /dev/null
         for fd in /proc/$$/fd/*; do
             case "$(readlink "$fd" || true)" in socket:*) exit 3 ;; esac
@@ -547,10 +547,17 @@ fn panel_state_recovers_current_windows_and_clicks_by_handle() {
         stdbuf -oL wev >second &
         wait "$first"
     "#,
-        ],
-    );
+    ]);
+    let mut run = Run::start(&binaries()[0], &args);
     run.expect("client", "no inherited sockets");
     run.expect("events", "count=2 focus=2");
+    run
+}
+
+#[test]
+#[ignore = "requires private River, wev, grim and wtype"]
+fn panel_state_recovers_current_windows_and_clicks_by_handle() {
+    let mut run = two_clients(false);
     let mut mouse = Mouse::new(&run.socket());
     let mut click = |x| {
         mouse.move_to(x, 698);
@@ -607,5 +614,115 @@ fn panel_state_recovers_current_windows_and_clicks_by_handle() {
             .contains("utf8: 'z'")
     );
     run.keys(&["-M", "alt", "-k", "F4", "-m", "alt"]);
+    run.finish(true);
+}
+
+#[test]
+#[ignore = "requires private River, wev, grim and wtype"]
+fn manager_recovery_keeps_clients_and_focus_and_stops_after_one_attempt() {
+    let mut run = two_clients(true);
+    let client = run.pid("Client");
+    let server = run.pid("River");
+    let bus = run.pid("Bus");
+    let manager = run.pid("Manager");
+    let panel = run.pid("Panel");
+    let mut mouse = Mouse::new(&run.socket());
+    let mut click_task = |x| {
+        mouse.move_to(x, 698);
+        mouse.button(0x110, true);
+        mouse.button(0x110, false);
+    };
+    expect_buttons(&run, 1, 2);
+    run.expect("events", "checkpoint count=2 focused=true");
+    click_task(200);
+    run.expect("events", "count=2 focus=1");
+    run.expect_count("events", "checkpoint count=2 focused=true", 2);
+    run.keys(EXIT_KEYS);
+    run.expect("events", "Press Ctrl+Super+Escape again");
+
+    // Even a stopped panel must not hold the replacement manager up.
+    run.signal_component("Panel", Signal::STOP);
+    run.stop_component("Manager");
+    run.expect("events", "manager recovery matched=2 live=2 focus=true");
+    run.expect_count("events", "panel=44 restart=0", 2);
+    run.expect("events", "panel snapshot count=2 focus=1");
+    assert_ne!(manager, run.pid("Manager"));
+    assert_ne!(panel, run.pid("Panel"));
+    for (role, original) in [("Client", client), ("River", server), ("Bus", bus)] {
+        assert_eq!(original, run.pid(role));
+        assert_eq!(
+            run.read("events")
+                .matches(&format!("started {role} "))
+                .count(),
+            1
+        );
+    }
+
+    // An armed exit is not part of a saved layout.
+    run.keys(EXIT_KEYS);
+    run.expect_count("events", "Press Ctrl+Super+Escape again", 2);
+    expect_buttons(&run, 0, 2);
+    run.keys(&["-k", "x"]);
+    click_task(380);
+    run.expect_count("events", "panel action accepted=true", 2);
+    expect_buttons(&run, 1, 2);
+    run.keys(&["-k", "y"]);
+    let home = run.root().join("home");
+    let until = Instant::now() + Duration::from_secs(5);
+    loop {
+        let first = fs::read_to_string(home.join("first")).unwrap();
+        let second = fs::read_to_string(home.join("second")).unwrap();
+        if first.contains("utf8: 'x'") && second.contains("utf8: 'y'") {
+            assert!(!first.contains("utf8: 'y'") && !second.contains("utf8: 'x'"));
+            break;
+        }
+        assert!(Instant::now() < until, "lost input after replacing manager");
+        sleep(Duration::from_millis(20));
+    }
+    run.stop_component("Manager");
+    let log = run.finish(false);
+    assert_eq!(log.matches("started Manager ").count(), 2, "{log}");
+    assert_eq!(log.matches("started Panel ").count(), 2, "{log}");
+}
+
+#[test]
+#[ignore = "requires private River and D-Bus"]
+fn manager_recovery_requires_a_live_layout() {
+    let mut run = Run::start(&binaries()[0], &["--recover-manager", "--", "sleep", "60"]);
+    run.expect("events", "started Client");
+    run.stop_component("Manager");
+    let log = run.finish(false);
+    assert!(log.contains("no usable manager checkpoint"), "{log}");
+    assert_eq!(log.matches("started Manager ").count(), 1);
+}
+
+#[test]
+#[ignore = "requires private River, GTK 4, PyGObject and wtype"]
+fn gtk_manager_recovery_returns_from_save_prompt_to_document() {
+    let mut run = Run::start(
+        &binaries()[0],
+        &[
+            "--recover-manager",
+            "--",
+            "sh",
+            "-ec",
+            r#"sleep infinity | wtype - & exec python3 -u -c "$1""#,
+            "gtk",
+            include_str!("fixtures/document.py"),
+        ],
+    );
+    run.expect("client", "owner focused 0");
+    run.keys(&["-M", "alt", "-k", "F4", "-m", "alt"]);
+    run.expect("client", "dialog focused 1");
+    run.expect("events", "checkpoint count=2 focused=true");
+    run.stop_component("Manager");
+    run.expect("events", "manager recovery matched=2 live=2 focus=true");
+    run.expect("events", "panel snapshot count=2 focus=2");
+    run.keys(&["-k", "Escape"]);
+    run.expect("client", "cancelled 1");
+    run.keys(&["-k", "z"]);
+    run.expect("client", "owner received key 1");
+    assert_eq!(run.read("client").matches("close request").count(), 1);
+    kill_process(Pid::from_child(&run.child), Signal::INT).unwrap();
     run.finish(true);
 }

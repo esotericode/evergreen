@@ -106,6 +106,25 @@ pub fn with_manager(
     control: Option<std::os::unix::net::UnixDatagram>,
     test: impl FnOnce(&Session),
 ) {
+    with_server(count, |session, manager| {
+        let mut command = session.cmd(manager);
+        if let Some(peer) = control {
+            command
+                .arg("--panel-state")
+                .stdin(std::os::fd::OwnedFd::from(peer));
+        }
+        let _wm = session.start(command.arg("--trace"), "wm");
+        drop(command);
+        if count == 1 {
+            session.area(1280, 720);
+        } else {
+            session.expect("wm", " 0 0 1280 720");
+        }
+        test(session);
+    });
+}
+
+pub fn with_server(count: u32, test: impl FnOnce(&Session, &std::path::Path)) {
     static MANAGER: OnceLock<[PathBuf; 1]> = OnceLock::new();
     let [manager] = MANAGER.get_or_init(|| evergreen_test_support::build(["evergreen-wm"]));
     let dir = tempfile::Builder::new()
@@ -154,18 +173,5 @@ pub fn with_manager(
             false
         }
     });
-    let mut command = session.cmd(manager);
-    if let Some(peer) = control {
-        command
-            .arg("--panel-state")
-            .stdin(std::os::fd::OwnedFd::from(peer));
-    }
-    let _wm = session.start(command.arg("--trace"), "wm");
-    drop(command);
-    if count == 1 {
-        session.area(1280, 720);
-    } else {
-        session.expect("wm", " 0 0 1280 720");
-    }
-    test(&session);
+    test(&session, manager);
 }
