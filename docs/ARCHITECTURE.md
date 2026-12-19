@@ -31,6 +31,12 @@ The [manager](../crates/evergreen-wm/src/shortcuts.rs) uses version 1 of Riverâ€
 
 Only the private launcher requests the exit binding. It monitors the manager pipe while supervising children, including during panel restart. The first press sends `confirm-v1`. On confirmation the manager closes windows cooperatively and sends `exit-v1` only once no managed windows remain within the grace period. A new window invalidates the request. The manager checks expiry on the next manage sequence and reports an abandoned close with `cancel-v1`. Lock transitions and seat removal reset pending shortcuts. [S02 results](research/2026-12-18-shortcuts.md) cover the tested paths.
 
+### Floating windows
+
+The [manager](../crates/evergreen-wm/src/main.rs) centers each window on first placement and retains its [logical rectangle](../crates/evergreen-wm/src/geometry.rs). It sends bounds when supported and offers one correction if the client overflows the work area. A client can decline. Keep the top left reachable if a minimum size exceeds the available space.
+
+A [pointer operation](../crates/evergreen-wm/src/pointer.rs) belongs to one seat and one window. The manager accepts River move and resize requests from the focused window. Super and a button select the window under the pointer. During management, derive each proposal from the starting rectangle and River's cumulative delta. During rendering, position the window using the size the client actually supplied. This preserves the opposite edge when clients round a size. Closing the window ends the operation. Escape, loss of focus, lock or a changed work area cancel it. See the [S03 results and limits](research/2026-12-18-floating.md).
+
 ### Integration responsibilities
 
 These are responsibilities for integration and tests. Reuse existing services where possible. Provider selection is open.

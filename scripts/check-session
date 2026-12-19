@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: GPL-3.0-or-later
-# S01 and S02. Always run in a temporary home with a separate bus and headless River.
+# S01 through S03. Always run in a temporary home with a separate bus and headless River.
 set -euo pipefail
 cd "$(dirname "$0")/.."
-args=(--skip gtk_unsaved)
+args=(--skip gtk_)
 if [[ $# == 1 && $1 == --gtk ]]; then
     python3 -c 'import gi; gi.require_version("Gtk", "4.0")'
     args=()
@@ -20,4 +20,4 @@ cargo +stable clippy --locked --workspace --all-targets -- -D warnings
 cargo +stable build --locked --workspace
 cargo +stable test --locked --workspace
 cargo +stable test --locked -p evergreen-session --test private -- --ignored --nocapture "${args[@]}"
-cargo +stable test --locked -p evergreen-panel --test river -- --ignored --nocapture alt_f4
+cargo +stable test --locked -p evergreen-panel --test river -- --ignored --nocapture alt_f4 floating_

@@ -72,6 +72,10 @@ Typing filters only entries available through this menu, including applications 
 
 ## Windows and snapping
 
+**Floating windows in the private session.** Use a window's own drag controls or hold Super and drag anywhere on the window with the left button to move it. Super and the right button resize from the nearest corner. Release the button to finish. Escape restores the starting position and size, even if Super is still held. The [S03 checks](research/2026-12-18-floating.md) cover one work area.
+
+**Planned snapping and output behavior**
+
 1. Drag a title bar to a left or right edge. Show a lightweight outline for the proposed half of the usable area. Release to commit. Drag away or press Escape to cancel.
 2. Drag to the top edge to maximize. Respect work area reservations. Fullscreen and maximized have distinct semantics. Leave neighboring outputs alone.
 3. Remember the last normal rectangle separately from the snapped or maximized rectangle. Dragging a maximized window away from the top restores it under the pointer. Repeated snapping must not overwrite the normal rectangle.

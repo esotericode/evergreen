@@ -14,8 +14,10 @@ impl Rect {
     pub fn center(self, width: i32, height: i32) -> (i32, i32) {
         // River already subtracted layer reservations in global logical coordinates.
         (
-            self.x + (self.width - width).max(0) / 2,
-            self.y + (self.height - height).max(0) / 2,
+            self.x
+                .saturating_add(self.width.saturating_sub(width).max(0) / 2),
+            self.y
+                .saturating_add(self.height.saturating_sub(height).max(0) / 2),
         )
     }
 }
@@ -72,9 +74,13 @@ impl<T: PartialEq> Focus<T> {
         self.recent.retain(|window| window != target);
     }
 
+    pub fn layer_active(&self) -> bool {
+        self.layer != LayerFocus::None
+    }
+
     // Never fall through to a window under a layer, or to the next
     // survivor while the focus change is still pending in River.
-    pub fn close_target(&self) -> Option<&T> {
+    pub fn focused_window(&self) -> Option<&T> {
         if self.layer != LayerFocus::None || self.restore || self.pending.is_some() {
             return None;
         }
@@ -210,26 +216,26 @@ mod tests {
     #[test]
     fn close_requires_stable_application_focus() {
         let mut focus = Focus::new(Some(1));
-        assert_eq!(focus.close_target(), None);
+        assert_eq!(focus.focused_window(), None);
         focus.take_request();
-        assert_eq!(focus.close_target(), Some(&1));
+        assert_eq!(focus.focused_window(), Some(&1));
         for layer in [LayerFocus::OnDemand, LayerFocus::Exclusive] {
             focus.layer_changed(layer);
-            assert_eq!(focus.close_target(), None);
+            assert_eq!(focus.focused_window(), None);
             focus.layer_changed(LayerFocus::None);
-            assert_eq!(focus.close_target(), None);
+            assert_eq!(focus.focused_window(), None);
             focus.take_request();
         }
         focus.select(2, true);
-        assert_eq!(focus.close_target(), None);
+        assert_eq!(focus.focused_window(), None);
         focus.take_request();
-        assert_eq!(focus.close_target(), Some(&2));
+        assert_eq!(focus.focused_window(), Some(&2));
         focus.closed(&2);
-        assert_eq!(focus.close_target(), None);
+        assert_eq!(focus.focused_window(), None);
         focus.take_request();
-        assert_eq!(focus.close_target(), Some(&1));
+        assert_eq!(focus.focused_window(), Some(&1));
         focus.closed(&1);
-        assert_eq!(focus.close_target(), None);
+        assert_eq!(focus.focused_window(), None);
     }
 
     #[test]

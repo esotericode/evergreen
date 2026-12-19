@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! Live panel checks confined to the disposable compositor in support.
 mod support;
-use evergreen_test_support::pointer::{Pointer, click, virtual_pointer};
+use evergreen_test_support::pointer::{Mouse, Pointer, click, virtual_pointer};
 use std::{fs, process::Stdio};
 use support::{Process, Session, wait_for, with_river};
 use wayland_client::Connection;
@@ -146,12 +146,13 @@ fn check_menu(session: &Session, input: Input) {
             .lines()
             .filter(|line| line.contains("wl_keyboard") && line.contains("(pressed)"))
             .collect::<Vec<_>>();
+        let panel_events = &session.read("panel")[panel_start..];
         assert_eq!(
             presses.len(),
             1,
-            "only the key after dismissal should reach the client: {presses:?}"
+            "only the key after dismissal should reach the client: {presses:?}\n{panel_events}"
         );
-        check_edits(&session.read("panel")[panel_start..], &input);
+        check_edits(panel_events, &input);
         session.area(1024, 532);
     }
     drop(panel);
@@ -524,5 +525,164 @@ fn alt_f4_respects_menu_focus_and_closes_only_the_active_window() {
         session.expect("first", "utf8: 'z'");
         assert!(!session.read("first").contains("xdg_toplevel] close"));
         assert!(!session.read("second").contains("sym: F4"));
+    });
+}
+
+fn begin_drag(session: &Session, mouse: &mut Mouse, focused: &str, button: u32) {
+    let offset = session.read(focused).len();
+    let mut modifier = session.start(
+        session
+            .cmd("wtype")
+            .args(["-M", "logo", "-", "-m", "logo"])
+            .stdin(Stdio::piped()),
+        "modifier",
+    );
+    session.expect_after(focused, offset, "Mod4");
+    let mark = session.read("wm").len();
+    mouse.button(button, true);
+    let action = if button == 0x110 { "move" } else { "resize" };
+    session.expect_after("wm", mark, &format!("drag begin {action}"));
+    // Releasing Super during a drag should not end the pointer operation.
+    drop(modifier.0.stdin.take());
+    wait_for("release of Super", || {
+        modifier.0.try_wait().unwrap().is_some()
+    });
+}
+
+#[test]
+#[ignore = "requires private River, wev and wtype"]
+fn floating_move_resize_and_cancel() {
+    with_river(|session| {
+        let mut mouse = Mouse::new(&session.socket);
+        let _keyboard = keep_keyboard(session);
+        let _panel = start_panel(session);
+        let _first = open_client(session, "first");
+        session.expect("first", "activated");
+        let _second = open_client(session, "second");
+        session.expect("second", "activated");
+        mouse.move_to(640, 338);
+        session.expect("second", "wl_pointer] enter:");
+        let frames = session.read("wm");
+        let ids: Vec<_> = frames
+            .lines()
+            .filter_map(|l| l.strip_prefix("frame ")?.strip_suffix(" 320 98 640 480"))
+            .collect();
+        let first = format!("frame {} ", ids[0]);
+        assert!(ids.iter().any(|id| *id != ids[0]), "{frames}");
+
+        begin_drag(session, &mut mouse, "second", 0x110);
+        mouse.drag_by(70, 32);
+        session.expect("wm", " 390 130 640 480");
+        mouse.drag_by(50, 8);
+        session.expect("wm", " 440 138 640 480");
+        mouse.button(0x110, false);
+        session.expect("wm", "drag commit");
+
+        // Check the compositor's hit test, independently of the manager trace.
+        let offset = session.read("first").len();
+        mouse.move_to(380, 310);
+        session.expect_after("first", offset, "wl_pointer] enter:");
+        let offset = session.read("second").len();
+        mouse.move_to(450, 150);
+        session.expect_after("second", offset, "wl_pointer] enter:");
+
+        begin_drag(session, &mut mouse, "second", 0x111);
+        mouse.drag_by(50, 30);
+        session.expect("wm", " 490 168 590 450");
+        let mark = session.read("wm").len();
+        press(session, "Escape");
+        session.expect_after("wm", mark, "drag cancel");
+        session.expect_after("wm", mark, " 440 138 640 480");
+        mouse.button(0x111, false);
+
+        begin_drag(session, &mut mouse, "second", 0x110);
+        mouse.drag_by(45, -30);
+        session.expect("wm", " 485 108 640 480");
+        let mark = session.read("wm").len();
+        session.run(
+            "wtype",
+            &["-s", "150", "-M", "logo", "-k", "Escape", "-m", "logo"],
+        );
+        session.expect_after("wm", mark, "drag cancel");
+        session.expect_after("wm", mark, " 440 138 640 480");
+        mouse.button(0x110, false);
+        assert!(
+            session
+                .read("wm")
+                .lines()
+                .filter(|line| line.starts_with(&first))
+                .all(|line| line.ends_with(" 320 98 640 480"))
+        );
+        press(session, "z");
+        session.expect("second", "utf8: 'z'");
+        assert!(!session.read("second").contains("sym: Escape"));
+        session.area(1280, 676);
+    });
+}
+
+#[test]
+#[ignore = "requires private River, wev and wtype"]
+fn floating_resize_stops_at_the_panel_and_close_during_move_releases_the_seat() {
+    with_river(|session| {
+        let mut mouse = Mouse::new(&session.socket);
+        let _keyboard = keep_keyboard(session);
+        let _panel = start_panel(session);
+        let _first = open_client(session, "first");
+        session.expect("first", "activated");
+        let _second = open_client(session, "second");
+        session.expect("second", "activated");
+        mouse.move_to(800, 430);
+        session.expect("second", "wl_pointer] enter:");
+        begin_drag(session, &mut mouse, "second", 0x111);
+        mouse.drag_by(100, 200);
+        session.expect("wm", " 320 98 740 578");
+        mouse.button(0x111, false);
+        session.expect("wm", "drag commit");
+        session.expect("second", "width: 740; height: 578");
+
+        // The expanded strip only belongs to the resized window.
+        let at = session.read("second").len();
+        mouse.move_to(1000, 620);
+        session.expect_after("second", at, "wl_pointer]");
+        begin_drag(session, &mut mouse, "second", 0x110);
+        mouse.drag_by(-140, -60);
+        session.expect("wm", " 180 38 740 578");
+        let at = session.read("wm").len();
+        session.run(
+            "wtype",
+            &["-s", "150", "-M", "alt", "-k", "F4", "-m", "alt"],
+        );
+        session.expect("second", "xdg_toplevel] close");
+        session.expect_after("wm", at, "drag cancel");
+        mouse.button(0x110, false);
+        // River may have entered the survivor as soon as the other window
+        // closed. Cross its boundary explicitly to require a fresh event.
+        mouse.move_to(50, 50);
+        let mark = session.read("first").len();
+        mouse.move_to(640, 338);
+        session.expect_after("first", mark, "wl_pointer] enter:");
+        press(session, "Escape");
+        session.expect("first", "sym: Escape");
+        press(session, "z");
+        session.expect("first", "utf8: 'z'");
+        assert!(!session.read("first").contains("xdg_toplevel] close"));
+        session.area(1280, 676);
+    });
+}
+
+#[test]
+#[ignore = "requires private River, wev and wlr-randr"]
+fn work_area_shrink_refits_oversized_window_above_panel() {
+    with_river(|session| {
+        let _panel = start_panel(session);
+        let _client = open_client(session, "client");
+        session.expect("wm", " 320 98 640 480");
+        session.run(
+            "wlr-randr",
+            &["--output", "HEADLESS-1", "--custom-mode", "800x450"],
+        );
+        session.area(800, 406);
+        session.expect("client", "width: 640; height: 406");
+        session.expect("wm", " 160 0 640 406");
     });
 }

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! Run only trusted programs inside the private launcher. Never use an
 //! inherited display or signal a process outside the test's own child tree.
-use evergreen_test_support::pointer::{click, virtual_pointer};
+use evergreen_test_support::pointer::{Mouse, click, virtual_pointer};
 use rustix::process::{Pid, Signal, kill_process};
 use std::{
     fs::{self, File},
@@ -445,4 +445,42 @@ fn gtk_unsaved_prompt_can_veto_close_and_exit() {
     kill_process(Pid::from_child(&run.child), Signal::INT).unwrap();
     let log = run.finish(true);
     assert!(!log.contains("Private session exit confirmed."));
+}
+
+#[test]
+#[ignore = "requires private River, GTK 4, PyGObject and wtype"]
+fn gtk_floating_client_requests_move_and_resize() {
+    let mut run = Run::start(
+        &binaries()[0],
+        &[
+            "--",
+            "python3",
+            "-u",
+            "-c",
+            include_str!("fixtures/drag.py"),
+        ],
+    );
+    run.expect("client", "size 400 260");
+    let mut mouse = Mouse::new(&run.socket());
+    mouse.move_to(640, 338);
+    run.expect("client", "pointer 200 130");
+    let leaves = run.read("client").matches("pointer left").count();
+    mouse.button(0x110, true);
+    run.expect("client", "move requested");
+    run.expect_count("client", "pointer left", leaves + 1);
+    mouse.drag_by(120, 60);
+    mouse.button(0x110, false);
+    run.expect_count("client", "pointer 200 130", 2);
+    mouse.move_to(640, 338);
+    run.expect("client", "pointer 80 70");
+    mouse.button(0x111, true);
+    run.expect("client", "resize requested");
+    run.expect_count("client", "pointer left", leaves + 2);
+    mouse.drag_by(70, 30);
+    run.expect("client", "size 470 290");
+    mouse.drag_by(-320, -180);
+    run.expect("client", "size 220 160");
+    mouse.button(0x111, false);
+    run.keys(&["-M", "alt", "-k", "F4", "-m", "alt"]);
+    run.finish(true);
 }

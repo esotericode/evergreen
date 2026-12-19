@@ -2,7 +2,7 @@
 
 [Status](../STATUS.md) · [Architecture](ARCHITECTURE.md) · [Testing preference](QUALITY.md) · [Panel results](research/2026-12-18-panel.md) · [Composition and Arch VM](research/2026-12-18-composition.md)
 
-[evergreen-session](../crates/evergreen-session/src/main.rs) starts River, [evergreen-wm](../crates/evergreen-wm/src/main.rs) and [evergreen-panel](../crates/evergreen-panel/src/main.rs) together in a private development session. The manager currently centers clients on one output and the panel provides a clock and a small menu. There is no complete login session or task list yet.
+[evergreen-session](../crates/evergreen-session/src/main.rs) starts River, [evergreen-wm](../crates/evergreen-wm/src/main.rs) and [evergreen-panel](../crates/evergreen-panel/src/main.rs) together in a private development session. The manager supports floating windows on one output and the panel provides a clock and a small menu. There is no complete login session or task list yet.
 
 ## Build
 
@@ -17,7 +17,7 @@ cargo +stable test --workspace --locked
 
 The ordinary test command runs the unit tests and skips the live River sessions. The [live test helper](../crates/evergreen-test-support/src/lib.rs) asks Cargo for locked builds of companion binaries and uses the paths Cargo reports. This also picks up manager edits on a direct test run. The checks below run those sessions explicitly. For smaller local builds, set `CARGO_PROFILE_DEV_DEBUG=0` before building. Keep debug information when investigating crashes.
 
-## Start a private session · S01 and S02
+## Start a private session · S01 through S03
 
 Use Linux with `/proc`, a writable `/tmp`, upstream River with window management, layer shell and XKB bindings, and `dbus-daemon`. Run as an ordinary user. Build **the whole workspace** first so the three executables are current and in the same directory. From the checkout, try a software smoke run and then the native GPU path with the render node for your GPU.
 
@@ -36,10 +36,11 @@ Expect `ready 1280x720 work=1280x676 panel=44 restart=0` followed by a clean exi
 
 A clean panel exit also ends the session. After an abnormal panel exit, the launcher waits for its reservation to disappear and tries to restore it. The provisional limit is two restarts per run. Failure to start, a third crash or loss of River, the manager or the private bus ends the test with an error. See the [recovery evidence and limits](research/2026-12-18-session.md).
 
-### Close a window or end a private session
+### Move, resize, close or end a private session
 
-Use only a keyboard attached to the disposable session. A headless output has no physical keyboard. The tests below attach a virtual one. **Do not send these keys to your login desktop.**
+Use only input devices attached to the disposable session. The tests below attach a virtual keyboard and pointer. **Keep test input away from your login desktop.**
 
+- Drag using an application's own move or resize controls. For a window without controls, hold **Super** and drag with the **left button** to move or the **right button** to resize from the nearest corner. Release the button to finish or press **Escape** during the drag to cancel.
 - **Alt+F4** asks the focused application to close normally. It may ask to save. Cancel to keep working. With the launcher menu focused, dismiss it with Escape first.
 - For **private session exit**, press **Ctrl+Super+Escape**, release Escape and press the chord again on the same seat within three seconds. The first press prints a warning in the launching terminal. Let it expire to stay in the session. The panel can be frozen or have its menu open.
 - On confirmation the manager asks each open window to close normally. A new window such as a save prompt cancels the exit. If any window stays open for three seconds the request expires. Close or cancel pending dialogs and start again. Applications that have already closed stay closed. A successful exit stops remaining test helpers and removes the temporary home.
@@ -55,9 +56,9 @@ Install `wev`, `wtype`, `dbus-send`, coreutils and a POSIX shell. Run the [sessi
 EVERGREEN_TEST_RENDER_NODE=/dev/dri/renderD128 ./scripts/check-session
 ```
 
-Omit the variable for software rendering. That path also selects Cairo and disables Vulkan for GTK clients on the private Pixman output. The script checks formatting, Clippy, the locked build, sixteen unit tests, nine [live session cases](../crates/evergreen-session/tests/private.rs) and the two-window Alt+F4 case from the panel suite.
+Omit the variable for software rendering. That path also selects Cairo and disables Vulkan for GTK clients on the private Pixman output. The script checks formatting, Clippy, the locked build, 22 unit tests, nine [live session cases](../crates/evergreen-session/tests/private.rs) and three panel cases covering Alt+F4, move and resize.
 
-For the extra [unsaved-document test](../crates/evergreen-session/tests/fixtures/document.py), install GTK 4 and Python with PyGObject (`gtk4` and `python-gobject` on Arch). They are test dependencies only.
+For the two extra tests with an [unsaved document](../crates/evergreen-session/tests/fixtures/document.py) and [client-requested move and resize](../crates/evergreen-session/tests/fixtures/drag.py), install GTK 4 and Python with PyGObject (`gtk4` and `python-gobject` on Arch). They are test dependencies only.
 
 ```sh
 EVERGREEN_TEST_RENDER_NODE=/dev/dri/renderD128 ./scripts/check-session --gtk
@@ -90,9 +91,9 @@ EVERGREEN_TEST_RENDER_NODE=/dev/dri/renderD128 ./scripts/check-f04
 
 Run `./scripts/check-f04` without the variable to compare Pixman and tiny-skia. On the prepared laptop the local wrappers are `../evergreen-dev/test-f04` and `../evergreen-dev/test-f04 --arch` respectively. They supply the tools and caches for this checkout. The [script](../scripts/check-f04) itself has no dependency on those wrappers.
 
-The script checks formatting and Clippy, builds the workspace and runs sixteen unit tests. It then runs nine live tests covering Alt+F4, panel space, composition, outside clicks, focus return, loss of the previous window, panel restart and display removal. Each test starts its own headless River, private runtime directory, temporary home and D-Bus session. It discovers the socket inside that directory and clears inherited display variables before launching clients. The composition test writes a [temporary Fcitx profile](../crates/evergreen-panel/tests/fixtures/fcitx5-profile) and selects Hangul on the private bus.
+The script checks formatting and Clippy, builds the workspace and runs 22 unit tests. It then runs 12 live tests covering floating windows, a shrinking display, Alt+F4, panel space, composition, outside clicks, focus return, loss of the previous window, panel restart and display removal. Each test starts its own headless River, private runtime directory, temporary home and D-Bus session. It discovers the socket inside that directory and clears inherited display variables before launching clients. The composition test writes a [temporary Fcitx profile](../crates/evergreen-panel/tests/fixtures/fcitx5-profile) and selects Hangul on the private bus.
 
-The tests use virtual outputs even when the renderer is hardware accelerated. Child processes are stopped on normal return or test failure. No display manager configuration is needed. River 0.5.2 logs an [inactive text input diagnostic](research/2026-12-18-composition.md) on menu dismissal with Fcitx. Check that all nine tests pass, including reopening the menu.
+The tests use virtual outputs even when the renderer is hardware accelerated. Child processes are stopped on normal return or test failure. No display manager configuration is needed. River 0.5.2 logs an [inactive text input diagnostic](research/2026-12-18-composition.md) on menu dismissal with Fcitx. Check that all 12 tests pass, including reopening the menu.
 
 ## Repeat the Arch reference checks
 
@@ -111,11 +112,13 @@ Use a disposable Arch VM or installation with the packages above. From a fresh c
 )
 ```
 
-On the prepared laptop, the optional local helper `../evergreen-dev/test-vm` boots an offline Arch VM from cached packages, builds a fresh copy of the workspace, runs S01, F04 and the F01 comparison, then repeats the panel tests three more times. The VM shuts down after the run. Look for `EVERGREEN_GUEST_RESULT=0` and a successful wrapper exit. See the [reference run](research/2026-12-18-composition.md) for its limits.
+On the prepared laptop, the optional local helper `../evergreen-dev/test-vm` boots an offline Arch VM from cached packages, builds a fresh copy of the workspace, runs the session, panel and permission checks, then repeats the panel tests three more times. The VM shuts down after the run. Look for `EVERGREEN_GUEST_RESULT=0` and a successful wrapper exit. See the [reference run](research/2026-12-18-composition.md) for its limits.
 
 ## What to look for
 
 The panel should reserve 44 logical pixels at both scales. A click on Evergreen opens a transient menu. Typing filters its entries in memory. Escape clears a nonempty filter and keeps the search field ready for immediate typing. Escape with an empty filter dismisses the menu and returns focus. Both cases run again after reopening the menu. During composition, the unfinished text should appear without filtering the entries. Backspace cancels the first consonant. Return commits the next syllable and updates the filter.
+
+In the [floating window tests](research/2026-12-18-floating.md), moving the top window exposes the other one. After cancelling a resize, the window should regain its previous size and position. Closing it during a move should leave the survivor ready for pointer and keyboard input.
 
 Type `exit` in the menu and press Enter for a normal panel exit. The tests also exercise abrupt panel loss. The work area must return to its original size.
 

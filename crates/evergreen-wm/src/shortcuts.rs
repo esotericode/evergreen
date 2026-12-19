@@ -79,10 +79,13 @@ impl Dispatch<Binding, ()> for State {
             return;
         }
         for input in &mut state.inputs {
+            if matches!(event, Event::Pressed) && input.pointer.cancel_pressed(binding) {
+                break;
+            }
             let keys = &mut input.shortcuts;
             if binding == &keys.close && matches!(event, Event::Pressed) {
                 keys.guard = ExitGuard::default();
-                keys.close_request = input.focus.close_target().cloned();
+                keys.close_request = input.focus.focused_window().cloned();
             } else if keys.exit.as_ref() == Some(binding) {
                 match event {
                     Event::Pressed => match keys.guard.press(Instant::now()) {
@@ -125,7 +128,7 @@ impl State {
             keys.enable(!self.locked);
             confirmed |= std::mem::take(&mut keys.confirmed);
             if let Some(target) = keys.close_request.take()
-                && input.focus.close_target() == Some(&target)
+                && input.focus.focused_window() == Some(&target)
             {
                 target.close();
             }

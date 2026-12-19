@@ -41,3 +41,47 @@ pub fn click(conn: &Connection, pointer: &Pointer, time: u32) {
     pointer.frame();
     conn.roundtrip().unwrap();
 }
+
+/// Drive an individual drag on the private 1280 × 720 test output.
+pub struct Mouse {
+    connection: Connection,
+    pointer: Pointer,
+    time: u32,
+}
+
+impl Mouse {
+    pub fn new(socket: &Path) -> Self {
+        let (connection, pointer) = virtual_pointer(socket);
+        Self {
+            connection,
+            pointer,
+            time: 0,
+        }
+    }
+
+    pub fn move_to(&mut self, x: u32, y: u32) {
+        self.pointer.motion_absolute(self.time, x, y, 1280, 720);
+        self.flush();
+    }
+
+    pub fn drag_by(&mut self, dx: i32, dy: i32) {
+        self.pointer.motion(self.time, dx.into(), dy.into());
+        self.flush();
+    }
+
+    pub fn button(&mut self, code: u32, down: bool) {
+        let state = if down {
+            ButtonState::Pressed
+        } else {
+            ButtonState::Released
+        };
+        self.pointer.button(self.time, code, state);
+        self.flush();
+    }
+
+    fn flush(&mut self) {
+        self.pointer.frame();
+        self.connection.roundtrip().unwrap();
+        self.time += 1;
+    }
+}

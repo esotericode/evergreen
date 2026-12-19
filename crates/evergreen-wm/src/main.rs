@@ -1,8 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+mod geometry;
+mod pointer;
 mod policy;
 mod protocol;
 mod shortcuts;
 
+use geometry::{Floating, Limits};
+use pointer::{Action, Pointer};
 use policy::{Focus, LayerFocus, Rect};
 use protocol::keys::river_xkb_bindings_v1::RiverXkbBindingsV1 as Bindings;
 use protocol::{layer::*, wm::*};
@@ -37,12 +41,13 @@ struct Input {
     layer: LayerSeat,
     focus: Focus<Window>,
     shortcuts: Shortcuts,
+    pointer: Pointer,
 }
 struct Client {
     window: Window,
     node: Node,
     proposed: bool,
-    size: Option<(i32, i32)>,
+    frame: Floating,
 }
 struct State {
     layers: LayerShell,
@@ -70,11 +75,23 @@ impl State {
         if let Some(screen) = self.screen() {
             screen.layer.set_default();
         }
+        let bounds = self
+            .screen()
+            .and_then(|s| s.area)
+            .map(|a| (a.width.max(0), a.height.max(0)));
         for client in &mut self.clients {
+            if let Some((width, height)) = bounds
+                && client.frame.update_bounds((width, height))
+                && client.window.version() >= 4
+            {
+                client.window.set_dimension_bounds(width, height);
+            }
             if !client.proposed {
                 client.window.propose_dimensions(0, 0);
                 client.node.place_top();
                 client.proposed = true;
+            } else if let Some((width, height)) = client.frame.take_fit_request() {
+                client.window.propose_dimensions(width, height);
             }
         }
         for input in &mut self.inputs {
@@ -85,6 +102,7 @@ impl State {
                 }
             }
         }
+        self.manage_pointer();
     }
 
     // The private single-output launcher waits for a seat and a usable
@@ -106,14 +124,23 @@ impl State {
         }
     }
 
-    fn render(&self) {
+    fn render(&mut self) {
         let Some(area) = self.screen().and_then(|s| s.area) else {
             return;
         };
-        for client in &self.clients {
-            if let Some((w, h)) = client.size {
-                let (x, y) = area.center(w, h);
-                client.node.set_position(x, y);
+        for client in &mut self.clients {
+            if let Some(rect) = client.frame.place(area) {
+                client.node.set_position(rect.x, rect.y);
+                if let Some(trace) = &self.trace {
+                    let _ = trace.try_send(format!(
+                        "frame {} {} {} {} {}",
+                        client.window.id().protocol_id(),
+                        rect.x,
+                        rect.y,
+                        rect.width,
+                        rect.height
+                    ));
+                }
             }
         }
     }
@@ -144,6 +171,7 @@ impl Dispatch<Manager, ()> for State {
             }),
             Event::Seat { id } => state.inputs.push(Input {
                 layer: state.layers.get_seat(&id, qh, ()),
+                pointer: Pointer::new(&id, &state.keys, qh),
                 shortcuts: Shortcuts::new(&state.keys, &id, state.private, qh),
                 seat: id,
                 focus: Focus::new(state.clients.last().map(|c| c.window.clone())),
@@ -158,7 +186,7 @@ impl Dispatch<Manager, ()> for State {
                     node: id.get_node(qh, ()),
                     window: id,
                     proposed: false,
-                    size: None,
+                    frame: Floating::default(),
                 });
             }
             Event::SessionLocked | Event::SessionUnlocked => {
@@ -173,6 +201,14 @@ impl Dispatch<Manager, ()> for State {
             Event::RenderStart => {
                 state.render();
                 manager.render_finish();
+                // Size proposals belong to the next manage sequence.
+                if state
+                    .clients
+                    .iter()
+                    .any(|c| c.frame.fit_request().is_some())
+                {
+                    manager.manage_dirty();
+                }
             }
             Event::Unavailable | Event::Finished => {
                 state.unavailable = matches!(event, Event::Unavailable);
@@ -197,11 +233,34 @@ impl Dispatch<Window, ()> for State {
             return;
         };
         match event {
-            Event::Dimensions { width, height } => state.clients[i].size = Some((width, height)),
+            Event::Dimensions { width, height } => {
+                state.clients[i].frame.dimensions = Some((width, height))
+            }
+            Event::DimensionsHint {
+                min_width,
+                min_height,
+                max_width,
+                max_height,
+            } => {
+                state.clients[i].frame.limits = Limits {
+                    min: (min_width, min_height),
+                    max: (max_width, max_height),
+                };
+            }
+            Event::PointerMoveRequested { seat } => state.request_drag(seat, window, Action::Move),
+            Event::PointerResizeRequested {
+                seat,
+                edges: wayland_client::WEnum::Value(edges),
+            } if !edges.is_empty() => {
+                state.request_drag(seat, window, Action::Resize(edges));
+            }
             Event::Closed => {
                 let client = state.clients.remove(i);
                 for input in &mut state.inputs {
                     input.focus.closed(window);
+                    if input.pointer.hovered.as_ref() == Some(window) {
+                        input.pointer.hovered = None;
+                    }
                 }
                 if let Some(trace) = &state.trace {
                     let _ = trace.try_send("window closed".into());
@@ -286,11 +345,17 @@ impl Dispatch<Seat, ()> for State {
         match event {
             Event::Removed => {
                 let input = state.inputs.remove(i);
+                input.pointer.destroy();
                 input.shortcuts.destroy();
                 input.layer.destroy();
                 state.reset_shortcuts();
                 seat.destroy();
             }
+            Event::PointerEnter { window } => state.inputs[i].pointer.hovered = Some(window),
+            Event::PointerLeave => state.inputs[i].pointer.hovered = None,
+            Event::PointerPosition { x, y } => state.inputs[i].pointer.position = Some((x, y)),
+            Event::OpDelta { dx, dy } => state.inputs[i].pointer.delta(dx, dy),
+            Event::OpRelease => state.inputs[i].pointer.release(),
             Event::WindowInteraction { window }
                 if state.clients.iter().any(|c| c.window == window) =>
             {
