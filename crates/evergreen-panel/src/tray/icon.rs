@@ -1,0 +1,127 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+//! Read only the properties we draw. A provider controls the contents,
+//! including dimensions and icon names. Never open a supplied path.
+use super::{ITEM, watcher::Item};
+use crate::quick::icons;
+use iced::widget::image::Handle;
+use zbus::{Connection, as_variant::Deserialize};
+
+type Pixmap = (i32, i32, Vec<u8>);
+const SIDE: i32 = 256;
+const MAX_BYTES: usize = 512 * 1024;
+
+#[derive(Clone, Debug, Default)]
+pub struct Icon {
+    pub image: Option<Handle>,
+    pub attention: bool,
+    pub unavailable: bool,
+}
+
+fn pixmap(frames: Vec<Pixmap>) -> Option<Handle> {
+    let (w, h, mut pixels) = frames
+        .into_iter()
+        .filter(|(w, h, data)| {
+            (1..=SIDE).contains(w) && (1..=SIDE).contains(h) && data.len() == (w * h * 4) as usize
+        })
+        .min_by_key(|(w, h, _)| w.abs_diff(40) + h.abs_diff(40))?;
+    // The SNI wire order is ARGB, independent of host endianness.
+    for pixel in pixels.as_chunks_mut::<4>().0 {
+        pixel.rotate_left(1);
+    }
+    Some(Handle::from_rgba(w as u32, h as u32, pixels))
+}
+
+fn installed(name: &str) -> bool {
+    (1..=128).contains(&name.len())
+        && !name.starts_with('.')
+        && name
+            .bytes()
+            .all(|c| c.is_ascii_alphanumeric() || b"._-".contains(&c))
+}
+
+async fn get<T: zbus::Type + serde::de::DeserializeOwned>(
+    conn: &Connection,
+    item: &Item,
+    key: &str,
+    limit: usize,
+) -> Option<T> {
+    let reply = conn
+        .call_method(
+            Some(item.owner.as_str()),
+            item.path.as_str(),
+            Some("org.freedesktop.DBus.Properties"),
+            "Get",
+            &(ITEM, key),
+        )
+        .await
+        .ok()?;
+    let body = reply.body();
+    if body.len() > limit {
+        return None;
+    }
+    Some(body.deserialize::<Deserialize<'_, T>>().ok()?.0)
+}
+
+async fn image(conn: &Connection, item: &Item) -> Option<Handle> {
+    if let Some(icon) = get(conn, item, "IconPixmap", MAX_BYTES)
+        .await
+        .and_then(pixmap)
+    {
+        return Some(icon);
+    }
+    let name = get::<String>(conn, item, "IconName", 256).await?;
+    if !installed(&name) {
+        return None;
+    }
+    tokio::task::spawn_blocking(move || icons::load(&name))
+        .await
+        .ok()?
+}
+
+pub async fn read(conn: &Connection, item: &Item) -> Icon {
+    let (status, image) = tokio::join!(get::<String>(conn, item, "Status", 128), image(conn, item));
+    Icon {
+        attention: status.as_deref() == Some("NeedsAttention"),
+        unavailable: image.is_none(),
+        image,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_local_theme_names() {
+        assert!(installed("org.example.App-symbolic"));
+        for bad in [
+            "",
+            "..",
+            "/tmp/item.png",
+            "foo/bar",
+            "../test",
+            "data:,a",
+            &"z".repeat(129),
+        ] {
+            assert!(!installed(bad));
+        }
+    }
+
+    #[test]
+    fn reject_invalid_frames_and_convert_argb() {
+        assert!(
+            pixmap(vec![
+                (-1, 1, vec![]),
+                (i32::MAX, i32::MAX, vec![]),
+                (257, 1, vec![0; 1028]),
+                (2, 1, vec![0; 4])
+            ])
+            .is_none()
+        );
+        let image = pixmap(vec![(0, 0, vec![]), (1, 1, vec![128, 23, 45, 67])]).unwrap();
+        let Handle::Rgba { pixels, .. } = image else {
+            panic!("raw pixels expected")
+        };
+        assert_eq!(&pixels[..], &[23, 45, 67, 128]);
+    }
+}

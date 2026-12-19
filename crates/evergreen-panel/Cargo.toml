@@ -7,6 +7,7 @@ repository.workspace = true
 publish.workspace = true
 
 [dependencies]
+zbus = { version = "6.7", default-features = false, features = ["tokio", "service"] }
 serde = { version = "1", features = ["derive"] }
 toml = { version = "1", default-features = false, features = ["parse", "serde", "std"] }
 evergreen-state = { path = "../evergreen-state" }

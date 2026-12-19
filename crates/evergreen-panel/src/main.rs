@@ -4,6 +4,7 @@ mod clock;
 mod launcher;
 mod quick;
 mod tasks;
+mod tray;
 use applications::{Application, Catalog};
 use evergreen_state::{TaskAction, TaskRequest};
 use iced::{
@@ -33,7 +34,15 @@ fn main() -> Result<(), iced_exwlshell::Error> {
     let endpoint = tasks::endpoint();
     let (shell_broadcast, events) = shell::channel();
     daemon(
-        move || (Panel::new(events.clone()), tasks::start(endpoint.as_ref())),
+        move || {
+            (
+                Panel::new(events.clone()),
+                Task::batch([
+                    tasks::start(endpoint.as_ref()),
+                    tray::start(endpoint.is_some()),
+                ]),
+            )
+        },
         || "evergreen-panel".to_owned(),
         Panel::update,
         Panel::view,
@@ -85,6 +94,7 @@ enum Message {
     Escape(window::Id),
     Tick(String),
     Tasks(tasks::Change),
+    Tray(tray::Change),
     PanelShortcut(evergreen_state::PanelShortcut),
     TaskList(evergreen_state::PanelShortcut, tasks::Strip),
     TaskMenuAt(TaskRequest, i32),
@@ -121,6 +131,7 @@ struct Panel {
     clock: String,
     trace: bool,
     tasks: tasks::Tasks,
+    tray: tray::Tray,
     launcher: Launcher,
     quick: quick::Shortcuts,
     launch: Launch,
@@ -136,6 +147,7 @@ impl Panel {
             menu: Menu::default(),
             clock: clock::display(),
             tasks: tasks::Tasks::default(),
+            tray: tray::Tray::default(),
             launcher: Launcher::default(),
             quick: quick::Shortcuts::new(),
             launch: Launch::Idle,
@@ -269,6 +281,7 @@ impl Panel {
             return Task::none();
         };
         self.tasks.cancel();
+        self.tray.cancel();
         let hide_hint = self.quick.cancel();
         let (size, left, namespace) = if let Some(context) = &menu {
             let max = (self.bar_width - context.width() as i32 - 6).max(6);
@@ -380,6 +393,7 @@ impl Panel {
             Message::Catalog(catalog) => {
                 return Task::batch([self.quick.refresh(&catalog), self.launcher.refresh(catalog)]);
             }
+            Message::Tray(change) => self.tray.update(change),
             Message::QuickHint(token) => {
                 if let Some(output) = self.outputs.first() {
                     return self.quick.show_hint(token, *output, self.compact());
@@ -619,6 +633,7 @@ impl Panel {
             }
             Message::SurfaceWidth(id, width) if Some(id) == self.bar && width != self.bar_width => {
                 self.bar_width = width;
+                self.tray.cancel();
                 let hide_hint = self.quick.cancel();
                 if self.menu.task.is_some() {
                     return Task::batch([hide_hint, self.dismiss()]);
@@ -642,6 +657,7 @@ impl Panel {
                 if view_changed
                     && self.tasks.access() != Some(evergreen_state::TaskAccess::Available)
                 {
+                    self.tray.cancel();
                     return self.quick.cancel();
                 }
             }
@@ -723,6 +739,11 @@ impl Panel {
                     .catalog
                     .settings_error
                     .map(|error| text(error).size(13).color(Color::from_rgb8(255, 164, 148))),
+                self.tray.view(
+                    compact,
+                    self.menu.popup.is_none()
+                        && self.tasks.access() == Some(evergreen_state::TaskAccess::Available)
+                ),
                 container(text(&self.clock).size(14)).padding([0, if compact { 7 } else { 10 }]),
                 self.tasks.desktop()
             ]

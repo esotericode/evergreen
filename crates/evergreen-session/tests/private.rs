@@ -1830,6 +1830,96 @@ fn panel_state_recovers_current_windows_and_clicks_by_handle() {
     run.finish(true);
 }
 
+fn tray_icon(run: &Run, color: [u8; 3]) -> u32 {
+    let center = std::cell::Cell::new(0);
+    expect_frame(run, "one status icon before the clock", |pixels| {
+        let xs: Vec<_> = (960..1210)
+            .filter(|x| {
+                let i = (698 * 1280 + x) * 3;
+                pixels[i..i + 3]
+                    .iter()
+                    .zip(color)
+                    .all(|(a, b)| a.abs_diff(b) <= 2)
+            })
+            .collect();
+        if !(14..=24).contains(&xs.len()) {
+            return false;
+        }
+        center.set(xs[xs.len() / 2] as u32);
+        true
+    });
+    center.get()
+}
+
+#[test]
+#[ignore = "requires private River, Gio, wev, wtype and grim"]
+fn gtk_tray_registration_timeout_owner_loss_and_panel_restart() {
+    let mut run = Run::start(
+        &binaries()[0],
+        &[
+            "--",
+            "sh",
+            "-ec",
+            r#"sleep infinity | wtype - & exec python3 -u -c "$1""#,
+            "tray",
+            include_str!("fixtures/tray.py"),
+        ],
+    );
+    run.expect("client", "tray fixture ready");
+    let home = run.root().join("home");
+    install_app(&run, "demo", "Evergreen fixture");
+    fs::write(home.join("record"), "exec wev >/dev/null\n").unwrap();
+    let mut mouse = Mouse::new(&run.socket());
+    for attempt in 1..=2 {
+        run.expect_count("client", "registered two", attempt);
+        run.expect_count("client", "property stalled", attempt);
+        // Launch by keyboard even though the property request never returns.
+        run.keys(LAUNCHER_KEYS);
+        expect_launcher(&run, true);
+        run.keys(&["evergreen fixture", "-k", "Return"]);
+        expect_launcher(&run, false);
+        run.expect("events", &format!("panel update count={attempt} focus=1"));
+        run.expect_count("events", "tray items=2 unavailable=1", attempt);
+        if attempt == 1 {
+            mouse.move_to(52, 698);
+            expect_launcher_hover(&run);
+            let x = tray_icon(&run, [20, 190, 90]);
+            press_at(&mut mouse, x, 698, 0x110);
+            run.expect("client", "activated");
+            tray_icon(&run, [35, 125, 235]);
+            run.stop_component("Panel");
+            run.expect("events", "panel=44 restart=1");
+        } else {
+            // Like a quick launcher, the first press outside the menu
+            // dismisses it without activating the item under the pointer.
+            let x = tray_icon(&run, [35, 125, 235]);
+            run.keys(LAUNCHER_KEYS);
+            expect_launcher(&run, true);
+            press_at(&mut mouse, x, 698, 0x110);
+            expect_launcher(&run, false);
+        }
+    }
+    fs::write(home.join("drop-service"), "").unwrap();
+    run.expect("client", "service released");
+    run.expect("events", "tray items=1 unavailable=1");
+    expect_frame(&run, "healthy service removed", |pixels| {
+        let row = &pixels[(698 * 1280 + 960) * 3..(698 * 1280 + 1210) * 3];
+        !row.as_chunks::<3>().0.contains(&[35, 125, 235])
+    });
+    // Only this item remains. Its signal must replace the error indicator
+    // with a real icon, without relying on the original unanswered request.
+    fs::write(home.join("recover-item"), "").unwrap();
+    run.expect("client", "item recovered");
+    tray_icon(&run, [35, 125, 235]);
+    fs::write(home.join("drop-owner"), "").unwrap();
+    run.expect("client", "owner gone");
+    run.expect("events", "tray items=0 unavailable=0");
+    assert_eq!(run.read("client").matches("activated").count(), 1);
+    expect_buttons(&run, 0, 2);
+    kill_process(Pid::from_child(&run.child), Signal::INT).unwrap();
+    run.finish(true);
+}
+
 const SHOW_DESKTOP: &[&str] = &["-M", "logo", "-k", "d", "-m", "logo"];
 
 #[test]
@@ -1901,6 +1991,9 @@ fn show_desktop_keeps_minimized_tasks_and_survives_restarts() {
     let mut run = two_clients(true);
     let mut mouse = Mouse::new(&run.socket());
     expect_buttons(&run, 1, 2);
+    // A fresh virtual pointer can arrive after the panel rendered the tasks.
+    mouse.move_to(52, 698);
+    expect_launcher_hover(&run);
     press_at(&mut mouse, 500, 698, 0x110);
     expect_tasks(&run, Some(0), 2, &[1]);
     run.keys(SHOW_DESKTOP);
