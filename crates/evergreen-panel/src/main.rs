@@ -6,6 +6,7 @@ use iced::{
     widget::{button, column, container, operation, row, rule, space, text, text_input},
     window,
 };
+use iced_exwlshell::reexport::core::input_method;
 use iced_exwlshell::{
     daemon,
     reexport::{Anchor, KeyboardInteractivity, Layer, LayerSize, Margin, NewLayerShellSettings},
@@ -69,7 +70,7 @@ impl Entry {
 #[derive(Clone, Debug)]
 enum Message {
     Toggle,
-    PointerEntered,
+    Trace(&'static str),
     Opened(window::Id),
     Closed(window::Id),
     Search(String),
@@ -118,7 +119,20 @@ impl Panel {
             window::open_events().map(Message::Opened),
             window::close_events().map(Message::Closed),
             event::listen_with(|event, _, _| match event {
-                Event::Mouse(iced::mouse::Event::CursorEntered) => Some(Message::PointerEntered),
+                Event::Mouse(iced::mouse::Event::CursorEntered) => {
+                    Some(Message::Trace("pointer entered"))
+                }
+                // Trace only event types. Never put preedit or committed text in the log.
+                Event::InputMethod(input_method::Event::Preedit(text, _)) => {
+                    Some(Message::Trace(if text.is_empty() {
+                        "preedit cleared"
+                    } else {
+                        "preedit updated"
+                    }))
+                }
+                Event::InputMethod(input_method::Event::Commit(text)) if !text.is_empty() => {
+                    Some(Message::Trace("composition committed"))
+                }
                 Event::Keyboard(keyboard::Event::KeyPressed {
                     key: keyboard::Key::Named(keyboard::key::Named::Escape),
                     repeat: false,
@@ -176,9 +190,11 @@ impl Panel {
                 if self.trace {
                     println!("menu filter cleared");
                 }
+                // Iced blurs a text input on Escape. Keep the menu ready for another query.
+                return operation::focus(QUERY);
             }
             Message::Escape => return self.dismiss(),
-            Message::PointerEntered if self.trace => println!("pointer entered"),
+            Message::Trace(event) if self.trace => println!("{event}"),
             Message::Tick(value) => self.clock = value,
             _ => {}
         }

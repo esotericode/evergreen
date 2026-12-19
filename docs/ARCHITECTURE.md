@@ -78,7 +78,7 @@ Integrate what is already available before writing another daemon. Keep the desk
 
 ## Integration work for F04
 
-See [build instructions](DEVELOPMENT.md) and the [first panel results](research/2026-12-18-panel.md) for current coverage.
+See [build instructions](DEVELOPMENT.md), the [first panel results](research/2026-12-18-panel.md) and [composition on the native GPU and Arch VM](research/2026-12-18-composition.md) for current coverage.
 
 - Use a disposable Arch installation or VM for reference runs. Other hosts and containers can provide build evidence. Label the actual runtime and reserve physical display, power and suspend claims for hardware tests. Document dependencies, isolated startup and shutdown. In M1, test direct launch without relying on a systemd user manager, then optional units without duplicate starts.
 - Keep the reusable [Rust window manager](../crates/evergreen-wm/src/main.rs) and the [panel](../crates/evergreen-panel/src/main.rs) in the same [Cargo workspace](../Cargo.toml). Connect to upstream River, track the test output and seat, bind [River layer shell](https://isaacfreund.com/docs/wayland/river-layer-shell-v1/) and handle focus and usable-area updates. Without that binding River may close the panel surface. Keep a safe exit path.

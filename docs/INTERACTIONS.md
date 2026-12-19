@@ -51,7 +51,9 @@ Typing filters only entries available through this menu, including applications 
 | Type `Documents` | Offer the Documents shortcut if present. Open it in the file manager only on activation. |
 | Type a name unique to an open file or recent document | No match. Neither file contents nor task titles contribute results. |
 | Paste an unmatched URL or query | No match. Never open a browser, submit a query, run a command or call a search provider. |
-| Press Escape while filtering, then again | Clear the filter, then close the menu and restore focus. |
+| Compose text with an input method | Show the unfinished text. Filter when it is committed. Cancelling composition leaves the query unchanged. |
+| Press Escape while filtering, then type again | Clear the filter and keep focus in search. The new query works without a click. |
+| Press Escape with the filter empty | Close the menu and restore focus to the previous window. |
 
 ## Launchers, tray and dismissal
 
