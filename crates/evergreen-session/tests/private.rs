@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! Run only trusted programs inside the private launcher. Never use an
 //! inherited display or signal a process outside the test's own child tree.
+use evergreen_test_support::pointer::{click, virtual_pointer};
 use rustix::process::{Pid, Signal, kill_process};
 use std::{
     fs::{self, File},
@@ -47,8 +48,12 @@ impl Run {
     }
 
     fn expect(&mut self, name: &str, text: &str) {
+        self.expect_count(name, text, 1);
+    }
+
+    fn expect_count(&mut self, name: &str, text: &str, count: usize) {
         let until = Instant::now() + Duration::from_secs(15);
-        while !self.read(name).contains(text) {
+        while self.read(name).matches(text).count() < count {
             assert!(
                 self.child.try_wait().unwrap().is_none() && Instant::now() < until,
                 "missing {text}: {}",
@@ -81,6 +86,10 @@ impl Run {
     }
 
     fn stop_component(&self, role: &str) {
+        self.signal_component(role, Signal::KILL);
+    }
+
+    fn signal_component(&self, role: &str, signal: Signal) {
         let pid = self.pid(role);
         let parent = self.child.id();
         let owned = fs::read_to_string(format!("/proc/{parent}/task/{parent}/children")).unwrap();
@@ -89,12 +98,12 @@ impl Run {
                 .split_whitespace()
                 .any(|id| id == pid.as_raw_pid().to_string())
         );
-        kill_process(pid, Signal::KILL).unwrap();
+        kill_process(pid, signal).unwrap();
     }
 
-    fn key(&mut self, name: &str) {
+    fn socket(&self) -> PathBuf {
         let run = self.root().join("run");
-        let socket = fs::read_dir(&run)
+        fs::read_dir(&run)
             .unwrap()
             .flatten()
             .find(|f| {
@@ -102,16 +111,25 @@ impl Run {
                     && f.file_type().unwrap().is_socket()
             })
             .unwrap()
-            .path();
+            .path()
+    }
+
+    fn keys(&self, keys: &[&str]) {
+        let socket = self.socket();
         let result = Command::new("wtype")
             .env_clear()
             .env("PATH", std::env::var_os("PATH").unwrap())
-            .env("XDG_RUNTIME_DIR", run)
-            .env("WAYLAND_DISPLAY", socket)
-            .args(["-s", "150", "-k", name])
+            .env("XDG_RUNTIME_DIR", socket.parent().unwrap())
+            .env("WAYLAND_DISPLAY", &socket)
+            .args(["-s", "150"])
+            .args(keys)
             .status()
             .unwrap();
         assert!(result.success());
+    }
+
+    fn key(&mut self, name: &str) {
+        self.keys(&["-k", name]);
         self.expect("client", &format!("utf8: '{name}'"));
     }
 
@@ -166,9 +184,12 @@ fn smoke_reserves_one_bar_and_stops() {
 #[ignore = "requires private River and D-Bus"]
 fn missing_panel_unwinds_partial_startup() {
     let [launcher, manager, _] = binaries();
-    let copy = tempfile::tempdir().unwrap();
+    // A concurrent fork can inherit a writable descriptor from fs::copy
+    // and make exec fail with ETXTBSY. Give the built inode a fresh path
+    // on the same filesystem without ever opening it for writing.
+    let copy = tempfile::tempdir_in(launcher.parent().unwrap()).unwrap();
     let exe = copy.path().join("evergreen-session");
-    fs::copy(launcher, &exe).unwrap();
+    fs::hard_link(launcher, &exe).unwrap();
     symlink(manager, copy.path().join("evergreen-wm")).unwrap();
     let log = Run::start(&exe, &["--smoke"]).finish(false);
     assert!(
@@ -309,4 +330,119 @@ fn termination_reaps_even_a_stubborn_grandchild() {
     let log = run.finish(true);
     assert!(log.contains("forcing shutdown"), "{log}");
     assert!(!Path::new(&format!("/proc/{helper}")).exists());
+}
+
+const EXIT_KEYS: &[&str] = &[
+    "-M", "ctrl", "-M", "logo", "-k", "Escape", "-m", "logo", "-m", "ctrl",
+];
+
+#[test]
+#[ignore = "requires private River, wev and wtype"]
+fn confirmed_exit_closes_the_window_under_the_menu_and_reaps_helpers() {
+    // Keep the foreground command alive after wev exits. Only a manager
+    // request can finish this session successfully.
+    let mut run = Run::start(
+        &binaries()[0],
+        &[
+            "--",
+            "sh",
+            "-ec",
+            "sleep infinity | wtype - & stdbuf -oL wev; exec sleep infinity",
+        ],
+    );
+    run.expect("client", "activated");
+    run.key("a");
+
+    let (conn, pointer) = virtual_pointer(&run.socket());
+    pointer.motion_absolute(0, 640, 360, 1280, 720);
+    pointer.frame();
+    conn.roundtrip().unwrap();
+    run.expect("client", "wl_pointer] enter:");
+    pointer.motion_absolute(1, 62, 698, 1280, 720);
+    pointer.frame();
+    conn.roundtrip().unwrap();
+    run.expect("client", "wl_pointer] leave:");
+    click(&conn, &pointer, 2);
+    run.expect("client", "wl_keyboard] leave:");
+
+    run.keys(EXIT_KEYS);
+    run.expect("events", "Press Ctrl+Super+Escape again");
+    assert!(!run.read("client").contains("xdg_toplevel] close"));
+    run.keys(EXIT_KEYS);
+    run.expect("client", "xdg_toplevel] close");
+    let log = run.finish(true);
+    assert!(log.contains("Private session exit confirmed."), "{log}");
+}
+
+#[test]
+#[ignore = "requires private River and wtype"]
+fn expired_exit_needs_fresh_confirmation_even_with_a_frozen_panel() {
+    let mut run = Run::start(&binaries()[0], &[]);
+    run.expect("events", "restart=0");
+    run.keys(EXIT_KEYS);
+    run.expect("events", "Press Ctrl+Super+Escape again");
+    sleep(Duration::from_millis(3100));
+    run.stop_component("Panel");
+    run.expect("events", "restart=1");
+    run.signal_component("Panel", Signal::STOP);
+    run.keys(EXIT_KEYS);
+    run.expect_count("events", "Press Ctrl+Super+Escape again", 2);
+    run.keys(EXIT_KEYS);
+    let log = run.finish(true);
+    assert_eq!(
+        log.matches("Press Ctrl+Super+Escape again").count(),
+        2,
+        "{log}"
+    );
+    assert!(log.contains("Private session exit confirmed."), "{log}");
+}
+
+#[test]
+#[ignore = "requires private River, GTK 4, PyGObject and wtype"]
+fn gtk_unsaved_prompt_can_veto_close_and_exit() {
+    // Keep a keyboard attached so focus changes cannot come from hotplug.
+    let mut run = Run::start(
+        &binaries()[0],
+        &[
+            "--",
+            "sh",
+            "-ec",
+            r#"sleep infinity | wtype - & exec python3 -u -c "$1""#,
+            "gtk",
+            include_str!("fixtures/document.py"),
+        ],
+    );
+    run.expect("client", "owner focused 0");
+    let close = ["-M", "alt", "-k", "F4", "-m", "alt"];
+    run.keys(&close);
+    run.expect("client", "dialog focused 1");
+    run.keys(&["-k", "Escape"]);
+    run.expect("client", "cancelled 1");
+    run.keys(&["-k", "z"]);
+    run.expect("client", "owner received key 1");
+
+    run.keys(EXIT_KEYS);
+    run.expect("events", "Press Ctrl+Super+Escape again");
+    run.keys(EXIT_KEYS);
+    run.expect("client", "dialog focused 2");
+    run.expect("events", "Private session exit cancelled.");
+    run.keys(&close);
+    run.expect("client", "cancelled 2");
+    run.keys(&["-k", "z"]);
+    run.expect("client", "owner received key 2");
+    assert_eq!(run.read("client").matches("close request").count(), 2);
+
+    // This time the application silently declines. Its later, unrelated
+    // close must not revive the abandoned request to leave the session.
+    run.keys(EXIT_KEYS);
+    run.keys(EXIT_KEYS);
+    run.expect("client", "close request 3");
+    sleep(Duration::from_millis(3100));
+    run.keys(&["-k", "x"]);
+    run.expect("client", "document closed");
+    run.keys(EXIT_KEYS);
+    run.expect_count("events", "Press Ctrl+Super+Escape again", 3);
+    kill_process(Pid::from_child(&run.child), Signal::INT).unwrap();
+    let log = run.finish(true);
+    assert!(!log.contains("Private session exit confirmed."));
 }

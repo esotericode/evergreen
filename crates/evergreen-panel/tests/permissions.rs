@@ -10,12 +10,29 @@ use std::{
     path::Path,
     process::{Command, Output},
 };
-use support::{Driver, Session, wait_for, with_river};
-use wayland_client::{Connection, delegate_noop, globals::registry_queue_init};
+use support::{Session, wait_for, with_river};
+use wayland_client::{
+    Connection, Dispatch, QueueHandle, globals::GlobalListContents, protocol::wl_registry,
+};
+use wayland_client::{delegate_noop, globals::registry_queue_init};
+
 use wayland_protocols::wp::security_context::v1::client::{
     wp_security_context_manager_v1::WpSecurityContextManagerV1 as Manager,
     wp_security_context_v1::WpSecurityContextV1 as Context,
 };
+struct Driver;
+impl Dispatch<wl_registry::WlRegistry, GlobalListContents> for Driver {
+    fn event(
+        _: &mut Self,
+        _: &wl_registry::WlRegistry,
+        _: wl_registry::Event,
+        _: &GlobalListContents,
+        _: &Connection,
+        _: &QueueHandle<Self>,
+    ) {
+    }
+}
+
 delegate_noop!(Driver: ignore Manager);
 delegate_noop!(Driver: ignore Context);
 

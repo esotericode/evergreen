@@ -25,6 +25,12 @@ The [S01 launcher](../crates/evergreen-session/src/main.rs) starts headless Rive
 
 On panel failure the manager and application keep their connections. The launcher checks for the original area before starting a replacement. [Shutdown and failure cases](research/2026-12-18-session.md) exercise the Linux child subreaper and cleanup. The proposed bidirectional window state and action channel, manager recovery and optional systemd units remain open.
 
+### Keyboard shortcuts in the private session
+
+The [manager](../crates/evergreen-wm/src/shortcuts.rs) uses version 1 of River’s XKB bindings per seat. It enables bindings and requests close during manage sequences. Alt+F4 captures a stable target from that seat’s focus history and rechecks it before issuing `river_window_v1.close`. Layer focus, a pending focus change or a vanished window leaves no valid target.
+
+Only the private launcher requests the exit binding. It monitors the manager pipe while supervising children, including during panel restart. The first press sends `confirm-v1`. On confirmation the manager closes windows cooperatively and sends `exit-v1` only once no managed windows remain within the grace period. A new window invalidates the request. The manager checks expiry on the next manage sequence and reports an abandoned close with `cancel-v1`. Lock transitions and seat removal reset pending shortcuts. [S02 results](research/2026-12-18-shortcuts.md) cover the tested paths.
+
 ### Integration responsibilities
 
 These are responsibilities for integration and tests. Reuse existing services where possible. Provider selection is open.

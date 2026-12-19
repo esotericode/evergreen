@@ -16,6 +16,7 @@ use tokio::{
     io::{AsyncBufReadExt, BufReader, Lines},
     process::ChildStdout,
     signal::unix::{SignalKind, signal},
+    sync::mpsc,
     time::sleep,
 };
 
@@ -101,11 +102,17 @@ impl Session {
         if let Some(display) = &self.display {
             cmd.env("WAYLAND_DISPLAY", display)
                 .env("XDG_SESSION_TYPE", "wayland");
+            if self.render.is_none() {
+                // GTK can select Vulkan on a GPU-equipped host even though
+                // this private Pixman output cannot present Vulkan surfaces.
+                cmd.env("GSK_RENDERER", "cairo")
+                    .env("GDK_DISABLE", "vulkan");
+            }
         }
         cmd
     }
 
-    async fn start(&mut self, children: &mut Children) -> io::Result<Areas> {
+    async fn start(&mut self, children: &mut Children) -> io::Result<Reports> {
         let run = self.dir.path().join("run");
         let mut river = self.command("river");
         river
@@ -143,14 +150,29 @@ impl Session {
             .start(
                 Role::Manager,
                 self.command(self.bin.join("evergreen-wm"))
-                    .arg("--report-area"),
+                    .arg("--private-session"),
             )?
             .expect("manager stdout is piped");
         Ok(BufReader::new(ChildStdout::from_std(reports)?).lines())
     }
 
     async fn run(&mut self, children: &mut Children, mode: Mode) -> io::Result<()> {
-        let mut reports = self.start(children).await?;
+        let reports = self.start(children).await?;
+        // Keep reading while a child is running or the panel is restarting.
+        // Only the manager has the write end of this pipe.
+        let (tx, rx) = mpsc::channel(8);
+        tokio::select! {
+            result = watch_manager(reports, tx) => result,
+            result = self.run_panel(children, mode, rx) => result,
+        }
+    }
+
+    async fn run_panel(
+        &self,
+        children: &mut Children,
+        mode: Mode,
+        mut reports: mpsc::Receiver<Area>,
+    ) -> io::Result<()> {
         let full = children
             .during("manager readiness", area(&mut reports))
             .await?;
@@ -224,13 +246,36 @@ async fn socket(dir: &Path, prefix: &str) -> io::Result<PathBuf> {
     }
 }
 
-type Areas = Lines<BufReader<ChildStdout>>;
+type Reports = Lines<BufReader<ChildStdout>>;
+type Area = (u32, u32);
 
-async fn area(reports: &mut Areas) -> io::Result<(u32, u32)> {
-    let line = reports
-        .next_line()
-        .await?
-        .ok_or_else(|| io::Error::other("manager report pipe closed"))?;
+async fn watch_manager(mut reports: Reports, tx: mpsc::Sender<Area>) -> io::Result<()> {
+    while let Some(line) = reports.next_line().await? {
+        match line.as_str() {
+            "confirm-v1" => eprintln!(
+                "Press Ctrl+Super+Escape again within 3 seconds to close windows and end this private session."
+            ),
+            "cancel-v1" => eprintln!("Private session exit cancelled."),
+            "exit-v1" => {
+                eprintln!("Private session exit confirmed.");
+                return Ok(());
+            }
+            _ => tx
+                .try_send(parse_area(&line)?)
+                .map_err(|_| io::Error::other("too many manager area reports"))?,
+        }
+    }
+    Err(io::Error::other("manager report pipe closed"))
+}
+
+async fn area(reports: &mut mpsc::Receiver<Area>) -> io::Result<Area> {
+    reports
+        .recv()
+        .await
+        .ok_or_else(|| io::Error::other("manager area stream closed"))
+}
+
+fn parse_area(line: &str) -> io::Result<Area> {
     let mut fields = line.split_whitespace();
     let version = fields.next();
     let mut dimension = || {

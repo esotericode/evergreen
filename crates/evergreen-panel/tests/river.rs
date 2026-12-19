@@ -1,28 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! Live panel checks confined to the disposable compositor in support.
 mod support;
-use std::{fs, os::unix::net::UnixStream, process::Stdio};
-use support::{Driver, Process, Session, wait_for, with_river};
-use wayland_client::{
-    Connection, delegate_noop, globals::registry_queue_init, protocol::wl_pointer::ButtonState,
-};
-use wayland_protocols_wlr::virtual_pointer::v1::client::{
-    zwlr_virtual_pointer_manager_v1::ZwlrVirtualPointerManagerV1 as PointerManager,
-    zwlr_virtual_pointer_v1::ZwlrVirtualPointerV1 as Pointer,
-};
-
-delegate_noop!(Driver: ignore PointerManager);
-delegate_noop!(Driver: ignore Pointer);
-
-fn virtual_pointer(session: &Session) -> (Connection, Pointer) {
-    let conn = Connection::from_socket(UnixStream::connect(&session.socket).unwrap()).unwrap();
-    let (globals, queue) = registry_queue_init::<Driver>(&conn).unwrap();
-    let manager: PointerManager = globals.bind(&queue.handle(), 1..=2, ()).unwrap();
-    let pointer = manager.create_virtual_pointer(None, &queue.handle(), ());
-    conn.roundtrip().unwrap();
-
-    (conn, pointer)
-}
+use evergreen_test_support::pointer::{Pointer, click, virtual_pointer};
+use std::{fs, process::Stdio};
+use support::{Process, Session, wait_for, with_river};
+use wayland_client::Connection;
 
 fn launcher_pointer(
     session: &Session,
@@ -30,7 +12,13 @@ fn launcher_pointer(
     width: u32,
     height: u32,
 ) -> (Connection, Pointer) {
-    point_at_launcher(session, client, width, height, virtual_pointer(session))
+    point_at_launcher(
+        session,
+        client,
+        width,
+        height,
+        virtual_pointer(&session.socket),
+    )
 }
 
 fn point_at_launcher(
@@ -118,14 +106,6 @@ fn start_panel(session: &Session) -> Process {
     panel
 }
 
-fn click(conn: &Connection, pointer: &Pointer, time: u32) {
-    pointer.button(time, 0x110, ButtonState::Pressed);
-    pointer.frame();
-    pointer.button(time + 1, 0x110, ButtonState::Released);
-    pointer.frame();
-    conn.roundtrip().unwrap();
-}
-
 fn open_menu(session: &Session, conn: &Connection, pointer: &Pointer, time: u32) {
     let start = session.read("wm").len();
     click(conn, pointer, time);
@@ -135,7 +115,7 @@ fn open_menu(session: &Session, conn: &Connection, pointer: &Pointer, time: u32)
 fn check_menu(session: &Session, input: Input) {
     // Keep both devices connected. Changing seat capabilities mid-test can
     // make wev bind a second keyboard and report the same press twice.
-    let pointer = virtual_pointer(session);
+    let pointer = virtual_pointer(&session.socket);
     let _keyboard = keep_keyboard(session);
     let _client = session.start(session.cmd("stdbuf").args(["-oL", "wev"]), "client");
     session.expect("client", "activated");
@@ -503,5 +483,46 @@ fn outside_click_on_desktop_or_bar_preserves_previous_focus() {
             pointer.frame();
             conn.roundtrip().unwrap();
         }
+    });
+}
+
+#[test]
+#[ignore = "requires the private River test tools"]
+fn alt_f4_respects_menu_focus_and_closes_only_the_active_window() {
+    with_river(|session| {
+        let _keyboard = keep_keyboard(session);
+        let _first = open_client(session, "first");
+        session.expect("first", "activated");
+        let _second = open_client(session, "second");
+        session.expect("second", "activated");
+        // A standalone manager must not reserve the private launcher chord.
+        session.run(
+            "wtype",
+            &[
+                "-s", "150", "-M", "ctrl", "-M", "logo", "-k", "Escape", "-m", "logo", "-m", "ctrl",
+            ],
+        );
+        session.expect("second", "sym: Escape");
+        press(session, "a");
+        session.expect("second", "utf8: 'a'");
+
+        let _panel = start_panel(session);
+        let (conn, pointer) = launcher_pointer(session, "second", 1280, 720);
+        open_menu(session, &conn, &pointer, 2);
+        let close = ["-s", "150", "-M", "alt", "-k", "F4", "-m", "alt"];
+        session.run("wtype", &close);
+        assert_menu_active(session);
+        press(session, "Escape");
+        session.expect("wm", "layer-focus None");
+        press(session, "b");
+        session.expect("second", "utf8: 'b'");
+
+        session.run("wtype", &close);
+        session.expect("second", "xdg_toplevel] close");
+        session.expect("wm", "window closed");
+        press(session, "z");
+        session.expect("first", "utf8: 'z'");
+        assert!(!session.read("first").contains("xdg_toplevel] close"));
+        assert!(!session.read("second").contains("sym: F4"));
     });
 }

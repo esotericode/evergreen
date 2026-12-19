@@ -10,22 +10,6 @@ use std::{
     thread::sleep,
     time::{Duration, Instant},
 };
-use wayland_client::{
-    Connection, Dispatch, QueueHandle, globals::GlobalListContents, protocol::wl_registry,
-};
-
-pub struct Driver;
-impl Dispatch<wl_registry::WlRegistry, GlobalListContents> for Driver {
-    fn event(
-        _: &mut Self,
-        _: &wl_registry::WlRegistry,
-        _: wl_registry::Event,
-        _: &GlobalListContents,
-        _: &Connection,
-        _: &QueueHandle<Self>,
-    ) {
-    }
-}
 
 pub struct Process(pub Child);
 impl Drop for Process {

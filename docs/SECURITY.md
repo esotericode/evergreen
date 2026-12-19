@@ -34,6 +34,10 @@ Also test legacy X11, shell and service clients. Distinguish Wayland access from
 
 [Session lock semantics](https://wayland.app/protocols/ext-session-lock-v1), [Wayland security contexts](https://wayland.app/protocols/security-context-v1) and the [ScreenCast portal](https://flatpak.github.io/xdg-desktop-portal/docs/doc-org.freedesktop.portal.ScreenCast.html) are references for verification. Check behavior on the selected versions.
 
+## Development shortcuts
+
+The [private launcher](DEVELOPMENT.md) receives exit requests over the manager’s stdout pipe. Clients have no write endpoint. The manager requires two separate presses on the same seat and disables its bindings when River reports a lock. These checks reduce accidental exit. An ordinary trusted Wayland client can still inject virtual keyboard input, as the [S02 tests](research/2026-12-18-shortcuts.md) demonstrate. Neither the chord nor its confirmation proves physical presence or authorizes privileged actions. Keep it out of general login and lock handling. No physical lock test was performed.
+
 ## Failure handling
 
 - A failed menu, notification or tray provider must leave switching and session recovery usable. Cap retries and provide a visible degraded state.

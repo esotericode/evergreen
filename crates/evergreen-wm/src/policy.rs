@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+use std::time::{Duration, Instant};
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Rect {
     pub x: i32,
@@ -70,6 +72,15 @@ impl<T: PartialEq> Focus<T> {
         self.recent.retain(|window| window != target);
     }
 
+    // Never fall through to a window under a layer, or to the next
+    // survivor while the focus change is still pending in River.
+    pub fn close_target(&self) -> Option<&T> {
+        if self.layer != LayerFocus::None || self.restore || self.pending.is_some() {
+            return None;
+        }
+        self.recent.last()
+    }
+
     pub fn take_request(&mut self) -> Option<&T> {
         let restore = std::mem::take(&mut self.restore);
         if let Some(next) = self.pending.take() {
@@ -79,6 +90,37 @@ impl<T: PartialEq> Focus<T> {
             return None;
         }
         self.recent.last()
+    }
+}
+
+#[derive(Default)]
+pub struct ExitGuard {
+    down: bool,
+    armed_until: Option<Instant>,
+}
+
+#[derive(PartialEq, Debug)]
+pub enum ExitPress {
+    Repeated,
+    Arm,
+    Confirm,
+}
+
+impl ExitGuard {
+    pub fn press(&mut self, now: Instant) -> ExitPress {
+        if std::mem::replace(&mut self.down, true) {
+            return ExitPress::Repeated;
+        }
+        if self.armed_until.take().is_some_and(|until| now < until) {
+            ExitPress::Confirm
+        } else {
+            self.armed_until = Some(now + Duration::from_secs(3));
+            ExitPress::Arm
+        }
+    }
+
+    pub fn release(&mut self) {
+        self.down = false;
     }
 }
 
@@ -163,6 +205,48 @@ mod tests {
         assert_eq!(focus.take_request(), None);
         focus.select(7, true);
         assert_eq!(focus.take_request(), Some(&7));
+    }
+
+    #[test]
+    fn close_requires_stable_application_focus() {
+        let mut focus = Focus::new(Some(1));
+        assert_eq!(focus.close_target(), None);
+        focus.take_request();
+        assert_eq!(focus.close_target(), Some(&1));
+        for layer in [LayerFocus::OnDemand, LayerFocus::Exclusive] {
+            focus.layer_changed(layer);
+            assert_eq!(focus.close_target(), None);
+            focus.layer_changed(LayerFocus::None);
+            assert_eq!(focus.close_target(), None);
+            focus.take_request();
+        }
+        focus.select(2, true);
+        assert_eq!(focus.close_target(), None);
+        focus.take_request();
+        assert_eq!(focus.close_target(), Some(&2));
+        focus.closed(&2);
+        assert_eq!(focus.close_target(), None);
+        focus.take_request();
+        assert_eq!(focus.close_target(), Some(&1));
+        focus.closed(&1);
+        assert_eq!(focus.close_target(), None);
+    }
+
+    #[test]
+    fn exit_requires_two_distinct_presses_on_one_seat_before_expiry() {
+        let mut first = ExitGuard::default();
+        let mut second = ExitGuard::default();
+        let now = Instant::now();
+        assert_eq!(first.press(now), ExitPress::Arm);
+        assert_eq!(first.press(now), ExitPress::Repeated);
+        first.release();
+        assert_eq!(second.press(now), ExitPress::Arm);
+        let later = now + Duration::from_secs(3);
+        assert_eq!(first.press(later), ExitPress::Arm);
+        first.release();
+        assert_eq!(first.press(later), ExitPress::Confirm);
+        first.release();
+        assert_eq!(first.press(later), ExitPress::Arm);
     }
 
     #[test]

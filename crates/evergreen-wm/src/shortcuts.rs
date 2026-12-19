@@ -1,0 +1,152 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+use crate::{
+    Seat, State, Window,
+    policy::{ExitGuard, ExitPress},
+    protocol::{
+        keys::{
+            river_xkb_binding_v1::{Event, RiverXkbBindingV1 as Binding},
+            river_xkb_bindings_v1::RiverXkbBindingsV1 as Bindings,
+        },
+        wm::river_seat_v1::Modifiers,
+    },
+};
+use std::time::{Duration, Instant};
+use wayland_client::{Connection, Dispatch, QueueHandle, delegate_noop};
+use xkeysym::key;
+
+delegate_noop!(State: ignore Bindings);
+
+pub struct Shortcuts {
+    close: Binding,
+    exit: Option<Binding>,
+    enabled: bool,
+    close_request: Option<Window>,
+    guard: ExitGuard,
+    confirmed: bool,
+}
+
+impl Shortcuts {
+    pub fn new(keys: &Bindings, seat: &Seat, private: bool, qh: &QueueHandle<State>) -> Self {
+        Self {
+            close: keys.get_xkb_binding(seat, key::F4, Modifiers::Mod1, qh, ()),
+            exit: private.then(|| {
+                keys.get_xkb_binding(seat, key::Escape, Modifiers::Ctrl | Modifiers::Mod4, qh, ())
+            }),
+            enabled: false,
+            close_request: None,
+            guard: ExitGuard::default(),
+            confirmed: false,
+        }
+    }
+
+    pub fn destroy(self) {
+        self.close.destroy();
+        if let Some(exit) = self.exit {
+            exit.destroy();
+        }
+    }
+
+    fn enable(&mut self, enabled: bool) {
+        if self.enabled != enabled {
+            for binding in std::iter::once(&self.close).chain(&self.exit) {
+                if enabled {
+                    binding.enable();
+                } else {
+                    binding.disable();
+                }
+            }
+            self.enabled = enabled;
+        }
+    }
+
+    fn reset(&mut self) {
+        self.guard = ExitGuard::default();
+        self.confirmed = false;
+        self.close_request = None;
+    }
+}
+
+impl Dispatch<Binding, ()> for State {
+    fn event(
+        state: &mut Self,
+        binding: &Binding,
+        event: Event,
+        _: &(),
+        _: &Connection,
+        _: &QueueHandle<Self>,
+    ) {
+        if state.locked {
+            return;
+        }
+        for input in &mut state.inputs {
+            let keys = &mut input.shortcuts;
+            if binding == &keys.close && matches!(event, Event::Pressed) {
+                keys.guard = ExitGuard::default();
+                keys.close_request = input.focus.close_target().cloned();
+            } else if keys.exit.as_ref() == Some(binding) {
+                match event {
+                    Event::Pressed => match keys.guard.press(Instant::now()) {
+                        ExitPress::Arm => state.report("confirm-v1"),
+                        ExitPress::Confirm => keys.confirmed = true,
+                        ExitPress::Repeated => {}
+                    },
+                    Event::Released => keys.guard.release(),
+                    _ => {}
+                }
+            } else {
+                continue;
+            }
+            break;
+        }
+    }
+}
+
+impl State {
+    fn report(&self, message: &str) {
+        if let Some(sender) = &self.reports {
+            let _ = sender.try_send(message.to_owned());
+        }
+    }
+
+    pub fn reset_shortcuts(&mut self) {
+        if self.exit_deadline.take().is_some() {
+            self.report("cancel-v1");
+        }
+        for input in &mut self.inputs {
+            input.shortcuts.reset();
+        }
+    }
+
+    // Enable bindings and send window requests only inside manage_start.
+    pub fn manage_shortcuts(&mut self) {
+        let mut confirmed = false;
+        for input in &mut self.inputs {
+            let keys = &mut input.shortcuts;
+            keys.enable(!self.locked);
+            confirmed |= std::mem::take(&mut keys.confirmed);
+            if let Some(target) = keys.close_request.take()
+                && input.focus.close_target() == Some(&target)
+            {
+                target.close();
+            }
+        }
+
+        // Let each application choose whether to close. Never carry an exit
+        // through a newly mapped prompt or a later, unrelated window close.
+        if confirmed {
+            for client in &self.clients {
+                client.window.close();
+            }
+            self.exit_deadline = Some(Instant::now() + Duration::from_secs(3));
+        }
+        if let Some(until) = self.exit_deadline {
+            if Instant::now() >= until {
+                self.exit_deadline = None;
+                self.report("cancel-v1");
+            } else if self.clients.is_empty() {
+                self.exit_deadline = None;
+                self.report("exit-v1");
+            }
+        }
+    }
+}

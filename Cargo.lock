@@ -600,7 +600,6 @@ dependencies = [
  "tokio",
  "wayland-client",
  "wayland-protocols",
- "wayland-protocols-wlr",
 ]
 
 [[package]]
@@ -618,6 +617,8 @@ name = "evergreen-test-support"
 version = "0.1.0"
 dependencies = [
  "serde_json",
+ "wayland-client",
+ "wayland-protocols-wlr",
 ]
 
 [[package]]
@@ -628,6 +629,7 @@ dependencies = [
  "wayland-backend",
  "wayland-client",
  "wayland-scanner",
+ "xkeysym",
 ]
 
 [[package]]

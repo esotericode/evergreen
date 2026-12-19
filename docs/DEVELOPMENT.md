@@ -17,9 +17,9 @@ cargo +stable test --workspace --locked
 
 The ordinary test command runs the unit tests and skips the live River sessions. The [live test helper](../crates/evergreen-test-support/src/lib.rs) asks Cargo for locked builds of companion binaries and uses the paths Cargo reports. This also picks up manager edits on a direct test run. The checks below run those sessions explicitly. For smaller local builds, set `CARGO_PROFILE_DEV_DEBUG=0` before building. Keep debug information when investigating crashes.
 
-## Start a private session · S01
+## Start a private session · S01 and S02
 
-Use Linux with `/proc`, a writable `/tmp`, upstream River with its window management protocol and `dbus-daemon`. Run as an ordinary user. Build **the whole workspace** first so the three executables are current and in the same directory. From the checkout, try a software smoke run and then the native GPU path with the render node for your GPU.
+Use Linux with `/proc`, a writable `/tmp`, upstream River with window management, layer shell and XKB bindings, and `dbus-daemon`. Run as an ordinary user. Build **the whole workspace** first so the three executables are current and in the same directory. From the checkout, try a software smoke run and then the native GPU path with the render node for your GPU.
 
 ```sh
 cargo +stable build --workspace --locked
@@ -36,15 +36,34 @@ Expect `ready 1280x720 work=1280x676 panel=44 restart=0` followed by a clean exi
 
 A clean panel exit also ends the session. After an abnormal panel exit, the launcher waits for its reservation to disappear and tries to restore it. The provisional limit is two restarts per run. Failure to start, a third crash or loss of River, the manager or the private bus ends the test with an error. See the [recovery evidence and limits](research/2026-12-18-session.md).
 
+### Close a window or end a private session
+
+Use only a keyboard attached to the disposable session. A headless output has no physical keyboard. The tests below attach a virtual one. **Do not send these keys to your login desktop.**
+
+- **Alt+F4** asks the focused application to close normally. It may ask to save. Cancel to keep working. With the launcher menu focused, dismiss it with Escape first.
+- For **private session exit**, press **Ctrl+Super+Escape**, release Escape and press the chord again on the same seat within three seconds. The first press prints a warning in the launching terminal. Let it expire to stay in the session. The panel can be frozen or have its menu open.
+- On confirmation the manager asks each open window to close normally. A new window such as a save prompt cancels the exit. If any window stays open for three seconds the request expires. Close or cancel pending dialogs and start again. Applications that have already closed stay closed. A successful exit stops remaining test helpers and removes the temporary home.
+- Ctrl+C in the launching terminal remains the independent stop path. As with a normal panel exit or completion of the foreground command, this tears down the whole test tree without waiting for application prompts. Use synthetic files only.
+
+See the [shortcut tests and limits](research/2026-12-18-shortcuts.md) before trying a new backend. This is a developer shortcut for the private launcher. It is disabled in the standalone manager.
+
 ### Check the launcher
 
-Install `wev`, `wtype`, `dbus-send`, coreutils and a POSIX shell. Use an executable temporary directory for the missing-panel test. Run the [session script](../scripts/check-session) from the checkout.
+Install `wev`, `wtype`, `dbus-send`, coreutils and a POSIX shell. Run the [session script](../scripts/check-session) from the checkout.
 
 ```sh
 EVERGREEN_TEST_RENDER_NODE=/dev/dri/renderD128 ./scripts/check-session
 ```
 
-Omit the variable for software rendering. The script checks formatting, Clippy, the locked build, fourteen unit tests and seven [live session cases](../crates/evergreen-session/tests/private.rs). The [GitHub workflow](../.github/workflows/session.yml) runs this software path as an ordinary user on Arch Linux for pull requests and pushes to main. Run the separate panel and permission checks below for additional coverage.
+Omit the variable for software rendering. That path also selects Cairo and disables Vulkan for GTK clients on the private Pixman output. The script checks formatting, Clippy, the locked build, sixteen unit tests, nine [live session cases](../crates/evergreen-session/tests/private.rs) and the two-window Alt+F4 case from the panel suite.
+
+For the extra [unsaved-document test](../crates/evergreen-session/tests/fixtures/document.py), install GTK 4 and Python with PyGObject (`gtk4` and `python-gobject` on Arch). They are test dependencies only.
+
+```sh
+EVERGREEN_TEST_RENDER_NODE=/dev/dri/renderD128 ./scripts/check-session --gtk
+```
+
+The [GitHub workflow](../.github/workflows/session.yml) runs this extended check with software rendering as an ordinary user on Arch Linux for pull requests and pushes to main. Run the full panel and permission checks below for additional coverage.
 
 ## Compare client permissions · F01
 
@@ -71,9 +90,9 @@ EVERGREEN_TEST_RENDER_NODE=/dev/dri/renderD128 ./scripts/check-f04
 
 Run `./scripts/check-f04` without the variable to compare Pixman and tiny-skia. On the prepared laptop the local wrappers are `../evergreen-dev/test-f04` and `../evergreen-dev/test-f04 --arch` respectively. They supply the tools and caches for this checkout. The [script](../scripts/check-f04) itself has no dependency on those wrappers.
 
-The script checks formatting and Clippy, builds the workspace and runs fourteen unit tests. It then runs eight live tests covering panel space, composition, outside clicks, focus return, loss of the previous window, panel restart and display removal. Each test starts its own headless River, private runtime directory, temporary home and D-Bus session. It discovers the socket inside that directory and clears inherited display variables before launching clients. The composition test writes a [temporary Fcitx profile](../crates/evergreen-panel/tests/fixtures/fcitx5-profile) and selects Hangul on the private bus.
+The script checks formatting and Clippy, builds the workspace and runs sixteen unit tests. It then runs nine live tests covering Alt+F4, panel space, composition, outside clicks, focus return, loss of the previous window, panel restart and display removal. Each test starts its own headless River, private runtime directory, temporary home and D-Bus session. It discovers the socket inside that directory and clears inherited display variables before launching clients. The composition test writes a [temporary Fcitx profile](../crates/evergreen-panel/tests/fixtures/fcitx5-profile) and selects Hangul on the private bus.
 
-The tests use virtual outputs even when the renderer is hardware accelerated. Child processes are stopped on normal return or test failure. No display manager configuration is needed. River 0.5.2 logs an [inactive text input diagnostic](research/2026-12-18-composition.md) on menu dismissal with Fcitx. Check that all eight tests pass, including reopening the menu.
+The tests use virtual outputs even when the renderer is hardware accelerated. Child processes are stopped on normal return or test failure. No display manager configuration is needed. River 0.5.2 logs an [inactive text input diagnostic](research/2026-12-18-composition.md) on menu dismissal with Fcitx. Check that all nine tests pass, including reopening the menu.
 
 ## Repeat the Arch reference checks
 
@@ -112,4 +131,4 @@ For a hardware claim, verify actual GPU activity independently of the requested 
 
 ## Protocol sources
 
-The [window management](../crates/evergreen-wm/protocols/river-window-management-v1.xml) and [layer shell](../crates/evergreen-wm/protocols/river-layer-shell-v1.xml) descriptions are unmodified files from the Arch `river 0.5.2-1` package under `usr/share/river-protocols/stable/`. Each carries its upstream MIT notice. [wayland-scanner bindings](../crates/evergreen-wm/src/protocol.rs) are generated during compilation. Review protocol version changes and rerun the integration checks when updating the files.
+The [window management](../crates/evergreen-wm/protocols/river-window-management-v1.xml), [layer shell](../crates/evergreen-wm/protocols/river-layer-shell-v1.xml) and [XKB bindings](../crates/evergreen-wm/protocols/river-xkb-bindings-v1.xml) descriptions are unmodified files from the Arch `river 0.5.2-1` package under `usr/share/river-protocols/stable/`. Each carries its upstream MIT notice. [wayland-scanner bindings](../crates/evergreen-wm/src/protocol.rs) are generated during compilation. Review protocol version changes and rerun the integration checks when updating the files.

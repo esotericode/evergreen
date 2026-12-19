@@ -1,8 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 mod policy;
 mod protocol;
+mod shortcuts;
 
 use policy::{Focus, LayerFocus, Rect};
+use protocol::keys::river_xkb_bindings_v1::RiverXkbBindingsV1 as Bindings;
 use protocol::{layer::*, wm::*};
 use river_layer_shell_output_v1::RiverLayerShellOutputV1 as LayerOutput;
 use river_layer_shell_seat_v1::RiverLayerShellSeatV1 as LayerSeat;
@@ -12,6 +14,7 @@ use river_output_v1::RiverOutputV1 as Output;
 use river_seat_v1::RiverSeatV1 as Seat;
 use river_window_manager_v1::RiverWindowManagerV1 as Manager;
 use river_window_v1::RiverWindowV1 as Window;
+use shortcuts::Shortcuts;
 use std::{
     error::Error,
     io::Write,
@@ -33,6 +36,7 @@ struct Input {
     seat: Seat,
     layer: LayerSeat,
     focus: Focus<Window>,
+    shortcuts: Shortcuts,
 }
 struct Client {
     window: Window,
@@ -42,13 +46,17 @@ struct Client {
 }
 struct State {
     layers: LayerShell,
+    keys: Bindings,
+    private: bool,
+    locked: bool,
+    exit_deadline: Option<std::time::Instant>,
     screens: Vec<Screen>,
     inputs: Vec<Input>,
     clients: Vec<Client>,
     finished: bool,
     unavailable: bool,
     trace: Option<SyncSender<String>>,
-    area_report: Option<SyncSender<String>>,
+    reports: Option<SyncSender<String>>,
     last_area: Option<Rect>,
 }
 
@@ -58,6 +66,7 @@ impl State {
     }
 
     fn manage(&mut self) {
+        self.manage_shortcuts();
         if let Some(screen) = self.screen() {
             screen.layer.set_default();
         }
@@ -81,7 +90,7 @@ impl State {
     // The private single-output launcher waits for a seat and a usable
     // area. Publish only changes, off the compositor transaction path.
     fn report_area(&mut self) {
-        let Some(reports) = &self.area_report else {
+        let Some(reports) = &self.reports else {
             return;
         };
         let Some(area) = self.screen().and_then(|screen| screen.area) else {
@@ -135,10 +144,13 @@ impl Dispatch<Manager, ()> for State {
             }),
             Event::Seat { id } => state.inputs.push(Input {
                 layer: state.layers.get_seat(&id, qh, ()),
+                shortcuts: Shortcuts::new(&state.keys, &id, state.private, qh),
                 seat: id,
                 focus: Focus::new(state.clients.last().map(|c| c.window.clone())),
             }),
             Event::Window { id } => {
+                // The new window could be an unsaved-document prompt.
+                state.reset_shortcuts();
                 for input in &mut state.inputs {
                     input.focus.select(id.clone(), false);
                 }
@@ -148,6 +160,10 @@ impl Dispatch<Manager, ()> for State {
                     proposed: false,
                     size: None,
                 });
+            }
+            Event::SessionLocked | Event::SessionUnlocked => {
+                state.locked = matches!(event, Event::SessionLocked);
+                state.reset_shortcuts();
             }
             Event::ManageStart => {
                 state.manage();
@@ -163,7 +179,6 @@ impl Dispatch<Manager, ()> for State {
                 state.finished = true;
                 manager.destroy();
             }
-            _ => {}
         }
     }
 }
@@ -270,7 +285,10 @@ impl Dispatch<Seat, ()> for State {
         };
         match event {
             Event::Removed => {
-                state.inputs.remove(i).layer.destroy();
+                let input = state.inputs.remove(i);
+                input.shortcuts.destroy();
+                input.layer.destroy();
+                state.reset_shortcuts();
                 seat.destroy();
             }
             Event::WindowInteraction { window }
@@ -327,8 +345,10 @@ fn main() -> Result<(), Box<dyn Error>> {
     let qh = queue.handle();
     let _manager: Manager = globals.bind(&qh, 1..=6, ())?;
     let layers = globals.bind(&qh, 1..=1, ())?;
+    let keys = globals.bind(&qh, 1..=1, ())?;
     // Keep the launcher pipe separate from optional human-readable traces.
-    let report = std::env::args().any(|arg| arg == "--report-area");
+    let private = std::env::args().any(|arg| arg == "--private-session");
+    let report = private || std::env::args().any(|arg| arg == "--report-area");
     let writer = || {
         let (tx, rx) = sync_channel::<String>(64);
         std::thread::spawn(move || {
@@ -343,13 +363,17 @@ fn main() -> Result<(), Box<dyn Error>> {
     };
     let mut state = State {
         layers,
+        keys,
+        private,
+        locked: false,
+        exit_deadline: None,
         screens: vec![],
         inputs: vec![],
         clients: vec![],
         finished: false,
         unavailable: false,
         trace: (!report && std::env::args().any(|arg| arg == "--trace")).then(writer),
-        area_report: report.then(writer),
+        reports: report.then(writer),
         last_area: None,
     };
     while !state.finished {
