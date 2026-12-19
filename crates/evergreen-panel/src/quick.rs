@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! Fixed launch positions, independent of the manager's list of windows.
-mod icons;
+pub(crate) mod icons;
 use crate::{
     Message,
     applications::{Application, Catalog},
