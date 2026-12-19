@@ -4,6 +4,10 @@
 
 Evergreen's main performance question is how long a person waits between an action and seeing its effect. An idle process count cannot answer it. The [first private measurements](research/2026-12-19-measurements.md) cover keyboard focus, a capture of the active task and the idle desktop. Physical input and display latency remain unmeasured. This plan sets the criteria for future acceptance.
 
+## Periodic polish check-ins
+
+After a group of related features is working, take a short pass through the whole workflow on a physical display when available. Compare it with [Grove](design/README.md) and watch for awkward spacing, unclear focus and visual jumps during use. Record what stood out and which refinements can wait. Fix defects that interfere with use as they arise.
+
 ## Acceptance cases
 
 Keep these IDs stable so tests, regressions and progress entries can refer to them. Each case describes a group of behaviors. Mark partial coverage honestly. A passing unit test establishes only the policy it exercises.

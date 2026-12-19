@@ -29,6 +29,7 @@
 |---|---|---|
 | H01 | Physical baseline recorded | Repeat [touchpad gestures and rapid resizing](docs/research/2026-12-19-physical-console.md) by hand. Watch for busy DRM commits and visible stalls. |
 | B11 | Next · taskbar crowding | Show how many [tasks](docs/INTERACTIONS.md) are off the bar. Keep them reachable with the keyboard. Test long and right-to-left labels. |
+| Q3 | [Polish check-in](docs/QUALITY.md) · later in M2 | Once the crowded taskbar and keyboard controls work together, review the Start menu, taskbar and tray in one continuous session on the test laptop. |
 | S08 | Baseline recorded | Use the [GPU measurements](docs/research/2026-12-19-measurements.md) before effects. Verify the delay between focus and the active indication on a dedicated display. Check the two panel commits per press. |
 | S04-F1 | Low severity · Monitor | [Startup](docs/research/2026-12-19-firefox-startup.md) and [early focus changes](docs/research/2026-12-19-m1-exit.md) can miss River’s deadline. Check on a dedicated display, investigate sustained delays and revisit initial sizing with M3 maximize support. |
 | F01 | Partial | Run [browser activation](docs/COMPATIBILITY.md) with two workspaces and explicit selection in M3. Repeat consent, sharing and revocation with a supported application sandbox and interactive provider in M4. |

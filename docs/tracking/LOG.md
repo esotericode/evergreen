@@ -312,3 +312,10 @@ Use a second entry for additional work on the same ID. Evidence should let anoth
 - Evidence — [Console run](../research/2026-12-19-tray-expander.md) with virtual input, KWrite, ten registrations and a Qt probe. Verified activation after reordering, movement between grid and bar, lost selection, focus return and panel restart. Corrected a test that read positions during a scale transition. Formatting, Clippy, locked build, 71 unit tests, 49 live session cases, 16 live panel tests, permissions and measurement smoke passed on Intel and in software. Intel also passed isolated systemd, sandbox permissions and 19 offline application cases. The first combined application run returned 143 after all pass lines. A repeat recorded clean exits from each command. Checked documentation links and diffs.
 - Remaining — [Q3](../QUALITY.md) is partial. The narrow output was virtual. Long tray captions clip. Manual input, a full right-to-left locale, multiple outputs and provider menus remain open. B10 awaits review and CI.
 - Resume — B11. Extend the keyboard overflow case at 640 logical pixels with long, similar and right-to-left task labels. Verify the count, focus, selection and tray access against [Grove](../decisions/0004-grove.md) and the [shell platform](../decisions/0003-shell-platform.md).
+
+### 2026-12-19 · Q3 · Periodic polish check-ins
+
+- State — Recorded the review cadence in the [quality plan](../QUALITY.md) and the first check-in in [STATUS](../../STATUS.md). B11 stays next.
+- Evidence — Checked the handoff against [Grove](../decisions/0004-grove.md), the M2 roadmap and Q3. Relative links and Git diff checks passed.
+- Remaining — Documentation only. The visual review waits until the crowded taskbar workflow is ready to exercise on the test laptop.
+- Resume — B11 on top of the local B10 branch. Verify keyboard access to off-screen tasks in the [live tests](../../crates/evergreen-session/tests/private.rs).
