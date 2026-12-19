@@ -30,7 +30,7 @@ The [shared harness](../crates/evergreen-panel/tests/support/mod.rs) creates a d
 
 On the prepared laptop use `../evergreen-dev/test-f01`, then `../evergreen-dev/test-f01 --sandbox`. Compare with `../evergreen-dev/test-f01 --arch`. See the [F01 report](research/2026-12-18-permissions.md) for the separate ScreenCast experiment, prerequisites and limitations. The script does not exercise portals or browsers.
 
-## Run the private panel tests · F04
+## Run the private panel and recovery tests · F04 and F02
 
 Prefer a native build and the real GPU. Use the render node for the intended GPU, with GLES2 and a working Vulkan driver. The example assumes the first render node on the prepared laptop. Install upstream River with its window management protocol, D-Bus, `wlr-randr`, `wev`, `wtype` and `stdbuf` from coreutils. For the composition test, install `fcitx5` and `fcitx5-hangul`. These are test tools. The panel runs without an input method. Install a Korean font such as `noto-fonts-cjk` to inspect the glyphs visually.
 
@@ -42,9 +42,9 @@ EVERGREEN_TEST_RENDER_NODE=/dev/dri/renderD128 ./scripts/check-f04
 
 Run `./scripts/check-f04` without the variable to compare Pixman and tiny-skia. On the prepared laptop the local wrappers are `../evergreen-dev/test-f04` and `../evergreen-dev/test-f04 --arch` respectively. They supply the tools and caches for this checkout. The [script](../scripts/check-f04) itself has no dependency on those wrappers.
 
-The script checks formatting and Clippy, builds both binaries, runs the unit tests and then runs `panel_reservation_and_focus` and `panel_composition_and_focus`. Both should pass. Each test starts its own headless River, private runtime directory, temporary home and D-Bus session. It discovers the socket inside that directory and clears inherited display variables before launching clients. The composition test writes a [temporary Fcitx profile](../crates/evergreen-panel/tests/fixtures/fcitx5-profile) and selects Hangul on the private bus.
+The script checks formatting and Clippy, builds both binaries and runs ten unit tests. It then runs six live tests covering panel space, composition, focus return, loss of the previous window, panel restart and display removal. Each test starts its own headless River, private runtime directory, temporary home and D-Bus session. It discovers the socket inside that directory and clears inherited display variables before launching clients. The composition test writes a [temporary Fcitx profile](../crates/evergreen-panel/tests/fixtures/fcitx5-profile) and selects Hangul on the private bus.
 
-The tests use virtual outputs even when the renderer is hardware accelerated. Child processes are stopped on normal return or test failure. No display manager configuration is needed. River 0.5.2 logs an [inactive text input diagnostic](research/2026-12-18-composition.md) on menu dismissal with Fcitx. Check that both tests pass, including reopening the menu.
+The tests use virtual outputs even when the renderer is hardware accelerated. Child processes are stopped on normal return or test failure. No display manager configuration is needed. River 0.5.2 logs an [inactive text input diagnostic](research/2026-12-18-composition.md) on menu dismissal with Fcitx. Check that all six tests pass, including reopening the menu.
 
 For a reference run, use a disposable Arch VM or installation with the same packages and run `./scripts/check-f04` as an ordinary user. On the prepared laptop, `../evergreen-dev/test-vm` boots an offline Arch VM from cached packages, builds a fresh copy of the workspace, runs the F01 comparison and repeats the panel tests three more times. The VM shuts down after the run. Look for `EVERGREEN_GUEST_RESULT=0` and a successful wrapper exit. See the [reference run](research/2026-12-18-composition.md) for its limits.
 
@@ -52,7 +52,13 @@ For a reference run, use a disposable Arch VM or installation with the same pack
 
 The panel should reserve 44 logical pixels at both scales. A click on Evergreen opens a transient menu. Typing filters its entries in memory. Escape clears a nonempty filter and keeps the search field ready for immediate typing. Escape with an empty filter dismisses the menu and returns focus. Both cases run again after reopening the menu. During composition, the unfinished text should appear without filtering the entries. Backspace cancels the first consonant. Return commits the next syllable and updates the filter.
 
-Type `exit` in the menu and press Enter for a normal panel exit. The automated test also exercises abrupt panel loss. The work area must return to its original size.
+Type `exit` in the menu and press Enter for a normal panel exit. The tests also exercise abrupt panel loss. The work area must return to its original size.
+
+For the [recovery checks](research/2026-12-18-recovery.md), a window that opens under the menu should receive no typing intended for the previous window. Removing the bar’s output should close the menu and place one bar on the survivor. To rerun just the four recovery cases after a workspace build, use the same target directory and profile.
+
+```sh
+EVERGREEN_TEST_RENDER_NODE=/dev/dri/renderD128 cargo +stable test --locked -p evergreen-panel --test river -- recovery --ignored --nocapture
+```
 
 For a hardware claim, verify actual GPU activity independently of the requested backend. Use the [dedicated physical session plan](QUALITY.md) before claiming display scanout, input or power support. Avoid using the development binaries as a daily login session.
 

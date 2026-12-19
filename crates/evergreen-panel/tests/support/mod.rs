@@ -109,6 +109,10 @@ impl Session {
 }
 
 pub fn with_river(test: impl FnOnce(&Session)) {
+    with_outputs(1, test);
+}
+
+pub fn with_outputs(count: u32, test: impl FnOnce(&Session)) {
     let dir = tempfile::Builder::new()
         .prefix("evergreen-test-")
         .tempdir()
@@ -129,7 +133,7 @@ pub fn with_river(test: impl FnOnce(&Session)) {
     river
         .env_remove("WAYLAND_DISPLAY")
         .env("WLR_BACKENDS", "headless")
-        .env("WLR_HEADLESS_OUTPUTS", "1")
+        .env("WLR_HEADLESS_OUTPUTS", count.to_string())
         .args(["-no-xwayland", "-log-level", "warning", "-c", "true"]);
     if let Some(device) = std::env::var_os("EVERGREEN_TEST_RENDER_NODE") {
         river
@@ -159,6 +163,10 @@ pub fn with_river(test: impl FnOnce(&Session)) {
         .parent()
         .unwrap();
     let _wm = session.start(session.cmd(bin.join("evergreen-wm")).arg("--trace"), "wm");
-    session.area(1280, 720);
+    if count == 1 {
+        session.area(1280, 720);
+    } else {
+        session.expect("wm", " 0 0 1280 720");
+    }
     test(&session);
 }

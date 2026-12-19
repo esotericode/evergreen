@@ -14,12 +14,24 @@ use wayland_protocols_wlr::virtual_pointer::v1::client::{
 delegate_noop!(Driver: ignore PointerManager);
 delegate_noop!(Driver: ignore Pointer);
 
-fn launcher_pointer(session: &Session, width: u32, height: u32) -> (Connection, Pointer) {
+fn launcher_pointer(
+    session: &Session,
+    client: &str,
+    width: u32,
+    height: u32,
+) -> (Connection, Pointer) {
     let conn = Connection::from_socket(UnixStream::connect(&session.socket).unwrap()).unwrap();
     let (globals, queue) = registry_queue_init::<Driver>(&conn).unwrap();
     let manager: PointerManager = globals.bind(&queue.handle(), 1..=2, ()).unwrap();
     let pointer = manager.create_virtual_pointer(None, &queue.handle(), ());
     conn.roundtrip().unwrap();
+
+    // The work area can change before clients have acquired the new pointer.
+    // Start over the centered test window and wait for actual seat delivery.
+    pointer.motion_absolute(0, width / 2, height / 2, width, height);
+    pointer.frame();
+    conn.roundtrip().unwrap();
+    session.expect(client, "wl_pointer] enter:");
 
     pointer.motion_absolute(1, 62, height - 22, width, height);
     pointer.frame();
@@ -78,7 +90,7 @@ enum Input {
     Hangul,
 }
 
-fn check_menu(session: &Session, input: Input) {
+fn start_panel(session: &Session) -> Process {
     let mut panel = session.cmd(env!("CARGO_BIN_EXE_evergreen-panel"));
     if std::env::var_os("EVERGREEN_TEST_RENDER_NODE").is_some() {
         panel
@@ -87,6 +99,26 @@ fn check_menu(session: &Session, input: Input) {
     } else {
         panel.env("ICED_BACKEND", "tiny-skia");
     }
+    let panel = session.start(panel.arg("--trace"), "panel");
+    session.area(1280, 676);
+    panel
+}
+
+fn click(conn: &Connection, pointer: &Pointer, time: u32) {
+    pointer.button(time, 0x110, ButtonState::Pressed);
+    pointer.frame();
+    pointer.button(time + 1, 0x110, ButtonState::Released);
+    pointer.frame();
+    conn.roundtrip().unwrap();
+}
+
+fn open_menu(session: &Session, conn: &Connection, pointer: &Pointer, time: u32) {
+    let start = session.read("wm").len();
+    click(conn, pointer, time);
+    session.expect_after("wm", start, "layer-focus Exclusive");
+}
+
+fn check_menu(session: &Session, input: Input) {
     let _client = session.start(session.cmd("stdbuf").args(["-oL", "wev"]), "client");
     session.expect("client", "activated");
     session.run("wtype", &["-s", "150", "-k", "a"]);
@@ -95,22 +127,16 @@ fn check_menu(session: &Session, input: Input) {
         Input::Plain => None,
         Input::Hangul => Some(session.start_hangul()),
     };
-    let panel = session.start(panel.arg("--trace"), "panel");
-    session.area(1280, 676);
+    let panel = start_panel(session);
     session.run("wlr-randr", &["--output", "HEADLESS-1", "--scale", "1.25"]);
     session.area(1024, 532);
-    let (conn, pointer) = launcher_pointer(session, 1024, 576);
+    let (conn, pointer) = launcher_pointer(session, "client", 1024, 576);
     // Reopen on the same seat. A stale text input context can break the next popup.
     for time in [2, 4] {
         let wm_start = session.read("wm").len();
         let panel_start = session.read("panel").len();
         let client_start = session.read("client").len();
-        pointer.button(time, 0x110, ButtonState::Pressed);
-        pointer.frame();
-        pointer.button(time + 1, 0x110, ButtonState::Released);
-        pointer.frame();
-        conn.roundtrip().unwrap();
-        session.expect_after("wm", wm_start, "layer-focus Exclusive");
+        open_menu(session, &conn, &pointer, time);
         session.area(1024, 532);
 
         type_in_menu(session, &input, panel_start);
@@ -187,4 +213,189 @@ fn check_edits(trace: &str, input: &Input) {
         assert_eq!(restarted.matches("preedit updated").count(), 2);
         assert_eq!(trace.matches("composition committed").count(), 2);
     }
+}
+
+fn open_client(session: &Session, name: &str) -> Process {
+    let client = session.start(session.cmd("stdbuf").args(["-oL", "wev"]), name);
+    session.expect(name, "configure:");
+    client
+}
+
+fn press(session: &Session, key: &str) {
+    session.run("wtype", &["-s", "150", "-k", key]);
+}
+
+#[test]
+#[ignore = "requires the private River test tools"]
+fn focus_recovery_when_menu_target_closes() {
+    with_river(|session| {
+        let _first = open_client(session, "first");
+        session.expect("first", "activated");
+        press(session, "a");
+        session.expect("first", "utf8: 'a'");
+
+        let original = open_client(session, "original");
+        session.expect("original", "activated");
+        press(session, "b");
+        session.expect("original", "utf8: 'b'");
+
+        let _panel = start_panel(session);
+        let (conn, pointer) = launcher_pointer(session, "original", 1280, 720);
+        open_menu(session, &conn, &pointer, 2);
+
+        // All three windows have the same app identity. Only two had focus.
+        let _late = open_client(session, "late");
+        drop(original);
+        session.expect("wm", "window closed");
+        session.run(
+            "wtype",
+            &["-s", "180", "-k", "Escape", "-s", "200", "-k", "z"],
+        );
+        session.expect("wm", "layer-focus None");
+        wait_for("key following menu dismissal", || {
+            ["first", "late"]
+                .iter()
+                .any(|name| session.read(name).contains("utf8: 'z'"))
+        });
+        assert!(
+            !session.read("late").contains("utf8: 'z'"),
+            "an unfocused newcomer got the next key"
+        );
+        session.expect("first", "utf8: 'z'");
+    });
+}
+
+#[test]
+#[ignore = "requires the private River test tools"]
+fn focus_recovery_without_a_survivor_waits_for_a_click() {
+    with_river(|session| {
+        let original = open_client(session, "original");
+        session.expect("original", "activated");
+        let _panel = start_panel(session);
+        let (conn, pointer) = launcher_pointer(session, "original", 1280, 720);
+        open_menu(session, &conn, &pointer, 2);
+        let _late = open_client(session, "late");
+        drop(original);
+        session.expect("wm", "window closed");
+        session.run(
+            "wtype",
+            &["-s", "180", "-k", "Escape", "-s", "200", "-k", "x"],
+        );
+        session.expect("wm", "layer-focus None");
+
+        // Use a positive control on the very same window before checking for leaks.
+        pointer.motion_absolute(4, 640, 360, 1280, 720);
+        pointer.frame();
+        conn.roundtrip().unwrap();
+        session.expect("late", "wl_pointer] enter:");
+        click(&conn, &pointer, 5);
+        session.expect("late", "activated");
+        press(session, "z");
+        session.expect("late", "utf8: 'z'");
+        assert!(!session.read("late").contains("utf8: 'x'"));
+    });
+}
+
+#[test]
+#[ignore = "requires the private River test tools"]
+fn focus_recovery_after_panel_loss() {
+    with_river(|session| {
+        let _original = open_client(session, "original");
+        session.expect("original", "activated");
+        let panel = start_panel(session);
+        let (conn, pointer) = launcher_pointer(session, "original", 1280, 720);
+        open_menu(session, &conn, &pointer, 2);
+        let _late = open_client(session, "late");
+        press(session, "e");
+        session.expect("panel", "menu input accepted");
+        drop(panel);
+        session.expect("wm", "layer-focus None");
+        session.area(1280, 720);
+        press(session, "z");
+        session.expect("original", "utf8: 'z'");
+
+        let _replacement = start_panel(session);
+        press(session, "q");
+        session.expect("original", "utf8: 'q'");
+        assert!(!session.read("original").contains("utf8: 'e'"));
+        assert!(!session.read("late").contains("(pressed)"));
+    });
+}
+
+#[test]
+#[ignore = "requires the private River test tools and wlr-randr"]
+fn panel_recovery_on_display_removal() {
+    support::with_outputs(2, |session| {
+        session.run(
+            "wlr-randr",
+            &[
+                "--output",
+                "HEADLESS-2",
+                "--off",
+                "--output",
+                "HEADLESS-1",
+                "--pos",
+                "0,0",
+            ],
+        );
+        let _client = open_client(session, "client");
+        session.expect("client", "activated");
+        let mut panel = start_panel(session);
+        let (conn, pointer) = launcher_pointer(session, "client", 1280, 720);
+        open_menu(session, &conn, &pointer, 2);
+
+        session.run(
+            "wlr-randr",
+            &[
+                "--output",
+                "HEADLESS-2",
+                "--on",
+                "--custom-mode",
+                "1024x768",
+                "--pos",
+                "1280,0",
+            ],
+        );
+        session.expect("wm", " 1280 0 1024 768");
+        session.run(
+            "wlr-randr",
+            &[
+                "--output",
+                "HEADLESS-1",
+                "--off",
+                "--output",
+                "HEADLESS-2",
+                "--pos",
+                "0,0",
+            ],
+        );
+        session.expect("wm", "layer-focus None");
+        session.area(1024, 724);
+        assert!(panel.0.try_wait().unwrap().is_none());
+        press(session, "z");
+        session.expect("client", "utf8: 'z'");
+
+        let start = session.read("panel").len();
+        pointer.motion_absolute(4, 62, 746, 1024, 768);
+        pointer.frame();
+        conn.roundtrip().unwrap();
+        session.expect_after("panel", start, "pointer entered");
+        open_menu(session, &conn, &pointer, 5);
+        // Reattaching the original screen must not steal or duplicate the bar.
+        session.run(
+            "wlr-randr",
+            &["--output", "HEADLESS-1", "--on", "--pos", "1024,0"],
+        );
+        session.expect("wm", " 1024 0 1280 720");
+        session.run("wtype", &["-s", "200", "exit", "-s", "180", "-k", "Return"]);
+        wait_for("normal panel exit", || {
+            let Some(status) = panel.0.try_wait().unwrap() else {
+                return false;
+            };
+            assert!(status.success());
+            true
+        });
+        session.area(1024, 768);
+        assert!(!session.read("wm").contains(" 1024 0 1280 676"));
+    });
 }

@@ -1,0 +1,52 @@
+# Compatibility limits and recovery · F02
+
+**2026-12-18 · M0 review** · [Current work](../STATUS.md) · [Decision register](decisions/README.md) · [Test cases](QUALITY.md)
+
+Evergreen must keep work reachable. A link arriving in a browser, a window becoming visible and a user deliberately choosing a window are three separate outcomes. A successful share through a portal says nothing about which other applications can capture the display.
+
+The maintainer chose [upstream River and explicit activation](decisions/0001-compositor.md), the [native client trust model](decisions/0003-shell-platform.md) and [Grove](decisions/0004-grove.md). The following assessment applies those decisions and the [product commitments](PRODUCT.md). Fallbacks and test priorities are engineering recommendations unless a decision says otherwise.
+
+**Required** describes behavior to verify. **Accepted limitation** records a consequence of a settled choice. **Deferred** places a feature outside the initial scope. **Unresolved** marks an open question. Each retest belongs to the named milestone's implementation owner. None of these labels certifies a passing application or hardware test.
+
+## Application access and permissions
+
+[Direct client tests and portal experiment](research/2026-12-18-permissions.md) · [Trust policy](SECURITY.md)
+
+| Area | Classification and impact | Fallback or reason to stop | Retest |
+|---|---|---|---|
+| Native capture and virtual input | **Accepted limitation.** An ordinary River client captured a restricted window and sent input without a portal. | Treat ordinary native software as trusted. Describe indicators and stop controls as applying only to mediated shares. Never promise a global block. | M1 and River upgrades. Run the direct and restricted F01 cases in a fresh session. |
+| Sandbox isolation | **Required.** The test context hid 27 interfaces. Existing connections survived listener closure. A different launcher can expose different sockets. | Verify the launcher supplies a restricted connection and cannot reach the ordinary socket. Withhold a sandbox claim if either check fails. | M4. Test the selected sandbox with a packaged app, including direct attempts, disconnect and restart. |
+| Consent and revocation | **Required.** Scripted cancellation, selected output, close and disconnect worked. No interactive provider has passed. | Start no share after cancellation. On loss of the selected source or provider, stop the session and require a fresh selection. Never switch to another display silently. | M4, Q9. Test the actual picker, user stop, source loss and backend restart in each browser. |
+| Remote input and file access | **Unresolved.** The tested backend lacked RemoteDesktop. The lab lacked a document portal mount. | Keep mediated remote control unavailable without scoped consent. Report file portal failure without broadening file access. | M4. Select providers, enable a disposable document mount and test grant, deny, revoke, open, save and cancel. |
+| Lock and suspend | **Required.** The panel tests exercise neither. | Stop a release if protected content can reappear before unlock. Never describe an unconfirmed lock as secure. | M4, Q9. Use a dedicated seat with recovery, hotplug, locker failure and suspend. |
+
+## Focus, dialogs and displays
+
+[Focus and display recovery results](research/2026-12-18-recovery.md) · [Browser plan](COMPATIBILITY.md) · [Interaction proposals](INTERACTIONS.md)
+
+| Area | Classification and impact | Fallback or reason to stop | Retest |
+|---|---|---|---|
+| Existing browser and notification targets | **Required.** The [activation check](research/2026-12-17-integration.md) left the sender focused. A destination can remain hidden. | Dispatch once, preserve focus and never infer the recipient from an app ID or title. Keep explicit task selection available. The proposed **Choose window…** still needs testing. | M3, A1 and A2 with two workspaces and explicit task selection. Record recipient, visibility, focus, attention and cancellation. M4 repeats for notifications. |
+| Stale targets and panel loss | **Required.** A newly mapped window used to receive typing after the previous target closed. | Return only to a surviving focus target. With no survivor, wait for a fresh selection or normal focus request. Never transfer a stale action. | M1, Q10. Repeat panel and manager failures independently with a state channel. M2 tests duplicate task labels and stale actions. |
+| Blocking and orphan dialogs | **Required.** A GTK prompt and Qt warning were reachable in the lab. The [protocol baseline](research/river-0.5.2.md) lacks the explicit XDG dialog hint. | Use reliable parent relationships when available. Keep an orphan selectable. A hidden blocking prompt or an action that loses unsaved work fails the workflow. | M3, Q5–Q6. Test real unsaved work, Save As and a disposable authentication prompt, a vanished parent and secondary display removal. Include XWayland. |
+| Display changes | **Required.** Removing the bar's virtual output previously left no bar. | Keep one bar on a live output. Relocate windows and dialogs within reach. The current first-connected rule is provisional. | M3, Q6. Test mixed scales, rotation, physical dock removal, reattachment, fullscreen and oversized windows. |
+| Input methods | **Required.** [Hangul composition](research/2026-12-18-composition.md) worked with a dismissal diagnostic. | Preserve query and focus behavior. Treat lost edits or a failed reopen as regressions. | M1 and adapter updates. Repeat F04. M4 adds layouts and real input engines. |
+
+## Input, recovery and optional features
+
+The [River baseline](research/river-0.5.2.md) records the missing protocols. A missing protocol identifies a test to run. It does not establish how a real application behaves.
+
+| Area | Classification and impact | Fallback or reason to stop | Retest |
+|---|---|---|---|
+| Laptop pointing and scrolling | **Required.** Physical touchpad behavior is unverified. | Exercise pointing, click, drag, secondary click and two-finger scrolling. Keep keyboard and menu alternatives. | After M1 provides safe exit and recovery, use the built-in touchpad on a dedicated seat. Repeat M3 dragging and snapping. |
+| Global multi-finger gestures | **Deferred.** Client gesture support alone cannot establish a global workspace swipe. | Provide visible workspace controls and keyboard switching. No initial workflow should depend on swiping. | Revisit after M3 if a device or workload needs it and upstream can arbitrate gestures. |
+| VM and remote-viewer shortcuts | **Unresolved.** The requested shortcut inhibitor was absent. Host shortcuts may intercept guest input. | Retain a host recovery path. Test viewer menu commands or remapping before proposing an explicit pass-through mode. | M3, Q5. Test actual viewers, host escape, layout changes, focus loss and disconnect. |
+| Browser tab dragging | **Required.** Seamless detachment during one drag remains unverified without the XDG drag extension. | Check the browser's move-to-window command and separate window placement. Document degraded dragging. Lost or unreachable tabs fail. | M3, A1 and A2. Detach, reattach and move across scales. |
+| Restart and logout | **Required** for component recovery. **Deferred** for full cooperative session restore. Restart survival cannot establish restoration after logout. | Rebuild tasks from live windows. Respect app recovery prompts. Never promise restoration of unsaved state or automatically replay an action. | M1–M2, Q10. Stop each component separately. Revisit logout restore with cooperating applications and protocol support. |
+| Rendering and specialist devices | **Deferred.** Blur, ornamental effects, advanced HDR, VR and specialist tablet features lack an initial target workload. | Keep opaque Grove surfaces, ordinary SDR and standard controls usable. Record device-specific limits. | Reopen with a target device, user workflow, upstream support and performance measurements after the core desktop works. |
+
+## Choices for the maintainer
+
+- **Background launches.** Keep the no-guessing rule. Decide whether manual recovery is acceptable if a browser still opens a link silently after M3 testing. The recommendation is to require a discoverable path to the right window before accepting that limitation.
+- **Guest shortcuts.** Decide which guest combinations are essential once the M3 conflict list exists. Retain host control by default. Require a visible, reversible entry and exit path before adopting pass-through.
+- **Optional features.** No change to the [roadmap](../ROADMAP.md) is assumed. Promote a gesture, full session restore or specialist feature only with a concrete workload and acceptance test.

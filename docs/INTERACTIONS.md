@@ -59,7 +59,7 @@ Typing filters only entries available through this menu, including applications 
 
 - Quick launch invokes the application’s desktop entry. The application may reuse a window. A launch request does not identify that window. Keep launchers separate from task buttons and follow the [activation and recovery rules](decisions/0001-compositor.md) for launches, links and notification clicks.
 - The tray hosts status items, volume, connectivity, power where available and a clock with calendar. Hidden items have an explicit expander. Handle missing icons, menus, disappearing owners and service restarts gracefully.
-- Opening a transient surface remembers the previous focus. Escape dismisses one level at a time and restores a still-valid focus target. Clicking elsewhere dismisses it without eating an unrelated action. A clock update must never move a neighboring click target.
+- Opening a transient surface remembers the previous focus. Escape dismisses one level at a time and restores a still-valid focus target. If that target closed, return to the most recently focused eligible survivor. A new window appearing beneath a menu must never inherit its pending input. When no previous target remains, leave focus unset until a new focus decision. Clicking elsewhere dismisses it without eating an unrelated action. A clock update must never move a neighboring click target.
 - Show Desktop hides the current set of working windows. A second invocation restores the same surviving set, stacking order and focus. Leave previously minimized windows minimized. Preserve new work opened in between.
 
 ### Finding a window after a launch

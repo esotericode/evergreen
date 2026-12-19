@@ -163,9 +163,10 @@ impl Dispatch<Window, ()> for State {
             Event::Closed => {
                 let client = state.clients.remove(i);
                 for input in &mut state.inputs {
-                    input
-                        .focus
-                        .closed(window, state.clients.last().map(|c| c.window.clone()));
+                    input.focus.closed(window);
+                }
+                if let Some(trace) = &state.trace {
+                    let _ = trace.try_send("window closed".into());
                 }
                 client.node.destroy();
                 window.destroy();

@@ -29,6 +29,7 @@ The individual task buttons recall Windows XP, the snapping recalls Windows 7 an
 | To understand… | Start here |
 |---|---|
 | What is worth building and what can wait | [Product direction](docs/PRODUCT.md) |
+| Which limitations and fallback behaviors to expect | [Compatibility limits and recovery](docs/LIMITS.md) |
 | What a click, key press or drag should do | [Interaction guide](docs/INTERACTIONS.md) |
 | How the pieces fit together | [Architecture](docs/ARCHITECTURE.md) and [decision records](docs/decisions/README.md) |
 | Why River and Rust, and how upgrades work | [Compositor decision](docs/decisions/0001-compositor.md), [Rust and updates](docs/decisions/0002-rust-and-updates.md) and [River evaluation](docs/research/river-0.5.2.md) |

@@ -9,8 +9,12 @@ use iced::{
 use iced_exwlshell::reexport::core::input_method;
 use iced_exwlshell::{
     daemon,
-    reexport::{Anchor, KeyboardInteractivity, Layer, LayerSize, Margin, NewLayerShellSettings},
-    settings::{ExWlSettings, LayerShellSettings},
+    reexport::{
+        Anchor, KeyboardInteractivity, Layer, LayerSize, Margin, NewLayerShellSettings,
+        OutputOption,
+    },
+    settings::{ExWlSettings, LayerShellSettings, StartMode},
+    shell::{self, ShellEvent, ShellReceiver},
     to_exwlshell_message,
 };
 use std::time::Duration;
@@ -19,8 +23,9 @@ const HEIGHT: u32 = 44;
 const QUERY: &str = "menu-search";
 
 fn main() -> Result<(), iced_exwlshell::Error> {
+    let (shell_broadcast, events) = shell::channel();
     daemon(
-        Panel::new,
+        move || Panel::new(events.clone()),
         || "evergreen-panel".to_owned(),
         Panel::update,
         Panel::view,
@@ -28,12 +33,10 @@ fn main() -> Result<(), iced_exwlshell::Error> {
     .theme(Theme::Dark)
     .subscription(Panel::subscription)
     .wl_settings(ExWlSettings {
+        shell_broadcast,
         layer_settings: LayerShellSettings {
-            anchor: Anchor::Left | Anchor::Right | Anchor::Bottom,
-            layer: Layer::Top,
-            size: LayerSize::fill_width(HEIGHT),
-            exclusive_zone: HEIGHT as i32,
-            keyboard_interactivity: KeyboardInteractivity::None,
+            // Stay alive while outputs disappear, including the last one.
+            start_mode: StartMode::Background,
             ..Default::default()
         },
         ..Default::default()
@@ -69,6 +72,8 @@ impl Entry {
 #[to_exwlshell_message]
 #[derive(Clone, Debug)]
 enum Message {
+    OutputAdded(u32),
+    OutputRemoved(u32),
     Toggle,
     Trace(&'static str),
     Opened(window::Id),
@@ -87,6 +92,9 @@ struct Menu {
 }
 
 struct Panel {
+    events: ShellReceiver,
+    // Keep the current bar on the first connected output until it goes away.
+    outputs: Vec<u32>,
     menu: Menu,
     clock: String,
     trace: bool,
@@ -97,8 +105,10 @@ fn clock() -> String {
 }
 
 impl Panel {
-    fn new() -> Self {
+    fn new(events: ShellReceiver) -> Self {
         Self {
+            events,
+            outputs: Vec::new(),
             menu: Menu::default(),
             clock: clock(),
             trace: std::env::args().any(|arg| arg == "--trace"),
@@ -115,6 +125,11 @@ impl Panel {
                     tokio::time::sleep(Duration::from_millis(remaining as u64)).await;
                     Some((Message::Tick(clock()), ()))
                 })
+            }),
+            self.events.listen().filter_map(|event| match event {
+                ShellEvent::OutputAdded(output) => Some(Message::OutputAdded(output.id)),
+                ShellEvent::OutputRemoved(output) => Some(Message::OutputRemoved(output.id)),
+                _ => None,
             }),
             window::open_events().map(Message::Opened),
             window::close_events().map(Message::Closed),
@@ -143,6 +158,20 @@ impl Panel {
         ])
     }
 
+    fn open_bar(output: u32) -> Task<Message> {
+        let (_, task) = Message::layershell_open(NewLayerShellSettings {
+            anchor: Anchor::Left | Anchor::Right | Anchor::Bottom,
+            layer: Layer::Top,
+            size: LayerSize::fill_width(HEIGHT),
+            exclusive_zone: Some(HEIGHT as i32),
+            keyboard_interactivity: KeyboardInteractivity::None,
+            output_option: OutputOption::GlobalName(output),
+            namespace: Some("evergreen-panel".into()),
+            ..Default::default()
+        });
+        task
+    }
+
     fn dismiss(&mut self) -> Task<Message> {
         let old = std::mem::take(&mut self.menu);
         old.popup.map_or_else(Task::none, window::close)
@@ -150,8 +179,28 @@ impl Panel {
 
     fn update(&mut self, message: Message) -> Task<Message> {
         match message {
+            Message::OutputAdded(id) if !self.outputs.contains(&id) => {
+                self.outputs.push(id);
+                if self.outputs.len() == 1 {
+                    return Self::open_bar(id);
+                }
+            }
+            Message::OutputRemoved(id) => {
+                let lost_bar = self.outputs.first() == Some(&id);
+                self.outputs.retain(|&output| output != id);
+                if lost_bar {
+                    // River removes both layer surfaces. Do not reopen the old search.
+                    self.menu = Menu::default();
+                    if let Some(&next) = self.outputs.first() {
+                        return Self::open_bar(next);
+                    }
+                }
+            }
             Message::Toggle if self.menu.popup.is_some() => return self.dismiss(),
             Message::Toggle => {
+                let Some(&output) = self.outputs.first() else {
+                    return Task::none();
+                };
                 // A transient layer above the reserved work area takes focus only while open.
                 let (id, task) = Message::layershell_open(NewLayerShellSettings {
                     size: LayerSize::px(386, 178),
@@ -164,6 +213,7 @@ impl Panel {
                     }),
                     exclusive_zone: Some(0),
                     keyboard_interactivity: KeyboardInteractivity::Exclusive,
+                    output_option: OutputOption::GlobalName(output),
                     namespace: Some("evergreen-menu".into()),
                     ..Default::default()
                 });
@@ -345,12 +395,31 @@ mod tests {
     }
 
     #[test]
+    fn output_changes_keep_one_bar_and_discard_a_lost_menu() {
+        let mut panel = Panel::new(shell::channel().1);
+        let _ = panel.update(Message::OutputAdded(7));
+        let _ = panel.update(Message::Toggle);
+        let _ = panel.update(Message::Search("close".into()));
+        for id in [9, 7, 9] {
+            let _ = panel.update(Message::OutputAdded(id));
+        }
+        assert_eq!(panel.outputs, [7, 9]);
+        let _ = panel.update(Message::OutputRemoved(9));
+        assert_eq!(panel.menu.query, "close");
+        let _ = panel.update(Message::OutputRemoved(7));
+        assert!(panel.menu.popup.is_none() && panel.menu.query.is_empty());
+        let _ = panel.update(Message::Toggle);
+        assert!(panel.menu.popup.is_none());
+        let _ = panel.update(Message::OutputAdded(11));
+        let _ = panel.update(Message::Toggle);
+        assert_eq!(panel.outputs, [11]);
+        assert!(panel.menu.popup.is_some());
+    }
+
+    #[test]
     fn escape_clears_before_closing() {
-        let mut panel = Panel {
-            menu: Menu::default(),
-            clock: String::new(),
-            trace: false,
-        };
+        let mut panel = Panel::new(shell::channel().1);
+        let _ = panel.update(Message::OutputAdded(1));
         let _ = panel.update(Message::Toggle);
         let _ = panel.update(Message::Search("close".into()));
         let _ = panel.update(Message::Escape);
