@@ -34,7 +34,7 @@ fn invalidate(slots: &mut [Slot], msg: &zbus::Message) {
     let header = msg.header();
     if matches!(
         header.member().map(|n| n.as_str()),
-        Some("NewIcon" | "NewStatus" | "NewAttentionIcon")
+        Some("NewIcon" | "NewTitle" | "NewStatus" | "NewAttentionIcon")
     ) && let (Some(sender), Some(path)) = (header.sender(), header.path())
         && let Some(slot) = slots
             .iter_mut()

@@ -2,16 +2,19 @@
 //! A private StatusNotifierWatcher with a bounded asynchronous host.
 mod host;
 mod icon;
+mod menu;
 mod watcher;
 use crate::Message;
 use iced::{
     Alignment::Center,
-    Border, Color, Element, Task,
+    Border, Color, Element, Fill, Task,
     futures::SinkExt,
     mouse,
-    widget::{container, image, mouse_area, row, text},
+    widget::{button, column, container, image, mouse_area, row, space, text},
 };
 use icon::Icon;
+pub use menu::{Action, Menu};
+use menu::{Groups, Target};
 use tokio::sync::mpsc;
 
 const ITEM: &str = "org.kde.StatusNotifierItem";
@@ -37,7 +40,7 @@ pub struct Tray {
 }
 
 impl Tray {
-    pub fn update(&mut self, change: Change) {
+    pub fn update(&mut self, change: Change) -> bool {
         match change {
             Change::Connected(sender) => self.commands = Some(sender),
             Change::Icons(items) => {
@@ -45,8 +48,8 @@ impl Tray {
                 if !self
                     .items
                     .iter()
-                    .map(|(id, _)| id)
-                    .eq(items.iter().map(|(id, _)| id))
+                    .map(|(id, icon)| (id, icon.passive))
+                    .eq(items.iter().map(|(id, icon)| (id, icon.passive)))
                 {
                     self.cancel();
                 }
@@ -68,14 +71,13 @@ impl Tray {
             }
             Change::Press(id) => self.pressed = Some(id),
             Change::Release(id) => {
-                if self.pressed.take() == Some(id)
-                    && self.items.iter().any(|(key, _)| *key == id)
-                    && let Some(sender) = &self.commands
-                {
-                    let _ = sender.try_send(id);
+                if self.pressed.take() == Some(id) {
+                    self.activate(id);
+                    return true;
                 }
             }
         }
+        false
     }
 
     pub fn cancel(&mut self) {
@@ -83,72 +85,212 @@ impl Tray {
         self.hover = None;
     }
 
-    pub fn view(&self, compact: bool, enabled: bool) -> Option<Element<'_, Message>> {
+    pub fn activate(&self, id: u64) {
+        if self.items.iter().any(|(key, _)| *key == id)
+            && let Some(sender) = &self.commands
+        {
+            let _ = sender.try_send(id);
+        }
+    }
+
+    fn icon(&self, id: u64) -> Option<&Icon> {
+        self.items
+            .iter()
+            .find(|(key, _)| *key == id)
+            .map(|(_, icon)| icon)
+    }
+
+    fn cell(&self, id: u64, selected: bool, enabled: bool, large: bool) -> Element<'_, Message> {
+        let Some(icon) = self.icon(id) else {
+            return space::horizontal().into();
+        };
+        let content: Element<'_, Message> = if let Some(handle) = &icon.image {
+            image(handle.clone()).width(20).height(20).into()
+        } else if icon.unavailable {
+            text("!").size(16).color(AMBER).into()
+        } else {
+            text("·").size(18).into()
+        };
+        let tone = if self.pressed == Some(id) {
+            72
+        } else if self.hover == Some(id) {
+            57
+        } else if selected {
+            48
+        } else if large {
+            35
+        } else {
+            26
+        };
+        let attention = icon.attention;
+        let cell = container(content)
+            .center_x(if large { 36 } else { 28 })
+            .center_y(32)
+            .style(move |_| {
+                container::Style {
+                    border: outline(selected, attention),
+                    ..Default::default()
+                }
+                .background(Color::from_rgb8(tone, tone, tone))
+            });
+        if !enabled {
+            return cell.into();
+        }
+        mouse_area(cell)
+            .interaction(mouse::Interaction::Pointer)
+            .on_enter(Message::Tray(Change::Enter(id)))
+            .on_exit(Message::Tray(Change::Leave(id)))
+            .on_press(Message::Tray(Change::Press(id)))
+            .on_release(Message::Tray(Change::Release(id)))
+            .into()
+    }
+
+    pub fn view(
+        &self,
+        compact: bool,
+        enabled: bool,
+        menu: Option<&Menu>,
+    ) -> Option<Element<'_, Message>> {
         if self.failed {
-            return Some(
-                text("Tray unavailable")
-                    .size(13)
-                    .color(Color::from_rgb8(255, 176, 132))
-                    .into(),
-            );
+            return Some(text("Tray unavailable").size(13).color(AMBER).into());
         }
         if self.items.is_empty() {
             return None;
         }
+        let groups = Groups::new(&self.items, compact);
         let mut items = row![].align_y(Center);
-        let capacity = if compact { 2 } else { 5 };
-        for (id, icon) in self.items.iter().take(capacity) {
-            let id = *id;
-            let tone = if self.pressed == Some(id) {
-                72
-            } else if self.hover == Some(id) {
-                57
-            } else {
-                26
-            };
-            let content: Element<'_, Message> = if let Some(handle) = &icon.image {
-                image(handle.clone()).width(20).height(20).into()
-            } else if icon.unavailable {
-                text("!")
-                    .size(16)
-                    .color(Color::from_rgb8(255, 176, 132))
-                    .into()
-            } else {
-                text("·").size(18).into()
-            };
-            let attention = icon.attention;
-            let icon = container(content)
-                .center_x(28)
-                .center_y(32)
-                .style(move |_| {
-                    container::Style {
-                        border: Border::default()
-                            .rounded(4)
-                            .width(if attention { 1 } else { 0 })
-                            .color(Color::from_rgb8(255, 196, 122)),
-                        ..Default::default()
-                    }
-                    .background(Color::from_rgb8(tone, tone, tone))
-                });
-            // Let the enclosing dismissal surface handle clicks during a menu.
-            if !enabled {
-                items = items.push(icon);
-                continue;
+        for target in groups.bar {
+            let focus = menu.is_some_and(|m| !m.expanded && m.selected == target);
+            match target {
+                Target::More => {
+                    let expanded = menu.is_some_and(|m| m.expanded);
+                    let attention = groups.attention;
+                    let arrow = image(chevron(expanded)).width(14).height(9);
+                    let more = button(container(arrow).center_x(28).center_y(32))
+                        .padding(0)
+                        .on_press_maybe(enabled.then_some(Message::TrayMore))
+                        .style(move |_, state| {
+                            let tone = match state {
+                                button::Status::Pressed => 72,
+                                button::Status::Hovered => 57,
+                                _ if expanded || focus => 48,
+                                _ => 26,
+                            };
+                            button::Style {
+                                border: outline(focus, attention),
+                                ..Default::default()
+                            }
+                            .with_background(Color::from_rgb8(tone, tone, tone))
+                        });
+                    items = items.push(more);
+                }
+                Target::Item(id) => items = items.push(self.cell(id, focus, enabled, false)),
             }
-            items = items.push(
-                mouse_area(icon)
-                    .interaction(mouse::Interaction::Pointer)
-                    .on_enter(Message::Tray(Change::Enter(id)))
-                    .on_exit(Message::Tray(Change::Leave(id)))
-                    .on_press(Message::Tray(Change::Press(id)))
-                    .on_release(Message::Tray(Change::Release(id))),
-            );
-        }
-        if self.items.len() > capacity {
-            items = items.push(text(format!("+{}", self.items.len() - capacity)).size(13));
         }
         Some(items.into())
     }
+
+    pub fn popup<'a>(&'a self, menu: &Menu) -> Element<'a, Message> {
+        let hidden = &menu.groups.hidden;
+        let hovered = self.hover.filter(|id| menu.expanded && hidden.contains(id));
+        let target = hovered.map(Target::Item).unwrap_or(menu.selected);
+        let label = match target {
+            Target::More => format!("Hidden icons ({})", hidden.len()),
+            Target::Item(id) => self
+                .icon(id)
+                .filter(|icon| !icon.title.is_empty())
+                .map(|icon| icon.title.clone())
+                .unwrap_or_else(|| format!("Status item {id}")),
+        };
+        let caption = container(
+            text(label)
+                .size(14)
+                .shaping(text::Shaping::Advanced)
+                .wrapping(text::Wrapping::None),
+        )
+        .width(Fill)
+        .center_y(24)
+        .clip(true);
+        let mut body = column![caption];
+        if menu.expanded {
+            body = body.push(space::vertical().height(4));
+            for chunk in hidden.chunks(menu::COLUMNS) {
+                let mut line = row![].height(menu::CELL as f32).align_y(Center).spacing(5);
+                for &id in chunk {
+                    line = line.push(self.cell(id, menu.selected == Target::Item(id), true, true));
+                }
+                body = body.push(line);
+            }
+        }
+        container(body)
+            .padding([10, 12])
+            .width(Fill)
+            .height(Fill)
+            .style(|_| {
+                container::Style {
+                    border: Border::default()
+                        .rounded(6)
+                        .width(1)
+                        .color(Color::from_rgb8(88, 88, 88)),
+                    ..Default::default()
+                }
+                .background(Color::from_rgb8(35, 35, 35))
+            })
+            .into()
+    }
+}
+
+// Keep the same shallow chevron across fonts and output scales.
+fn chevron(expanded: bool) -> image::Handle {
+    use resvg::tiny_skia::{LineCap, Paint, PathBuilder, Pixmap, Stroke, Transform};
+    use std::sync::LazyLock;
+    static GLYPHS: LazyLock<[image::Handle; 2]> = LazyLock::new(|| {
+        [(28., 8.), (8., 28.)].map(|(edge, tip)| {
+            let mut path = PathBuilder::new();
+            path.move_to(8., edge);
+            path.line_to(28., tip);
+            path.line_to(48., edge);
+            let mut pixmap = Pixmap::new(56, 36).unwrap();
+            let stroke = Stroke {
+                width: 6.,
+                line_cap: LineCap::Round,
+                ..Stroke::default()
+            };
+            pixmap.stroke_path(
+                &path.finish().unwrap(),
+                &Paint::default(),
+                &stroke,
+                Transform::identity(),
+                None,
+            );
+            let rgba: Vec<_> = pixmap
+                .pixels()
+                .iter()
+                .flat_map(|p| [240, 240, 240, p.alpha()])
+                .collect();
+            image::Handle::from_rgba(56, 36, rgba)
+        })
+    });
+    GLYPHS[usize::from(expanded)].clone()
+}
+
+const AMBER: Color = Color::from_rgb8(255, 196, 122);
+
+fn outline(focus: bool, attention: bool) -> Border {
+    Border::default()
+        .rounded(4)
+        .width(if focus {
+            2
+        } else if attention {
+            1
+        } else {
+            0
+        })
+        .color(if focus {
+            Color::from_rgb8(136, 202, 255)
+        } else {
+            AMBER
+        })
 }
 
 // Never claim a name on an inherited desktop bus in standalone panel probes.

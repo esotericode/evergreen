@@ -4,6 +4,10 @@
 
 Evergreen's main performance question is how long a person waits between an action and seeing its effect. An idle process count cannot answer it. The [first private measurements](research/2026-12-19-measurements.md) cover keyboard focus, a capture of the active task and the idle desktop. Physical input and display latency remain unmeasured. This plan sets the criteria for future acceptance.
 
+## Periodic polish check-ins
+
+After a group of related features is working, take a short pass through the whole workflow on a physical display when available. Compare it with [Grove](design/README.md) and watch for awkward spacing, unclear focus and visual jumps during use. Record what stood out and which refinements can wait. Fix defects that interfere with use as they arise.
+
 ## Acceptance cases
 
 Keep these IDs stable so tests, regressions and progress entries can refer to them. Each case describes a group of behaviors. Mark partial coverage honestly. A passing unit test establishes only the policy it exercises.
@@ -12,7 +16,7 @@ Keep these IDs stable so tests, regressions and progress entries can refer to th
 |---|---|---|
 | Q1 · Identity | Launch two documents with the same app ID. Give them identical titles, rename one, close one while its task menu is open, reopen it. | Separate tasks persist in order. Stale actions affect nothing. A new window cannot inherit an old close request. |
 | Q2 · Taskbar switching | Click active and inactive tasks. Minimize, restore, use the keyboard to select a task, then toggle [Show Desktop](research/2026-12-19-show-desktop.md) from the keyboard and the right edge. Open a window between toggles. | Focus, active indication, geometry and prior minimized state agree. Panel restart restores the correct list, with no duplicates. |
-| Q3 · Shell | Open the menu while a [tray service stalls](research/2026-12-19-tray.md). Check re-registration and removal after panel restart. Add many tasks, long labels and hidden items. Use only the keyboard and repeat with right-to-left text. | Immediate feedback, keyboard control of overflow and hidden items, stable targets, Escape returns focus. No lost tasks or unusable tray. |
+| Q3 · Shell | Open the menu while a [tray service stalls](research/2026-12-19-tray.md). Check re-registration and removal after panel restart. Test [hidden items](research/2026-12-19-tray-expander.md) at 640 logical pixels and full width. Change status and remove a selected owner. Add many tasks and long labels. Use only the keyboard and repeat with right-to-left text. | Immediate feedback, keyboard control of overflow and hidden items, stable targets, Escape returns focus. No lost tasks or unusable tray. |
 | Q4 · Placement | Snap adjacent windows on an odd-width display. Maximize, drag out, cancel, restore and try a nonresizable client. | No accidental overlap or gap from rounding. Work area and size limits respected. Normal geometry survives. |
 | Q5 · Application behavior | Run the [two-window link case](COMPATIBILITY.md) on another workspace. Commit and cancel Alt+Tab. Move a window with a dialog, switch workspaces and restore a minimized task. Test Save As, unsaved changes, tab detachment and a VM shortcut. | Correct focus after selection, original focus on cancellation, reachable dialogs, no lost tasks or input. Record activation, attention and recovery. |
 | Q6 · Displays | Use mixed scales and refresh rates, rotation, fullscreen, hotplug and dock removal. Test GTK, Qt and XWayland windows. | All work stays reachable. The bar moves or reserves correctly. No stranded popups, invisible controls or duplicate decorations. |
