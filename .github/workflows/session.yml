@@ -1,0 +1,34 @@
+name: Private session
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  arch:
+    runs-on: ubuntu-latest
+    container: archlinux:latest
+    timeout-minutes: 25
+    steps:
+      - name: Install Arch build and test tools
+        run: |
+          pacman -Syu --noconfirm --needed base-devel git rustup dbus river wev wtype wayland libxkbcommon fontconfig ttf-dejavu
+          useradd --create-home builder
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+      - name: Check the workspace and exercise private River as an ordinary user
+        shell: bash
+        run: |
+          runuser -u builder -- env -i HOME=/home/builder USER=builder PATH=/usr/bin LANG=C.UTF-8 \
+            CARGO_PROFILE_DEV_DEBUG=0 bash -euc '
+              mkdir "$HOME/source"
+              cp -R Cargo.toml Cargo.lock crates scripts "$HOME/source/"
+              cd "$HOME/source"
+              rustup toolchain install stable --profile minimal --component rustfmt,clippy
+              ./scripts/check-session
+            '

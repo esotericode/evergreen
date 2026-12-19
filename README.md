@@ -6,7 +6,7 @@ Open three documents in the same editor and get three labeled buttons on the bot
 
 Evergreen takes its name from an idea that has aged well. A desktop should feel familiar, respond immediately and make it easy to return to your work.
 
-> **Early development.** The first Rust window manager and Iced panel run in a private test session. There is no installable desktop yet. [Build and test](docs/DEVELOPMENT.md) · [Current status and next task](STATUS.md) · [Roadmap](ROADMAP.md)
+> **Early development.** A private launcher starts River, the Rust window manager and the Iced panel. It can restart a failed panel while applications stay open. There is no installable desktop yet. [Build and test](docs/DEVELOPMENT.md) · [Current status and next task](STATUS.md) · [Roadmap](ROADMAP.md)
 
 Evergreen uses **upstream River** as its compositor. The independent window manager and desktop components use **Rust** on the latest stable toolchain. The panel uses **upstream Iced**, with Arch Linux as the first reference platform.
 

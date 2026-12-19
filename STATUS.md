@@ -2,11 +2,9 @@
 
 **2026-12-18 · M1 · Run a real session and recover it**
 
-**R01 · Review fixes on `fix/review-recovery`.** The panel dismisses on outside clicks and tracks wall time and timezone changes. Live tests now build the manager directly. [Review results](docs/research/2026-12-18-review.md) include the composition race, test changes and remaining warning. Use this branch until the fixes reach `main`.
+**S01 · Private launch and panel recovery passed.** The [launcher](crates/evergreen-session/src/main.rs) starts River, the manager and the panel directly. Two panel restarts are allowed. A third crash or loss of a core service stops the private session and its clients. [Session results](docs/research/2026-12-18-session.md) cover the native Intel GPU, Arch container and clean VM. Native GTK and Qt checks used virtual displays and input. River logged frame timeouts during GTK startup and the private bus lacked a systemd user manager.
 
-**S01 ready · Direct private launch and clean shutdown.** M0 has the [development setup](docs/DEVELOPMENT.md), [permission findings](docs/research/2026-12-18-permissions.md), [compatibility limits](docs/LIMITS.md) and [panel results](docs/research/2026-12-18-composition.md) required for the [M0 handoff](ROADMAP.md). Blocked application and hardware checks remain open.
-
-**F02 · Recovery verified in private sessions.** The manager restores a surviving focus target when a window closes under the menu. The panel moves to a remaining output when its display disappears. [Recovery tests](docs/research/2026-12-18-recovery.md) passed on the native Intel GPU, in an Arch container and in a clean Arch VM. Displays and input were virtual.
+**R01 · Merged to main in `50c1862`.** The [review fixes](docs/research/2026-12-18-review.md) cover outside clicks, clock updates, composition and test reliability. [Earlier recovery tests](docs/research/2026-12-18-recovery.md) cover focus history and display removal. M1 remains open.
 
 ## Settled direction
 
@@ -20,17 +18,19 @@
 
 | ID | State | Next outcome |
 |---|---|---|
-| S01 | Ready | Start and stop a direct private session. Verify cleanup after success and startup failure. |
+| S02 | Ready | Request normal close from the keyboard and provide a safe exit shortcut in a private session. |
 | F01 | Partial | Run [browser activation](docs/COMPATIBILITY.md) with two workspaces and explicit selection in M3. Repeat consent, sharing and revocation with a supported application sandbox and interactive provider in M4. |
-| F02 | Limits recorded | Repeat the [recovery cases](docs/LIMITS.md) on component failure in M1. Test the proposed window chooser with real applications in M3. |
+| F02 | Limits recorded | Check [recovery](docs/LIMITS.md) after manager replacement and with live task state in M1. Test the proposed window chooser with real applications in M3. |
 | F03 | Decided | Maintain the settled foundation. No alternative port. |
 | F04 | Private integration passed | River still logs an inactive input update on Fcitx dismissal. An earlier missed filter clear has not recurred. Retest both in M1 and on adapter or River updates. Physical seat testing follows M1 exit and recovery. The [process split](docs/decisions/0005-window-manager-and-shell.md) remains proposed. |
 | F05 | Software license and metadata present | Review dependency and artwork terms, third-party marks, resolutions and package names before packaging. |
 
 ## Resume here
 
-Read [AGENTS.md](AGENTS.md). Install the prerequisites in [Build and test](docs/DEVELOPMENT.md). From the checkout, run `./scripts/check-f04` and `./scripts/check-f01`. Expect twelve unit tests, eight live panel tests and one permission test to pass. [Prefer real hardware](docs/QUALITY.md) by setting `EVERGREEN_TEST_RENDER_NODE` to the intended GPU render node. Add `--sandbox` to the permission script on a suitable Bubblewrap host. The development guide also gives the commands for a clean Arch VM.
+Read [AGENTS.md](AGENTS.md). Install the prerequisites in [Build and test](docs/DEVELOPMENT.md). From the checkout, run `./scripts/check-session`, `./scripts/check-f04` and `./scripts/check-f01`. Expect fourteen unit tests, seven live session tests, eight live panel tests and one permission test to pass. [Prefer real hardware](docs/QUALITY.md) by setting `EVERGREEN_TEST_RENDER_NODE` to the intended GPU render node. Add `--sandbox` to the permission script on a suitable Bubblewrap host. The development guide also gives the commands for a clean Arch VM.
 
-**Next · S01.** Use the [test fixture](crates/evergreen-panel/tests/support/mod.rs) as a reference for isolation and startup order. Add a documented direct launcher and a smoke test for River, the existing manager and the panel in the workspace. A clean checkout should start a private session without systemd, reserve space once, exit on request and leave no child processes or sockets behind. Force a startup failure and check cleanup again. Keep the personal session untouched. Record the commands and results in the [development guide](docs/DEVELOPMENT.md) and [log](docs/tracking/LOG.md).
+**Next · S02.** Add [Alt + F4](docs/INTERACTIONS.md) and a separate safe exit shortcut to the [manager](crates/evergreen-wm/src/main.rs) and [private launcher](crates/evergreen-session/src/main.rs). Extend the [live cases](crates/evergreen-session/tests/private.rs). Verify that normal close reaches only the focused application, cancelling an unsaved-document prompt preserves focus and deliberate session exit works with the menu open and leaves no children. Keep testing on disposable outputs until safe exit and recovery work.
+
+M1 also needs move and resize, optional systemd integration, the manager and shell state channel, title bars and baseline measurements. See the [milestone exit criteria](ROADMAP.md).
 
 [Roadmap](ROADMAP.md) · [Decision register](docs/decisions/README.md)

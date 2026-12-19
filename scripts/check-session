@@ -1,0 +1,14 @@
+#!/usr/bin/env bash
+# SPDX-License-Identifier: GPL-3.0-or-later
+# S01. Always run in a temporary home with a separate bus and headless River.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+for tool in cargo dbus-daemon river sh sleep stdbuf wev wtype; do
+    command -v "$tool" >/dev/null || { printf 'Missing executable: %s\n' "$tool" >&2; exit 1; }
+done
+
+cargo +stable fmt --all --check
+cargo +stable clippy --locked --workspace --all-targets -- -D warnings
+cargo +stable build --locked --workspace
+cargo +stable test --locked --workspace
+cargo +stable test --locked -p evergreen-session --test private -- --ignored --nocapture

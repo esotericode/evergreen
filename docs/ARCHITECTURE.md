@@ -19,6 +19,12 @@ Implement the [window management protocol](https://isaacfreund.com/docs/wayland/
 
 [Proposal 0005](decisions/0005-window-manager-and-shell.md) places the panel and applications menu outside the manager process. It describes the state channel, recovery and who draws title bars, snap previews, window menus and the switcher. Validate it before treating the split as settled.
 
+### Private session startup
+
+The [S01 launcher](../crates/evergreen-session/src/main.rs) starts a private D-Bus, headless River and the manager without a systemd user manager. The manager reports the initial usable size once a seat is present and then reports changes as `area-v1 WIDTH HEIGHT` on a one-way pipe. A bounded writer keeps pipe I/O off the Wayland transaction path. The launcher uses the first report to start the panel and the reduced work area to start a test client. This covers a single fixed output. Readiness measures a reservation, before proof of presentation.
+
+On panel failure the manager and application keep their connections. The launcher checks for the original area before starting a replacement. [Shutdown and failure cases](research/2026-12-18-session.md) exercise the Linux child subreaper and cleanup. The proposed bidirectional window state and action channel, manager recovery and optional systemd units remain open.
+
 ### Integration responsibilities
 
 These are responsibilities for integration and tests. Reuse existing services where possible. Provider selection is open.

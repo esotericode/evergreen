@@ -14,6 +14,7 @@ use river_window_manager_v1::RiverWindowManagerV1 as Manager;
 use river_window_v1::RiverWindowV1 as Window;
 use std::{
     error::Error,
+    io::Write,
     sync::mpsc::{SyncSender, sync_channel},
 };
 use wayland_client::{
@@ -47,6 +48,8 @@ struct State {
     finished: bool,
     unavailable: bool,
     trace: Option<SyncSender<String>>,
+    area_report: Option<SyncSender<String>>,
+    last_area: Option<Rect>,
 }
 
 impl State {
@@ -72,6 +75,25 @@ impl State {
                     client.node.place_top();
                 }
             }
+        }
+    }
+
+    // The private single-output launcher waits for a seat and a usable
+    // area. Publish only changes, off the compositor transaction path.
+    fn report_area(&mut self) {
+        let Some(reports) = &self.area_report else {
+            return;
+        };
+        let Some(area) = self.screen().and_then(|screen| screen.area) else {
+            return;
+        };
+        if !self.inputs.is_empty()
+            && self.last_area != Some(area)
+            && reports
+                .try_send(format!("area-v1 {} {}", area.width, area.height))
+                .is_ok()
+        {
+            self.last_area = Some(area);
         }
     }
 
@@ -130,6 +152,7 @@ impl Dispatch<Manager, ()> for State {
             Event::ManageStart => {
                 state.manage();
                 manager.manage_finish();
+                state.report_area();
             }
             Event::RenderStart => {
                 state.render();
@@ -304,16 +327,20 @@ fn main() -> Result<(), Box<dyn Error>> {
     let qh = queue.handle();
     let _manager: Manager = globals.bind(&qh, 1..=6, ())?;
     let layers = globals.bind(&qh, 1..=1, ())?;
-    // Diagnostic output must never block a compositor transaction.
-    let trace = std::env::args().any(|arg| arg == "--trace").then(|| {
+    // Keep the launcher pipe separate from optional human-readable traces.
+    let report = std::env::args().any(|arg| arg == "--report-area");
+    let writer = || {
         let (tx, rx) = sync_channel::<String>(64);
         std::thread::spawn(move || {
+            let mut output = std::io::stdout().lock();
             for line in rx {
-                println!("{line}");
+                if writeln!(output, "{line}").is_err() {
+                    break;
+                }
             }
         });
         tx
-    });
+    };
     let mut state = State {
         layers,
         screens: vec![],
@@ -321,7 +348,9 @@ fn main() -> Result<(), Box<dyn Error>> {
         clients: vec![],
         finished: false,
         unavailable: false,
-        trace,
+        trace: (!report && std::env::args().any(|arg| arg == "--trace")).then(writer),
+        area_report: report.then(writer),
+        last_area: None,
     };
     while !state.finished {
         queue.blocking_dispatch(&mut state)?;
