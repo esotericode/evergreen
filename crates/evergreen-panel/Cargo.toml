@@ -1,0 +1,18 @@
+[package]
+name = "evergreen-panel"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+iced = { version = "0.14", default-features = false, features = ["wayland", "tokio", "wgpu", "tiny-skia"] }
+iced_exwlshell = { version = "0.21.4", default-features = false, features = ["macros"] }
+chrono = { version = "0.4", default-features = false, features = ["clock"] }
+tokio = { version = "1", features = ["time"] }
+
+[dev-dependencies]
+tempfile = "3"
+wayland-client = "0.31"
+wayland-protocols-wlr = { version = "0.3", features = ["client"] }

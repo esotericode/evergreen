@@ -43,10 +43,19 @@ On a fresh profile, check that Daybreak appears. Switch between bright and dark 
 
 ## Where to run checks
 
+**Maintainer preference · 2026-12-18. Prefer real hardware.** Run each check on the actual devices it exercises whenever practical, in a dedicated test session. If a full physical session is unavailable, use the closest safe setup, starting with native builds and the host GPU. Keep containers and VMs for repeatable comparisons. Record the hardware used, anything simulated and the physical checks still needed.
+
 - **Policy tests on each change.** Feed deterministic events into focus, eligibility, ordering, geometry, overflow and migration logic. Include rapid close and reopen, delayed acknowledgments, absent optional capabilities and malformed data.
+- **Native GPU first on equipped hosts.** Build on the host and run River with a private display using the hardware renderer. Verify the device and GPU activity for the compositor and the client independently. Exercise mixed scales and output changes. Keep the software-rendered checks for comparison. See the [Intel laptop run](research/2026-12-18-native-gpu.md).
 - **Isolated integration.** Use a fresh temporary home, private runtime directory and session bus. Launch a nested or headless compositor and synthetic clients. Check the socket belongs to this run. Tear down only processes started by the test. Keep smoke tests independent of the developer's active desktop.
 - **Real applications.** Record toolkit and application versions. Run [A1 and A2](COMPATIBILITY.md) in Google Chrome and Firefox independently. Also test an editor, terminal, GTK and Qt applications, XWayland legacy software and a sandboxed app. A simulated client and its real application workflow need separate results.
 - **Physical devices.** Before a support claim, cover a modest integrated-GPU machine and a laptop with an external display. Add other GPUs, input devices and display classes as the support matrix grows. Record unavailable hardware as untested.
+
+### Physical session on the development laptop
+
+Once the manager can exit safely and recover, start a separate test login on a local virtual terminal with a fresh test account and synthetic files. Leave the ordinary login configuration intact. Confirm the exit shortcut and an independent recovery path before testing. Run the same build directly on the seat with DRM/KMS and libinput. Record the actual backend, outputs, scale, refresh rates and driver versions. Stop if the session cannot acquire its own seat safely.
+
+First verify the built-in panel, keyboard and touchpad. Once the corresponding features exist, repeat Q4–Q6 with a real external monitor, unplug it with a dialog open and verify that focus and work remain reachable. Test Q9 lock and suspend only in a dedicated session with no personal work at risk. Record each unrun case separately. Keep a disposable Arch installation for reference runs.
 
 ## Responsiveness experiments
 

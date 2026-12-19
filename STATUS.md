@@ -1,8 +1,8 @@
 # Current status and handoff
 
-**2026-12-17 · M0 · Verify the River, Rust and Iced integration**
+**2026-12-18 · M0 · Verify the River, Rust and Iced integration**
 
-**D05 complete. Next technical work — F04.** Start the reusable Evergreen window manager and verify one Iced panel on Arch. The [process split](docs/decisions/0005-window-manager-and-shell.md) is proposed. There is no Evergreen build, native performance measurement or browser compatibility result yet.
+**F04 partial.** The [Rust manager and Iced panel](docs/research/2026-12-18-panel.md) passed the reservation, keyboard and focus checks on the native Intel GPU and in the Arch container with virtual displays. Physical input, input methods and a disposable Arch reference run remain open. The [process split](docs/decisions/0005-window-manager-and-shell.md) remains proposed.
 
 ## Settled direction
 
@@ -19,13 +19,13 @@
 | F01 | Source checked, live cases pending | Test native, sandboxed and portal access in isolation. Run [browser activation](docs/COMPATIBILITY.md) when two workspaces and explicit focus are available. Repeat on Evergreen in M3. |
 | F02 | Policy decided, limits unresolved | Never raise a guessed window. Test the [proposed recovery UI](docs/INTERACTIONS.md) and track permission limits separately. |
 | F03 | Decided | Maintain the settled foundation. No alternative port. |
-| F04 | Next | Test layer shell, reservation, input, focus return and scaling in an isolated Arch session. Test title bars in M1. |
-| F05 | Software and documentation licenses selected | Include GPL-3.0-or-later text and metadata with the first desktop sources. Documentation is CC BY 4.0. Review artwork, mockup, third-party marks, resolutions and package names separately. |
+| F04 | First integration passed | Test composition, repeat on the Arch reference system and retain hardware limits. Title bars are M1. |
+| F05 | Software license and metadata present | Review dependency and artwork terms, third-party marks, resolutions and package names before packaging. |
 
 ## Resume here
 
-Read [AGENTS.md](AGENTS.md) and the [F04 steps](docs/ARCHITECTURE.md). In a disposable Arch session record `pacman -Q river`, `rustc +stable -Vv` and `cargo +stable -V`. Start a single Cargo workspace with the first part of Evergreen’s Rust manager. Bind River layer shell. Verify that one Iced panel reserves space exactly once, accepts typing in a popup, returns focus on Escape and releases the reservation on exit.
+Read [AGENTS.md](AGENTS.md) and [Build and test](docs/DEVELOPMENT.md). [Prefer real hardware](docs/QUALITY.md). From this checkout on the prepared laptop, run `../evergreen-dev/test-f04` first and `../evergreen-dev/test-f04 --arch` for comparison. Expect six unit tests and a passing `panel_reservation_and_focus` test.
 
-Save versions, build and run commands, observed results and blockers in a dated report under `docs/research/`. Carry forward any [F01 cases](docs/decisions/0001-compositor.md) that need a later milestone. Update this page and the [evidence log](docs/tracking/LOG.md).
+Next, test a real input method in the private session. In the [panel](crates/evergreen-panel/src/main.rs) check preedit, commit, cancellation and Escape focus return to the test client. Keep typed data out of logs. Repeat on a disposable Arch installation or VM. Save the versions, results and limitations under `docs/research/` and update this page and the [log](docs/tracking/LOG.md).
 
 [Roadmap](ROADMAP.md) · [Decision register](docs/decisions/README.md)

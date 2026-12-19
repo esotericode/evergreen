@@ -8,7 +8,7 @@ Suggested credit — [Evergreen Desktop documentation](https://github.com/esoter
 
 ## Software
 
-The selected license for Evergreen Desktop software is the [GNU General Public License, version 3 or later](https://spdx.org/licenses/GPL-3.0-or-later.html) (`GPL-3.0-or-later`). Include the full license text and package metadata with the first desktop sources, as specified in [decision 0003](docs/decisions/0003-shell-platform.md).
+Evergreen Desktop software is licensed under the [GNU General Public License, version 3 or later](COPYING) (`GPL-3.0-or-later`). See the [workspace metadata](Cargo.toml) and [decision 0003](docs/decisions/0003-shell-platform.md). The [River protocol descriptions](docs/DEVELOPMENT.md) retain their upstream MIT notices.
 
 ## Visual references and third-party material
 

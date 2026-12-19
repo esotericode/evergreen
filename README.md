@@ -6,11 +6,11 @@ Open three documents in the same editor and get three labeled buttons on the bot
 
 Evergreen takes its name from an idea that has aged well. A desktop should feel familiar, respond immediately and make it easy to return to your work.
 
-> **Planning stage.** There is no installable desktop yet. [Current status and next task](STATUS.md) · [Roadmap](ROADMAP.md)
+> **Early development.** The first Rust window manager and Iced panel run in a private test session. There is no installable desktop yet. [Build and test](docs/DEVELOPMENT.md) · [Current status and next task](STATUS.md) · [Roadmap](ROADMAP.md)
 
-Evergreen will use **upstream River** as its compositor. Its independent window manager and desktop software will be written in **Rust**, tracking the latest stable toolchain. We’ll build the interface on **upstream Iced**, with Arch Linux as the first reference platform.
+Evergreen uses **upstream River** as its compositor. The independent window manager and desktop components use **Rust** on the latest stable toolchain. The panel uses **upstream Iced**, with Arch Linux as the first reference platform.
 
-## The default desktop
+## The planned default desktop
 
 ![Grove concept with the two-column menu open above a dark taskbar, against the bright green hills and blue sky of Daybreak](docs/design/grove-daybreak.png)
 

@@ -1,0 +1,23 @@
+#!/usr/bin/env bash
+# SPDX-License-Identifier: GPL-3.0-or-later
+# No display is inherited by the test. The Rust harness starts its own River.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+
+for tool in cargo river dbus-daemon wlr-randr stdbuf wev wtype; do
+    command -v "$tool" >/dev/null || { printf 'Missing executable: %s\n' "$tool" >&2; exit 1; }
+done
+if [[ -n ${EVERGREEN_TEST_RENDER_NODE:-} ]]; then
+    [[ -c $EVERGREEN_TEST_RENDER_NODE && $EVERGREEN_TEST_RENDER_NODE == /dev/dri/renderD* ]] ||
+        { echo 'Expected a DRM render node' >&2; exit 1; }
+    echo 'Requesting native GLES2 and Vulkan with virtual outputs'
+else
+    echo 'Using Pixman and tiny-skia with virtual outputs'
+fi
+
+cargo +stable fmt --all --check
+cargo +stable clippy --workspace --all-targets --locked -- -D warnings
+# The integration test starts both executables from the same target directory.
+cargo +stable build --workspace --locked
+cargo +stable test --workspace --locked
+cargo +stable test --locked -p evergreen-panel --test river -- --ignored --nocapture

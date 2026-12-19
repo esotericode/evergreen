@@ -1,0 +1,333 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+mod policy;
+mod protocol;
+
+use policy::{Focus, LayerFocus, Rect};
+use protocol::{layer::*, wm::*};
+use river_layer_shell_output_v1::RiverLayerShellOutputV1 as LayerOutput;
+use river_layer_shell_seat_v1::RiverLayerShellSeatV1 as LayerSeat;
+use river_layer_shell_v1::RiverLayerShellV1 as LayerShell;
+use river_node_v1::RiverNodeV1 as Node;
+use river_output_v1::RiverOutputV1 as Output;
+use river_seat_v1::RiverSeatV1 as Seat;
+use river_window_manager_v1::RiverWindowManagerV1 as Manager;
+use river_window_v1::RiverWindowV1 as Window;
+use std::{
+    error::Error,
+    sync::mpsc::{SyncSender, sync_channel},
+};
+use wayland_client::{
+    Connection, Dispatch, Proxy, QueueHandle, delegate_noop, event_created_child,
+    globals::{GlobalListContents, registry_queue_init},
+    protocol::wl_registry,
+};
+
+struct Screen {
+    output: Output,
+    layer: LayerOutput,
+    origin: (i32, i32),
+    area: Option<Rect>,
+}
+struct Input {
+    seat: Seat,
+    layer: LayerSeat,
+    focus: Focus<Window>,
+}
+struct Client {
+    window: Window,
+    node: Node,
+    proposed: bool,
+    size: Option<(i32, i32)>,
+}
+struct State {
+    layers: LayerShell,
+    screens: Vec<Screen>,
+    inputs: Vec<Input>,
+    clients: Vec<Client>,
+    finished: bool,
+    unavailable: bool,
+    trace: Option<SyncSender<String>>,
+}
+
+impl State {
+    fn screen(&self) -> Option<&Screen> {
+        self.screens.iter().min_by_key(|s| s.origin)
+    }
+
+    fn manage(&mut self) {
+        if let Some(screen) = self.screen() {
+            screen.layer.set_default();
+        }
+        for client in &mut self.clients {
+            if !client.proposed {
+                client.window.propose_dimensions(0, 0);
+                client.node.place_top();
+                client.proposed = true;
+            }
+        }
+        for input in &mut self.inputs {
+            if let Some(target) = input.focus.take_request() {
+                input.seat.focus_window(target);
+                if let Some(client) = self.clients.iter().find(|c| c.window == *target) {
+                    client.node.place_top();
+                }
+            }
+        }
+    }
+
+    fn render(&self) {
+        let Some(area) = self.screen().and_then(|s| s.area) else {
+            return;
+        };
+        for client in &self.clients {
+            if let Some((w, h)) = client.size {
+                let (x, y) = area.center(w, h);
+                client.node.set_position(x, y);
+            }
+        }
+    }
+}
+
+impl Dispatch<Manager, ()> for State {
+    event_created_child!(State, Manager, [
+        river_window_manager_v1::EVT_WINDOW_OPCODE => (Window,()),
+        river_window_manager_v1::EVT_OUTPUT_OPCODE => (Output,()),
+        river_window_manager_v1::EVT_SEAT_OPCODE => (Seat,()),
+    ]);
+
+    fn event(
+        state: &mut Self,
+        manager: &Manager,
+        event: river_window_manager_v1::Event,
+        _: &(),
+        _: &Connection,
+        qh: &QueueHandle<Self>,
+    ) {
+        use river_window_manager_v1::Event;
+        match event {
+            Event::Output { id } => state.screens.push(Screen {
+                layer: state.layers.get_output(&id, qh, ()),
+                output: id,
+                origin: (0, 0),
+                area: None,
+            }),
+            Event::Seat { id } => state.inputs.push(Input {
+                layer: state.layers.get_seat(&id, qh, ()),
+                seat: id,
+                focus: Focus::new(state.clients.last().map(|c| c.window.clone())),
+            }),
+            Event::Window { id } => {
+                for input in &mut state.inputs {
+                    input.focus.select(id.clone(), false);
+                }
+                state.clients.push(Client {
+                    node: id.get_node(qh, ()),
+                    window: id,
+                    proposed: false,
+                    size: None,
+                });
+            }
+            Event::ManageStart => {
+                state.manage();
+                manager.manage_finish();
+            }
+            Event::RenderStart => {
+                state.render();
+                manager.render_finish();
+            }
+            Event::Unavailable | Event::Finished => {
+                state.unavailable = matches!(event, Event::Unavailable);
+                state.finished = true;
+                manager.destroy();
+            }
+            _ => {}
+        }
+    }
+}
+
+impl Dispatch<Window, ()> for State {
+    fn event(
+        state: &mut Self,
+        window: &Window,
+        event: river_window_v1::Event,
+        _: &(),
+        _: &Connection,
+        _: &QueueHandle<Self>,
+    ) {
+        use river_window_v1::Event;
+        let Some(i) = state.clients.iter().position(|c| c.window == *window) else {
+            return;
+        };
+        match event {
+            Event::Dimensions { width, height } => state.clients[i].size = Some((width, height)),
+            Event::Closed => {
+                let client = state.clients.remove(i);
+                for input in &mut state.inputs {
+                    input
+                        .focus
+                        .closed(window, state.clients.last().map(|c| c.window.clone()));
+                }
+                client.node.destroy();
+                window.destroy();
+            }
+            _ => {}
+        }
+    }
+}
+
+impl Dispatch<Output, ()> for State {
+    fn event(
+        state: &mut Self,
+        output: &Output,
+        event: river_output_v1::Event,
+        _: &(),
+        _: &Connection,
+        _: &QueueHandle<Self>,
+    ) {
+        use river_output_v1::Event;
+        let Some(i) = state.screens.iter().position(|s| s.output == *output) else {
+            return;
+        };
+        match event {
+            Event::Position { x, y } => state.screens[i].origin = (x, y),
+            Event::Removed => {
+                state.screens.remove(i).layer.destroy();
+                output.destroy();
+            }
+            _ => {}
+        }
+    }
+}
+
+impl Dispatch<LayerOutput, ()> for State {
+    fn event(
+        state: &mut Self,
+        layer: &LayerOutput,
+        event: river_layer_shell_output_v1::Event,
+        _: &(),
+        _: &Connection,
+        _: &QueueHandle<Self>,
+    ) {
+        let river_layer_shell_output_v1::Event::NonExclusiveArea {
+            x,
+            y,
+            width,
+            height,
+        } = event;
+        if let Some(s) = state.screens.iter_mut().find(|s| s.layer == *layer) {
+            s.area = Some(Rect {
+                x,
+                y,
+                width,
+                height,
+            });
+            if let Some(trace) = &state.trace {
+                let _ = trace.try_send(format!(
+                    "area {} {x} {y} {width} {height}",
+                    s.output.id().protocol_id()
+                ));
+            }
+        }
+    }
+}
+
+impl Dispatch<Seat, ()> for State {
+    fn event(
+        state: &mut Self,
+        seat: &Seat,
+        event: river_seat_v1::Event,
+        _: &(),
+        _: &Connection,
+        _: &QueueHandle<Self>,
+    ) {
+        use river_seat_v1::Event;
+        let Some(i) = state.inputs.iter().position(|s| s.seat == *seat) else {
+            return;
+        };
+        match event {
+            Event::Removed => {
+                state.inputs.remove(i).layer.destroy();
+                seat.destroy();
+            }
+            Event::WindowInteraction { window }
+                if state.clients.iter().any(|c| c.window == window) =>
+            {
+                state.inputs[i].focus.select(window, true)
+            }
+            _ => {}
+        }
+    }
+}
+
+impl Dispatch<LayerSeat, ()> for State {
+    fn event(
+        state: &mut Self,
+        layer: &LayerSeat,
+        event: river_layer_shell_seat_v1::Event,
+        _: &(),
+        _: &Connection,
+        _: &QueueHandle<Self>,
+    ) {
+        use river_layer_shell_seat_v1::Event;
+        let focus = match event {
+            Event::FocusExclusive => LayerFocus::Exclusive,
+            Event::FocusNonExclusive => LayerFocus::OnDemand,
+            Event::FocusNone => LayerFocus::None,
+        };
+        if let Some(input) = state.inputs.iter_mut().find(|s| s.layer == *layer) {
+            input.focus.layer_changed(focus);
+            if let Some(trace) = &state.trace {
+                let _ = trace.try_send(format!("layer-focus {focus:?}"));
+            }
+        }
+    }
+}
+
+delegate_noop!(State: ignore Node);
+delegate_noop!(State: ignore LayerShell);
+impl Dispatch<wl_registry::WlRegistry, GlobalListContents> for State {
+    fn event(
+        _: &mut Self,
+        _: &wl_registry::WlRegistry,
+        _: wl_registry::Event,
+        _: &GlobalListContents,
+        _: &Connection,
+        _: &QueueHandle<Self>,
+    ) {
+    }
+}
+
+fn main() -> Result<(), Box<dyn Error>> {
+    let connection = Connection::connect_to_env()?;
+    let (globals, mut queue) = registry_queue_init::<State>(&connection)?;
+    let qh = queue.handle();
+    let _manager: Manager = globals.bind(&qh, 1..=6, ())?;
+    let layers = globals.bind(&qh, 1..=1, ())?;
+    // Diagnostic output must never block a compositor transaction.
+    let trace = std::env::args().any(|arg| arg == "--trace").then(|| {
+        let (tx, rx) = sync_channel::<String>(64);
+        std::thread::spawn(move || {
+            for line in rx {
+                println!("{line}");
+            }
+        });
+        tx
+    });
+    let mut state = State {
+        layers,
+        screens: vec![],
+        inputs: vec![],
+        clients: vec![],
+        finished: false,
+        unavailable: false,
+        trace,
+    };
+    while !state.finished {
+        queue.blocking_dispatch(&mut state)?;
+    }
+    connection.flush()?;
+    if state.unavailable {
+        return Err("River window management unavailable. Is another manager running?".into());
+    }
+    Ok(())
+}

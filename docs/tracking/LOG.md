@@ -67,3 +67,24 @@ Use a second entry for additional work on the same ID. Evidence should let anoth
 - Evidence — Checked the pinned River filter, key notification and window menu sources, [portal options](../ARCHITECTURE.md), [Orca command and widget checks](../research/2026-12-17-integration.md) and license references. Verified Markdown rendering, tables, links, case IDs, decision states, historical evidence and Git whitespace.
 - Remaining — No desktop build or live session tests. [Choose window…](../INTERACTIONS.md), the [surface ownership proposal](../decisions/0005-window-manager-and-shell.md) and the LXQt file picker need testing. Review artwork and third-party terms separately under F05.
 - Resume — Start [F04](../../STATUS.md) in a disposable Arch session with the lasting Evergreen manager and an Iced panel. Check reservation, input, scaling and focus return. Verify desktop-drawn title bars in M1.
+
+### 2026-12-18 · F04 · Prepare the Arch development environment
+
+- State — Partial on local `main`. Updated [STATUS](../../STATUS.md), this log and the [environment report](../research/2026-12-18-arch-environment.md). The Arch root, scripts and build probe live outside the checkout.
+- Evidence — `../evergreen-dev/check` passed offline. The Iced probe built and completed Wayland round trips at 100% and 125%. Verified session cleanup for successful and failing commands. The report records versions, isolation and limits.
+- Remaining — No native manager or panel exists. The container shares a host kernel. Reference integration, popup input, focus, reservations and browser and permission cases remain open. [0005](../decisions/0005-window-manager-and-shell.md) is still proposed.
+- Resume — Follow the [F04 steps](../ARCHITECTURE.md). Start the production workspace, bind River layer shell in the manager and measure the work area with and without one Iced panel.
+
+### 2026-12-18 · F04 · Verify native Intel rendering on the development laptop
+
+- State — Partial on local `main`. Updated [STATUS](../../STATUS.md), [quality guidance](../QUALITY.md), this log and the [native GPU report](../research/2026-12-18-native-gpu.md). The host runner and Rust probes live beside the checkout.
+- Evidence — `../evergreen-dev/check-gpu` passed three consecutive runs with Intel GLES2 in River and Vulkan in Iced. Verified scale changes, disabling and re-enabling a virtual output, GPU counters, clean exit and failure handling. The Arch comparison passed.
+- Remaining — No physical scanout, real input, live panel, power or latency results. The Iced widget was rendered offscreen. No stack decision changed.
+- Resume — Run the native check first on this laptop. Build the [F04 manager](../ARCHITECTURE.md) and map an Iced panel. Test the physical session after safe exit and recovery are available.
+
+### 2026-12-18 · F04 · Start the manager and panel, prefer real hardware
+
+- State — Partial on local `main`, uncommitted. Recorded the maintainer's hardware preference in [quality](../QUALITY.md) and [agent guidance](../../AGENTS.md). Added the workspace, lockfile, software license, River protocol descriptions, manager, Iced panel and [integration test](../../crates/evergreen-panel/tests/river.rs). Updated the README, licensing, architecture, [development guide](../DEVELOPMENT.md) and status.
+- Evidence — [Panel report](../research/2026-12-18-panel.md) records the native GPU and container runs. The [F04 script](../../scripts/check-f04) passed formatting, Clippy, build, six unit tests and the isolated session test on both paths. Native preview also confirmed normal panel exit. Checked documentation links and whitespace.
+- Remaining — Real input methods, physical devices, a disposable Arch reference run and F01 permission and browser tests remain open. The [process split](../decisions/0005-window-manager-and-shell.md) still needs M1 recovery and state channel evidence.
+- Resume — Run the checks from [STATUS](../../STATUS.md). Exercise composing, committing and cancelling text in the menu and verify focus returns to the original client.
