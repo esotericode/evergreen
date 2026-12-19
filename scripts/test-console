@@ -1,0 +1,25 @@
+#!/usr/bin/env bash
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Start only from a separate, disposable local text login.
+set -euo pipefail
+if [[ $# != 1 || ! -t 0 || $EUID == 0 || -n ${DISPLAY-}${WAYLAND_DISPLAY-}${SSH_CONNECTION-} ]]; then
+    echo "Usage from a dedicated local test VT: ./scripts/test-console PATH_TO_BUILD_DIRECTORY" >&2
+    exit 2
+fi
+for program in evergreen-session evergreen-wm evergreen-panel; do
+    [[ -x "$1/$program" ]] || { echo "Missing $program" >&2; exit 1; }
+done
+for program in loginctl wlr-randr river dbus-daemon timeout; do
+    command -v "$program" >/dev/null
+done
+umask 077
+logs=$(mktemp -d "$HOME/evergreen-console.XXXXXXXX")
+echo "Private test log at $logs/session.log"
+echo "Use Ctrl+Super+Escape twice to exit. Automatic shutdown after ten minutes."
+# Keep stdin attached to the real VT for the launcher's logind check.
+(
+    uname -sr
+    river -version
+    if command -v pacman >/dev/null; then pacman -Q mesa libinput linux-firmware || true; fi
+    timeout --foreground --kill-after=15s 10m "$1/evergreen-session" --test-console
+) >"$logs/session.log" 2>&1

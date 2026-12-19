@@ -58,6 +58,14 @@ impl<T: PartialEq> Focus<T> {
         }
     }
 
+    // River has no trusted launch-to-window association. Never grant
+    // focus on the basis of a PID, a name or an expected launch time.
+    pub fn mapped(&mut self, target: T, parent: Option<&T>) {
+        if self.available() && (self.recent.is_empty() || parent == self.recent.last()) {
+            self.pending = Some(target);
+        }
+    }
+
     pub fn select(&mut self, target: T, interaction: bool) {
         if self.layer == LayerFocus::None || (interaction && self.layer == LayerFocus::OnDemand) {
             self.pending = Some(target);
@@ -157,6 +165,29 @@ impl ExitGuard {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_a_first_window_or_a_child_of_the_focused_window_can_interrupt() {
+        let mut focus = Focus::new(None);
+        focus.mapped(1, None);
+        focus.mapped(2, None);
+        assert_eq!(focus.take_request(), Some(&1));
+        focus.mapped(2, None);
+        focus.mapped(3, Some(&2));
+        assert_eq!(focus.take_request(), None);
+        assert_eq!(focus.focused_window(), Some(&1));
+        focus.mapped(4, Some(&1));
+        assert_eq!(focus.take_request(), Some(&4));
+        focus.layer_changed(LayerFocus::OnDemand);
+        focus.mapped(5, Some(&4));
+        assert_eq!(focus.take_request(), None);
+        focus.layer_changed(LayerFocus::None);
+        focus.mapped(6, None);
+        assert_eq!(focus.take_request(), Some(&4));
+        focus.select(2, true);
+        focus.mapped(7, Some(&4));
+        assert_eq!(focus.take_request(), Some(&2));
+    }
 
     #[test]
     fn exclusive_menu_restores_original_window_once() {

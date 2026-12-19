@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! Direct launcher for a disposable, single-output River session.
+mod console;
 mod notify;
 mod processes;
 mod recovery;
@@ -30,18 +31,21 @@ use tokio::{
     time::sleep,
 };
 
-const USAGE: &str =
-    "usage: evergreen-session --private [--recover-manager] [--smoke | -- PROGRAM [ARG ...]]";
+const USAGE: &str = "usage: evergreen-session --private [--systemd-scopes] [--recover-manager] [--smoke | -- PROGRAM [ARG ...]]\n       evergreen-session --test-console";
 const MAX_PANEL_RESTARTS: usize = 2;
 
 #[derive(Debug, PartialEq)]
 enum Mode {
     Interactive,
+    Console,
     Smoke,
     Client(Vec<OsString>),
 }
 
 fn options(args: &[OsString]) -> io::Result<(Mode, bool)> {
+    if args == ["--test-console"] {
+        return Ok((Mode::Console, true));
+    }
     if let [flag, rest @ ..] = args
         && flag == "--private"
     {
@@ -61,6 +65,8 @@ fn options(args: &[OsString]) -> io::Result<(Mode, bool)> {
 struct Session {
     dir: tempfile::TempDir,
     bin: PathBuf,
+    console: bool,
+    scope_runtime: Option<PathBuf>,
     render: Option<PathBuf>,
     display: Option<PathBuf>,
     launched: bool,
@@ -69,7 +75,28 @@ struct Session {
 }
 
 impl Session {
-    fn new() -> io::Result<Self> {
+    fn new(console: bool, scopes: bool) -> io::Result<Self> {
+        let scope_runtime = if scopes {
+            let runtime = env::var_os("XDG_RUNTIME_DIR")
+                .map(PathBuf::from)
+                .filter(|p| {
+                    p.is_absolute()
+                        && p.join("systemd/private")
+                            .metadata()
+                            .is_ok_and(|m| m.file_type().is_socket())
+                });
+            if console || runtime.is_none() || env::var_os("NOTIFY_SOCKET").is_none() {
+                return Err(io::Error::other(
+                    "application scopes require the private systemd user service",
+                ));
+            }
+            runtime
+        } else {
+            None
+        };
+        if console {
+            console::check()?;
+        }
         let render = env::var_os("EVERGREEN_TEST_RENDER_NODE").map(PathBuf::from);
         if let Some(path) = &render {
             let number = path
@@ -94,6 +121,8 @@ impl Session {
         Ok(Self {
             dir,
             bin: env::current_exe()?.parent().unwrap().to_owned(),
+            console,
+            scope_runtime,
             render,
             display: None,
             launched: false,
@@ -120,7 +149,7 @@ impl Session {
         if let Some(display) = &self.display {
             cmd.env("WAYLAND_DISPLAY", display)
                 .env("XDG_SESSION_TYPE", "wayland");
-            if self.render.is_none() {
+            if !self.console && self.render.is_none() {
                 // GTK can select Vulkan on a GPU-equipped host even though
                 // this private Pixman output cannot present Vulkan surfaces.
                 cmd.env("GSK_RENDERER", "cairo")
@@ -133,16 +162,27 @@ impl Session {
     async fn start(&mut self, children: &mut Children) -> io::Result<()> {
         let run = self.dir.path().join("run");
         let mut river = self.command("river");
-        river
-            .env("WLR_BACKENDS", "headless")
-            .env("WLR_HEADLESS_OUTPUTS", "1")
-            .args(["-no-xwayland", "-log-level", "warning", "-c", "true"]);
-        if let Some(device) = &self.render {
-            river
-                .env("WLR_RENDERER", "gles2")
-                .env("WLR_RENDER_DRM_DEVICE", device);
+        river.args([
+            "-no-xwayland",
+            "-log-level",
+            if self.console { "info" } else { "warning" },
+            "-c",
+            "true",
+        ]);
+        if self.console {
+            console::configure(&mut river);
+            eprintln!("console supervisor pid {}", std::process::id());
         } else {
-            river.env("WLR_RENDERER", "pixman");
+            river
+                .env("WLR_BACKENDS", "headless")
+                .env("WLR_HEADLESS_OUTPUTS", "1");
+            if let Some(device) = &self.render {
+                river
+                    .env("WLR_RENDERER", "gles2")
+                    .env("WLR_RENDER_DRM_DEVICE", device);
+            } else {
+                river.env("WLR_RENDERER", "pixman");
+            }
         }
         children.start(Role::River, &mut river)?;
         self.display = Some(
@@ -151,8 +191,7 @@ impl Session {
                 .await?,
         );
 
-        // The headless compositor needs no session services. Start D-Bus
-        // once its activated helpers can inherit the private Wayland socket.
+        // Start the bus once activated helpers can inherit the private display.
         let bus = run.join("bus");
         children.start(
             Role::Bus,
@@ -237,7 +276,7 @@ impl Session {
             .await?;
         for attempt in self.panel_restarts..=MAX_PANEL_RESTARTS {
             let mut panel = self.command(self.bin.join("evergreen-panel"));
-            if self.render.is_some() {
+            if self.console || self.render.is_some() {
                 panel
                     .env("ICED_BACKEND", "wgpu")
                     .env("WGPU_BACKEND", "vulkan");
@@ -245,6 +284,20 @@ impl Session {
                 panel.env("ICED_BACKEND", "tiny-skia");
             }
             panel.arg("--panel-state");
+            if self.console {
+                // Only the dedicated login's Evergreen settings persist.
+                // Clients still get a fresh home and a private bus.
+                let root = env::var_os("XDG_CONFIG_HOME")
+                    .map(PathBuf::from)
+                    .filter(|p| p.is_absolute())
+                    .or_else(|| env::var_os("HOME").map(|p| PathBuf::from(p).join(".config")))
+                    .filter(|p| p.is_absolute())
+                    .ok_or_else(|| io::Error::other("missing test account config directory"))?;
+                panel.arg("--settings-root").arg(root);
+            }
+            if let Some(runtime) = &self.scope_runtime {
+                panel.arg("--scope-runtime").arg(runtime);
+            }
             for key in ["EVERGREEN_TERMINAL_DESKTOP", "EVERGREEN_QUICK_LAUNCH"] {
                 if let Some(value) = env::var_os(key) {
                     panel.env(key, value);
@@ -272,6 +325,17 @@ impl Session {
             if !self.launched {
                 if let Mode::Client(args) = mode {
                     children.start(Role::Client, self.command(&args[0]).args(&args[1..]))?;
+                }
+                if self.console {
+                    let mut probe = tokio::process::Command::from(self.command("wlr-randr"));
+                    let status = tokio::time::timeout(
+                        Duration::from_secs(5),
+                        probe.kill_on_drop(true).status(),
+                    )
+                    .await??;
+                    if !status.success() {
+                        return Err(io::Error::other("could not record console display modes"));
+                    }
                 }
                 self.notify.ready(&status)?;
                 self.launched = true;
@@ -437,16 +501,20 @@ fn parse_area(line: &str) -> io::Result<Area> {
 
 #[tokio::main(flavor = "current_thread")]
 async fn main() -> io::Result<()> {
-    let args: Vec<_> = env::args_os().skip(1).collect();
+    let mut args: Vec<_> = env::args_os().skip(1).collect();
     if args == ["--help"] {
         println!("{USAGE}");
         return Ok(());
+    }
+    let scopes = args.starts_with(&["--private".into(), "--systemd-scopes".into()]);
+    if scopes {
+        args.remove(1);
     }
     let (mode, recover) = options(&args)?;
     let mut interrupt = signal(SignalKind::interrupt())?;
     let mut terminate = signal(SignalKind::terminate())?;
     let mut hangup = signal(SignalKind::hangup())?;
-    let mut session = Session::new()?;
+    let mut session = Session::new(mode == Mode::Console, scopes)?;
     let mut children = Children::new()?;
     let result = tokio::select! {
         _ = interrupt.recv() => Ok(()),
@@ -483,10 +551,16 @@ mod tests {
     }
 
     #[test]
-    fn requires_an_explicit_private_mode() {
+    fn requires_an_explicit_mode() {
+        assert_eq!(
+            options(&["--test-console".into()]).unwrap(),
+            (Mode::Console, true)
+        );
         for args in [
             vec![],
             vec!["--smoke"],
+            vec!["--test-console", "--", "true"],
+            vec!["--private", "--test-console"],
             vec!["--private", "--"],
             vec!["--private", "true"],
         ] {

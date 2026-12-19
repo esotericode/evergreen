@@ -26,6 +26,7 @@ pub fn now() -> Duration {
 pub struct Application {
     pub id: String,
     pub lowercase: String,
+    pub aliases: Vec<String>,
     pub icon: Option<String>,
     terminal: bool,
     pub name: String,
@@ -76,6 +77,12 @@ impl Application {
         Some(Self {
             id: format!("{}.desktop", entry.id()),
             lowercase: name.to_lowercase(),
+            aliases: entry
+                .generic_name(languages)
+                .into_iter()
+                .chain(entry.keywords(languages).unwrap_or_default())
+                .map(|s| s.to_lowercase())
+                .collect(),
             icon: entry.icon().map(str::to_owned),
             terminal: entry
                 .categories()
@@ -123,15 +130,48 @@ impl Application {
         {
             return None;
         }
-        let mut cmd = Command::new(&self.program);
+        let runtime = env::args_os()
+            .skip_while(|arg| arg != "--scope-runtime")
+            .nth(1);
+        let mut cmd = if let Some(runtime) = runtime {
+            // Only systemd-run uses the service manager's runtime. Restore
+            // the disposable bus and display environment before exec.
+            let mut scope = Command::new("/usr/bin/systemd-run");
+            scope
+                .env("XDG_RUNTIME_DIR", runtime)
+                .env_remove("DBUS_SESSION_BUS_ADDRESS")
+                .args([
+                    "--user",
+                    "--scope",
+                    "--quiet",
+                    "--collect",
+                    "--slice=app.slice",
+                    "--property=BindsTo=evergreen-private.service",
+                    "--property=After=evergreen-private.service",
+                    "--description=Evergreen application",
+                    "--expand-environment=no",
+                    "--",
+                    "/usr/bin/env",
+                ]);
+            for key in ["XDG_RUNTIME_DIR", "DBUS_SESSION_BUS_ADDRESS"] {
+                let mut value = std::ffi::OsString::from(format!("{key}="));
+                value.push(env::var_os(key)?);
+                scope.arg(value);
+            }
+            scope.arg(&self.program);
+            // Only this opt-in unit routes application output to its log.
+            scope
+        } else {
+            let mut direct = Command::new(&self.program);
+            direct.stdout(Stdio::null()).stderr(Stdio::null());
+            direct
+        };
         cmd.args(&self.args)
             .env_remove(PREFERENCE)
             .env_remove(crate::quick::PREFERENCE)
             .env_remove("ICED_BACKEND")
             .env_remove("WGPU_BACKEND")
-            .stdin(Stdio::null())
-            .stdout(Stdio::null())
-            .stderr(Stdio::null());
+            .stdin(Stdio::null());
         if let Some(dir) = &self.directory {
             cmd.current_dir(dir);
         }
@@ -148,7 +188,11 @@ impl Application {
         };
         // The session subreaper takes over if the panel is replaced first.
         tokio::spawn(async move {
-            let _ = child.wait().await;
+            if let Ok(status) = child.wait().await
+                && !status.success()
+            {
+                eprintln!("application process exited with {status}");
+            }
         });
         true
     }
@@ -159,6 +203,8 @@ pub struct Catalog {
     pub apps: Vec<Arc<Application>>,
     pub terminal: Option<Arc<Application>>,
     pub duplicates: HashSet<String>,
+    pub quick_launch: Vec<String>,
+    pub settings_error: Option<&'static str>,
 }
 
 impl Catalog {
@@ -179,18 +225,12 @@ impl Catalog {
             apps,
             terminal,
             duplicates,
+            ..Self::default()
         }
-    }
-
-    fn installed() -> Self {
-        let id = env::var_os(PREFERENCE);
-        Self::read(
-            default_paths(),
-            id.as_ref().map(|id| id.to_str().unwrap_or_default()),
-        )
     }
 }
 
+mod settings;
 mod watch;
 pub use watch::catalogs;
 

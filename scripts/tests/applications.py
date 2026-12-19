@@ -93,8 +93,15 @@ def open_window(log, args, **extra):
     env = dict(os.environ, WAYLAND_DEBUG="client", **extra)
     with log.open("wb") as trace:
         app = sp.Popen(args, env=env, stdout=sp.DEVNULL, stderr=trace)
-    wait(f"{args[0]} keyboard focus", lambda: enters(log), 22)
     return app
+
+
+def select_new_window(mouse, log, scale):
+    wait("new task leaves previous focus intact", lambda: buttons(scale, 0), 22)
+    assert not enters(log), "new window received keyboard focus before selection"
+    pointer(mouse, 500, 720 / scale - 22, scale)
+    wait("keyboard focus after task press", lambda: enters(log))
+    wait("active second task", lambda: buttons(scale, 1))
 
 
 def windows(by_handle=False):
@@ -274,7 +281,10 @@ def matching_windows(case, mouse, gpu):
 
     folders = [Path(folder).absolute() for folder in ("one", "two")]
     logs = [Path("first.log"), Path("second.log")]
-    first, second = [open_instance(folder, log) for folder, log in zip(folders, logs)]
+    first = open_instance(folders[0], logs[0])
+    wait("first window focus", lambda: enters(logs[0]), 22)
+    second = open_instance(folders[1], logs[1])
+    select_new_window(mouse, logs[1], 1)
     for name in ("app_id", "title"):
         value = wait(f"first {name}", lambda: attribute(logs[0], name))
         wait(f"matching {name}", lambda: attribute(logs[1], name) == value)
@@ -327,6 +337,7 @@ def matching_windows(case, mouse, gpu):
     scale_output(2)
     reopened = Path("reopened.log")
     third = open_instance(folders[0], reopened)
+    select_new_window(mouse, reopened, 2)
     wait("matching title after reopen", lambda: attribute(reopened, "title") == title)
     pair = [logs[1], reopened]
     switch(mouse, pair, 2, numbered=True)
@@ -407,6 +418,11 @@ def quick_launch(case, mouse, gpu):
             run("wtype", "-M", "logo", "-k", str(slot), "-m", "logo")
         else:
             pointer(mouse, 150 + 36 * (slot - 1), 576 - 22, scale)
+        if count > 1:
+            wait("new task keeps previous focus",
+                 lambda: buttons(scale, count - 2, count=count), 22)
+            assert f"count={count} focus={count}" not in events()
+            pointer(mouse, 500 if count == 2 else 685, 576 - 22, scale)
         wait(f"focused {app_id} window {count}",
              lambda: f"count={count} focus={count}" in events() and set(windows()) == {app_id}, 22)
         wait(f"{count} visible tasks", lambda: buttons(scale, count - 1, count=count))
@@ -418,7 +434,7 @@ def quick_launch(case, mouse, gpu):
             wait("restored pair", lambda: buttons(scale, 1, count=2))
             assert windows(by_handle=True).keys() == original.keys()
     verify_gpu(gpu)
-    assert "count=4" not in events() and "panel action" not in events()
+    assert "count=4" not in events() and events().count("panel action accepted=true") == 2
     for remaining in (2, 1, 0):
         run("wtype", "-M", "alt", "-k", "F4", "-m", "alt")
         active = remaining - 1 if remaining else None
@@ -459,10 +475,11 @@ def recovery(case, gpu, keyboard, mouse):
     scale = 1.25 if case == "panel125" else 1
     logs = [Path("firefox.log"), Path("kwrite.log")]
     firefox = open_firefox(Path("profile").absolute(), logs[0])
-    wait("Firefox window", lambda: "firefox" in windows())
+    wait("Firefox window", lambda: "firefox" in windows() and enters(logs[0]), 22)
     document = Path("sample.txt").absolute()
     document.write_text("Evergreen recovery test\n")
     editor = open_window(logs[1], ["kwrite", document], QT_QPA_PLATFORM="wayland")
+    select_new_window(mouse, logs[1], 1)
     wait("two visible clients", lambda: len(windows()) == 2 and "count=2 focus=2" in events())
     original = frames()
     print(f"Frame warnings at second window={warnings()}", flush=True)

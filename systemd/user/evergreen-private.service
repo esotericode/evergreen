@@ -6,7 +6,9 @@ Description=Evergreen private desktop session
 [Service]
 Type=notify
 NotifyAccess=main
-ExecStart=%h/.local/lib/evergreen/evergreen-session --private
+ExecStart=%h/.local/lib/evergreen/evergreen-session --private --systemd-scopes
+StandardOutput=journal
+StandardError=journal
 Restart=no
 KillMode=mixed
 TimeoutStartSec=50s

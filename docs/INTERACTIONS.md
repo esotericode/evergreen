@@ -12,7 +12,7 @@
 [Evergreen] [Launchers] | [Draft A] [Draft B] [Browser]   | [Tray] [Clock] [Show desktop]
 ```
 
-**[Quick launch](research/2026-12-19-quick-launch.md).** The three positions after Evergreen start Dolphin, Firefox and the selected terminal by default. Hover for the name and shortcut. Click or press Super+1, Super+2 or Super+3. A muted number marks an unavailable entry. Its neighbours keep their positions. [Choose installed desktop IDs](DEVELOPMENT.md) to change the shortcuts. Below 760 logical pixels, Evergreen keeps its mark and drops its text so two labeled windows still fit at 640 pixels.
+**[Quick launch](research/2026-12-19-quick-launch.md).** The three positions after Evergreen start Dolphin, Firefox and the selected terminal by default. Hover for the name and shortcut. Click or press Super+1, Super+2 or Super+3. A muted number marks an unavailable entry. Its neighbours keep their positions. [Edit the live settings](DEVELOPMENT.md) to change the shortcuts or terminal. Below 760 logical pixels, Evergreen keeps its mark and drops its text so two labeled windows still fit at 640 pixels.
 
 **Current private panel.** The [panel](research/2026-12-18-panel-state.md) shows a button for each window in creation order. The outline follows manager focus. Click an inactive button to raise and focus its window. [Click the active button](research/2026-12-19-minimize.md) to minimize it and return to the most recently focused visible window. When none remains, keyboard focus clears. A darker button with a short dash marks a minimized window. Click it to restore the window in place and give it focus. The table below includes planned behavior for dialogs, snapping and other task commands.
 
@@ -59,7 +59,7 @@ Escape clears a filter, backs out of All applications, then closes the menu. Bac
 
 **Full menu target.** Open a compact menu directly above the Evergreen button. Keep the account and lock control at the top. In left-to-right layouts, show Favorites and All applications on the left, Places and System on the right. Align **Search menu** and the power controls along the bottom. Mirror the layout for right-to-left text.
 
-Typing filters only entries available through this menu, including applications beyond Favorites, place shortcuts, settings and session actions. Match their labels in memory. Keep selection stable as icons arrive. Clearing the query restores the normal menu. A miss shows an empty state and Enter does nothing.
+Typing filters only entries available through this menu, including applications beyond Favorites, place shortcuts, settings and session actions. Search labels in memory first. On an application name miss, also match cached generic names and keywords from those same entries. Keep selection stable as icons arrive. Clearing the query restores the normal menu. A miss shows an empty state and Enter does nothing.
 
 | Example | Expected result |
 |---|---|
@@ -73,6 +73,7 @@ Typing filters only entries available through this menu, including applications 
 
 ## Launchers, tray and dismissal
 
+- A newly opened window leaves typing in the current application. Select the new task by click or Super+T. The manager can focus the first window on an idle seat and a direct child of the active window. A background dialog cannot take the active window’s focus. See [B07-R](research/2026-12-19-session-review.md).
 - Quick launch invokes the application’s desktop entry. The application may reuse a window. A launch request does not identify that window. Keep launchers separate from task buttons and follow the [activation and recovery rules](decisions/0001-compositor.md) for launches, links and notification clicks.
 - The tray hosts status items, volume, connectivity, power where available and a clock with calendar. Hidden items have an explicit expander. Handle missing icons, menus, disappearing owners and service restarts gracefully.
 - Opening a transient surface remembers the previous focus. Escape dismisses one level at a time and restores a still-valid focus target. If that target closed, return to the most recently focused eligible survivor. A new window appearing beneath a menu must never inherit its pending input. When no previous target remains, leave focus unset until a new focus decision. Clicking elsewhere dismisses it without eating an unrelated action. A clock update must never move a neighboring click target.

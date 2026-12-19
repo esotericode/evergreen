@@ -17,7 +17,7 @@ A1 and A2 are both core release checks. Test the Wayland path first. Record any 
 
 **B06 · [Application menu](research/2026-12-19-applications.md).** With no existing browser windows, Firefox and Google Chrome each opened from its installed entry at 125%, took focus, showed one active task and closed with Alt+F4. Run `./scripts/check-apps launch-firefox` and `./scripts/check-apps launch-chrome` separately.
 
-**B07 · [Quick launch](research/2026-12-19-quick-launch.md).** Firefox and Google Chrome each opened a new window with zero, one and two existing windows using the same disposable profile. At 125%, each new window gained focus and its own task. The original pair survived panel replacement. Alt+F4 removed all three tasks one by one. Repeat with `./scripts/check-apps quick-firefox` and `./scripts/check-apps quick-chrome`. Menu launches with existing windows, reuse of a single window, default browser handling, links and downloads remain open.
+**B07 · [Quick launch](research/2026-12-19-quick-launch.md).** Firefox and Google Chrome each opened a new window with zero, one and two existing windows using the same disposable profile. The initial run gave every window focus. After [B07-R](research/2026-12-19-session-review.md), each window got its own task at 125%. The first took focus automatically. The next two left keyboard focus with the current window until their task buttons were clicked. The original pair survived panel replacement. Alt+F4 removed all three tasks one by one. Repeat with `./scripts/check-apps quick-firefox` and `./scripts/check-apps quick-chrome`. Menu launches with existing windows, reuse of a single window, default browser handling, links and downloads remain open.
 
 ## What “at home” means
 

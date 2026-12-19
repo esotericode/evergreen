@@ -183,7 +183,17 @@ impl State {
         // Let each application choose whether to close. Never carry an exit
         // through a newly mapped prompt or a later, unrelated window close.
         if confirmed {
-            for client in &self.clients {
+            for client in &mut self.clients {
+                if client.minimized {
+                    client.window.show();
+                    client.minimized = false;
+                    if let [input] = self.inputs.as_mut_slice()
+                        && input.focus.available()
+                        && input.focus.focused_window().is_none()
+                    {
+                        input.focus.select(client.window.clone(), true);
+                    }
+                }
                 client.window.close();
             }
             self.exit_deadline = Some(Instant::now() + Duration::from_secs(3));

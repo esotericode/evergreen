@@ -44,7 +44,7 @@ impl Entry {
 }
 
 pub struct Launcher {
-    catalog: Arc<Catalog>,
+    pub catalog: Arc<Catalog>,
     pub query: String,
     pub all: bool,
     pub entries: Vec<Entry>,
@@ -98,6 +98,18 @@ impl Launcher {
             {
                 self.entries.push(Entry::App(app.clone()));
             }
+        }
+        // Keep name matches and the selected terminal first. Fall back to
+        // desktop metadata only on a miss, so "term" remains unambiguous.
+        if !query.is_empty() && self.entries.is_empty() {
+            self.entries.extend(
+                self.catalog
+                    .apps
+                    .iter()
+                    .filter(|app| app.aliases.iter().any(|alias| alias.contains(&query)))
+                    .cloned()
+                    .map(Entry::App),
+            );
         }
         if !query.is_empty() {
             self.entries.extend(
@@ -431,6 +443,28 @@ mod tests {
 
     fn read(root: &Path) -> Arc<Catalog> {
         Arc::new(Catalog::read(std::iter::once(root.to_owned()), None))
+    }
+
+    #[test]
+    fn search_uses_cached_desktop_metadata_after_names() {
+        let dir = tempfile::tempdir().unwrap();
+        put(dir.path(), "browser", "Browser");
+        put(
+            dir.path(),
+            "edit",
+            "Editor\nGenericName=Text Editor\nKeywords=Files;Browser;",
+        );
+        let mut menu = Launcher::default();
+        let _ = menu.refresh(read(dir.path()));
+        drop(dir);
+        for (query, expected) in [
+            ("browser", "Browser"),
+            ("FILES", "Editor"),
+            ("Text Editor", "Editor"),
+        ] {
+            let _ = menu.edit(query.into());
+            assert_eq!(menu.choice().unwrap().label(), expected);
+        }
     }
 
     #[test]
