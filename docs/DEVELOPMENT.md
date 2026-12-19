@@ -2,7 +2,7 @@
 
 [Status](../STATUS.md) · [Architecture](ARCHITECTURE.md) · [Testing preference](QUALITY.md) · [Panel results](research/2026-12-18-panel.md) · [Composition and Arch VM](research/2026-12-18-composition.md)
 
-[evergreen-session](../crates/evergreen-session/src/main.rs) starts River, [evergreen-wm](../crates/evergreen-wm/src/main.rs) and [evergreen-panel](../crates/evergreen-panel/src/main.rs) together in a private development session. The manager draws title bars for floating windows that request them on one output and the panel provides a clock, an [application launcher](research/2026-12-19-applications.md) and labeled buttons for focusing, minimizing, restoring and closing windows. The login session and full taskbar remain in development.
+[evergreen-session](../crates/evergreen-session/src/main.rs) starts River, [evergreen-wm](../crates/evergreen-wm/src/main.rs) and [evergreen-panel](../crates/evergreen-panel/src/main.rs) together in a private development session. The manager draws title bars for floating windows that request them on one output and the panel provides a clock, [quick launch](research/2026-12-19-quick-launch.md), an [application launcher](research/2026-12-19-applications.md) and labeled buttons for focusing, minimizing, restoring and closing windows. The login session and full taskbar remain in development.
 
 ## Build
 
@@ -53,6 +53,7 @@ Use only input devices attached to the disposable session. The tests below attac
 - Drag a window's title bar to move it and its edges or corners to resize. Evergreen draws these controls when requested and leaves the application's own frame intact when the application prefers it. On Evergreen's frame, press and release **×** to request normal close. Release away from the button to cancel.
 - For a window without controls, hold **Super** and drag with the **left button** to move or the **right button** to resize from the nearest corner. Release the button to finish or press **Escape** during the drag to cancel.
 - Click Evergreen or press **Alt+F1**. Choose **All applications** or type a name in the [menu](INTERACTIONS.md). Use Up, Down, Page Up and Page Down to select a row. Enter launches it. Type `term` for the terminal shortcut. Escape clears a filter, returns to the two columns and closes the menu in separate steps.
+- Launch an application from its shortcut or press **Super+1**, **Super+2** or **Super+3**. Hover over a shortcut to see its name.
 - Click the active task to minimize it. Click its button again to restore it. A short dash marks a minimized window.
 - Press [Super+T](research/2026-12-19-keyboard-tasks.md) and look for the blue outline. Move with the arrows or Home and End. Enter activates or restores, Menu or Shift+F10 shows commands and Escape returns to your application.
 - Right-click a task to open the [task menu](research/2026-12-19-task-menu.md). Click a command or use Up, Down and Enter. Escape cancels. Close lets the application decide whether to ask about unsaved work.
@@ -71,7 +72,7 @@ Install `wev`, `wtype`, `grim`, `wlr-randr`, `dbus-send`, coreutils and a POSIX 
 EVERGREEN_TEST_RENDER_NODE=/dev/dri/renderD128 ./scripts/check-session
 ```
 
-Omit the variable for software rendering. That path also selects Cairo and disables Vulkan for GTK clients on the private Pixman output. The script checks formatting, Clippy, the locked build, 52 unit tests, 32 [live session cases](../crates/evergreen-session/tests/private.rs) and seven panel cases covering Alt+F4, move, resize, both types of frame, title changes, stale panel requests and manager replacement.
+Omit the variable for software rendering. That path also selects Cairo and disables Vulkan for GTK clients on the private Pixman output. The script checks formatting, Clippy, the locked build, 57 unit tests, 36 [live session cases](../crates/evergreen-session/tests/private.rs) and seven panel cases covering Alt+F4, move, resize, both types of frame, title changes, stale panel requests and manager replacement.
 
 For the four extra tests covering Alt+F4, task menu close and manager replacement with an [unsaved document](../crates/evergreen-session/tests/fixtures/document.py) and [client-requested move and resize](../crates/evergreen-session/tests/fixtures/drag.py), install GTK 4 and Python with PyGObject (`gtk4` and `python-gobject` on Arch). They are test dependencies only.
 
@@ -80,6 +81,20 @@ EVERGREEN_TEST_RENDER_NODE=/dev/dri/renderD128 ./scripts/check-session --gtk
 ```
 
 The [GitHub workflow](../.github/workflows/session.yml) runs this extended check with software rendering as an ordinary user on Arch Linux for pull requests and pushes to main. It also runs `./scripts/check-f04`, `./scripts/check-f01` and the short S08 measurement check. Hardware rendering, the optional sandbox and the isolated systemd check remain separate.
+
+### Choose and test quick launch shortcuts · B07
+
+Build the manager, session and panel together for private channel version 6. The initial positions are Dolphin, Firefox and the terminal selected below. These named shortcuts leave the system’s preferred applications unchanged. To choose a different set, supply up to three colon-separated desktop IDs before starting the session. Empty, unknown and hidden entries disable their positions. Omitted positions in an explicit list stay empty.
+
+```sh
+EVERGREEN_QUICK_LAUNCH=org.kde.dolphin.desktop:google-chrome.desktop:Alacritty.desktop "$session" --private
+```
+
+The four `quick_launch` cases use disposable entries. Check pointer and keyboard launches, held clicks, unavailable entries, key expiry, narrow layout and panel recovery with the [session tests](../crates/evergreen-session/tests/private.rs).
+
+```sh
+EVERGREEN_TEST_RENDER_NODE=/dev/dri/renderD128 cargo +stable test --locked -p evergreen-session --test private -- --ignored quick_launch
+```
 
 ### Test the applications menu · B06
 
@@ -97,9 +112,9 @@ The panel reads XDG application directories at startup and watches for changes. 
 EVERGREEN_TERMINAL_DESKTOP=org.kde.konsole.desktop "$session" --private
 ```
 
-The three automated `launcher_terminal` cases create disposable desktop entries. They need no installed terminal. To check a real installation, run `./scripts/check-apps alacritty` or `./scripts/check-apps konsole` with the isolation tools below. Set `EVERGREEN_TEST_RENDER_NODE` for GPU rendering. Each test expects the chosen terminal to open, receive typing, exit and leave an empty bar. See [results and limits](research/2026-12-19-terminal.md).
+The three automated `launcher_terminal` cases create disposable desktop entries. They need no installed terminal. To check a real installation, run `./scripts/check-apps alacritty` or `./scripts/check-apps konsole` with the isolation tools below. Set `EVERGREEN_TEST_RENDER_NODE` for GPU rendering. Each test expects the chosen terminal to open from the menu and again with Super+3. It must receive typing, exit and leave an empty bar after each launch. See [results and limits](research/2026-12-19-terminal.md).
 
-### Check real applications and session cleanup · S09 and B01–B06
+### Check real applications and session cleanup · S09 and B01–B07
 
 On an Arch host, install Firefox, KWrite (provided by `kate`), Python 3 and Bubblewrap alongside the launcher tools above. Use an ordinary account with unprivileged user namespaces and Linux PID descriptors. The [script](../scripts/check-apps) builds the locked debug binaries. It expects the usual Cargo output layout under `target` or `CARGO_TARGET_DIR`.
 
@@ -113,7 +128,8 @@ Expect nine `PASS` lines. The [test](../scripts/tests/applications.py) checks re
 
 - `panel` and `panel125` check panel replacement with Firefox and KWrite open. The five [fatal cases](research/2026-12-19-m1-exit.md) are `panel-limit`, `manager`, `recover`, `river` and `bus`. Each requires the expected launcher error after the final injected fault.
 - `documents` opens matching KWrite documents. `profiles` opens two independent offline Firefox profiles. Both check [numbered buttons](research/2026-12-19-buttons.md), switching, minimize and restore, panel restart with one window hidden, task menu close at 125% and reopening a window on a narrow display. Both test Super+T, Escape and Enter at 125% and 200%. Each needs only the named application.
-- `launch-firefox`, `launch-kwrite` and `launch-chrome` each use the installed desktop entry from the [menu](research/2026-12-19-applications.md) at 125%. Expect a focused application with one active task and an empty bar after Alt+F4. Each needs the named program and its normal desktop entry. Both Chrome cases require the installation below.
+- `launch-firefox`, `launch-kwrite` and `launch-chrome` each use the installed desktop entry from the [menu](research/2026-12-19-applications.md) at 125%. Expect a focused application with one active task and an empty bar after Alt+F4. Each needs the named program and its normal desktop entry. All Chrome cases require the installation below.
+- `quick-dolphin`, `quick-firefox`, `quick-chrome` and `quick-kwrite` each require the named application. The [quick launch cases](research/2026-12-19-quick-launch.md) start three windows at 125% using a click, the number shortcut and a click after panel replacement. Check the window count, active task, surviving handles and normal close.
 - Run `./scripts/check-apps chrome` separately for [Google Chrome stable](research/2026-12-19-minimize.md). Set the same render variable to use the GPU. This optional case expects `google-chrome-stable` in `/usr/bin` and mounts `/opt/google/chrome` read-only. It runs the same checks with two temporary profiles, no network and the browser sandbox enabled.
 
 ### Measure task switching and idle activity · S08
@@ -233,7 +249,7 @@ EVERGREEN_TEST_RENDER_NODE=/dev/dri/renderD128 ./scripts/check-f04
 
 Run `./scripts/check-f04` without the variable to compare Pixman and tiny-skia. On the prepared laptop the local wrappers are `../evergreen-dev/test-f04` and `../evergreen-dev/test-f04 --arch` respectively. They supply the tools and caches for this checkout. The [script](../scripts/check-f04) itself has no dependency on those wrappers.
 
-The script checks formatting and Clippy, builds the workspace and runs 52 unit tests. It then runs 16 live tests covering manager replacement, panel state, both frame types, floating windows, a shrinking display, Alt+F4, panel space, composition, outside clicks, focus return, loss of the previous window, panel restart and display removal. Each test starts its own headless River, private runtime directory, temporary home and D-Bus session. It discovers the socket inside that directory and clears inherited display variables before launching clients. The composition test writes a [temporary Fcitx profile](../crates/evergreen-panel/tests/fixtures/fcitx5-profile) and selects Hangul on the private bus.
+The script checks formatting and Clippy, builds the workspace and runs 57 unit tests. It then runs 16 live tests covering manager replacement, panel state, both frame types, floating windows, a shrinking display, Alt+F4, panel space, composition, outside clicks, focus return, loss of the previous window, panel restart and display removal. Each test starts its own headless River, private runtime directory, temporary home and D-Bus session. It discovers the socket inside that directory and clears inherited display variables before launching clients. The composition test writes a [temporary Fcitx profile](../crates/evergreen-panel/tests/fixtures/fcitx5-profile) and selects Hangul on the private bus.
 
 The tests use virtual outputs even when the renderer is hardware accelerated. Child processes are stopped on normal return or test failure. No display manager configuration is needed. River 0.5.2 logs an [inactive text input diagnostic](research/2026-12-18-composition.md) on menu dismissal with Fcitx. Check that all 16 tests pass, including reopening the menu and accepting a task press across a title change.
 

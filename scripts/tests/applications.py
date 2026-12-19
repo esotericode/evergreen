@@ -19,10 +19,15 @@ TERMINALS = {"alacritty": "Alacritty.desktop", "konsole": "org.kde.konsole.deskt
 LAUNCH = {"launch-firefox": ("firefox", "firefox", "firefox"),
           "launch-kwrite": ("kwrite", "kwrite", "kwrite"),
           "launch-chrome": ("google chrome", "google-chrome-stable", "google-chrome")}
+QUICK = {"quick-dolphin": ("dolphin", "dolphin", None),
+         "quick-firefox": ("firefox", "firefox", None),
+         "quick-chrome": ("google-chrome-stable", "google-chrome", ":google-chrome.desktop:"),
+         "quick-kwrite": ("kwrite", "kwrite", ":org.kde.kwrite.desktop:")}
 FAILURES = {"manager": "Manager", "recover": "Manager", "river": "River",
             "bus": "Bus", "panel-limit": "Panel"}
 RESTARTS = {"panel": 1, "panel125": 1, "panel-limit": 2, "recover": 1,
             "documents": 1, "profiles": 1, "chrome": 1}
+RESTARTS.update({case: 1 for case in QUICK})
 
 
 def wait(label, test, timeout=10):
@@ -134,7 +139,9 @@ def screenshot(scale):
 def buttons(scale, active, numbered=None, count=2, minimized=None):
     # As in private.rs, wait for visible task fills before sending input.
     matches = screenshot(scale)
-    for i, x in enumerate((200, 380, 565)):
+    for i, x in enumerate((320, 500, 685)):
+        if x >= 1280 / scale:
+            return i >= count
         tone = 43 if i < count else 26
         if i == active:
             tone = 62
@@ -161,7 +168,10 @@ def switch(mouse, logs, scale, numbered=None):
     wait("initial task buttons", lambda: buttons(scale, 1, numbered))
     initial = warnings()
     # Exercise clicks on the number itself as well as the text.
-    targets = (305, 498) if numbered else (200, 380)
+    targets = (320, 500)
+    if numbered:
+        # Click the badges themselves. The compact launcher frees 78 pixels.
+        targets = (347, 540) if scale == 2 else (425, 618)
     for i, (x, log) in enumerate(zip(targets, logs)):
         previous = enters(log)
         pointer(mouse, x, (720 / scale) - 22, scale)
@@ -174,7 +184,7 @@ def keyboard_tasks(logs, scale):
     def selected(index):
         matches = screenshot(scale)
         return all(matches(x, 37, (136, 202, 255)) == (i == index)
-                   for i, x in enumerate((200, 380)))
+                   for i, x in enumerate((320, 500)))
 
     for original, key, commit in [(1, "Left", False), (1, "Left", True), (0, "Right", True)]:
         target = 1 - original
@@ -203,7 +213,7 @@ def toggle_second(mouse, logs, scale, minimize, numbered=None):
     offset = PROTOCOL.stat().st_size
     active = 0 if minimize else 1
     previous = enters(logs[active])
-    pointer(mouse, 380, (720 / scale) - 22, scale)
+    pointer(mouse, 500, (720 / scale) - 22, scale)
     wait(request, lambda: request.encode() in PROTOCOL.read_bytes()[offset:])
     wait("focus after task press", lambda: enters(logs[active]) > previous)
     wait("minimized task" if minimize else "restored task",
@@ -302,13 +312,13 @@ def matching_windows(case, mouse, gpu):
     # Remove the first window. The survivor moves left, the reopened one
     # goes on the right and both must still respond independently at 640×360.
     previous = enters(logs[0])
-    pointer(mouse, 200, 576 - 22, 1.25)
+    pointer(mouse, 320, 576 - 22, 1.25)
     wait("focus first window", lambda: enters(logs[0]) > previous)
     previous = enters(logs[1])
     wait("first task active", lambda: buttons(1.25, 0, True))
-    pointer(mouse, 200, 576 - 22, 1.25, button="right")
-    wait("first task menu", lambda: screenshot(1.25)(305, 75, 35))
-    pointer(mouse, 200, 576 - 74, 1.25)
+    pointer(mouse, 320, 576 - 22, 1.25, button="right")
+    wait("first task menu", lambda: screenshot(1.25)(425, 75, 35))
+    pointer(mouse, 320, 576 - 74, 1.25)
     assert first.wait(timeout=10) == 0
     assert re.search(rb"xdg_toplevel#\d+\.close\(", logs[0].read_bytes())
     assert second.poll() is None
@@ -350,16 +360,22 @@ def terminal(case, mouse, gpu):
     wait("typing reached terminal", lambda: marker.exists() and marker.read_text() == "evergreen\n")
     run("wtype", "exit", "-k", "Return")
     wait("terminal task removed", lambda: buttons(scale, None, count=0))
+
+    # The third shortcut should honour the same terminal preference.
+    offset = len(events())
+    run("wtype", "-M", "logo", "-k", "3", "-m", "logo")
+    wait("focused terminal shortcut", lambda: "count=1 focus=1" in events()[offset:]
+         and case in windows() and buttons(scale, 0, count=1))
+    run("wtype", "echo shortcut > typed", "-k", "Return")
+    wait("typing reached second terminal", lambda: marker.read_text() == "shortcut\n")
+    run("wtype", "exit", "-k", "Return")
+    wait("terminal shortcut task removed", lambda: buttons(scale, None, count=0))
     assert "count=2" not in events()
 
 
 def launch_application(case, mouse, gpu):
     # Exercise the installed desktop file, with its original Exec arguments.
     label, _, app_id = LAUNCH[case]
-    if case == "launch-chrome":
-        profile = Path(".config/google-chrome")
-        profile.mkdir(parents=True, exist_ok=True)
-        (profile / "First Run").touch()
     scale = 1.25
     scale_output(scale)
     wait("empty bar", lambda: buttons(scale, None, count=0))
@@ -378,6 +394,37 @@ def launch_application(case, mouse, gpu):
     wait("application task removed", lambda: buttons(scale, None, count=0))
 
 
+def quick_launch(case, mouse, gpu):
+    _, app_id, _ = QUICK[case]
+    scale = 1.25
+    scale_output(scale)
+    wait("empty bar", lambda: buttons(scale, None, count=0))
+    slot = 1 if case == "quick-dolphin" else 2
+    # These installed entries each open a new window in the empty test profile.
+    # Task count and focus must follow the manager, including after panel loss.
+    for count in (1, 2, 3):
+        if count == 2:
+            run("wtype", "-M", "logo", "-k", str(slot), "-m", "logo")
+        else:
+            pointer(mouse, 150 + 36 * (slot - 1), 576 - 22, scale)
+        wait(f"focused {app_id} window {count}",
+             lambda: f"count={count} focus={count}" in events() and set(windows()) == {app_id}, 22)
+        wait(f"{count} visible tasks", lambda: buttons(scale, count - 1, count=count))
+        if count == 2:
+            original = windows(by_handle=True)
+            assert len(original) == 2
+            crash("Panel")
+            wait("replacement panel", lambda: "work=1024x532 panel=44 restart=1" in events())
+            wait("restored pair", lambda: buttons(scale, 1, count=2))
+            assert windows(by_handle=True).keys() == original.keys()
+    verify_gpu(gpu)
+    assert "count=4" not in events() and "panel action" not in events()
+    for remaining in (2, 1, 0):
+        run("wtype", "-M", "alt", "-k", "F4", "-m", "alt")
+        active = remaining - 1 if remaining else None
+        wait(f"{remaining} tasks left", lambda: buttons(scale, active, count=remaining))
+
+
 def exercise(case, gpu):
     runtime = Path(os.environ["XDG_RUNTIME_DIR"])
     display = Path(os.environ["WAYLAND_DISPLAY"])
@@ -388,8 +435,14 @@ def exercise(case, gpu):
     wait("initial reservation", lambda: READY in events())
     keyboard = sp.Popen(["wtype", "-"], stdin=sp.PIPE)
     mouse = sp.Popen(["/check/pointer"], stdin=sp.PIPE, stdout=sp.PIPE, text=True)
+    if case in ("launch-chrome", "quick-chrome"):
+        profile = Path(".config/google-chrome")
+        profile.mkdir(parents=True, exist_ok=True)
+        (profile / "First Run").touch()
     if case in TERMINALS:
         terminal(case, mouse, gpu)
+    elif case in QUICK:
+        quick_launch(case, mouse, gpu)
     elif case in LAUNCH:
         launch_application(case, mouse, gpu)
     elif case in ("documents", "profiles", "chrome"):
@@ -484,6 +537,7 @@ def main(case):
     apps = {"profiles": ("firefox",), "documents": ("kwrite",), "chrome": ("google-chrome-stable",)}
     apps.update({name: (name,) for name in TERMINALS})
     apps.update({name: (tool,) for name, (_, tool, _) in LAUNCH.items()})
+    apps.update({name: (tool,) for name, (tool, _, _) in QUICK.items()})
     for tool in ("river", "wtype", "grim", "wlr-randr", "dbus-daemon",
                  *apps.get(case, ("firefox", "kwrite"))):
         if not shutil.which(tool):
@@ -500,6 +554,8 @@ def main(case):
     env = dict(os.environ, PATH="/tmp:" + os.environ["PATH"], EVERGREEN_TEST_TRACE_STATE="1")
     if case in TERMINALS:
         env["EVERGREEN_TERMINAL_DESKTOP"] = TERMINALS[case]
+    if case in QUICK and QUICK[case][2]:
+        env["EVERGREEN_QUICK_LAUNCH"] = QUICK[case][2]
     baseline = set(Path("/proc").glob("[0-9]*"))
     with EVENTS.open("w") as log:
         status = sp.run(cmd, env=env, stderr=log).returncode

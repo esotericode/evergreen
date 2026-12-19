@@ -26,6 +26,7 @@ pub fn now() -> Duration {
 pub struct Application {
     pub id: String,
     pub lowercase: String,
+    pub icon: Option<String>,
     terminal: bool,
     pub name: String,
     file: PathBuf,
@@ -75,6 +76,7 @@ impl Application {
         Some(Self {
             id: format!("{}.desktop", entry.id()),
             lowercase: name.to_lowercase(),
+            icon: entry.icon().map(str::to_owned),
             terminal: entry
                 .categories()
                 .is_some_and(|v| v.contains(&"TerminalEmulator")),
@@ -124,6 +126,7 @@ impl Application {
         let mut cmd = Command::new(&self.program);
         cmd.args(&self.args)
             .env_remove(PREFERENCE)
+            .env_remove(crate::quick::PREFERENCE)
             .env_remove("ICED_BACKEND")
             .env_remove("WGPU_BACKEND")
             .stdin(Stdio::null())

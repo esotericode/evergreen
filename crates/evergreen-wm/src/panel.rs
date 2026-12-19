@@ -177,7 +177,7 @@ impl State {
             let view = panel.views.borrow();
             if generation != 0
                 && view.access == wire::TaskAccess::Available
-                && (target == wire::PanelTarget::Launcher || !view.windows.is_empty())
+                && (target != wire::PanelTarget::Tasks || !view.windows.is_empty())
             {
                 let _ = panel.shortcuts.try_send(wire::PanelShortcut::new(
                     target,

@@ -2,9 +2,9 @@
 
 **2026-12-19 · M2 · Make the bottom bar useful**
 
-**B06 · [Application menu](docs/research/2026-12-19-applications.md) complete.** Press Alt+F1 or click Evergreen. Choose All applications or type a name. Use the arrows, Page Up and Page Down, then Enter. The menu watches for installs and removals. Matching names show desktop IDs. A vanished selection cannot launch another application. The [terminal shortcut](docs/DEVELOPMENT.md) still accepts `term`.
+**B07 · [Quick launch](docs/research/2026-12-19-quick-launch.md) complete.** Click a shortcut or press Super+1 for Dolphin, Super+2 for Firefox or Super+3 for the selected terminal. [Choose other desktop IDs](docs/DEVELOPMENT.md) at startup. Build the manager and panel together for private channel version 6. Quick launch stays separate from per-window tasks.
 
-Firefox, Google Chrome and KWrite opened from the menu at 125%, took focus and closed with Alt+F4 on the laptop’s Intel GPU and in software. [A1 and A2](docs/COMPATIBILITY.md) and [Q3](docs/QUALITY.md) remain partial. Tests used virtual outputs and input. Long labels can clip. Activation with existing windows and physical display timing remain open.
+Dolphin, Firefox, Google Chrome and KWrite each opened three focused windows across panel replacement on the laptop’s Intel GPU and in software. Alacritty and Konsole both accepted typing. Rapid menu paging now ignores late scroll reports. [A1 and A2](docs/COMPATIBILITY.md) and [Q3](docs/QUALITY.md) remain partial. Displays and input were virtual. Single-window reuse, physical timing, long labels and the tray remain open.
 
 [M1](docs/research/2026-12-19-m1-exit.md) covered private development sessions. [Manager recovery](docs/research/2026-12-18-manager-recovery.md) remains opt-in and limited to one replacement after startup with a valid checkpoint. An empty desktop qualifies. The last layout can lag an in-flight change. River or private bus loss still ends the session.
 
@@ -20,7 +20,7 @@ Firefox, Google Chrome and KWrite opened from the menu at 125%, took focus and c
 
 | ID | State | Next outcome |
 |---|---|---|
-| B07 | Ready | Add a separate [quick launch](docs/INTERACTIONS.md) area. Keep shortcuts distinct from running tasks on normal and narrow bars. |
+| B08 | Ready | Add [Show Desktop](docs/INTERACTIONS.md) at the right edge of the bar and on Super+D. Restore surviving windows in order without disturbing new work. |
 | S08 | Baseline recorded | Use the [GPU measurements](docs/research/2026-12-19-measurements.md) before effects. Verify the delay between focus and the active indication on a dedicated display. Check the two panel commits per press. |
 | S04-F1 | Low severity · Monitor | [Startup](docs/research/2026-12-19-firefox-startup.md) and [early focus changes](docs/research/2026-12-19-m1-exit.md) can miss River’s deadline. Check on a dedicated display, investigate sustained delays and revisit initial sizing with M3 maximize support. |
 | F01 | Partial | Run [browser activation](docs/COMPATIBILITY.md) with two workspaces and explicit selection in M3. Repeat consent, sharing and revocation with a supported application sandbox and interactive provider in M4. |
@@ -31,12 +31,12 @@ Firefox, Google Chrome and KWrite opened from the menu at 125%, took focus and c
 
 ## Resume here
 
-**Next · B07.** Start in [private session tests](crates/evergreen-session/tests/private.rs) with a disposable shortcut. Reuse the [application catalog](crates/evergreen-panel/src/applications.rs) and [panel](crates/evergreen-panel/src/main.rs). Check that launching twice leaves one shortcut and a separate button per actual window. Exercise keyboard access, unavailable targets, narrow widths and panel replacement. Repeat with the [offline application checks](scripts/check-apps).
+**Next · B08.** Start in [private session tests](crates/evergreen-session/tests/private.rs) with two visible windows and one already minimized. Press Super+D, close one hidden window, open another and use the button to restore. Check the surviving set, stacking and focus with and without new work. Keep the prior minimized window hidden. Implement the toggle in the [manager](crates/evergreen-wm/src/main.rs) and expose it through the [panel](crates/evergreen-panel/src/main.rs).
 
 Read [AGENTS.md](AGENTS.md) and [Build and test](docs/DEVELOPMENT.md). [Prefer real hardware](docs/QUALITY.md) with `EVERGREEN_TEST_RENDER_NODE` set to the intended GPU render node. Use only disposable sessions.
 
-- Run `./scripts/check-session --gtk`, `./scripts/check-f04` and `./scripts/check-f01` as in [CI](.github/workflows/session.yml). Expect 52 unit tests, 36 live session cases (32 without GTK), 16 live panel cases and one permission case. Seven panel cases overlap. Add `--sandbox` to the permission check where supported.
-- Run `./scripts/measure-session smoke` for two short sessions and four switches. Use [`./scripts/check-apps`](scripts/check-apps) for nine offline cases, including `documents` and `profiles`. Run `./scripts/check-apps chrome` separately with Google Chrome stable. Add `./scripts/check-apps alacritty` and `./scripts/check-apps konsole` where installed. Test the menu separately with `launch-firefox`, `launch-chrome` and `launch-kwrite`.
+- Run `./scripts/check-session --gtk`, `./scripts/check-f04` and `./scripts/check-f01` as in [CI](.github/workflows/session.yml). Expect 57 unit tests, 40 live session cases (36 without GTK), 16 live panel cases and one permission case. Seven panel cases overlap. Add `--sandbox` to the permission check where supported.
+- Run `./scripts/measure-session smoke` for two short sessions and four switches. Use [`./scripts/check-apps`](scripts/check-apps) for nine offline cases, including `documents` and `profiles`. Run `./scripts/check-apps chrome` separately with Google Chrome stable. Add `./scripts/check-apps alacritty` and `./scripts/check-apps konsole` where installed. Test the menu separately with `launch-firefox`, `launch-chrome` and `launch-kwrite`. Check quick launch with `quick-dolphin`, `quick-firefox`, `quick-chrome` and `quick-kwrite`.
 - Run [`./scripts/check-systemd`](scripts/check-systemd) separately with a [delegated cgroup](docs/research/2026-12-18-systemd.md). Expect one session after repeated starts, deliberate failures, recovery and clean shutdown.
 
 [Roadmap](ROADMAP.md) · [Decision register](docs/decisions/README.md)

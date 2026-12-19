@@ -2,6 +2,7 @@
 mod applications;
 mod clock;
 mod launcher;
+mod quick;
 mod tasks;
 use applications::{Application, Catalog};
 use evergreen_state::{TaskAction, TaskRequest};
@@ -70,8 +71,11 @@ enum Message {
     Submit(window::Id),
     Activate(window::Id, Entry),
     Catalog(Arc<Catalog>),
+    QuickHint(window::Id),
+    QuickIcon(usize, String, Option<iced::widget::image::Handle>),
+    QuickPointer(window::Id, usize, quick::Pointer),
     Home(window::Id),
-    Scroll(window::Id, f32),
+    Scroll(window::Id, iced::widget::Id, f32),
     Hover(window::Id, Entry, bool),
     Press(window::Id, Entry),
     Release(window::Id, Entry),
@@ -118,6 +122,7 @@ struct Panel {
     trace: bool,
     tasks: tasks::Tasks,
     launcher: Launcher,
+    quick: quick::Shortcuts,
     launch: Launch,
 }
 
@@ -132,6 +137,7 @@ impl Panel {
             clock: clock::display(),
             tasks: tasks::Tasks::default(),
             launcher: Launcher::default(),
+            quick: quick::Shortcuts::new(),
             launch: Launch::Idle,
             trace: std::env::args().any(|arg| arg == "--trace"),
         }
@@ -263,6 +269,7 @@ impl Panel {
             return Task::none();
         };
         self.tasks.cancel();
+        let hide_hint = self.quick.cancel();
         let (size, left, namespace) = if let Some(context) = &menu {
             let max = (self.bar_width - context.width() as i32 - 6).max(6);
             (
@@ -297,7 +304,8 @@ impl Panel {
         Task::batch(
             outputs
                 .into_iter()
-                .map(|output| self.open_background(output)),
+                .map(|output| self.open_background(output))
+                .chain([hide_hint]),
         )
     }
 
@@ -354,11 +362,55 @@ impl Panel {
         Task::perform(app.launch(deadline), move |ok| Message::Launched(id, ok))
     }
 
+    fn quick_launch(&mut self, index: usize, deadline: Duration) -> Task<Message> {
+        if self.menu.popup.is_some() || matches!(self.launch, Launch::Running | Launch::Waiting(..))
+        {
+            return Task::none();
+        }
+        let Some(app) = self.quick.target(index) else {
+            return Task::none();
+        };
+        // Each attempt has its own error timer. The launch never selects
+        // a window or creates a task on the panel's behalf.
+        self.start_application(window::Id::unique(), deadline, app)
+    }
+
     fn update(&mut self, message: Message) -> Task<Message> {
         match message {
-            Message::Catalog(catalog) => return self.launcher.refresh(catalog),
-            Message::Scroll(id, y) if self.menu.popup == Some(id) => {
-                self.launcher.scrolled(y);
+            Message::Catalog(catalog) => {
+                return Task::batch([self.quick.refresh(&catalog), self.launcher.refresh(catalog)]);
+            }
+            Message::QuickHint(token) => {
+                if let Some(output) = self.outputs.first() {
+                    return self.quick.show_hint(token, *output, self.compact());
+                }
+            }
+            Message::QuickIcon(index, name, icon) => self.quick.loaded(index, &name, icon),
+            Message::QuickPointer(id, index, event) if self.bar == Some(id) => {
+                if self.menu.popup.is_some() {
+                    if matches!(event, quick::Pointer::Press(_)) {
+                        return self.dismiss();
+                    }
+                } else if self
+                    .tasks
+                    .access()
+                    .is_none_or(|access| access == evergreen_state::TaskAccess::Available)
+                {
+                    let (activate, hint) = self.quick.pointer(index, event);
+                    if activate {
+                        return Task::batch([
+                            hint,
+                            self.quick_launch(
+                                index,
+                                applications::now() + applications::LAUNCH_TIMEOUT,
+                            ),
+                        ]);
+                    }
+                    return hint;
+                }
+            }
+            Message::Scroll(id, list, y) if self.menu.popup == Some(id) => {
+                self.launcher.scrolled(list, y);
             }
             Message::Hover(id, entry, over) if self.menu.popup == Some(id) => {
                 if over {
@@ -406,6 +458,9 @@ impl Panel {
                 evergreen_state::PanelTarget::Launcher if self.tasks.accepts(press) => {
                     return self.open_menu(None, 6);
                 }
+                evergreen_state::PanelTarget::QuickLaunch(slot) if self.tasks.accepts(press) => {
+                    return self.quick_launch(slot.into(), press.deadline());
+                }
                 evergreen_state::PanelTarget::Tasks => return tasks::locate_strip(press),
                 _ => {}
             },
@@ -429,6 +484,7 @@ impl Panel {
                 self.outputs.retain(|&output| output != id);
                 if lost_bar {
                     self.tasks.cancel();
+                    let _ = self.quick.cancel();
                     // River removes surfaces on this output. Close the other backgrounds too.
                     self.bar = None;
                     self.menu.popup = None;
@@ -563,9 +619,11 @@ impl Panel {
             }
             Message::SurfaceWidth(id, width) if Some(id) == self.bar && width != self.bar_width => {
                 self.bar_width = width;
+                let hide_hint = self.quick.cancel();
                 if self.menu.task.is_some() {
-                    return self.dismiss();
+                    return Task::batch([hide_hint, self.dismiss()]);
                 }
+                return hide_hint;
             }
             Message::Tasks(change) => {
                 let view_changed = matches!(change, tasks::Change::View(_));
@@ -581,6 +639,11 @@ impl Panel {
                         _ => self.launch = Launch::Idle,
                     }
                 }
+                if view_changed
+                    && self.tasks.access() != Some(evergreen_state::TaskAccess::Available)
+                {
+                    return self.quick.cancel();
+                }
             }
             Message::Tick(value) => self.clock = value,
             _ => {}
@@ -588,7 +651,14 @@ impl Panel {
         Task::none()
     }
 
+    fn compact(&self) -> bool {
+        self.bar_width > 0 && self.bar_width < 760
+    }
+
     fn view(&self, id: window::Id) -> Element<'_, Message> {
+        if let Some(hint) = self.quick.hint(id) {
+            return hint;
+        }
         if self.menu.popup == Some(id) {
             if let Some(menu) = &self.menu.task {
                 return self.tasks.menu(id, menu);
@@ -599,18 +669,26 @@ impl Panel {
             return self.outside(iced::widget::Space::new().width(Fill).height(Fill).into());
         }
         let mark = column![stripe(16), stripe(12), stripe(8)].spacing(3);
+        // Preserve two complete window buttons at 640 logical pixels.
+        let compact = self.compact();
+        let mut brand = row![mark].align_y(Alignment::Center).spacing(10);
+        if !compact {
+            brand = brand.push(
+                text("Evergreen")
+                    .size(15)
+                    .wrapping(text::Wrapping::None)
+                    .font(Font {
+                        weight: iced::font::Weight::Semibold,
+                        ..Font::DEFAULT
+                    }),
+            );
+        }
         let launcher = button(
-            row![
-                mark,
-                text("Evergreen").size(15).font(Font {
-                    weight: iced::font::Weight::Semibold,
-                    ..Font::DEFAULT
-                })
-            ]
-            .align_y(Alignment::Center)
-            .spacing(10),
+            container(brand)
+                .center_x(if compact { 46 } else { 124 })
+                .center_y(34),
         )
-        .padding([7, 12])
+        .padding(0)
         .on_press(Message::Toggle)
         .style(|_, status| {
             let tone = match status {
@@ -634,6 +712,7 @@ impl Panel {
         let bar = container(
             row![
                 launcher,
+                self.quick.view(id),
                 self.tasks.buttons(self.menu.task.as_ref()),
                 matches!(self.launch, Launch::Failed(_)).then(|| {
                     text("Could not open application")

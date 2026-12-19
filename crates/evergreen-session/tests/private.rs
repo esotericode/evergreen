@@ -494,12 +494,12 @@ fn gtk_task_menu_close_allows_save_cancellation() {
     expect_buttons(&run, 0, 1);
     for n in 1..=2 {
         if n == 2 {
-            press_at(&mut mouse, 200, 698, 0x110);
+            press_at(&mut mouse, 320, 698, 0x110);
             expect_tasks(&run, None, 1, &[0]);
         }
-        press_at(&mut mouse, 200, 698, 0x111);
-        expect_task_menu(&run, 200, true);
-        press_at(&mut mouse, 200, 645, 0x110);
+        press_at(&mut mouse, 320, 698, 0x111);
+        expect_task_menu(&run, 320, true);
+        press_at(&mut mouse, 320, 645, 0x110);
         run.expect("client", &format!("dialog focused {n}"));
         run.keys(&["-k", "Escape"]);
         run.expect("client", &format!("cancelled {n}"));
@@ -645,7 +645,7 @@ fn expect_tasks(run: &Run, active: Option<usize>, count: usize, minimized: &[usi
     expect_frame(run, &description, |pixels| {
         // Both test windows are called "wev". Find the trailing number
         // from the button edge so this also works with a wider launcher font.
-        [200, 380].into_iter().enumerate().all(|(i, x)| {
+        [320, 500].into_iter().enumerate().all(|(i, x)| {
             let pixel = |x: usize, y: usize| {
                 let at = (y * 1280 + x) * 3;
                 &pixels[at..at + 3]
@@ -728,21 +728,27 @@ const TASK_KEYS: &[&str] = &["-M", "logo", "-k", "t", "-m", "logo"];
 const LAUNCHER_KEYS: &[&str] = &["-M", "alt", "-k", "F1", "-m", "alt"];
 
 fn application_session() -> Run {
-    let mut run = Run::start(
-        &binaries()[0],
+    let mut command = Command::new(&binaries()[0]);
+    command.env(
+        "EVERGREEN_QUICK_LAUNCH",
+        "quick.desktop:second.desktop:absent.desktop",
+    );
+    let mut run = Run::configured(
+        command,
         &[
             "--",
             "sh",
             "-ec",
             "sleep infinity | wtype - & echo ready; exec sleep infinity",
         ],
+        None,
     );
     run.expect("client", "ready");
     let home = run.root().join("home");
     fs::write(
         home.join("record"),
         r#"set -eu
-test "$#" = 1 && test -S "$WAYLAND_DISPLAY" || exit 1
+test "$#" = 1 && test -S "$WAYLAND_DISPLAY" && test -z "${EVERGREEN_QUICK_LAUNCH-}" || exit 1
 echo "$1" >> launches
 exec wev >/dev/null
 "#,
@@ -768,6 +774,146 @@ fn expect_app_selection(run: &Run, row: usize, scale: usize) {
         let at = ((720 - (254 - row * 32) * scale) * 1280 + 21 * scale) * 3;
         pixels[at..at + 3] == [45, 58, 72]
     });
+}
+
+const QUICK_ONE: &[&str] = &["-M", "logo", "-k", "1", "-m", "logo"];
+const QUICK_TWO: &[&str] = &["-M", "logo", "-k", "2", "-m", "logo"];
+
+fn expect_quick(run: &Run, x: usize, scale: usize, tone: u8) {
+    expect_frame(
+        run,
+        &format!("shortcut at {x} with tone {tone}"),
+        |pixels| {
+            let at = ((720 - 34 * scale) * 1280 + x * scale) * 3;
+            pixels[at..at + 3] == [tone; 3]
+        },
+    );
+}
+
+#[test]
+#[ignore = "requires private River, wev, grim and wtype"]
+fn quick_launch_twice_keeps_one_shortcut_and_two_independent_tasks() {
+    let mut run = application_session();
+    install_app(&run, "quick", "Quick test");
+    let mut mouse = Mouse::new(&run.socket());
+    mouse.move_to(150, 698);
+    expect_quick(&run, 150, 1, 57);
+    mouse.button(0x110, true);
+    mouse.button(0x110, false);
+    run.expect("events", "count=1 focus=1");
+    expect_buttons(&run, 0, 1);
+    // A delayed hint belongs above the bar. It must neither obscure the
+    // first task nor take focus from the application.
+    mouse.move_to(800, 698);
+    expect_quick(&run, 150, 1, 26);
+    mouse.move_to(150, 698);
+    expect_quick(&run, 150, 1, 57);
+    expect_frame(&run, "shortcut hint above the taskbar", |pixels| {
+        let at = (640 * 1280 + 142) * 3;
+        pixels[at..at + 3] == [35; 3]
+    });
+    expect_buttons(&run, 0, 1);
+    assert!(!run.read("events").contains("count=1 focus=0"));
+    run.keys(QUICK_ONE);
+    run.expect("events", "count=2 focus=2");
+    expect_buttons(&run, 1, 2);
+    press_at(&mut mouse, 320, 698, 0x110);
+    expect_buttons(&run, 0, 2);
+    assert_eq!(
+        fs::read_to_string(run.root().join("home/launches")).unwrap(),
+        "quick\nquick\n"
+    );
+    kill_process(Pid::from_child(&run.child), Signal::INT).unwrap();
+    run.finish(true);
+}
+
+#[test]
+#[ignore = "requires private River, wev, grim and wtype"]
+fn quick_launch_replacement_during_a_press_requires_a_new_click() {
+    let run = application_session();
+    let first = install_app(&run, "quick", "Original");
+    install_app(&run, "second", "Second");
+    let mut mouse = Mouse::new(&run.socket());
+    mouse.move_to(150, 698);
+    expect_quick(&run, 150, 1, 57);
+    mouse.button(0x110, true);
+    expect_quick(&run, 150, 1, 72);
+    fs::write(
+        &first,
+        "[Desktop Entry]\nType=Application\nName=Original\nExec=sh record replacement\n",
+    )
+    .unwrap();
+    expect_quick(&run, 150, 1, 57);
+    mouse.button(0x110, false);
+    // Removing the first shortcut must leave the second in its own slot.
+    fs::remove_file(first).unwrap();
+    expect_quick(&run, 150, 1, 26);
+    mouse.button(0x110, true);
+    mouse.button(0x110, false);
+    run.keys(QUICK_ONE);
+    run.keys(QUICK_TWO);
+    expect_app(run, "second");
+}
+
+#[test]
+#[ignore = "requires private River, wev, grim and wtype"]
+fn quick_launch_respects_menu_focus_and_expired_key_presses() {
+    let run = application_session();
+    install_app(&run, "quick", "Original");
+    install_app(&run, "second", "Second");
+    let mut mouse = Mouse::new(&run.socket());
+    mouse.move_to(150, 698);
+    expect_quick(&run, 150, 1, 57);
+    run.keys(LAUNCHER_KEYS);
+    expect_launcher(&run, true);
+    run.keys(QUICK_ONE);
+    press_at(&mut mouse, 150, 698, 0x110);
+    expect_launcher(&run, false);
+    run.signal_component("Panel", Signal::STOP);
+    run.keys(QUICK_ONE);
+    sleep(Duration::from_millis(1200));
+    run.signal_component("Panel", Signal::CONT);
+    run.keys(QUICK_TWO);
+    expect_app(run, "second");
+}
+
+#[test]
+#[ignore = "requires private River, wev, grim, wtype and wlr-randr"]
+fn quick_launch_narrow_recovers_without_moving_the_second_slot() {
+    let mut run = application_session();
+    install_app(&run, "second", "Second");
+    run.display_command("wlr-randr", &["--output", "HEADLESS-1"], &["--scale", "2"]);
+    expect_frame(&run, "compact launcher", |pixels| {
+        let at = (654 * 1280 + 32) * 3;
+        pixels[at..at + 3] == [48; 3]
+    });
+    let mut mouse = Mouse::new(&run.socket());
+    mouse.move_to(216, 676);
+    expect_quick(&run, 108, 2, 57);
+    run.keys(QUICK_TWO);
+    run.expect("events", "count=1 focus=1");
+    run.stop_component("Panel");
+    run.expect("events", "panel=44 restart=1");
+    mouse.move_to(144, 676);
+    mouse.move_to(216, 676);
+    expect_quick(&run, 108, 2, 57);
+    mouse.button(0x110, true);
+    mouse.button(0x110, false);
+    run.expect("events", "count=2 focus=2");
+    expect_frame(&run, "two complete tasks beside the shortcuts", |pixels| {
+        [(200, 43), (350, 43), (392, 62), (543, 62)]
+            .into_iter()
+            .all(|(x, tone): (usize, u8)| {
+                let at = ((720 - 66) * 1280 + 2 * x) * 3;
+                pixels[at..at + 3] == [tone; 3]
+            })
+    });
+    assert_eq!(
+        fs::read_to_string(run.root().join("home/launches")).unwrap(),
+        "second\nsecond\n"
+    );
+    kill_process(Pid::from_child(&run.child), Signal::INT).unwrap();
+    run.finish(true);
 }
 
 fn hover_app(run: &Run, mouse: &mut Mouse, y: usize, scale: usize) {
@@ -977,9 +1123,10 @@ fn expect_launch_failure(run: &Run) {
     expect_launcher(run, false);
     expect_frame(run, "terminal failure message on the bar", |pixels| {
         pixels[676 * 1280 * 3..]
-            .as_chunks::<3>()
+            .as_chunks::<{ 1280 * 3 }>()
             .0
             .iter()
+            .flat_map(|line| line[640 * 3..].as_chunks::<3>().0)
             .filter(|c| c[0] > 180 && c[0].saturating_sub(c[1]) > 55 && c[2] < c[1])
             .count()
             > 20
@@ -1128,7 +1275,7 @@ fn expect_selection(run: &Run, x: Option<usize>) {
                     .all(|(v, color)| v.abs_diff(color) <= 3)
             })
         };
-        [200, 380]
+        [320, 500]
             .into_iter()
             .all(|column| ring(column) == (x == Some(column)))
     });
@@ -1300,13 +1447,13 @@ fn panel_state_keyboard_tasks_expire_and_reset_on_restart() {
     run.signal_component("Panel", Signal::CONT);
     // Wait for proof the panel is processing input again before checking
     // that the expired shortcut never took focus.
-    press_at(&mut mouse, 200, 698, 0x110);
+    press_at(&mut mouse, 320, 698, 0x110);
     expect_buttons(&run, 0, 2);
     assert!(!run.read("events").contains("count=2 focus=0"));
     run.keys(TASK_KEYS);
-    expect_selection(&run, Some(200));
+    expect_selection(&run, Some(320));
     run.keys(&["-k", "Right"]);
-    expect_selection(&run, Some(380));
+    expect_selection(&run, Some(500));
     run.stop_component("Panel");
     run.expect("events", "panel=44 restart=1");
     expect_buttons(&run, 0, 2);
@@ -1318,7 +1465,7 @@ fn panel_state_keyboard_tasks_expire_and_reset_on_restart() {
             .contains("utf8: 'z'")
     );
     run.keys(TASK_KEYS);
-    expect_selection(&run, Some(200));
+    expect_selection(&run, Some(320));
     run.keys(&["-k", "Right", "-k", "Return"]);
     expect_buttons(&run, 1, 2);
     kill_process(Pid::from_child(&run.child), Signal::INT).unwrap();
@@ -1332,14 +1479,14 @@ fn panel_state_keyboard_tasks_activate_and_cancel() {
     expect_buttons(&run, 1, 2);
     run.keys(TASK_KEYS);
     run.expect("events", "count=2 focus=0");
-    expect_selection(&run, Some(380));
+    expect_selection(&run, Some(500));
     run.keys(&["-k", "Return"]);
     expect_buttons(&run, 1, 2);
     assert!(!run.read("events").contains("panel action"));
     run.keys(TASK_KEYS);
-    expect_selection(&run, Some(380));
+    expect_selection(&run, Some(500));
     run.keys(&["-k", "Left"]);
-    expect_selection(&run, Some(200));
+    expect_selection(&run, Some(320));
     run.keys(&["-k", "Escape"]);
     expect_selection(&run, None);
     expect_buttons(&run, 1, 2);
@@ -1352,9 +1499,9 @@ fn panel_state_keyboard_tasks_activate_and_cancel() {
     );
 
     run.keys(TASK_KEYS);
-    expect_selection(&run, Some(380));
+    expect_selection(&run, Some(500));
     run.keys(&["-k", "Right"]);
-    expect_selection(&run, Some(200));
+    expect_selection(&run, Some(320));
     run.keys(&["-k", "Return"]);
     expect_selection(&run, None);
     expect_buttons(&run, 0, 2);
@@ -1365,11 +1512,11 @@ fn panel_state_keyboard_tasks_activate_and_cancel() {
             .contains("utf8: 'y'")
     );
     run.keys(TASK_KEYS);
-    expect_selection(&run, Some(200));
+    expect_selection(&run, Some(320));
     run.keys(&["-k", "Menu", "-k", "Down", "-k", "Return"]);
     expect_tasks(&run, Some(1), 2, &[0]);
     run.keys(TASK_KEYS);
-    expect_selection(&run, Some(380));
+    expect_selection(&run, Some(500));
     run.keys(&["-k", "Left", "-k", "Return"]);
     expect_buttons(&run, 0, 2);
     run.keys(&["-M", "alt", "-k", "F4", "-m", "alt"]);
@@ -1424,47 +1571,47 @@ fn panel_state_task_menu_tracks_one_window() {
     run.expect("events", "count=2 focus=2");
     let mut mouse = Mouse::new(&run.socket());
     expect_buttons(&run, 1, 2);
-    press_at(&mut mouse, 380, 698, 0x111);
-    expect_task_menu(&run, 380, true);
+    press_at(&mut mouse, 500, 698, 0x111);
+    expect_task_menu(&run, 500, true);
     run.keys(&["-k", "Escape"]);
-    expect_task_menu(&run, 380, false);
+    expect_task_menu(&run, 500, false);
     expect_buttons(&run, 1, 2);
     for (x, y) in [(800, 698), (100, 50)] {
-        press_at(&mut mouse, 380, 698, 0x111);
-        expect_task_menu(&run, 380, true);
+        press_at(&mut mouse, 500, 698, 0x111);
+        expect_task_menu(&run, 500, true);
         press_at(&mut mouse, x, y, 0x110);
-        expect_task_menu(&run, 380, false);
+        expect_task_menu(&run, 500, false);
         expect_buttons(&run, 1, 2);
     }
-    press_at(&mut mouse, 380, 698, 0x111);
-    expect_task_menu(&run, 380, true);
+    press_at(&mut mouse, 500, 698, 0x111);
+    expect_task_menu(&run, 500, true);
     // Enter alone must never run an implicit default action.
     run.keys(&["-k", "Return"]);
-    expect_task_menu(&run, 380, true);
+    expect_task_menu(&run, 500, true);
     let home = run.root().join("home");
     fs::write(home.join("replace"), "").unwrap();
     expect_buttons(&run, 0, 1);
-    expect_task_menu(&run, 380, false);
+    expect_task_menu(&run, 500, false);
     fs::write(home.join("reopen"), "").unwrap();
     run.expect_count("events", "count=2 focus=2", 2);
     expect_buttons(&run, 1, 2);
     assert!(!run.read("events").contains("panel action"));
-    press_at(&mut mouse, 200, 698, 0x111);
-    expect_task_menu(&run, 200, true);
+    press_at(&mut mouse, 320, 698, 0x111);
+    expect_task_menu(&run, 320, true);
     run.keys(&["-k", "Down"]);
     run.keys(&["-k", "Return"]);
     expect_buttons(&run, 0, 2);
-    press_at(&mut mouse, 380, 698, 0x111);
-    expect_task_menu(&run, 380, true);
-    press_at(&mut mouse, 420, 615, 0x110);
+    press_at(&mut mouse, 500, 698, 0x111);
+    expect_task_menu(&run, 500, true);
+    press_at(&mut mouse, 540, 615, 0x110);
     expect_tasks(&run, Some(0), 2, &[1]);
-    press_at(&mut mouse, 380, 698, 0x111);
-    expect_task_menu(&run, 380, true);
-    press_at(&mut mouse, 420, 615, 0x110);
+    press_at(&mut mouse, 500, 698, 0x111);
+    expect_task_menu(&run, 500, true);
+    press_at(&mut mouse, 540, 615, 0x110);
     expect_buttons(&run, 1, 2);
-    press_at(&mut mouse, 380, 698, 0x111);
-    expect_task_menu(&run, 380, true);
-    press_at(&mut mouse, 420, 654, 0x110);
+    press_at(&mut mouse, 500, 698, 0x111);
+    expect_task_menu(&run, 500, true);
+    press_at(&mut mouse, 540, 654, 0x110);
     expect_buttons(&run, 0, 1);
     assert!(
         fs::read_to_string(home.join("third"))
@@ -1494,13 +1641,13 @@ fn panel_state_recovers_current_windows_and_clicks_by_handle() {
         }
     };
     expect_buttons(&run, 1, 2);
-    click(200);
+    click(320);
     run.expect("events", "panel action accepted=true");
     run.expect("events", "count=2 focus=1");
     run.keys(&["-k", "a"]);
     expect("first", "utf8: 'a'");
     expect_buttons(&run, 0, 2);
-    click(380);
+    click(500);
     run.expect_count("events", "panel action accepted=true", 2);
     run.keys(&["-k", "z"]);
     expect("second", "utf8: 'z'");
@@ -1525,10 +1672,10 @@ fn panel_state_recovers_current_windows_and_clicks_by_handle() {
     run.expect("events", "panel=44 restart=1");
     run.expect("events", "panel snapshot count=1 focus=1");
     expect_buttons(&run, 0, 1);
-    click(200);
+    click(320);
     run.expect_count("events", "panel action accepted=true", 3);
     expect_tasks(&run, None, 1, &[0]);
-    click(200);
+    click(320);
     expect_buttons(&run, 0, 1);
     run.keys(&["-k", "x"]);
     expect("first", "utf8: 'x'");
@@ -1552,10 +1699,10 @@ fn panel_state_minimize_and_restore_across_restarts() {
         mouse.button(0x110, false);
     };
     expect_buttons(&run, 1, 2);
-    click(380);
+    click(500);
     expect_tasks(&run, Some(0), 2, &[1]);
     run.keys(&["-k", "a"]);
-    click(200);
+    click(320);
     expect_tasks(&run, None, 2, &[0, 1]);
     run.expect("events", "checkpoint count=2 focused=false");
     run.keys(&["-k", "b", "-M", "alt", "-k", "F4", "-m", "alt"]);
@@ -1569,14 +1716,14 @@ fn panel_state_minimize_and_restore_across_restarts() {
     expect_tasks(&run, None, 2, &[0, 1]);
     // With no visible focus, start at the first task and allow cancellation.
     run.keys(TASK_KEYS);
-    expect_selection(&run, Some(200));
+    expect_selection(&run, Some(320));
     run.keys(&["-k", "Escape"]);
     expect_selection(&run, None);
     expect_tasks(&run, None, 2, &[0, 1]);
-    click(380);
+    click(500);
     expect_tasks(&run, Some(1), 2, &[0]);
     run.keys(&["-k", "c"]);
-    click(200);
+    click(320);
     expect_buttons(&run, 0, 2);
     run.keys(&["-k", "d"]);
     let home = run.root().join("home");
@@ -1620,7 +1767,7 @@ fn manager_recovery_keeps_clients_and_focus_and_stops_after_one_attempt() {
     };
     expect_buttons(&run, 1, 2);
     run.expect("events", "checkpoint count=2 focused=true");
-    click_task(200);
+    click_task(320);
     run.expect("events", "count=2 focus=1");
     run.expect_count("events", "checkpoint count=2 focused=true", 2);
     run.keys(EXIT_KEYS);
@@ -1649,7 +1796,7 @@ fn manager_recovery_keeps_clients_and_focus_and_stops_after_one_attempt() {
     run.expect_count("events", "Press Ctrl+Super+Escape again", 2);
     expect_buttons(&run, 0, 2);
     run.keys(&["-k", "x"]);
-    click_task(380);
+    click_task(500);
     run.expect_count("events", "panel action accepted=true", 2);
     expect_buttons(&run, 1, 2);
     run.keys(&["-k", "y"]);

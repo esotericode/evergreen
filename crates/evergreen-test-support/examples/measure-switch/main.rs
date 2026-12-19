@@ -25,7 +25,7 @@ use wayland_protocols::xdg::shell::client::xdg_wm_base;
 use wayland_protocols_wlr::screencopy::v1::client::zwlr_screencopy_manager_v1::ZwlrScreencopyManagerV1 as Capture;
 
 const WARMUP: usize = 8;
-const X: [u32; 2] = [200, 380];
+const X: [u32; 2] = [320, 500];
 
 struct Probe {
     compositor: wl_compositor::WlCompositor,

@@ -20,8 +20,7 @@ delegate_noop!(State: ignore Bindings);
 pub struct Shortcuts {
     close: Binding,
     exit: Option<Binding>,
-    tasks: Option<Binding>,
-    launcher: Option<Binding>,
+    panel: Vec<(Binding, PanelTarget)>,
     panel_target: Option<PanelTarget>,
     enabled: bool,
     close_request: Option<Window>,
@@ -37,10 +36,21 @@ impl Shortcuts {
         panel: bool,
         qh: &QueueHandle<State>,
     ) -> Self {
+        let mut bindings = Vec::new();
+        if panel {
+            for (key, modifiers, target) in [
+                (key::t, Modifiers::Mod4, PanelTarget::Tasks),
+                (key::F1, Modifiers::Mod1, PanelTarget::Launcher),
+                (key::_1, Modifiers::Mod4, PanelTarget::QuickLaunch(0)),
+                (key::_2, Modifiers::Mod4, PanelTarget::QuickLaunch(1)),
+                (key::_3, Modifiers::Mod4, PanelTarget::QuickLaunch(2)),
+            ] {
+                bindings.push((keys.get_xkb_binding(seat, key, modifiers, qh, ()), target));
+            }
+        }
         Self {
             close: keys.get_xkb_binding(seat, key::F4, Modifiers::Mod1, qh, ()),
-            tasks: panel.then(|| keys.get_xkb_binding(seat, key::t, Modifiers::Mod4, qh, ())),
-            launcher: panel.then(|| keys.get_xkb_binding(seat, key::F1, Modifiers::Mod1, qh, ())),
+            panel: bindings,
             panel_target: None,
             exit: private.then(|| {
                 keys.get_xkb_binding(seat, key::Escape, Modifiers::Ctrl | Modifiers::Mod4, qh, ())
@@ -54,11 +64,8 @@ impl Shortcuts {
 
     pub fn destroy(self) {
         self.close.destroy();
-        if let Some(tasks) = self.tasks {
-            tasks.destroy();
-        }
-        if let Some(launcher) = self.launcher {
-            launcher.destroy();
+        for (binding, _) in self.panel {
+            binding.destroy();
         }
         if let Some(exit) = self.exit {
             exit.destroy();
@@ -69,8 +76,7 @@ impl Shortcuts {
         if self.enabled != enabled {
             for binding in std::iter::once(&self.close)
                 .chain(&self.exit)
-                .chain(&self.tasks)
-                .chain(&self.launcher)
+                .chain(self.panel.iter().map(|(binding, _)| binding))
             {
                 if enabled {
                     binding.enable();
@@ -111,15 +117,11 @@ impl Dispatch<Binding, ()> for State {
                 keys.guard = ExitGuard::default();
                 keys.close_request = input.focus.focused_window().cloned();
             } else if matches!(event, Event::Pressed)
-                && (keys.tasks.as_ref() == Some(binding) || keys.launcher.as_ref() == Some(binding))
+                && let Some((_, target)) = keys.panel.iter().find(|(key, _)| key == binding)
             {
                 keys.guard = ExitGuard::default();
                 if input.focus.available() && !input.pointer.busy() {
-                    keys.panel_target = Some(if keys.tasks.as_ref() == Some(binding) {
-                        PanelTarget::Tasks
-                    } else {
-                        PanelTarget::Launcher
-                    });
+                    keys.panel_target = Some(*target);
                 }
             } else if keys.exit.as_ref() == Some(binding) {
                 match event {

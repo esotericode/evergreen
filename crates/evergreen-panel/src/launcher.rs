@@ -16,7 +16,6 @@ use iced::{
 };
 use std::sync::Arc;
 
-const LIST: &str = "launcher-list";
 const ROW: usize = 32;
 const PAGE: usize = 5;
 const MUTED: Color = Color::from_rgb8(187, 197, 209);
@@ -52,6 +51,7 @@ pub struct Launcher {
     selected: Option<Entry>,
     pub hover: Option<Entry>,
     pub pressed: Option<Entry>,
+    list_id: iced::widget::Id,
     offset: f32,
     about: bool,
 }
@@ -68,6 +68,7 @@ impl Default for Launcher {
             selected: None,
             hover: None,
             pressed: None,
+            list_id: iced::widget::Id::unique(),
             offset: 0.,
             about: false,
         }
@@ -207,8 +208,11 @@ impl Launcher {
         self.offset = self
             .offset
             .min((self.entries.len().saturating_sub(PAGE) * ROW) as f32);
+        // Several keys can be delivered together. Iced runs their operations
+        // asynchronously, so only the newest one may move the current list.
+        self.list_id = iced::widget::Id::unique();
         operation::scroll_to(
-            LIST,
+            self.list_id.clone(),
             scrollable::AbsoluteOffset {
                 x: 0.,
                 y: self.offset,
@@ -216,8 +220,8 @@ impl Launcher {
         )
     }
 
-    pub fn scrolled(&mut self, y: f32) {
-        if self.offset == y || !self.all && self.query.is_empty() {
+    pub fn scrolled(&mut self, list: iced::widget::Id, y: f32) {
+        if list != self.list_id || self.offset == y || !self.all && self.query.is_empty() {
             return;
         }
         self.offset = y;
@@ -350,8 +354,9 @@ impl Launcher {
                         .map(|item| self.item(id, item, false)),
                 )
                 .push(space::vertical().height(((count - end) * ROW) as f32));
+            let list_id = self.list_id.clone();
             scrollable(rows)
-                .id(LIST)
+                .id(list_id.clone())
                 .height((PAGE * ROW) as f32)
                 .direction(scrollable::Direction::Vertical(
                     scrollable::Scrollbar::new()
@@ -359,7 +364,7 @@ impl Launcher {
                         .scroller_width(6)
                         .spacing(6),
                 ))
-                .on_scroll(move |v| Message::Scroll(id, v.absolute_offset().y))
+                .on_scroll(move |v| Message::Scroll(id, list_id.clone(), v.absolute_offset().y))
                 .into()
         };
         column![header, list].height(192).into()
@@ -512,6 +517,25 @@ mod tests {
     }
 
     #[test]
+    fn a_late_scroll_report_cannot_undo_a_second_page_down() {
+        let dir = tempfile::tempdir().unwrap();
+        for i in 0..14 {
+            put(dir.path(), &i.to_string(), &format!("Editor {i:02}"));
+        }
+        let mut menu = Launcher::default();
+        let _ = menu.refresh(read(dir.path()));
+        menu.show_all();
+        let _ = menu.navigate(Named::Home);
+        let _ = menu.navigate(Named::PageDown);
+        let earlier = menu.list_id.clone();
+        let old_offset = menu.offset;
+        let _ = menu.navigate(Named::PageDown);
+        menu.scrolled(earlier, old_offset);
+        assert_eq!(menu.choice().unwrap().label(), "Editor 10");
+        assert_eq!(menu.offset, (6 * ROW) as f32);
+    }
+
+    #[test]
     fn scrolling_and_filtering_keep_the_selected_target_visible() {
         let dir = tempfile::tempdir().unwrap();
         for i in 0..32 {
@@ -523,7 +547,7 @@ mod tests {
         let _ = menu.navigate(Named::End);
         assert_eq!(menu.choice().unwrap().label(), "Editor 31");
         assert_eq!(menu.offset, (27 * ROW) as f32);
-        menu.scrolled(0.);
+        menu.scrolled(menu.list_id.clone(), 0.);
         assert_eq!(menu.choice(), None);
         let _ = menu.navigate(Named::Home);
         assert_eq!(menu.choice().unwrap().label(), "Editor 00");
