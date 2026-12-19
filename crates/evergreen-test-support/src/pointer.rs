@@ -1,12 +1,39 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! Synthetic input for a socket owned by the current test.
-use std::{os::unix::net::UnixStream, path::Path};
+use std::{
+    env,
+    os::unix::{fs::FileTypeExt, net::UnixStream},
+    path::{Path, PathBuf},
+};
 use wayland_client::{
     Connection, Dispatch, QueueHandle, delegate_noop, globals::GlobalListContents,
     globals::registry_queue_init, protocol::wl_pointer::ButtonState, protocol::wl_registry,
 };
 use wayland_protocols_wlr::virtual_pointer::v1::client::zwlr_virtual_pointer_manager_v1::ZwlrVirtualPointerManagerV1 as PointerManager;
 pub use wayland_protocols_wlr::virtual_pointer::v1::client::zwlr_virtual_pointer_v1::ZwlrVirtualPointerV1 as Pointer;
+
+/// Reject an inherited login display before attaching any virtual device.
+pub fn private_socket() -> PathBuf {
+    let socket = PathBuf::from(env::var_os("WAYLAND_DISPLAY").unwrap());
+    let run = PathBuf::from(env::var_os("XDG_RUNTIME_DIR").unwrap());
+    let root = run.parent().unwrap();
+    assert!(
+        root.parent() == Some(Path::new("/tmp"))
+            && root
+                .file_name()
+                .unwrap()
+                .as_encoded_bytes()
+                .starts_with(b"evergreen-session-")
+            && run == root.join("run")
+            && env::current_dir().unwrap() == root.join("home")
+            && socket.parent() == Some(&run)
+            && socket.symlink_metadata().unwrap().file_type().is_socket()
+            && env::var_os("WAYLAND_SOCKET").is_none()
+            && env::var_os("DISPLAY").is_none(),
+        "expected an Evergreen private session"
+    );
+    socket
+}
 
 struct Driver;
 impl Dispatch<wl_registry::WlRegistry, GlobalListContents> for Driver {

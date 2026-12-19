@@ -1,0 +1,46 @@
+#!/usr/bin/env bash
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Run each real application case in its own offline namespace.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+if (( EUID == 0 )); then echo "Run as an ordinary user." >&2; exit 1; fi
+cases=(panel panel125 panel-limit manager recover river bus)
+if (( $# == 1 )) && [[ $1 =~ ^[a-z0-9-]+$ && " ${cases[*]} " == *" $1 "* ]]; then
+    cases=("$1")
+elif (( $# )); then
+    echo "Usage: ./scripts/check-apps [${cases[*]}]" >&2
+    exit 2
+fi
+for tool in bwrap cargo timeout; do
+    command -v "$tool" >/dev/null || { echo "Missing $tool" >&2; exit 1; }
+done
+
+cargo +stable build --workspace --locked --bins --example app-pointer
+bin="${CARGO_TARGET_DIR:-target}/debug"
+args=()
+for program in evergreen-session evergreen-panel evergreen-wm; do
+    args+=(--ro-bind "$bin/$program" "/check/$program")
+done
+if [[ -n ${EVERGREEN_TEST_RENDER_NODE:-} ]]; then
+    node=$EVERGREEN_TEST_RENDER_NODE
+    [[ $node =~ ^/dev/dri/renderD[0-9]+$ && -c $node ]] || {
+        echo "Expected a GPU render node." >&2; exit 1;
+    }
+    args+=(--dev-bind "$node" "$node" --setenv EVERGREEN_TEST_RENDER_NODE "$node")
+fi
+if [[ -n ${EVERGREEN_TEST_TOOLS:-} ]]; then
+    args+=(--ro-bind "$EVERGREEN_TEST_TOOLS" /tools)
+fi
+
+ulimit -c 0
+for test in "${cases[@]}"; do
+    echo "Testing $test"
+    timeout -k 5 90 bwrap --unshare-all --new-session --die-with-parent \
+        --ro-bind /usr /usr --ro-bind /etc /etc --symlink usr/bin /bin --symlink usr/bin /sbin \
+        --symlink usr/lib /lib --symlink usr/lib /lib64 --proc /proc --dev /dev --tmpfs /dev/shm \
+        --ro-bind /sys /sys --tmpfs /run --tmpfs /tmp --dir /var --dir /home/test \
+        --ro-bind "$bin/examples/app-pointer" /check/pointer \
+        --ro-bind scripts/tests/applications.py /check/test.py \
+        --chdir /home/test --clearenv --setenv HOME /home/test --setenv LANG C.UTF-8 \
+        --setenv PATH /tools/bin:/usr/bin "${args[@]}" -- /usr/bin/python3 -I /check/test.py "$test"
+done

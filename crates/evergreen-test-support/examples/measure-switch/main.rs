@@ -3,13 +3,12 @@
 mod capture;
 mod windows;
 
-use evergreen_test_support::pointer::virtual_pointer;
+use evergreen_test_support::pointer::{private_socket, virtual_pointer};
 use rustix::event::{PollFd, PollFlags, poll};
 use std::{
     env,
     fs::File,
-    os::unix::{fs::FileTypeExt, net::UnixStream},
-    path::PathBuf,
+    os::unix::net::UnixStream,
     process::{Command, Stdio},
     thread::sleep,
     time::{Duration, Instant},
@@ -90,28 +89,6 @@ impl Dispatch<wl_registry::WlRegistry, GlobalListContents> for Probe {
         _: &QueueHandle<Self>,
     ) {
     }
-}
-
-fn private_socket() -> PathBuf {
-    let socket = PathBuf::from(env::var_os("WAYLAND_DISPLAY").unwrap());
-    let run = PathBuf::from(env::var_os("XDG_RUNTIME_DIR").unwrap());
-    let root = run.parent().unwrap();
-    assert!(
-        root.parent() == Some(std::path::Path::new("/tmp"))
-            && root
-                .file_name()
-                .unwrap()
-                .as_encoded_bytes()
-                .starts_with(b"evergreen-session-")
-            && run == root.join("run")
-            && env::current_dir().unwrap() == root.join("home")
-            && socket.parent() == Some(&run)
-            && socket.symlink_metadata().unwrap().file_type().is_socket()
-            && env::var_os("WAYLAND_SOCKET").is_none()
-            && env::var_os("DISPLAY").is_none(),
-        "use scripts/measure-session"
-    );
-    socket
 }
 
 fn main() {

@@ -17,7 +17,7 @@ cargo +stable test --workspace --locked
 
 The ordinary test command runs the unit tests and skips the live River sessions. The [live test helper](../crates/evergreen-test-support/src/lib.rs) asks Cargo for locked builds of companion binaries and uses the paths Cargo reports. This also picks up manager edits on a direct test run. The checks below run those sessions explicitly. For smaller local builds, set `CARGO_PROFILE_DEV_DEBUG=0` before building. Keep debug information when investigating crashes.
 
-## Start a private session · S01 through S08
+## Start a private session · S01 through S09
 
 Use Linux with `/proc`, a writable `/tmp`, upstream River with window management, layer shell and XKB bindings, and `dbus-daemon`. Run as an ordinary user. Build **the whole workspace** first so the three executables are current and in the same directory. From the checkout, try a software smoke run and then the native GPU path with the render node for your GPU.
 
@@ -76,6 +76,18 @@ EVERGREEN_TEST_RENDER_NODE=/dev/dri/renderD128 ./scripts/check-session --gtk
 ```
 
 The [GitHub workflow](../.github/workflows/session.yml) runs this extended check with software rendering as an ordinary user on Arch Linux for pull requests and pushes to main. It also runs `./scripts/check-f04`, `./scripts/check-f01` and the short S08 measurement check. Hardware rendering, the optional sandbox and the isolated systemd check remain separate.
+
+### Check two applications and session cleanup · S09
+
+On an Arch host, install Firefox, KWrite (provided by `kate`), Python 3 and Bubblewrap alongside the launcher tools above. Use an ordinary account with unprivileged user namespaces and Linux PID descriptors. The [script](../scripts/check-apps) builds the locked debug binaries. It expects the usual Cargo output layout under `target` or `CARGO_TARGET_DIR`.
+
+```sh
+EVERGREEN_TEST_RENDER_NODE=/dev/dri/renderD128 ./scripts/check-apps
+```
+
+Choose the correct render node. The GPU check requires readable per-process DRM engine times. Omit the variable for a software run. The isolated processes see system programs in `/usr/bin`. If you keep test tools outside `/usr`, set `EVERGREEN_TEST_TOOLS` to a dedicated prefix containing only those tools under `bin` and their private libraries. The script mounts it read-only at `/tools`.
+
+Expect seven `PASS` lines. Run one case by appending `panel`, `panel125`, `panel-limit`, `manager`, `recover`, `river` or `bus`. The first two expect normal shutdown. The last five require a failed launcher exit after an injected fault. The [test](../scripts/tests/applications.py) checks the original clients, task buttons, keyboard focus, frame geometry, restart counts and process cleanup before leaving each namespace. It uses a temporary home, private bus, no network, synthetic text and a fresh offline browser profile. Protocol traces disappear with the namespace. Run this check separately from CI.
 
 ### Measure task switching and idle activity · S08
 
