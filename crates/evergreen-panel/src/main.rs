@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-use chrono::Local;
+mod clock;
 use iced::{
     Alignment, Border, Color, Element, Event, Fill, Font, Subscription, Task, Theme, event,
     keyboard,
@@ -17,7 +17,6 @@ use iced_exwlshell::{
     shell::{self, ShellEvent, ShellReceiver},
     to_exwlshell_message,
 };
-use std::time::Duration;
 
 const HEIGHT: u32 = 44;
 const QUERY: &str = "menu-search";
@@ -31,6 +30,10 @@ fn main() -> Result<(), iced_exwlshell::Error> {
         Panel::view,
     )
     .theme(Theme::Dark)
+    .style(|_, theme| iced::theme::Style {
+        background_color: Color::TRANSPARENT,
+        text_color: theme.palette().text,
+    })
     .subscription(Panel::subscription)
     .wl_settings(ExWlSettings {
         shell_broadcast,
@@ -76,7 +79,8 @@ enum Message {
     OutputRemoved(u32),
     Toggle,
     Trace(&'static str),
-    Opened(window::Id),
+    Dismiss(window::Id),
+    Focused(window::Id),
     Closed(window::Id),
     Search(String),
     Activate(Entry),
@@ -87,6 +91,7 @@ enum Message {
 #[derive(Default)]
 struct Menu {
     popup: Option<window::Id>,
+    backgrounds: Vec<window::Id>,
     query: String,
     about: bool,
 }
@@ -95,13 +100,10 @@ struct Panel {
     events: ShellReceiver,
     // Keep the current bar on the first connected output until it goes away.
     outputs: Vec<u32>,
+    bar: Option<window::Id>,
     menu: Menu,
     clock: String,
     trace: bool,
-}
-
-fn clock() -> String {
-    Local::now().format("%H:%M").to_string()
 }
 
 impl Panel {
@@ -109,31 +111,25 @@ impl Panel {
         Self {
             events,
             outputs: Vec::new(),
+            bar: None,
             menu: Menu::default(),
-            clock: clock(),
+            clock: clock::display(),
             trace: std::env::args().any(|arg| arg == "--trace"),
         }
     }
 
     fn subscription(&self) -> Subscription<Message> {
         Subscription::batch([
-            Subscription::run(|| {
-                iced::futures::stream::unfold((), |()| async {
-                    // Sleep until the minute changes. Recompute after each wake to avoid drift.
-                    let now = Local::now().timestamp_millis();
-                    let remaining = 60_000 - now.rem_euclid(60_000);
-                    tokio::time::sleep(Duration::from_millis(remaining as u64)).await;
-                    Some((Message::Tick(clock()), ()))
-                })
-            }),
+            Subscription::run(clock::ticks).map(Message::Tick),
             self.events.listen().filter_map(|event| match event {
                 ShellEvent::OutputAdded(output) => Some(Message::OutputAdded(output.id)),
                 ShellEvent::OutputRemoved(output) => Some(Message::OutputRemoved(output.id)),
                 _ => None,
             }),
-            window::open_events().map(Message::Opened),
             window::close_events().map(Message::Closed),
-            event::listen_with(|event, _, _| match event {
+            event::listen_with(|event, _, id| match event {
+                Event::Window(window::Event::Focused) => Some(Message::Focused(id)),
+                Event::Window(window::Event::Unfocused) => Some(Message::Dismiss(id)),
                 Event::Mouse(iced::mouse::Event::CursorEntered) => {
                     Some(Message::Trace("pointer entered"))
                 }
@@ -158,8 +154,8 @@ impl Panel {
         ])
     }
 
-    fn open_bar(output: u32) -> Task<Message> {
-        let (_, task) = Message::layershell_open(NewLayerShellSettings {
+    fn open_bar(&mut self, output: u32) -> Task<Message> {
+        let (id, task) = Message::layershell_open(NewLayerShellSettings {
             anchor: Anchor::Left | Anchor::Right | Anchor::Bottom,
             layer: Layer::Top,
             size: LayerSize::fill_width(HEIGHT),
@@ -169,12 +165,44 @@ impl Panel {
             namespace: Some("evergreen-panel".into()),
             ..Default::default()
         });
+        self.bar = Some(id);
         task
+    }
+
+    // Empty desktop space has no client to take focus on click. Keep a
+    // transparent surface below applications only while the menu is open.
+    fn open_background(&mut self, output: u32) -> Task<Message> {
+        let (id, task) = Message::layershell_open(NewLayerShellSettings {
+            size: LayerSize::FILL,
+            layer: Layer::Background,
+            anchor: Anchor::Top | Anchor::Bottom | Anchor::Left | Anchor::Right,
+            exclusive_zone: Some(0),
+            keyboard_interactivity: KeyboardInteractivity::None,
+            output_option: OutputOption::GlobalName(output),
+            namespace: Some("evergreen-menu-background".into()),
+            ..Default::default()
+        });
+        self.menu.backgrounds.push(id);
+        task
+    }
+
+    fn focus_search(&self) -> Task<Message> {
+        let Some(id) = self.menu.popup else {
+            return Task::none();
+        };
+        // Iced requests the input method during redraw. A focus operation
+        // alone can land after the popup's last scheduled frame.
+        operation::focus(QUERY).chain(Task::done(Message::RedrawWindow(id)))
     }
 
     fn dismiss(&mut self) -> Task<Message> {
         let old = std::mem::take(&mut self.menu);
-        old.popup.map_or_else(Task::none, window::close)
+        Task::batch(
+            old.popup
+                .into_iter()
+                .chain(old.backgrounds)
+                .map(window::close),
+        )
     }
 
     fn update(&mut self, message: Message) -> Task<Message> {
@@ -182,18 +210,24 @@ impl Panel {
             Message::OutputAdded(id) if !self.outputs.contains(&id) => {
                 self.outputs.push(id);
                 if self.outputs.len() == 1 {
-                    return Self::open_bar(id);
+                    return self.open_bar(id);
+                }
+                if self.menu.popup.is_some() {
+                    return self.open_background(id);
                 }
             }
             Message::OutputRemoved(id) => {
                 let lost_bar = self.outputs.first() == Some(&id);
                 self.outputs.retain(|&output| output != id);
                 if lost_bar {
-                    // River removes both layer surfaces. Do not reopen the old search.
-                    self.menu = Menu::default();
+                    // River removes surfaces on this output. Close the other backgrounds too.
+                    self.bar = None;
+                    self.menu.popup = None;
+                    let cleanup = self.dismiss();
                     if let Some(&next) = self.outputs.first() {
-                        return Self::open_bar(next);
+                        return Task::batch([cleanup, self.open_bar(next)]);
                     }
+                    return cleanup;
                 }
             }
             Message::Toggle if self.menu.popup.is_some() => return self.dismiss(),
@@ -201,7 +235,8 @@ impl Panel {
                 let Some(&output) = self.outputs.first() else {
                     return Task::none();
                 };
-                // A transient layer above the reserved work area takes focus only while open.
+                // River gives the new layer focus. OnDemand lets a click
+                // transfer it directly to an application while the menu closes.
                 let (id, task) = Message::layershell_open(NewLayerShellSettings {
                     size: LayerSize::px(386, 178),
                     layer: Layer::Top,
@@ -212,16 +247,29 @@ impl Panel {
                         ..Default::default()
                     }),
                     exclusive_zone: Some(0),
-                    keyboard_interactivity: KeyboardInteractivity::Exclusive,
+                    keyboard_interactivity: KeyboardInteractivity::OnDemand,
                     output_option: OutputOption::GlobalName(output),
                     namespace: Some("evergreen-menu".into()),
                     ..Default::default()
                 });
                 self.menu.popup = Some(id);
-                return task;
+                let outputs = self.outputs.clone();
+                return Task::batch(
+                    std::iter::once(task).chain(
+                        outputs
+                            .into_iter()
+                            .map(|output| self.open_background(output)),
+                    ),
+                );
             }
-            Message::Opened(id) if Some(id) == self.menu.popup => return operation::focus(QUERY),
-            Message::Closed(id) if Some(id) == self.menu.popup => self.menu = Menu::default(),
+            // An open event can precede the search widget and keyboard enter.
+            Message::Focused(id) if Some(id) == self.menu.popup => return self.focus_search(),
+            Message::Dismiss(id) if Some(id) == self.menu.popup => return self.dismiss(),
+            Message::Closed(id) if Some(id) == self.menu.popup => {
+                self.menu.popup = None;
+                return self.dismiss();
+            }
+            Message::Closed(id) => self.menu.backgrounds.retain(|&bg| bg != id),
             Message::Search(value) if self.menu.popup.is_some() => {
                 if self.trace && self.menu.query.is_empty() && !value.is_empty() {
                     println!("menu input accepted");
@@ -241,7 +289,7 @@ impl Panel {
                     println!("menu filter cleared");
                 }
                 // Iced blurs a text input on Escape. Keep the menu ready for another query.
-                return operation::focus(QUERY);
+                return self.focus_search();
             }
             Message::Escape => return self.dismiss(),
             Message::Trace(event) if self.trace => println!("{event}"),
@@ -254,6 +302,9 @@ impl Panel {
     fn view(&self, id: window::Id) -> Element<'_, Message> {
         if self.menu.popup == Some(id) {
             return self.menu_view();
+        }
+        if Some(id) != self.bar {
+            return self.outside(iced::widget::Space::new().width(Fill).height(Fill).into());
         }
         let mark = column![stripe(16), stripe(12), stripe(8)].spacing(3);
         let launcher = button(
@@ -288,7 +339,7 @@ impl Panel {
             .with_background(Color::from_rgb8(tone, tone, tone))
         });
 
-        container(
+        let bar = container(
             row![
                 launcher,
                 space::horizontal(),
@@ -299,8 +350,20 @@ impl Panel {
         .padding([0, 6])
         .center_y(Fill)
         .width(Fill)
-        .style(|_| container::Style::default().background(Color::from_rgb8(26, 26, 26)))
-        .into()
+        .style(|_| container::Style::default().background(Color::from_rgb8(26, 26, 26)));
+        self.outside(bar.into())
+    }
+
+    // Children get first refusal so the launcher button still toggles once.
+    fn outside<'a>(&self, content: Element<'a, Message>) -> Element<'a, Message> {
+        let Some(popup) = self.menu.popup else {
+            return content;
+        };
+        iced::widget::mouse_area(content)
+            .on_press(Message::Dismiss(popup))
+            .on_middle_press(Message::Dismiss(popup))
+            .on_right_press(Message::Dismiss(popup))
+            .into()
     }
 
     fn menu_view(&self) -> Element<'_, Message> {

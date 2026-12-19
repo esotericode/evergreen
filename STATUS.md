@@ -2,9 +2,11 @@
 
 **2026-12-18 · M1 · Run a real session and recover it**
 
+**R01 · Review fixes on `fix/review-recovery`.** The panel dismisses on outside clicks and tracks wall time and timezone changes. Live tests now build the manager directly. [Review results](docs/research/2026-12-18-review.md) include the composition race, test changes and remaining warning. Use this branch until the fixes reach `main`.
+
 **S01 ready · Direct private launch and clean shutdown.** M0 has the [development setup](docs/DEVELOPMENT.md), [permission findings](docs/research/2026-12-18-permissions.md), [compatibility limits](docs/LIMITS.md) and [panel results](docs/research/2026-12-18-composition.md) required for the [M0 handoff](ROADMAP.md). Blocked application and hardware checks remain open.
 
-**F02 · Recovery verified in private sessions.** The manager restores a surviving focus target when a window closes under the menu. The panel moves to a remaining output when its display disappears. [Recovery tests](docs/research/2026-12-18-recovery.md) passed on the native Intel GPU, in an Arch container and in a clean Arch VM. A pointer timeout did not recur after waiting for client input delivery. Displays and input were virtual.
+**F02 · Recovery verified in private sessions.** The manager restores a surviving focus target when a window closes under the menu. The panel moves to a remaining output when its display disappears. [Recovery tests](docs/research/2026-12-18-recovery.md) passed on the native Intel GPU, in an Arch container and in a clean Arch VM. Displays and input were virtual.
 
 ## Settled direction
 
@@ -27,7 +29,7 @@
 
 ## Resume here
 
-Read [AGENTS.md](AGENTS.md) and [Build and test](docs/DEVELOPMENT.md). [Prefer real hardware](docs/QUALITY.md). On the prepared laptop run `../evergreen-dev/test-f01 --sandbox` and `../evergreen-dev/test-f04`. Expect one permission test, ten unit tests and six live tests to pass. Use `../evergreen-dev/test-vm` for the disposable Arch reference.
+Read [AGENTS.md](AGENTS.md). Install the prerequisites in [Build and test](docs/DEVELOPMENT.md). From the checkout, run `./scripts/check-f04` and `./scripts/check-f01`. Expect twelve unit tests, eight live panel tests and one permission test to pass. [Prefer real hardware](docs/QUALITY.md) by setting `EVERGREEN_TEST_RENDER_NODE` to the intended GPU render node. Add `--sandbox` to the permission script on a suitable Bubblewrap host. The development guide also gives the commands for a clean Arch VM.
 
 **Next · S01.** Use the [test fixture](crates/evergreen-panel/tests/support/mod.rs) as a reference for isolation and startup order. Add a documented direct launcher and a smoke test for River, the existing manager and the panel in the workspace. A clean checkout should start a private session without systemd, reserve space once, exit on request and leave no child processes or sockets behind. Force a startup failure and check cleanup again. Keep the personal session untouched. Record the commands and results in the [development guide](docs/DEVELOPMENT.md) and [log](docs/tracking/LOG.md).
 

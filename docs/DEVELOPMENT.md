@@ -15,7 +15,7 @@ cargo +stable build --workspace --locked
 cargo +stable test --workspace --locked
 ```
 
-The ordinary test command runs the unit tests and skips the live River sessions. The checks below run those sessions explicitly. For smaller local builds, set `CARGO_PROFILE_DEV_DEBUG=0` before building. Keep debug information when investigating crashes.
+The ordinary test command runs the unit tests and skips the live River sessions. Each live test executable asks Cargo for a locked manager build before starting River. It uses the executable reported by Cargo, so a direct test run also picks up manager edits. The checks below run those sessions explicitly. For smaller local builds, set `CARGO_PROFILE_DEV_DEBUG=0` before building. Keep debug information when investigating crashes.
 
 ## Compare client permissions · F01
 
@@ -28,7 +28,7 @@ EVERGREEN_TEST_RENDER_NODE=/dev/dri/renderD128 ./scripts/check-f01 --sandbox
 
 The [shared harness](../crates/evergreen-panel/tests/support/mod.rs) creates a disposable headless River and ignores inherited displays. Expect `ordinary_and_context_clients ... ok`. The test lists interface versions, compares frames in memory, checks key delivery and closes the restricted listener. With `--sandbox` it also isolates the three restricted clients from the ordinary socket. A missing test tool, unrelated process failure or timeout fails the test.
 
-On the prepared laptop use `../evergreen-dev/test-f01`, then `../evergreen-dev/test-f01 --sandbox`. Compare with `../evergreen-dev/test-f01 --arch`. See the [F01 report](research/2026-12-18-permissions.md) for the separate ScreenCast experiment, prerequisites and limitations. The script does not exercise portals or browsers.
+Optional local shortcuts on the prepared laptop include `../evergreen-dev/test-f01` and `../evergreen-dev/test-f01 --sandbox`. Compare with `../evergreen-dev/test-f01 --arch`. See the [F01 report](research/2026-12-18-permissions.md) for the separate ScreenCast experiment, prerequisites and limitations. The script does not exercise portals or browsers. The earlier portal experiment used a separate local fixture that is unavailable from a clean checkout. It is outside the required test suite.
 
 ## Run the private panel and recovery tests · F04 and F02
 
@@ -42,11 +42,27 @@ EVERGREEN_TEST_RENDER_NODE=/dev/dri/renderD128 ./scripts/check-f04
 
 Run `./scripts/check-f04` without the variable to compare Pixman and tiny-skia. On the prepared laptop the local wrappers are `../evergreen-dev/test-f04` and `../evergreen-dev/test-f04 --arch` respectively. They supply the tools and caches for this checkout. The [script](../scripts/check-f04) itself has no dependency on those wrappers.
 
-The script checks formatting and Clippy, builds both binaries and runs ten unit tests. It then runs six live tests covering panel space, composition, focus return, loss of the previous window, panel restart and display removal. Each test starts its own headless River, private runtime directory, temporary home and D-Bus session. It discovers the socket inside that directory and clears inherited display variables before launching clients. The composition test writes a [temporary Fcitx profile](../crates/evergreen-panel/tests/fixtures/fcitx5-profile) and selects Hangul on the private bus.
+The script checks formatting and Clippy, builds both binaries and runs twelve unit tests. It then runs eight live tests covering panel space, composition, outside clicks, focus return, loss of the previous window, panel restart and display removal. Each test starts its own headless River, private runtime directory, temporary home and D-Bus session. It discovers the socket inside that directory and clears inherited display variables before launching clients. The composition test writes a [temporary Fcitx profile](../crates/evergreen-panel/tests/fixtures/fcitx5-profile) and selects Hangul on the private bus.
 
-The tests use virtual outputs even when the renderer is hardware accelerated. Child processes are stopped on normal return or test failure. No display manager configuration is needed. River 0.5.2 logs an [inactive text input diagnostic](research/2026-12-18-composition.md) on menu dismissal with Fcitx. Check that all six tests pass, including reopening the menu.
+The tests use virtual outputs even when the renderer is hardware accelerated. Child processes are stopped on normal return or test failure. No display manager configuration is needed. River 0.5.2 logs an [inactive text input diagnostic](research/2026-12-18-composition.md) on menu dismissal with Fcitx. Check that all eight tests pass, including reopening the menu.
 
-For a reference run, use a disposable Arch VM or installation with the same packages and run `./scripts/check-f04` as an ordinary user. On the prepared laptop, `../evergreen-dev/test-vm` boots an offline Arch VM from cached packages, builds a fresh copy of the workspace, runs the F01 comparison and repeats the panel tests three more times. The VM shuts down after the run. Look for `EVERGREEN_GUEST_RESULT=0` and a successful wrapper exit. See the [reference run](research/2026-12-18-composition.md) for its limits.
+## Repeat the Arch reference checks
+
+Use a disposable Arch VM or installation with the packages above. From a fresh checkout as an ordinary user, run the following without a render node for the software path. The repository scripts are sufficient. A network connection or a populated Cargo cache is needed for the first build.
+
+```sh
+(
+    set -e
+    unset EVERGREEN_TEST_RENDER_NODE
+    ./scripts/check-f04
+    ./scripts/check-f01
+    for pass in 1 2 3; do
+        cargo +stable test --locked -p evergreen-panel --test river -- --ignored --nocapture
+    done
+)
+```
+
+On the prepared laptop, the optional local helper `../evergreen-dev/test-vm` boots an offline Arch VM from cached packages, builds a fresh copy of the workspace, runs the F01 comparison and repeats the panel tests three more times. The VM shuts down after the run. Look for `EVERGREEN_GUEST_RESULT=0` and a successful wrapper exit. See the [reference run](research/2026-12-18-composition.md) for its limits.
 
 ## What to look for
 
@@ -54,7 +70,9 @@ The panel should reserve 44 logical pixels at both scales. A click on Evergreen 
 
 Type `exit` in the menu and press Enter for a normal panel exit. The tests also exercise abrupt panel loss. The work area must return to its original size.
 
-For the [recovery checks](research/2026-12-18-recovery.md), a window that opens under the menu should receive no typing intended for the previous window. Removing the bar’s output should close the menu and place one bar on the survivor. To rerun just the four recovery cases after a workspace build, use the same target directory and profile.
+With a query present, click a different application. The menu should disappear and the application should receive the click and the next key. Clicking unused space on the desktop or bar should also close the menu. See the [review checks](research/2026-12-18-review.md) for clock changes, test isolation and known diagnostics.
+
+For the [recovery checks](research/2026-12-18-recovery.md), a window that opens under the menu should receive no typing intended for the previous window. Removing the bar’s output should close the menu and place one bar on the survivor. To run just the four recovery cases, use the following command.
 
 ```sh
 EVERGREEN_TEST_RENDER_NODE=/dev/dri/renderD128 cargo +stable test --locked -p evergreen-panel --test river -- recovery --ignored --nocapture

@@ -6,6 +6,7 @@ use std::{
     os::unix::fs::{FileTypeExt, PermissionsExt},
     path::{Path, PathBuf},
     process::{Child, Command},
+    sync::OnceLock,
     thread::sleep,
     time::{Duration, Instant},
 };
@@ -112,7 +113,47 @@ pub fn with_river(test: impl FnOnce(&Session)) {
     with_outputs(1, test);
 }
 
+// Cargo only supplies CARGO_BIN_EXE for this package. Ask it for the current
+// manager artifact once per test executable, before starting any sessions.
+fn manager_binary() -> &'static Path {
+    static MANAGER: OnceLock<PathBuf> = OnceLock::new();
+    MANAGER.get_or_init(|| {
+        let mut build = Command::new(env!("CARGO"));
+        build
+            .current_dir(env!("CARGO_MANIFEST_DIR"))
+            .args([
+                "build",
+                "--locked",
+                "-p",
+                "evergreen-wm",
+                "--message-format=json-render-diagnostics",
+            ])
+            .stderr(std::process::Stdio::inherit());
+        if !cfg!(debug_assertions) {
+            build.arg("--release");
+        }
+        let result = build
+            .output()
+            .expect("cannot run Cargo to build evergreen-wm");
+        assert!(result.status.success(), "evergreen-wm build failed");
+        result
+            .stdout
+            .split(|&b| b == b'\n')
+            .find_map(|line| {
+                let event: serde_json::Value = serde_json::from_slice(line).ok()?;
+                if event["reason"] != "compiler-artifact"
+                    || event["target"]["name"] != "evergreen-wm"
+                {
+                    return None;
+                }
+                event["executable"].as_str().map(PathBuf::from)
+            })
+            .expect("Cargo did not report an evergreen-wm executable")
+    })
+}
+
 pub fn with_outputs(count: u32, test: impl FnOnce(&Session)) {
+    let manager = manager_binary();
     let dir = tempfile::Builder::new()
         .prefix("evergreen-test-")
         .tempdir()
@@ -159,10 +200,7 @@ pub fn with_outputs(count: u32, test: impl FnOnce(&Session)) {
             false
         }
     });
-    let bin = Path::new(env!("CARGO_BIN_EXE_evergreen-panel"))
-        .parent()
-        .unwrap();
-    let _wm = session.start(session.cmd(bin.join("evergreen-wm")).arg("--trace"), "wm");
+    let _wm = session.start(session.cmd(manager).arg("--trace"), "wm");
     if count == 1 {
         session.area(1280, 720);
     } else {

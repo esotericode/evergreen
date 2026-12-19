@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! Live panel checks confined to the disposable compositor in support.
 mod support;
-use std::{fs, os::unix::net::UnixStream};
+use std::{fs, os::unix::net::UnixStream, process::Stdio};
 use support::{Driver, Process, Session, wait_for, with_river};
 use wayland_client::{
     Connection, delegate_noop, globals::registry_queue_init, protocol::wl_pointer::ButtonState,
@@ -14,18 +14,32 @@ use wayland_protocols_wlr::virtual_pointer::v1::client::{
 delegate_noop!(Driver: ignore PointerManager);
 delegate_noop!(Driver: ignore Pointer);
 
-fn launcher_pointer(
-    session: &Session,
-    client: &str,
-    width: u32,
-    height: u32,
-) -> (Connection, Pointer) {
+fn virtual_pointer(session: &Session) -> (Connection, Pointer) {
     let conn = Connection::from_socket(UnixStream::connect(&session.socket).unwrap()).unwrap();
     let (globals, queue) = registry_queue_init::<Driver>(&conn).unwrap();
     let manager: PointerManager = globals.bind(&queue.handle(), 1..=2, ()).unwrap();
     let pointer = manager.create_virtual_pointer(None, &queue.handle(), ());
     conn.roundtrip().unwrap();
 
+    (conn, pointer)
+}
+
+fn launcher_pointer(
+    session: &Session,
+    client: &str,
+    width: u32,
+    height: u32,
+) -> (Connection, Pointer) {
+    point_at_launcher(session, client, width, height, virtual_pointer(session))
+}
+
+fn point_at_launcher(
+    session: &Session,
+    client: &str,
+    width: u32,
+    height: u32,
+    (conn, pointer): (Connection, Pointer),
+) -> (Connection, Pointer) {
     // The work area can change before clients have acquired the new pointer.
     // Start over the centered test window and wait for actual seat delivery.
     pointer.motion_absolute(0, width / 2, height / 2, width, height);
@@ -115,12 +129,17 @@ fn click(conn: &Connection, pointer: &Pointer, time: u32) {
 fn open_menu(session: &Session, conn: &Connection, pointer: &Pointer, time: u32) {
     let start = session.read("wm").len();
     click(conn, pointer, time);
-    session.expect_after("wm", start, "layer-focus Exclusive");
+    session.expect_after("wm", start, "layer-focus OnDemand");
 }
 
 fn check_menu(session: &Session, input: Input) {
+    // Keep both devices connected. Changing seat capabilities mid-test can
+    // make wev bind a second keyboard and report the same press twice.
+    let pointer = virtual_pointer(session);
+    let _keyboard = keep_keyboard(session);
     let _client = session.start(session.cmd("stdbuf").args(["-oL", "wev"]), "client");
     session.expect("client", "activated");
+    session.expect("client", "wl_keyboard] repeat_info:");
     session.run("wtype", &["-s", "150", "-k", "a"]);
     session.expect("client", "utf8: 'a'");
     let _ime = match input {
@@ -130,7 +149,7 @@ fn check_menu(session: &Session, input: Input) {
     let panel = start_panel(session);
     session.run("wlr-randr", &["--output", "HEADLESS-1", "--scale", "1.25"]);
     session.area(1024, 532);
-    let (conn, pointer) = launcher_pointer(session, "client", 1024, 576);
+    let (conn, pointer) = point_at_launcher(session, "client", 1024, 576, pointer);
     // Reopen on the same seat. A stale text input context can break the next popup.
     for time in [2, 4] {
         let wm_start = session.read("wm").len();
@@ -146,10 +165,11 @@ fn check_menu(session: &Session, input: Input) {
         let presses = client[client_start..]
             .lines()
             .filter(|line| line.contains("wl_keyboard") && line.contains("(pressed)"))
-            .count();
+            .collect::<Vec<_>>();
         assert_eq!(
-            presses, 1,
-            "only the key after dismissal should reach the client"
+            presses.len(),
+            1,
+            "only the key after dismissal should reach the client: {presses:?}"
         );
         check_edits(&session.read("panel")[panel_start..], &input);
         session.area(1024, 532);
@@ -219,6 +239,23 @@ fn open_client(session: &Session, name: &str) -> Process {
     let client = session.start(session.cmd("stdbuf").args(["-oL", "wev"]), name);
     session.expect(name, "configure:");
     client
+}
+
+// Keep a keyboard on the seat between short wtype commands. Detaching the
+// last device can send a keyboard leave and dismiss the menu before a click.
+fn keep_keyboard(session: &Session) -> Process {
+    session.start(
+        session.cmd("wtype").arg("-").stdin(Stdio::piped()),
+        "keyboard",
+    )
+}
+
+fn assert_menu_active(session: &Session) {
+    let trace = session.read("wm");
+    assert_eq!(
+        trace.lines().rev().find(|s| s.starts_with("layer-focus ")),
+        Some("layer-focus OnDemand")
+    );
 }
 
 fn press(session: &Session, key: &str) {
@@ -300,6 +337,7 @@ fn focus_recovery_without_a_survivor_waits_for_a_click() {
 #[ignore = "requires the private River test tools"]
 fn focus_recovery_after_panel_loss() {
     with_river(|session| {
+        let _keyboard = keep_keyboard(session);
         let _original = open_client(session, "original");
         session.expect("original", "activated");
         let panel = start_panel(session);
@@ -308,6 +346,7 @@ fn focus_recovery_after_panel_loss() {
         let _late = open_client(session, "late");
         press(session, "e");
         session.expect("panel", "menu input accepted");
+        assert_menu_active(session);
         drop(panel);
         session.expect("wm", "layer-focus None");
         session.area(1280, 720);
@@ -397,5 +436,72 @@ fn panel_recovery_on_display_removal() {
         });
         session.area(1024, 768);
         assert!(!session.read("wm").contains(" 1024 0 1280 676"));
+    });
+}
+
+#[test]
+#[ignore = "requires the private River test tools"]
+fn outside_click_dismisses_menu_and_focuses_clicked_window() {
+    with_river(|session| {
+        let _keyboard = keep_keyboard(session);
+        let _original = open_client(session, "original");
+        session.expect("original", "activated");
+        let _panel = start_panel(session);
+        let (conn, pointer) = launcher_pointer(session, "original", 1280, 720);
+        open_menu(session, &conn, &pointer, 2);
+        press(session, "e");
+        session.expect("panel", "menu input accepted");
+
+        // This second window has never had focus. Restoring the first would be wrong.
+        let _second = open_client(session, "second");
+        pointer.motion_absolute(4, 640, 360, 1280, 720);
+        pointer.frame();
+        conn.roundtrip().unwrap();
+        session.expect("second", "wl_pointer] enter:");
+        assert_menu_active(session);
+        click(&conn, &pointer, 5);
+        session.expect("second", "wl_pointer] button:");
+        press(session, "z");
+        session.expect("second", "utf8: 'z'");
+        session.expect("wm", "layer-focus None");
+        assert!(!session.read("original").contains("utf8: 'z'"));
+        let second = session.read("second");
+        assert_eq!(second.matches("wl_pointer] button:").count(), 2);
+        assert!(!second.contains("utf8: 'e'"));
+        // Reopening with one click also checks that the old menu really closed.
+        pointer.motion_absolute(7, 62, 698, 1280, 720);
+        pointer.frame();
+        conn.roundtrip().unwrap();
+        open_menu(session, &conn, &pointer, 8);
+    });
+}
+
+#[test]
+#[ignore = "requires the private River test tools"]
+fn outside_click_on_desktop_or_bar_preserves_previous_focus() {
+    with_river(|session| {
+        let _keyboard = keep_keyboard(session);
+        let _original = open_client(session, "original");
+        session.expect("original", "activated");
+        let _panel = start_panel(session);
+        let (conn, pointer) = launcher_pointer(session, "original", 1280, 720);
+        for (time, x, y, key) in [(2, 1100, 180, "z"), (8, 800, 698, "q"), (14, 62, 698, "b")] {
+            let start = session.read("wm").len();
+            let panel = session.read("panel").len();
+            open_menu(session, &conn, &pointer, time);
+            press(session, "e");
+            session.expect_after("panel", panel, "menu input accepted");
+            pointer.motion_absolute(time + 2, x, y, 1280, 720);
+            pointer.frame();
+            conn.roundtrip().unwrap();
+            assert_menu_active(session);
+            click(&conn, &pointer, time + 3);
+            session.expect_after("wm", start, "layer-focus None");
+            press(session, key);
+            session.expect("original", &format!("utf8: '{key}'"));
+            pointer.motion_absolute(time + 5, 62, 698, 1280, 720);
+            pointer.frame();
+            conn.roundtrip().unwrap();
+        }
     });
 }

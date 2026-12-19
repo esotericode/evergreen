@@ -17,7 +17,6 @@ fi
 
 cargo +stable fmt --all --check
 cargo +stable clippy --workspace --all-targets --locked -- -D warnings
-# The integration test starts both executables from the same target directory.
 cargo +stable build --workspace --locked
 cargo +stable test --workspace --locked
 cargo +stable test --locked -p evergreen-panel --test river -- --ignored --nocapture

@@ -136,8 +136,13 @@ fn restricted_command(session: &Session, socket: &Path, args: &[&str]) -> Comman
             r#"test ! -S "$1"; shift; exec "$@""#,
             "check",
         ])
-        .arg(&session.socket)
-        .args(["timeout", "15", "stdbuf", "-oL", "/client"]);
+        .arg(&session.socket);
+        // The window lives until the harness drops its Process. Only the
+        // one-shot probes need their own deadline.
+        if args[0] != "wev" {
+            cmd.args(["timeout", "6"]);
+        }
+        cmd.args(["stdbuf", "-oL", "/client"]);
     } else if args[0] == "wev" {
         cmd = session.cmd("stdbuf");
         cmd.env("WAYLAND_DISPLAY", socket).args(["-oL", "wev"]);

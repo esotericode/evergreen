@@ -19,5 +19,4 @@ if [[ -n ${EVERGREEN_TEST_RENDER_NODE:-} ]]; then
         { echo 'Expected a DRM render node' >&2; exit 1; }
 fi
 river -version
-cargo +stable build --locked -p evergreen-wm
 cargo +stable test --locked -p evergreen-panel --test permissions -- --ignored --nocapture
