@@ -99,6 +99,22 @@ impl Children {
         self.running.iter().any(|&(_, child)| child == role)
     }
 
+    // Losing River can also close the manager's pipe and several client
+    // connections. Check the original children before announcing recovery.
+    pub fn check_core(&mut self) -> io::Result<()> {
+        for role in [Role::River, Role::Bus] {
+            if let Some(index) = self.running.iter().position(|&(_, child)| child == role)
+                && let Some((_, status)) =
+                    process::waitpid(Some(self.running[index].0), WaitOptions::NOHANG)?
+            {
+                self.running.remove(index);
+                let status = ExitStatus::from_raw(status.as_raw());
+                return Err(io::Error::other(format!("{role:?} exited: {status}")));
+            }
+        }
+        Ok(())
+    }
+
     pub async fn stop_shell(&mut self) -> io::Result<()> {
         // The dead manager, its panel and the report pipe can signal loss
         // in any order. Reap both children before reusing their roles.

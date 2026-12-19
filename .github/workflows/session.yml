@@ -16,7 +16,7 @@ jobs:
     steps:
       - name: Install Arch build and test tools
         run: |
-          pacman -Syu --noconfirm --needed base-devel git rustup dbus river grim wlr-randr wev wtype wayland libxkbcommon fontconfig ttf-dejavu gtk4 python-gobject
+          pacman -Syu --noconfirm --needed base-devel git rustup dbus river grim wlr-randr wev wtype wayland libxkbcommon fontconfig ttf-dejavu gtk4 python-gobject fcitx5 fcitx5-hangul
           useradd --create-home builder
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
@@ -31,4 +31,6 @@ jobs:
               cd "$HOME/source"
               rustup toolchain install stable --profile minimal --component rustfmt,clippy
               ./scripts/check-session --gtk
+              ./scripts/check-f04
+              ./scripts/check-f01
             '

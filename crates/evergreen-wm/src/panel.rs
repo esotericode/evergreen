@@ -23,7 +23,7 @@ struct Request {
 }
 
 pub struct Panel {
-    layouts: Option<watch::Sender<Arc<Layout>>>,
+    layouts: Option<watch::Sender<Option<Arc<Layout>>>>,
     views: watch::Sender<Arc<wire::State>>,
     actions: mpsc::Receiver<Request>,
     generation: Arc<AtomicU64>,
@@ -40,7 +40,7 @@ impl Panel {
         if std::env::args().any(|a| a == "--restore") {
             *restore = Some(recovery::receive(&control)?);
         }
-        let (layouts, updates) = watch::channel(Arc::new(Layout::default()));
+        let (layouts, updates) = watch::channel(None);
         let save = std::env::args().any(|a| a == "--checkpoint");
         let (views, rx) = watch::channel(Arc::new(wire::State::default()));
         let (tx, actions) = mpsc::channel(4);
@@ -107,7 +107,8 @@ async fn serve(
     wire::handshake(&mut stream).await?;
     let (mut reader, mut writer) = stream.split();
     let first = views.borrow_and_update().clone();
-    let mut revision = first.revision;
+    let first_revision = first.revision;
+    let mut revision = first_revision;
     wire::send(&mut writer, &Event::change(generation, None, first)).await?;
     let (results, mut replies) = mpsc::channel(1);
 
@@ -117,7 +118,7 @@ async fn serve(
         loop {
             let action: Activate = wire::read(&mut reader).await?;
             let (reply, response) = oneshot::channel();
-            let accepted = if action.generation == generation {
+            let accepted = if action.generation == generation && action.revision >= first_revision {
                 actions
                     .send(Request { action, reply })
                     .await
@@ -163,7 +164,7 @@ impl State {
             && !self.inputs[0].pointer.busy()
     }
 
-    pub fn publish(&self) {
+    pub fn publish(&mut self) {
         let Some(panel) = &self.panel else {
             return;
         };
@@ -192,14 +193,35 @@ impl State {
         };
         let last = panel.views.borrow().clone();
         view.revision = last.revision;
-        if view != *last {
+        let changed = view != *last;
+        if changed {
             view.revision += 1;
+            // Label churn, including another application's page title,
+            // does not change what a button press means. Never carry an
+            // action across a focus, policy, geometry or lifetime change.
+            if view.can_activate != last.can_activate
+                || view.overflow != last.overflow
+                || view.windows.len() != last.windows.len()
+                || view.windows.iter().zip(&last.windows).any(|(a, b)| {
+                    a.handle != b.handle
+                        || a.parent != b.parent
+                        || a.focused != b.focused
+                        || a.rect != b.rect
+                })
+            {
+                self.activation_since = view.revision;
+            }
             panel.views.send_replace(Arc::new(view));
-            if let Some(layouts) = &panel.layouts {
-                let next = self.layout();
-                if next != **layouts.borrow() {
-                    layouts.send_replace(Arc::new(next));
-                }
+        }
+        // The last window closing, a lock or loss of a seat can all leave
+        // the same empty panel view, but only the first is recoverable.
+        if let Some(layouts) = &panel.layouts {
+            if !changed && self.can_checkpoint() == layouts.borrow().is_some() {
+                return;
+            }
+            let next = self.layout();
+            if next.as_ref() != layouts.borrow().as_deref() {
+                layouts.send_replace(next.map(Arc::new));
             }
         }
     }
@@ -218,7 +240,7 @@ impl State {
                 && state.can_activate
                 && !reply.is_closed()
                 && action.generation == panel.generation.load(Ordering::Acquire)
-                && action.revision == state.revision
+                && (self.activation_since..=state.revision).contains(&action.revision)
                 && state.windows.iter().any(|w| w.handle == action.handle);
             let target = self.clients.iter().find(|c| c.handle == action.handle);
             let accepted = if valid && let Some(client) = target {

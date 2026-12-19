@@ -127,17 +127,21 @@ impl Run {
     }
 
     fn keys(&self, keys: &[&str]) {
+        self.display_command("wtype", &["-s", "150"], keys);
+    }
+
+    fn display_command(&self, program: &str, options: &[&str], args: &[&str]) {
         let socket = self.socket();
-        let result = Command::new("wtype")
+        let result = Command::new(program)
             .env_clear()
             .env("PATH", std::env::var_os("PATH").unwrap())
             .env("XDG_RUNTIME_DIR", socket.parent().unwrap())
             .env("WAYLAND_DISPLAY", &socket)
-            .args(["-s", "150"])
-            .args(keys)
+            .args(options)
+            .args(args)
             .status()
             .unwrap();
-        assert!(result.success());
+        assert!(result.success(), "{program}: {}", self.read("events"));
     }
 
     fn key(&mut self, name: &str) {
@@ -237,6 +241,56 @@ fn client_survives_panel_failure_and_interrupt_stops_session() {
     kill_process(Pid::from_child(&run.child), Signal::INT).unwrap();
     let log = run.finish(true);
     assert_eq!(log.matches("started Panel").count(), 2);
+}
+
+#[test]
+#[ignore = "requires private River, wev, wtype and wlr-randr"]
+fn display_changes_preserve_the_client_and_panel_restarts() {
+    let mut run = Run::start(&binaries()[0], &["--", "stdbuf", "-oL", "wev"]);
+    run.expect("client", "activated");
+    let client = run.pid("Client");
+    let manager = run.pid("Manager");
+    for (change, expected, key) in [
+        (
+            ["--scale", "1.25"],
+            "ready 1024x576 work=1024x532 panel=44 restart=1",
+            "a",
+        ),
+        (
+            ["--custom-mode", "1000x750"],
+            "ready 800x600 work=800x556 panel=44 restart=2",
+            "b",
+        ),
+    ] {
+        run.display_command("wlr-randr", &["--output", "HEADLESS-1"], &change);
+        run.key(key);
+        run.stop_component("Panel");
+        run.expect("events", expected);
+        assert_eq!(run.pid("Client"), client);
+        assert_eq!(run.pid("Manager"), manager);
+    }
+    run.key("c");
+    kill_process(Pid::from_child(&run.child), Signal::INT).unwrap();
+    run.finish(true);
+}
+
+#[test]
+#[ignore = "requires private River, wev, wtype and wlr-randr"]
+fn display_changes_do_not_overflow_or_restart_the_panel() {
+    let mut run = Run::start(&binaries()[0], &["--", "stdbuf", "-oL", "wev"]);
+    run.expect("client", "activated");
+    let panel = run.pid("Panel");
+    for (key, scale) in ('a'..='l').zip(["1.25", "1"].into_iter().cycle()) {
+        run.display_command(
+            "wlr-randr",
+            &["--output", "HEADLESS-1"],
+            &["--scale", scale],
+        );
+        run.key(&key.to_string());
+        assert_eq!(run.pid("Panel"), panel);
+    }
+    kill_process(Pid::from_child(&run.child), Signal::INT).unwrap();
+    run.finish(true);
 }
 
 #[test]
@@ -698,13 +752,49 @@ fn manager_recovery_keeps_clients_and_focus_and_stops_after_one_attempt() {
 
 #[test]
 #[ignore = "requires private River and D-Bus"]
-fn manager_recovery_requires_a_live_layout() {
+fn manager_recovery_accepts_an_empty_desktop_once() {
     let mut run = Run::start(&binaries()[0], &["--recover-manager", "--", "sleep", "60"]);
     run.expect("events", "started Client");
+    run.expect("events", "checkpoint count=0 focused=false");
+    let river = run.pid("River");
+    let client = run.pid("Client");
     run.stop_component("Manager");
+    run.expect("events", "manager recovery matched=0 live=0 focus=false");
+    run.expect_count("events", "panel=44 restart=0", 2);
+    assert_eq!(run.pid("River"), river);
+    assert_eq!(run.pid("Client"), client);
+    run.stop_component("Manager");
+    assert_eq!(run.finish(false).matches("started Manager ").count(), 2);
+}
+
+#[test]
+#[ignore = "requires private River, D-Bus and wev"]
+fn manager_recovery_does_not_replace_a_crashed_compositor() {
+    let dir = tempfile::tempdir_in("/tmp").unwrap();
+    let path = dir.path().join("notify");
+    let socket = UnixDatagram::bind(&path).unwrap();
+    let mut run = Run::with_notify(
+        &binaries()[0],
+        &["--recover-manager", "--", "stdbuf", "-oL", "wev"],
+        Some(path.as_os_str()),
+    );
+    run.expect("events", "checkpoint count=1 focused=true");
+    run.stop_component("River");
     let log = run.finish(false);
-    assert!(log.contains("no usable manager checkpoint"), "{log}");
-    assert_eq!(log.matches("started Manager ").count(), 1);
+    assert!(log.contains("River exited"), "{log}");
+    assert!(!log.contains("manager lost"), "{log}");
+    assert_eq!(log.matches("started Manager ").count(), 1, "{log}");
+    socket.set_nonblocking(true).unwrap();
+    let mut packet = [0; 256];
+    let mut messages = String::new();
+    while let Ok(n) = socket.recv(&mut packet) {
+        messages.push_str(std::str::from_utf8(&packet[..n]).unwrap());
+    }
+    assert!(
+        messages.contains("READY=1") && messages.contains("STOPPING=1"),
+        "{messages}"
+    );
+    assert!(!messages.contains("Replacing"), "{messages}");
 }
 
 #[test]
@@ -741,7 +831,7 @@ fn gtk_manager_recovery_returns_from_save_prompt_to_document() {
 // Exercise both address forms without a systemd dependency in the direct
 // session suite. The optional unit itself is covered by check-systemd.
 #[test]
-#[ignore = "requires private River and D-Bus"]
+#[ignore = "requires private River, D-Bus and wlr-randr"]
 fn service_notifications_are_private_and_only_announce_startup_once() {
     use std::os::{linux::net::SocketAddrExt, unix::net::SocketAddr};
     let name = format!("evergreen-private-test-{}", std::process::id());
@@ -767,9 +857,16 @@ fn service_notifications_are_private_and_only_announce_startup_once() {
     let ready = "STATUS=ready 1280x720 work=1280x676 panel=44 restart=";
     assert_eq!(receive(), format!("READY=1\n{ready}0"));
     run.expect("client", "private");
+    run.display_command(
+        "wlr-randr",
+        &["--output", "HEADLESS-1"],
+        &["--scale", "1.25"],
+    );
+    let scaled = "STATUS=ready 1024x576 work=1024x532 panel=44 restart=";
+    assert_eq!(receive(), format!("{scaled}0"));
     run.stop_component("Panel");
     assert_eq!(receive(), "STATUS=Replacing panel");
-    assert_eq!(receive(), format!("{ready}1"));
+    assert_eq!(receive(), format!("{scaled}1"));
     kill_process(Pid::from_child(&run.child), Signal::TERM).unwrap();
     assert!(receive().starts_with("STOPPING=1\n"));
     run.finish(true);

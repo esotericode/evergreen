@@ -26,7 +26,7 @@ use tokio::{
     io::{AsyncBufReadExt, BufReader, Lines},
     process::ChildStdout,
     signal::unix::{SignalKind, signal},
-    sync::mpsc,
+    sync::watch,
     time::sleep,
 };
 
@@ -188,7 +188,9 @@ impl Session {
             drop(manager);
             let reports = BufReader::new(ChildStdout::from_std(reports)?).lines();
             let mut checkpoints = Checkpoints::new();
-            let (tx, rx) = mpsc::channel(8);
+            // Geometry is current state. It can change indefinitely
+            // between panel launches, even with a slow status listener.
+            let (tx, rx) = watch::channel(None);
             let outcome = tokio::select! {
                 result = watch_manager(reports, tx) => result,
                 result = checkpoints.collect(&supervisor), if save => return result,
@@ -197,6 +199,7 @@ impl Session {
             // Only manager loss after a successful initial launch qualifies.
             // Other service failures, a second crash and startup errors still
             // unwind the entire private session.
+            children.check_core()?;
             match outcome {
                 Ok(End::Finished) => return Ok(()),
                 Err(error) if children.running(Role::Manager) => return Err(error),
@@ -204,9 +207,11 @@ impl Session {
                 Err(error) => return Err(error),
                 Ok(End::ManagerLost) => return Err(io::Error::other("manager report pipe closed")),
             }
-            self.notify.status("Replacing window manager and panel");
-            children.stop_shell().await?;
+            let stopped = children.stop_shell().await;
+            children.check_core()?;
+            stopped?;
             restore = Some(checkpoints.finish(&supervisor)?);
+            self.notify.status("Replacing window manager and panel");
             eprintln!("manager lost, starting one replacement");
         }
     }
@@ -215,11 +220,11 @@ impl Session {
         &mut self,
         children: &mut Children,
         mode: &Mode,
-        mut reports: mpsc::Receiver<Area>,
+        mut reports: watch::Receiver<Option<Area>>,
         supervisor: &UnixDatagram,
     ) -> io::Result<()> {
-        let full = children
-            .during("manager readiness", area(&mut reports))
+        children
+            .during("manager readiness", area(&mut reports, false))
             .await?;
         for attempt in self.panel_restarts..=MAX_PANEL_RESTARTS {
             let mut panel = self.command(self.bin.join("evergreen-panel"));
@@ -246,20 +251,10 @@ impl Session {
                 )?;
             }
             drop(panel);
-            let work = children
-                .during("panel reservation", area(&mut reports))
+            let reserved = children
+                .during("panel reservation", area(&mut reports, true))
                 .await?;
-            if work.0 != full.0 || work.1 >= full.1 {
-                return Err(io::Error::other("invalid panel reservation"));
-            }
-            let status = format!(
-                "ready {}x{} work={}x{} panel={} restart={attempt}",
-                full.0,
-                full.1,
-                work.0,
-                work.1,
-                full.1 - work.1
-            );
+            let status = reserved.status(attempt);
             if !self.launched {
                 if let Mode::Client(args) = mode {
                     children.start(Role::Client, self.command(&args[0]).args(&args[1..]))?;
@@ -273,20 +268,30 @@ impl Session {
             if matches!(mode, Mode::Smoke) {
                 return Ok(());
             }
-            let (role, status) = children.exited().await?;
+            let (role, status) = loop {
+                tokio::select! {
+                    biased;
+                    exit = children.exited() => break exit?,
+                    changed = reports.changed() => {
+                        changed.map_err(|_| io::Error::other("manager area stream closed"))?;
+                        if let Some(current) = *reports.borrow_and_update()
+                            && current.reserved()
+                        {
+                            self.notify.status(&current.status(attempt));
+                        }
+                    }
+                }
+            };
             match role {
                 Role::Panel | Role::Client if status.success() => return Ok(()),
                 Role::Panel if attempt < MAX_PANEL_RESTARTS => {
+                    children.check_core()?;
                     self.panel_restarts += 1;
                     self.notify.status("Replacing panel");
                     trace_line(format_args!("panel failed ({status}), restarting"));
-                    if children
-                        .during("released panel space", area(&mut reports))
-                        .await?
-                        != full
-                    {
-                        return Err(io::Error::other("panel space was not released"));
-                    }
+                    children
+                        .during("released panel space", area(&mut reports, false))
+                        .await?;
                 }
                 _ => return Err(io::Error::other(format!("{role:?} exited: {status}"))),
             }
@@ -313,14 +318,38 @@ async fn socket(dir: &Path, prefix: &str) -> io::Result<PathBuf> {
 }
 
 type Reports = Lines<BufReader<ChildStdout>>;
-type Area = (u32, u32);
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Area {
+    width: u32,
+    height: u32,
+    work_height: u32,
+}
+
+impl Area {
+    fn reserved(self) -> bool {
+        self.work_height < self.height
+    }
+
+    fn status(self, attempt: usize) -> String {
+        let Self {
+            width,
+            height,
+            work_height,
+        } = self;
+        format!(
+            "ready {width}x{height} work={width}x{work_height} panel={} restart={attempt}",
+            height - work_height
+        )
+    }
+}
 
 enum End {
     Finished,
     ManagerLost,
 }
 
-async fn watch_manager(mut reports: Reports, tx: mpsc::Sender<Area>) -> io::Result<End> {
+async fn watch_manager(mut reports: Reports, tx: watch::Sender<Option<Area>>) -> io::Result<End> {
     while let Some(line) = reports.next_line().await? {
         match line.as_str() {
             "confirm-v1" => eprintln!(
@@ -347,19 +376,20 @@ async fn watch_manager(mut reports: Reports, tx: mpsc::Sender<Area>) -> io::Resu
                     return Err(io::Error::other("invalid recovery report"));
                 }
             }
-            _ => tx
-                .try_send(parse_area(&line)?)
-                .map_err(|_| io::Error::other("too many manager area reports"))?,
+            _ => {
+                tx.send_replace(Some(parse_area(&line)?));
+            }
         }
     }
     Ok(End::ManagerLost)
 }
 
-async fn area(reports: &mut mpsc::Receiver<Area>) -> io::Result<Area> {
-    reports
-        .recv()
+async fn area(reports: &mut watch::Receiver<Option<Area>>, reserved: bool) -> io::Result<Area> {
+    let latest = reports
+        .wait_for(|area| area.is_some_and(|a| a.reserved() == reserved))
         .await
-        .ok_or_else(|| io::Error::other("manager area stream closed"))
+        .map_err(|_| io::Error::other("manager area stream closed"))?;
+    Ok(latest.expect("matched a reported area"))
 }
 
 fn parse_area(line: &str) -> io::Result<Area> {
@@ -372,10 +402,21 @@ fn parse_area(line: &str) -> io::Result<Area> {
             .ok()
             .filter(|&value| value > 0)
     };
-    if let (Some("area-v1"), Some(width), Some(height), None) =
-        (version, dimension(), dimension(), fields.next())
+    if let (Some("area-v2"), Some(width), Some(height), Some(work_width), Some(work_height), None) = (
+        version,
+        dimension(),
+        dimension(),
+        dimension(),
+        dimension(),
+        fields.next(),
+    ) && work_width == width
+        && work_height <= height
     {
-        return Ok((width, height));
+        return Ok(Area {
+            width,
+            height,
+            work_height,
+        });
     }
     Err(io::Error::other("invalid manager area report"))
 }
@@ -410,6 +451,22 @@ async fn main() -> io::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn area_reports_require_consistent_positive_dimensions() {
+        for invalid in [
+            "area-v1 1280 720",
+            "area-v2 0 720 0 676",
+            "area-v2 1280 720 1280 0",
+            "area-v2 1280 720 1024 676",
+            "area-v2 1280 720 1280 721",
+            "area-v2 1 2 1 2 3",
+        ] {
+            assert!(parse_area(invalid).is_err(), "{invalid}");
+        }
+        assert!(!parse_area("area-v2 800 600 800 600").unwrap().reserved());
+        assert!(parse_area("area-v2 800 600 800 556").unwrap().reserved());
+    }
 
     #[test]
     fn requires_an_explicit_private_mode() {

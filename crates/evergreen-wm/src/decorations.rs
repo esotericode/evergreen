@@ -63,7 +63,7 @@ impl Resources {
             scales: globals.bind(qh, 1..=1, ()).ok(),
             cursors: globals.bind(qh, 1..=1, ()).ok(),
             registry: globals.registry().clone(),
-            solid: Image::new(&[38, 38, 38, 255], 1, 1)?,
+            solid: Image::new(&paint::argb8888([38; 3]), 1, 1)?,
             painter: Painter::new(manager.clone(), connection.clone()),
             manager,
             qh: qh.clone(),

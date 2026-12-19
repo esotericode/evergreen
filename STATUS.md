@@ -1,10 +1,10 @@
 # Current status and handoff
 
-**2026-12-18 · M1 · Run a real session and recover it**
+**2026-12-19 · M1 · Run a real session and recover it**
 
-**S07 · Optional systemd user startup passed in isolation.** The [manual service](docs/research/2026-12-18-systemd.md) uses the direct private launcher. Repeated starts reused one session. A missing client failed startup. Panel and opt-in manager replacement preserved the test client and keyboard input. Stopping the unit cleared its processes and temporary home. Firefox and KWrite survived recovery at 1× and 1.25× on the laptop GPU. Display and input were virtual. M1 remains open.
+**S07-R1 · Recovery review complete.** [Regression checks](docs/research/2026-12-19-recovery-review.md) cover panel replacement after rescaling or resizing, repeated display changes, task clicks during title updates, empty desktops and compositor failure. The [manual service](docs/research/2026-12-18-systemd.md) and direct launcher share the fixes. Rebuild the launcher and manager together. The private messages changed. M1 remains open.
 
-[Manager recovery](docs/research/2026-12-18-manager-recovery.md) remains opt-in. By default, manager loss ends the session, as does compositor or private bus failure. A saved layout can lag an in-flight change. [Panel recovery](docs/research/2026-12-18-panel-state.md), [guarded exit](docs/research/2026-12-18-shortcuts.md), [floating windows](docs/research/2026-12-18-floating.md) and [frames](docs/research/2026-12-18-frames.md) remain covered. Track [Firefox frame timeouts](docs/research/2026-12-18-frames.md) before M1 exit.
+[Manager recovery](docs/research/2026-12-18-manager-recovery.md) remains opt-in and limited to one replacement after startup with a valid checkpoint. An empty desktop qualifies. The last layout can lag an in-flight change. River or private bus loss still ends the session. Firefox and KWrite survived panel replacement after repeated scale changes on the laptop GPU. Display and input were virtual. [Firefox frame timeouts](docs/research/2026-12-18-frames.md) remain open.
 
 ## Settled direction
 
@@ -27,7 +27,7 @@
 
 ## Resume here
 
-Read [AGENTS.md](AGENTS.md). Install the prerequisites in [Build and test](docs/DEVELOPMENT.md). From the checkout, run `./scripts/check-session`, `./scripts/check-f04` and `./scripts/check-f01`. Expect 35 unit tests, 15 live session tests, 15 live panel tests and one permission test. The session script repeats six panel cases, including the [reused handle test](crates/evergreen-panel/tests/support/state.rs). Add `--gtk` to cover save prompt recovery and client-requested drags for 18 session cases. [Prefer real hardware](docs/QUALITY.md) by setting `EVERGREEN_TEST_RENDER_NODE` to the intended GPU render node. Add `--sandbox` to the permission script on a suitable Bubblewrap host. The development guide also gives the commands for a clean Arch VM.
+Read [AGENTS.md](AGENTS.md). Install the prerequisites in [Build and test](docs/DEVELOPMENT.md). From the checkout, run `./scripts/check-session`, `./scripts/check-f04` and `./scripts/check-f01`. Expect 37 unit tests, 18 live session tests, 16 live panel tests and one permission test. The session script repeats seven panel cases, including the [reused handle test](crates/evergreen-panel/tests/support/state.rs). Add `--gtk` to cover save prompt recovery and client-requested drags for 21 session cases. [CI](.github/workflows/session.yml) now includes all three scripts. [Prefer real hardware](docs/QUALITY.md) by setting `EVERGREEN_TEST_RENDER_NODE` to the intended GPU render node. Add `--sandbox` to the permission script on a suitable Bubblewrap host. The development guide also gives the commands for a clean Arch VM.
 
 Run [`./scripts/check-systemd`](scripts/check-systemd) separately on a host with a delegated cgroup v2 subtree. Expect one active session after repeated starts, two deliberate failures, successful recovery and clean shutdown. See [S07](docs/research/2026-12-18-systemd.md) for the isolation requirements.
 

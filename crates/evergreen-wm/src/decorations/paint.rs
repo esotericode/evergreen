@@ -50,6 +50,12 @@ impl Image {
     }
 }
 
+// Iced's tiny-skia backend already swaps red and blue for its framebuffer.
+// Match it for direct pixel writes and tiny-skia primitives on wl_shm.
+pub(super) fn argb8888([r, g, b]: [u8; 3]) -> [u8; 4] {
+    [b, g, r, 255]
+}
+
 impl Style {
     fn draw(&self, renderer: &mut Renderer) -> io::Result<Image> {
         let scale = self.scale.clamp(60, 480) as f32 / 120.;
@@ -132,7 +138,8 @@ impl Style {
         }
         let mut paint = tiny_skia::Paint::default();
         let ink = if self.active || self.hover { 255 } else { 190 };
-        paint.set_color_rgba8(ink, ink, ink, 255);
+        let [b, g, r, a] = argb8888([ink; 3]);
+        paint.set_color_rgba8(b, g, r, a);
         let stroke = tiny_skia::Stroke {
             width: 1.5 * scale,
             ..Default::default()
@@ -201,6 +208,11 @@ mod tests {
             bytes
         };
         let actual = read(&image);
+        // The red close-button hover uses Iced's quad path. A directly
+        // written pixel of that color must have the same channel order.
+        let offset = (5 * 400 + 360) * 4;
+        assert_eq!(&actual[offset..offset + 4], &argb8888([183, 68, 61]));
+        assert_eq!(argb8888([183, 68, 61]), [61, 68, 183, 255]);
         let blank = read(
             &Style {
                 title: "".into(),

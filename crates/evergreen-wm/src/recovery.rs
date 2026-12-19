@@ -4,7 +4,7 @@
 use crate::{State, policy::Rect};
 use evergreen_state::{
     MAX_WINDOWS,
-    layout::{Layout, MAX_SIZE},
+    layout::{INVALIDATED, Layout, MAX_SIZE},
 };
 use std::{io, os::unix::net::UnixDatagram, sync::Arc};
 use tokio::sync::watch;
@@ -19,55 +19,61 @@ pub fn receive(control: &UnixDatagram) -> io::Result<Layout> {
 
 pub async fn send(
     control: UnixDatagram,
-    mut layouts: watch::Receiver<Arc<Layout>>,
+    mut layouts: watch::Receiver<Option<Arc<Layout>>>,
 ) -> io::Result<()> {
     let socket = tokio::net::UnixDatagram::from_std(control)?;
     while layouts.changed().await.is_ok() {
         let layout = layouts.borrow_and_update().clone();
         // Invalidate the previous recovery point if a complete packet
         // cannot fit the host's datagram limit.
-        let packet = layout.encode().or_else(|_| Layout::default().encode())?;
-        if socket.send(&packet).await.is_err() {
-            socket.send(&Layout::default().encode()?).await?;
+        if let Some(layout) = layout
+            && let Ok(packet) = layout.encode()
+            && socket.send(&packet).await.is_ok()
+        {
+            continue;
         }
+        socket.send(INVALIDATED).await?;
     }
     Ok(())
 }
 
 impl State {
-    // An empty layout invalidates a previous recovery point.
-    pub fn layout(&self) -> Layout {
-        if self.locked
-            || self.inputs.len() != 1
-            || self.screens.len() != 1
-            || self.clients.len() > MAX_WINDOWS
-        {
-            return Layout::default();
+    pub fn can_checkpoint(&self) -> bool {
+        !self.locked
+            && self.inputs.len() == 1
+            && self.screens.len() == 1
+            && self.clients.len() <= MAX_WINDOWS
+            && self
+                .clients
+                .iter()
+                .all(|c| c.identifier.is_some() && c.frame.rect.is_some())
+    }
+
+    pub fn layout(&self) -> Option<Layout> {
+        if !self.can_checkpoint() {
+            return None;
         }
         // Local object numbers only index simultaneous live proxies on this
         // connection. Only River identifiers cross the process boundary.
         let mut ids = std::collections::HashMap::new();
         let mut layout = Layout::default();
         for client in &self.clients {
-            let (Some(id), Some(r)) = (&client.identifier, client.frame.rect) else {
-                return Layout::default();
-            };
+            let id = client.identifier.as_ref()?;
+            let r = client.frame.rect?;
             if layout
                 .windows
                 .insert(id.clone(), [r.x, r.y, r.width, r.height])
                 .is_some()
             {
-                return Layout::default();
+                return None;
             }
             ids.insert(client.window.id().protocol_id(), id);
         }
         for window in self.inputs[0].focus.history() {
-            let Some(&id) = ids.get(&window.id().protocol_id()) else {
-                return Layout::default();
-            };
+            let &id = ids.get(&window.id().protocol_id())?;
             layout.recent.push(id.clone());
         }
-        layout
+        Some(layout)
     }
 
     pub fn restore(&mut self, mut layout: Layout) {

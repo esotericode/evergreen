@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! Keep just the last complete layout from this session's original manager.
-use evergreen_state::layout::{Layout, MAX_SIZE};
+use evergreen_state::layout::{INVALIDATED, Layout, MAX_SIZE};
 use std::{env, io, os::unix::net::UnixDatagram};
 
 pub struct Checkpoints {
@@ -19,7 +19,12 @@ impl Checkpoints {
     }
 
     fn update(&mut self, len: usize) -> io::Result<()> {
-        let layout = Layout::decode(&self.buffer[..len])?;
+        let packet = &self.buffer[..len];
+        if packet == INVALIDATED {
+            self.latest = None;
+            return Ok(());
+        }
+        let layout = Layout::decode(packet)?;
         if self.trace {
             evergreen_state::trace_line(format_args!(
                 "checkpoint count={} focused={}",
@@ -27,7 +32,7 @@ impl Checkpoints {
                 !layout.recent.is_empty()
             ));
         }
-        self.latest = (!layout.windows.is_empty()).then_some(layout);
+        self.latest = Some(layout);
         Ok(())
     }
 
@@ -61,6 +66,17 @@ mod tests {
     use super::*;
 
     #[test]
+    fn no_report_or_a_legacy_empty_layout_cannot_enable_recovery() {
+        let (launcher, manager) = UnixDatagram::pair().unwrap();
+        launcher.set_nonblocking(true).unwrap();
+        assert!(Checkpoints::new().finish(&launcher).is_err());
+        let mut packet = Layout::default().encode().unwrap();
+        packet[7] = 1;
+        manager.send(&packet).unwrap();
+        assert!(Checkpoints::new().finish(&launcher).is_err());
+    }
+
+    #[test]
     fn last_queued_datagram_wins_including_explicit_invalidation() {
         let mut layout = Layout::default();
         layout.windows.insert("live".into(), [1, 2, 3, 4]);
@@ -69,7 +85,7 @@ mod tests {
             launcher.set_nonblocking(true).unwrap();
             manager.send(&layout.encode().unwrap()).unwrap();
             if invalidate {
-                manager.send(&Layout::default().encode().unwrap()).unwrap();
+                manager.send(INVALIDATED).unwrap();
             }
             drop(manager);
             let result = Checkpoints::new().finish(&launcher);

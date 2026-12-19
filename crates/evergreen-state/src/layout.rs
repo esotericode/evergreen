@@ -4,7 +4,10 @@ use super::{MAX_WINDOWS, invalid};
 use serde::{Deserialize, Serialize};
 use std::{collections::BTreeMap, io, sync::Arc};
 
-const VERSION: &[u8] = b"EVGL\0\0\0\x01";
+// Version 1 used an empty layout to mean "unusable". A real empty desktop
+// now carries a valid layout and invalidation has its own datagram.
+const VERSION: &[u8] = b"EVGL\0\0\0\x02";
+pub const INVALIDATED: &[u8] = b"EVGI\0\0\0\x02";
 // Includes room for UTF-8 JSON escaping of printable ASCII and four i32s.
 pub const MAX_SIZE: usize = 192 * 1024;
 

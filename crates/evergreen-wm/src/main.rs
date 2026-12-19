@@ -37,6 +37,7 @@ struct Screen {
     output: Output,
     layer: LayerOutput,
     origin: (i32, i32),
+    dimensions: Option<(i32, i32)>,
     area: Option<Rect>,
 }
 struct Input {
@@ -72,12 +73,13 @@ struct State {
     clients: Vec<Client>,
     panel: Option<panel::Panel>,
     next_handle: u64,
+    activation_since: u64,
     restore: Option<evergreen_state::layout::Layout>,
     finished: bool,
     unavailable: bool,
     trace: Option<SyncSender<String>>,
     reports: Option<SyncSender<String>>,
-    last_area: Option<Rect>,
+    last_area: Option<((i32, i32), Rect)>,
 }
 
 impl State {
@@ -133,16 +135,27 @@ impl State {
         let Some(reports) = &self.reports else {
             return;
         };
-        let Some(area) = self.screen().and_then(|screen| screen.area) else {
+        let Some(screen) = self.screen() else {
             return;
         };
-        if !self.inputs.is_empty()
-            && self.last_area != Some(area)
-            && reports
-                .try_send(format!("area-v1 {} {}", area.width, area.height))
-                .is_ok()
-        {
-            self.last_area = Some(area);
+        let (Some(size), Some(area)) = (screen.dimensions, screen.area) else {
+            return;
+        };
+        if self.inputs.is_empty() || self.last_area == Some((size, area)) {
+            return;
+        }
+        // Pair the two sizes from this transaction. A change in usable
+        // height alone cannot distinguish a resize from a panel exit.
+        let line = if self.private {
+            format!(
+                "area-v2 {} {} {} {}",
+                size.0, size.1, area.width, area.height
+            )
+        } else {
+            format!("area-v1 {} {}", area.width, area.height)
+        };
+        if reports.try_send(line).is_ok() {
+            self.last_area = Some((size, area));
         }
     }
 
@@ -210,6 +223,7 @@ impl Dispatch<Manager, ()> for State {
                 layer: state.layers.get_output(&id, qh, ()),
                 output: id,
                 origin: (0, 0),
+                dimensions: None,
                 area: None,
             }),
             Event::Seat { id } => state.inputs.push(Input {
@@ -389,6 +403,9 @@ impl Dispatch<Output, ()> for State {
         };
         match event {
             Event::Position { x, y } => state.screens[i].origin = (x, y),
+            Event::Dimensions { width, height } => {
+                state.screens[i].dimensions = Some((width, height))
+            }
             Event::Removed => {
                 state.screens.remove(i).layer.destroy();
                 output.destroy();
@@ -537,6 +554,7 @@ fn main() -> Result<(), Box<dyn Error>> {
         restore,
         panel,
         next_handle: 0,
+        activation_since: 0,
         decorations: decorations::Resources::new(&globals, &qh, manager, &connection)?,
         layers,
         keys,

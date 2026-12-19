@@ -56,6 +56,54 @@ impl Peer {
 
 #[test]
 #[ignore = "requires private River, wev and wtype"]
+fn activation_survives_title_changes_but_not_focus_changes() {
+    let (control, manager) = UnixDatagram::pair().unwrap();
+    with_manager(1, Some(manager), |session| {
+        let _keyboard = keep_keyboard(session);
+        let _first = open_client(session, "first");
+        session.expect("first", "activated");
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap();
+        runtime.block_on(async {
+            timeout(
+                Duration::from_secs(10),
+                super::frames::with_title_client(session, async |client| {
+                    let mut peer = Peer::connect(&control).await;
+                    peer.expect(2, 1).await;
+                    let first = peer.view.action(peer.view.state.windows[0].handle);
+                    let second = peer.view.action(peer.view.state.windows[1].handle);
+                    client.set_title("Updated while the click was in flight".into());
+                    while peer.view.state.windows[1].title.as_ref()
+                        != "Updated while the click was in flight"
+                    {
+                        assert!(peer.next().await.is_none());
+                    }
+                    assert!(peer.view.state.revision > first.revision);
+                    peer.request(
+                        Activate {
+                            revision: u64::MAX,
+                            ..first
+                        },
+                        false,
+                    )
+                    .await;
+                    peer.request(first, true).await;
+                    peer.expect(2, 0).await;
+                    peer.request(second, false).await;
+                    press(session, "x");
+                    session.expect("first", "utf8: 'x'");
+                }),
+            )
+            .await
+            .expect("title change or activation stalled");
+        });
+    });
+}
+
+#[test]
+#[ignore = "requires private River, wev and wtype"]
 fn rejects_stale_actions_and_replaces_a_blocked_peer() {
     let (control, manager) = UnixDatagram::pair().unwrap();
     with_manager(1, Some(manager), |session| {
@@ -204,6 +252,9 @@ fn manager_replacement_rejects_a_reused_handle_and_clears_missing_focus() {
                 let mut packet = vec![0; MAX_SIZE + 1];
                 loop {
                     let len = control.recv(&mut packet).await.unwrap();
+                    if &packet[..len] == wire::layout::INVALIDATED {
+                        continue;
+                    }
                     let saved = Layout::decode(&packet[..len]).unwrap();
                     if saved.windows.len() == 2
                         && saved

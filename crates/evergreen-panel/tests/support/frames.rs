@@ -334,6 +334,28 @@ impl Driver<'_> {
     }
 }
 
+// Service configure events while the test peer awaits manager replies.
+// A blocked client would force River to time out during a focus change.
+pub(super) async fn with_title_client(
+    session: &Session,
+    test: impl AsyncFnOnce(xdg_toplevel::XdgToplevel),
+) {
+    let _pointer = Mouse::new(&session.socket);
+    let (mut pair, mut queue) = Pair::new(session);
+    pair.open(&queue.handle(), Mode::ClientSide);
+    let client = pair.apps[0].toplevel.clone();
+    let dispatch = async {
+        loop {
+            queue.roundtrip(&mut pair).unwrap();
+            tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+        }
+    };
+    tokio::select! {
+        _ = dispatch => unreachable!(),
+        _ = test(client) => {}
+    }
+}
+
 fn compare(session: &Session, scale: f64) {
     let _panel = start_panel(session);
     let (cx, cy, units) = if scale == 1. {

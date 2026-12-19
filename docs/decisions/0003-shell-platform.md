@@ -22,7 +22,7 @@ Build a complete, responsive desktop around [upstream River](0001-compositor.md)
 
 The maintainer chose upstream Iced for a custom Rust interface. GTK 4 could supply standard controls but would make GTK a shell dependency. Using libcosmic or maintaining a toolkit fork would add another dependency or release line to track. With upstream Iced we own more of the work on shell surfaces and input. This choice reflects product priorities. No comparative performance result is implied.
 
-During [F04](../ARCHITECTURE.md), establish the Wayland integration path for edge reservation, popups, keyboard focus and per-output scaling. [iced_exwlshell](https://docs.rs/iced_exwlshell/latest/iced_exwlshell/) is one integration candidate. Test the actual dependency combination before selecting the adapter. The [0.14.0 source review](../research/2026-12-17-integration.md) leaves screen-reader integration unproven. The maintainer deferred that work to [Q7](../QUALITY.md), after release readiness and all other committed work.
+[F04](../ARCHITECTURE.md) selected `iced_exwlshell` 0.21.4 as the panel's Wayland adapter with Iced 0.14.0. [Integration checks](../research/2026-12-18-review.md) cover edge reservation, popups, keyboard focus and scaling. Test both crates together on upgrades. The [0.14.0 source review](../research/2026-12-17-integration.md) leaves screen-reader integration unproven. The maintainer deferred that work to [Q7](../QUALITY.md), after release readiness and all other committed work.
 
 ## Application priorities
 
