@@ -4,7 +4,7 @@
 
 **S07-R1 · Recovery review complete.** [Regression checks](docs/research/2026-12-19-recovery-review.md) cover panel replacement after rescaling or resizing, repeated display changes, task clicks during title updates, empty desktops and compositor failure. The [manual service](docs/research/2026-12-18-systemd.md) and direct launcher share the fixes. Rebuild the launcher and manager together. The private messages changed. M1 remains open.
 
-[Manager recovery](docs/research/2026-12-18-manager-recovery.md) remains opt-in and limited to one replacement after startup with a valid checkpoint. An empty desktop qualifies. The last layout can lag an in-flight change. River or private bus loss still ends the session. Firefox and KWrite survived panel replacement after repeated scale changes on the laptop GPU. Display and input were virtual. [Firefox frame timeouts](docs/research/2026-12-18-frames.md) remain open.
+[Manager recovery](docs/research/2026-12-18-manager-recovery.md) remains opt-in and limited to one replacement after startup with a valid checkpoint. An empty desktop qualifies. The last layout can lag an in-flight change. River or private bus loss still ends the session. Firefox and KWrite survived panel replacement after repeated scale changes on the laptop GPU. Display and input were virtual.
 
 ## Settled direction
 
@@ -19,6 +19,7 @@
 | ID | State | Next outcome |
 |---|---|---|
 | S08 | Ready | Measure initial input latency, idle activity and proportional memory on the private desktop before adding effects. |
+| S04-F1 | Open for reviewer | [Investigate the Firefox startup warnings](docs/research/2026-12-19-frame-timeouts.md) before M1 exit. They persisted on a second launch. Check whether Evergreen adds delay and whether any frames look wrong on a dedicated display. |
 | F01 | Partial | Run [browser activation](docs/COMPATIBILITY.md) with two workspaces and explicit selection in M3. Repeat consent, sharing and revocation with a supported application sandbox and interactive provider in M4. |
 | F02 | Limits recorded | Repeat [manager and panel recovery](docs/LIMITS.md) with the full M2 taskbar. Test the proposed window chooser with real applications in M3. |
 | F03 | Decided | Maintain the settled foundation. No alternative port. |
