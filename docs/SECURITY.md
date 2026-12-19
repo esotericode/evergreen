@@ -6,7 +6,9 @@
 
 ## Initial application trust policy
 
-[Decision 0003](decisions/0003-shell-platform.md) adopts River’s ordinary native client trust model and integrates restricted sandbox connections and portal-mediated requests. The [River 0.5.2 evaluation](research/river-0.5.2.md) observed direct capture and virtual input on a regular connection to a synthetic desktop. River filters interfaces for clients carrying a security context. Verify behavior on the supported release.
+[Decision 0003](decisions/0003-shell-platform.md) adopts River’s ordinary native client trust model and integrates restricted sandbox connections and portal-mediated requests. The [River 0.5.2 evaluation](research/river-0.5.2.md) observed direct capture and virtual input on a regular connection to a synthetic desktop. The [F01 live comparison](research/2026-12-18-permissions.md) on River 0.5.2 found that the restricted connection lacked the protocols used by Grim and wtype. The window on that connection remained visible to ordinary capture. Ending new connections left existing clients connected.
+
+The same investigation observed a PipeWire stream ending when the requester closed its portal session or disconnected. Keep the stop control specific to the mediated session. A stopped share cannot establish that no other capture is active. Repeat the checks for the chosen sandbox and interactive provider before making a support claim.
 
 | Path | What to verify | What to tell users |
 |---|---|---|

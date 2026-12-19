@@ -15,9 +15,22 @@ cargo +stable build --workspace --locked
 cargo +stable test --workspace --locked
 ```
 
-The ordinary test command runs the unit tests and skips the live River sessions. Use the check below to run both sessions explicitly. For smaller local builds, set `CARGO_PROFILE_DEV_DEBUG=0` before building. Keep debug information when investigating crashes.
+The ordinary test command runs the unit tests and skips the live River sessions. The checks below run those sessions explicitly. For smaller local builds, set `CARGO_PROFILE_DEV_DEBUG=0` before building. Keep debug information when investigating crashes.
 
-## Run the private integration tests
+## Compare client permissions · F01
+
+The [F01 script](../scripts/check-f01) builds the manager and runs the [permission test](../crates/evergreen-panel/tests/permissions.rs). It needs River, D-Bus, coreutils, Grim, wev and wtype. Use a render node for the intended GPU. Omit the environment variable to use Pixman. Run the extra sandbox case on an Arch-style system with Bubblewrap, unprivileged user namespaces and system libraries under `/usr/lib`.
+
+```sh
+EVERGREEN_TEST_RENDER_NODE=/dev/dri/renderD128 ./scripts/check-f01
+EVERGREEN_TEST_RENDER_NODE=/dev/dri/renderD128 ./scripts/check-f01 --sandbox
+```
+
+The [shared harness](../crates/evergreen-panel/tests/support/mod.rs) creates a disposable headless River and ignores inherited displays. Expect `ordinary_and_context_clients ... ok`. The test lists interface versions, compares frames in memory, checks key delivery and closes the restricted listener. With `--sandbox` it also isolates the three restricted clients from the ordinary socket. A missing test tool, unrelated process failure or timeout fails the test.
+
+On the prepared laptop use `../evergreen-dev/test-f01`, then `../evergreen-dev/test-f01 --sandbox`. Compare with `../evergreen-dev/test-f01 --arch`. See the [F01 report](research/2026-12-18-permissions.md) for the separate ScreenCast experiment, prerequisites and limitations. The script does not exercise portals or browsers.
+
+## Run the private panel tests · F04
 
 Prefer a native build and the real GPU. Use the render node for the intended GPU, with GLES2 and a working Vulkan driver. The example assumes the first render node on the prepared laptop. Install upstream River with its window management protocol, D-Bus, `wlr-randr`, `wev`, `wtype` and `stdbuf` from coreutils. For the composition test, install `fcitx5` and `fcitx5-hangul`. These are test tools. The panel runs without an input method. Install a Korean font such as `noto-fonts-cjk` to inspect the glyphs visually.
 
@@ -33,7 +46,7 @@ The script checks formatting and Clippy, builds both binaries, runs the unit tes
 
 The tests use virtual outputs even when the renderer is hardware accelerated. Child processes are stopped on normal return or test failure. No display manager configuration is needed. River 0.5.2 logs an [inactive text input diagnostic](research/2026-12-18-composition.md) on menu dismissal with Fcitx. Check that both tests pass, including reopening the menu.
 
-For a reference run, use a disposable Arch VM or installation with the same packages and run `./scripts/check-f04` as an ordinary user. On the prepared laptop, `../evergreen-dev/test-vm` boots an offline Arch VM from cached packages, builds a fresh copy of the workspace and repeats the live tests three more times. The VM shuts down after the run. Look for `EVERGREEN_GUEST_RESULT=0` and a successful wrapper exit. See the [reference run](research/2026-12-18-composition.md) for its limits.
+For a reference run, use a disposable Arch VM or installation with the same packages and run `./scripts/check-f04` as an ordinary user. On the prepared laptop, `../evergreen-dev/test-vm` boots an offline Arch VM from cached packages, builds a fresh copy of the workspace, runs the F01 comparison and repeats the panel tests three more times. The VM shuts down after the run. Look for `EVERGREEN_GUEST_RESULT=0` and a successful wrapper exit. See the [reference run](research/2026-12-18-composition.md) for its limits.
 
 ## What to look for
 

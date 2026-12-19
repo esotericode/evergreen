@@ -1,0 +1,23 @@
+#!/usr/bin/env bash
+# SPDX-License-Identifier: GPL-3.0-or-later
+# All display clients run inside the test fixture's own River session.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+tools=(cargo river dbus-daemon stdbuf timeout wev grim wtype)
+unset EVERGREEN_TEST_BWRAP
+if (( $# > 1 )); then echo "Usage: $0 [--sandbox]" >&2; exit 2; fi
+case "${1:-}" in
+    "") ;;
+    --sandbox) tools+=(bwrap); export EVERGREEN_TEST_BWRAP=1 ;;
+    *) echo "Usage: $0 [--sandbox]" >&2; exit 2 ;;
+esac
+for tool in "${tools[@]}"; do
+    command -v "$tool" >/dev/null || { printf 'Missing executable: %s\n' "$tool" >&2; exit 1; }
+done
+if [[ -n ${EVERGREEN_TEST_RENDER_NODE:-} ]]; then
+    [[ -c $EVERGREEN_TEST_RENDER_NODE && $EVERGREEN_TEST_RENDER_NODE == /dev/dri/renderD* ]] ||
+        { echo 'Expected a DRM render node' >&2; exit 1; }
+fi
+river -version
+cargo +stable build --locked -p evergreen-wm
+cargo +stable test --locked -p evergreen-panel --test permissions -- --ignored --nocapture
