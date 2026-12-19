@@ -2,9 +2,9 @@
 
 **2026-12-19 · M1 · Run a real session and recover it**
 
-**S07-R1 · Recovery review complete.** [Regression checks](docs/research/2026-12-19-recovery-review.md) cover panel replacement after rescaling or resizing, repeated display changes, task clicks during title updates, empty desktops and compositor failure. The [manual service](docs/research/2026-12-18-systemd.md) and direct launcher share the fixes. Rebuild the launcher and manager together. The private messages changed. M1 remains open.
+**S08 · Initial measurements complete.** [Private Intel GPU results](docs/research/2026-12-19-measurements.md) cover task switching and an empty desktop. Across 120 warm presses, p95 was 1.61 ms to keyboard focus and 38.01 ms to a capture showing the active task. Five session processes used 91.71 MiB median proportional memory and 13.28 ms of CPU over five minutes. The display and input were virtual. Physical feedback timing remains open. M1 is still in progress.
 
-[Manager recovery](docs/research/2026-12-18-manager-recovery.md) remains opt-in and limited to one replacement after startup with a valid checkpoint. An empty desktop qualifies. The last layout can lag an in-flight change. River or private bus loss still ends the session. Firefox and KWrite survived panel replacement after repeated scale changes on the laptop GPU. Display and input were virtual.
+The [manual service](docs/research/2026-12-18-systemd.md) and direct launcher share the [recovery fixes](docs/research/2026-12-19-recovery-review.md). Rebuild the launcher and manager together. [Manager recovery](docs/research/2026-12-18-manager-recovery.md) remains opt-in and limited to one replacement after startup with a valid checkpoint. An empty desktop qualifies. The last layout can lag an in-flight change. River or private bus loss still ends the session.
 
 ## Settled direction
 
@@ -18,7 +18,8 @@
 
 | ID | State | Next outcome |
 |---|---|---|
-| S08 | Ready | Measure initial input latency, idle activity and proportional memory on the private desktop before adding effects. |
+| S09 | Ready | Check the [M1 exit criteria](ROADMAP.md) from a clean checkout. Record any gaps and the expected fate of both applications for each failure. |
+| S08 | Baseline recorded | Before effects, verify the delay between focus and the active indication on a dedicated display. Check the two panel commits per press. |
 | S04-F1 | Open for reviewer | [Investigate the Firefox startup warnings](docs/research/2026-12-19-frame-timeouts.md) before M1 exit. They persisted on a second launch. Check whether Evergreen adds delay and whether any frames look wrong on a dedicated display. |
 | F01 | Partial | Run [browser activation](docs/COMPATIBILITY.md) with two workspaces and explicit selection in M3. Repeat consent, sharing and revocation with a supported application sandbox and interactive provider in M4. |
 | F02 | Limits recorded | Repeat [manager and panel recovery](docs/LIMITS.md) with the full M2 taskbar. Test the proposed window chooser with real applications in M3. |
@@ -32,6 +33,8 @@ Read [AGENTS.md](AGENTS.md). Install the prerequisites in [Build and test](docs/
 
 Run [`./scripts/check-systemd`](scripts/check-systemd) separately on a host with a delegated cgroup v2 subtree. Expect one active session after repeated starts, two deliberate failures, successful recovery and clean shutdown. See [S07](docs/research/2026-12-18-systemd.md) for the isolation requirements.
 
-**Next · S08.** Follow the [measurement plan](docs/QUALITY.md). Start with a reproducible private GPU workload that alternates two task buttons. Measure input to focus and visible feedback separately with monotonic timestamps. Label any proxy. Collect at least 100 warm switches across multiple runs and report failures, median, p95 and worst. For idle, settle for two minutes, then sample CPU, wakeups where available and proportional memory for five minutes. Save the command, configuration, scope and results in the repository. Keep physical input and display checks separate.
+Run [`./scripts/measure-session smoke`](scripts/measure-session) for the short CI check. Expect two successful private sessions and four measured switches. The [full measurements](docs/research/2026-12-19-measurements.md) run separately from CI.
+
+**Next · S09.** Start from a fresh checkout and repeat the [two-application recovery test](docs/research/2026-12-19-recovery-review.md) using only repository instructions. Confirm switching, both frame types, client survival after panel replacement and cleanup. Check default shutdown, opt-in manager replacement and compositor loss separately. Reconcile S04-F1 with the reviewer before closing M1.
 
 [Roadmap](ROADMAP.md) · [Decision register](docs/decisions/README.md)

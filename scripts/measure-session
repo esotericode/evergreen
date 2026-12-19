@@ -1,0 +1,215 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""S08. Run from a checkout as an ordinary user. Emit JSON lines on stdout."""
+import argparse
+import contextlib
+import json
+import math
+import os
+from pathlib import Path
+import re
+import statistics
+import subprocess
+import sys
+import tempfile
+import time
+
+
+ROOT = Path(__file__).resolve().parents[1]
+READY = "ready 1280x720 work=1280x676 panel=44 restart=0"
+ROLES = {"Bus", "River", "Manager", "Panel"}
+GPU = os.getenv("EVERGREEN_TEST_RENDER_NODE")
+
+
+def emit(**fields):
+    print(json.dumps(fields), flush=True)
+
+
+def build(mode):
+    args = ["cargo", "+stable", "build", "--workspace", "--bins", "--locked",
+            "--message-format=json-render-diagnostics"]
+    if mode != "smoke":
+        args.append("--release")
+    if mode != "idle":
+        args.extend(["--example", "measure-switch"])
+    messages = subprocess.check_output(args, cwd=ROOT, text=True)
+    return {m["target"]["name"]: m["executable"]
+            for m in map(json.loads, messages.splitlines()) if m.get("executable")}
+
+
+def children(text, parent):
+    roles = {key: int(pid) for key, pid in
+             re.findall(r"^started (\w+) (\d+)$", text, re.M) if key in ROLES}
+    if roles.keys() != ROLES:
+        raise RuntimeError("incomplete launcher process list")
+    for pid in roles.values():
+        if int(Path(f"/proc/{pid}/stat").read_text().rsplit(")", 1)[1].split()[1]) != parent:
+            raise RuntimeError("session process changed")
+    return {"Launcher": parent, **roles}
+
+
+def gpu_activity(pid):
+    # Check the named device itself. Do not assume that Vulkan picked it.
+    device = os.stat(GPU).st_rdev
+    proc = Path(f"/proc/{pid}")
+    for fd in (proc / "fd").iterdir():
+        try:
+            if fd.stat().st_rdev != device:
+                continue
+            info = (proc / "fdinfo" / fd.name).read_text()
+        except FileNotFoundError:
+            continue
+        if re.search(r"^drm-engine-\S+:\s+[1-9]\d* ns", info, re.M):
+            return True
+    return False
+
+
+@contextlib.contextmanager
+def session(launcher, *command):
+    # Read a private log without blocking the launcher or writing process IDs
+    # and private paths to the measurement file.
+    args = [launcher, "--private"]
+    if command:
+        args.extend(["--", *command])
+    env = os.environ.copy()
+    env.pop("EVERGREEN_TEST_TRACE_STATE", None)
+    env.pop("NOTIFY_SOCKET", None)
+    with tempfile.TemporaryFile() as log, tempfile.TemporaryFile() as data:
+        def events():
+            return os.pread(log.fileno(), 1024 * 1024, 0).decode(errors="replace")
+
+        proc = subprocess.Popen(args, stdin=subprocess.DEVNULL, stdout=data,
+                                stderr=log, env=env)
+        try:
+            deadline = time.monotonic() + 20
+            while READY not in events().splitlines():
+                if proc.poll() is not None or time.monotonic() > deadline:
+                    raise RuntimeError("private session did not become ready")
+                time.sleep(0.05)
+            roles = children(events(), proc.pid)
+            if GPU:
+                while not all(gpu_activity(roles[key]) for key in ("River", "Panel")):
+                    if proc.poll() is not None or time.monotonic() > deadline:
+                        raise RuntimeError("cannot verify River and panel GPU engine time")
+                    time.sleep(0.05)
+            yield proc, roles, data
+            if not command:
+                if proc.poll() is not None:
+                    raise RuntimeError("idle session exited unexpectedly")
+                proc.terminate()
+            if proc.wait(timeout=10):
+                raise RuntimeError("session failed")
+            lines = events().splitlines()
+            if [line for line in lines if line.startswith("ready ")] != [READY]:
+                raise RuntimeError("unexpected panel restart or output change")
+            emit(session="complete", gpu_verified=bool(GPU),
+                 frame_warnings=events().count("imperfect frames"))
+        except BaseException:
+            print(events()[-3000:], file=sys.stderr)
+            raise
+        finally:
+            if proc.poll() is None:
+                proc.terminate()
+                proc.wait(timeout=10)
+
+
+def snapshot(pid):
+    proc = Path(f"/proc/{pid}")
+    stat = (proc / "stat").read_text().rsplit(")", 1)[1].split()
+    pss = next(int(s.split()[1]) for s in (proc / "smaps_rollup").read_text().splitlines()
+               if s.startswith("Pss:"))
+    threads = {}
+    for task in (proc / "task").iterdir():
+        sched = task / "sched"
+        fields = sched.read_text() if sched.exists() else ""
+        threads[task.name] = {
+            key: int(value) for key, value in
+            re.findall(r"^(nr_switches|se\.statistics\.nr_wakeups)\s*:\s*(\d+)", fields, re.M)
+        }
+        # Process CPU time can be below a single clock tick. Also collect the
+        # scheduler's finer CPU counter if it works for all observed threads.
+        schedstat = task / "schedstat"
+        if schedstat.exists():
+            runtime = int(schedstat.read_text().split()[0])
+            if runtime:
+                threads[task.name]["runtime_ns"] = runtime
+    return (int(stat[11]) + int(stat[12]), pss, threads)
+
+
+def difference(before, after, field):
+    if before.keys() != after.keys():
+        return None
+    if any(field not in row or field not in before[tid] or row[field] < before[tid][field]
+           for tid, row in after.items()):
+        return None
+    return sum(row[field] - before[tid][field] for tid, row in after.items())
+
+
+def idle(launcher, smoke):
+    settle, interval, count = (1, 1, 1) if smoke else (120, 30, 10)
+    hz = os.sysconf("SC_CLK_TCK")
+    with session(launcher) as (proc, roles, _):
+        emit(workload="idle", settle_s=settle, interval_s=interval, samples=count, hz=hz)
+        time.sleep(settle)
+        start = time.monotonic()
+        totals = []
+        for i in range(count + 1):
+            time.sleep(max(0, start + i * interval - time.monotonic()))
+            if proc.poll() is not None:
+                raise RuntimeError("lost session")
+            now = time.monotonic()
+            current = {role: snapshot(pid) for role, pid in roles.items()}
+            if i == 0:
+                initial = current
+            result = {}
+            for role, (ticks, pss, threads) in current.items():
+                base, _, previous = initial[role]
+                result[role] = dict(cpu_s=(ticks - base) / hz, pss_kib=pss,
+                                    runtime_ns=difference(previous, threads, "runtime_ns"),
+                                    switches=difference(previous, threads, "nr_switches"),
+                                    wakeups=difference(previous, threads, "se.statistics.nr_wakeups"))
+            totals.append(sum(row["pss_kib"] for row in result.values()))
+            emit(elapsed_s=round(now - start, 4), cumulative=result)
+        emit(total_pss_kib={"min": min(totals), "median": statistics.median(totals),
+                            "max": max(totals)})
+
+
+def distribution(values):
+    return {"median": statistics.median(values),
+            "p95": sorted(values)[math.ceil(0.95 * len(values)) - 1],
+            "worst": max(values)}
+
+
+def switches(bins, mode):
+    samples = []
+    runs, count = (1, 4) if mode == "smoke" else (3, 40)
+    for run in range(1, runs + 1):
+        with session(bins["evergreen-session"], bins["measure-switch"], str(count), mode) as run_data:
+            proc, _, data = run_data
+            status = proc.wait(timeout=60)
+            data.seek(0)
+            rows = [json.loads(line) for line in data]
+            emit(run=run, samples=rows)
+            if status or [row["target"] for row in rows] != [i % 2 for i in range(count)]:
+                raise RuntimeError(f"switch session {run} failed after {len(rows)}/{count} samples")
+            samples.extend(rows)
+    emit(count=len(samples), **{key: distribution([row[key] for row in samples])
+                                for key in ("focus_us", "capture_us")})
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("workload", choices=("idle", "switch", "eager", "smoke"))
+    mode = parser.parse_args().workload
+    if os.getuid() == 0:
+        parser.error("run as an ordinary user")
+    bins = build(mode)
+    emit(mode=mode, gpu_requested=bool(GPU), profile="dev" if mode == "smoke" else "release")
+    if mode in ("idle", "smoke"):
+        idle(bins["evergreen-session"], mode == "smoke")
+    if mode != "idle":
+        switches(bins, mode)
+
+
+if __name__ == "__main__":
+    main()

@@ -33,4 +33,5 @@ jobs:
               ./scripts/check-session --gtk
               ./scripts/check-f04
               ./scripts/check-f01
+              ./scripts/measure-session smoke
             '

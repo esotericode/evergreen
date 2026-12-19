@@ -17,7 +17,7 @@ cargo +stable test --workspace --locked
 
 The ordinary test command runs the unit tests and skips the live River sessions. The [live test helper](../crates/evergreen-test-support/src/lib.rs) asks Cargo for locked builds of companion binaries and uses the paths Cargo reports. This also picks up manager edits on a direct test run. The checks below run those sessions explicitly. For smaller local builds, set `CARGO_PROFILE_DEV_DEBUG=0` before building. Keep debug information when investigating crashes.
 
-## Start a private session · S01 through S07
+## Start a private session · S01 through S08
 
 Use Linux with `/proc`, a writable `/tmp`, upstream River with window management, layer shell and XKB bindings, and `dbus-daemon`. Run as an ordinary user. Build **the whole workspace** first so the three executables are current and in the same directory. From the checkout, try a software smoke run and then the native GPU path with the render node for your GPU.
 
@@ -73,7 +73,25 @@ For the three extra tests covering close and manager replacement with an [unsave
 EVERGREEN_TEST_RENDER_NODE=/dev/dri/renderD128 ./scripts/check-session --gtk
 ```
 
-The [GitHub workflow](../.github/workflows/session.yml) runs this extended check with software rendering as an ordinary user on Arch Linux for pull requests and pushes to main. It also runs `./scripts/check-f04` and `./scripts/check-f01` for the full panel and permission suites. Hardware rendering, the optional sandbox and the isolated systemd check remain separate.
+The [GitHub workflow](../.github/workflows/session.yml) runs this extended check with software rendering as an ordinary user on Arch Linux for pull requests and pushes to main. It also runs `./scripts/check-f04`, `./scripts/check-f01` and the short S08 measurement check. Hardware rendering, the optional sandbox and the isolated systemd check remain separate.
+
+### Measure task switching and idle activity · S08
+
+Use Linux with Python 3, readable `/proc` for your own processes, River, D-Bus and `wtype`. From the checkout, run the [measurement tool](../scripts/measure-session) as an ordinary user. It builds the matching binaries with the locked workspace. For a quick functional check, run `./scripts/measure-session smoke`. This uses the development profile, a short idle sample and four switches. CI checks correctness only.
+
+For the [full workload](research/2026-12-19-measurements.md), choose the intended GPU node. Run each command separately with other builds and test sessions stopped. Keep the power mode and background workload stable.
+
+```sh
+export EVERGREEN_TEST_RENDER_NODE=/dev/dri/renderD128
+./scripts/measure-session switch
+./scripts/measure-session eager
+./scripts/measure-session idle
+```
+
+The GPU check requires nonzero DRM engine time on that device for River and the panel. Omit the export for a separate software run. The full commands use release builds and write JSON lines to standard output. Redirect each to a separate file outside the checkout to retain samples. Check the exit code and the completion records before using any results.
+
+- `switch` runs three new sessions with eight warm-up presses and 40 timed switches each. It waits for output changes and checks both task buttons. `eager` repeats the workload with immediate capture requests to check how observation affects timing. Both report microseconds to keyboard focus and to a capture showing the new selection. Neither measures physical display latency.
+- `idle` starts a desktop without applications and settles for two minutes. It samples the launcher, manager, panel, River and private bus at the start and every 30 seconds for five minutes. CPU and scheduler counters are cumulative since the first observation. Proportional memory is instantaneous. Missing or unreliable scheduler counters appear as `null`.
 
 ### Check display changes and task clicks · S07-R1
 

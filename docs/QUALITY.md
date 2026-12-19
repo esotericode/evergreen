@@ -2,7 +2,7 @@
 
 [Roadmap](../ROADMAP.md) · [Interaction guide](INTERACTIONS.md) · [Security](SECURITY.md)
 
-Evergreen's main performance question is how long a person waits between an action and seeing its effect. An idle process count cannot answer it. This is a test plan. No Evergreen benchmark or acceptance pass exists yet.
+Evergreen's main performance question is how long a person waits between an action and seeing its effect. An idle process count cannot answer it. The [first private measurements](research/2026-12-19-measurements.md) cover keyboard focus, a capture of the active task and the idle desktop. Physical input and display latency remain unmeasured. This plan sets the criteria for future acceptance.
 
 ## Acceptance cases
 
