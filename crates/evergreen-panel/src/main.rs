@@ -97,7 +97,9 @@ enum Message {
     Tray(tray::Change),
     TrayMore,
     PanelShortcut(evergreen_state::PanelShortcut),
-    TaskList(evergreen_state::PanelShortcut, tasks::Strip),
+    TaskList(tasks::Start, tasks::Strip),
+    TaskOverflow(TaskRequest),
+    TaskPointer(window::Id, u64, tasks::Pointer),
     TaskMenuAt(TaskRequest, i32),
     SurfaceWidth(window::Id, i32),
     TaskMenu(TaskRequest),
@@ -268,17 +270,12 @@ impl Panel {
         self.tray.cancel();
         self.launcher.home();
         let old = std::mem::take(&mut self.menu);
-        let restore = old
-            .task
-            .as_ref()
-            .map(|menu| self.tasks.restore_scroll(menu));
         Task::batch(
             old.popup
                 .filter(|_| old.show.is_none())
                 .into_iter()
                 .chain(old.backgrounds)
-                .map(window::close)
-                .chain(restore),
+                .map(window::close),
         )
     }
 
@@ -397,20 +394,21 @@ impl Panel {
                 size: LayerSize::px(menu.width(), menu.height()),
             });
         } else {
+            let previous = menu.position();
             menu.step(key);
-            let (x, scroll) = menu.reveal();
+            let x = menu.position();
+            if previous == x {
+                return Task::none();
+            }
             let left = x.clamp(6, (self.bar_width - menu.width() as i32 - 6).max(6));
-            return Task::batch([
-                scroll,
-                Task::done(Message::MarginChange {
-                    id,
-                    margin: Margin {
-                        left,
-                        bottom: 6,
-                        ..Default::default()
-                    },
-                }),
-            ]);
+            return Task::done(Message::MarginChange {
+                id,
+                margin: Margin {
+                    left,
+                    bottom: 6,
+                    ..Default::default()
+                },
+            });
         }
         Task::none()
     }
@@ -547,13 +545,25 @@ impl Panel {
                 evergreen_state::PanelTarget::QuickLaunch(slot) if self.tasks.accepts(press) => {
                     return self.quick_launch(slot.into(), press.deadline());
                 }
-                evergreen_state::PanelTarget::Tasks => return tasks::locate_strip(press),
+                evergreen_state::PanelTarget::Tasks => {
+                    return tasks::locate_strip(tasks::Start::Keys(press));
+                }
                 _ => {}
             },
-            Message::TaskList(press, strip) if self.menu.popup.is_none() => {
-                if let Some(mut menu) = self.tasks.keyboard(press, strip) {
-                    let (x, scroll) = menu.reveal();
-                    return Task::batch([scroll, self.open_menu(Some(menu), x)]);
+            Message::TaskOverflow(request) if self.menu.popup.is_none() => {
+                return tasks::locate_strip(tasks::Start::More(request));
+            }
+            Message::TaskList(start, strip) if self.menu.popup.is_none() => {
+                if let Some(menu) = self.tasks.select(start, strip) {
+                    let x = menu.position();
+                    return self.open_menu(Some(menu), x);
+                }
+            }
+            Message::TaskPointer(id, handle, event) if self.menu.popup == Some(id) => {
+                if let Some(menu) = &mut self.menu.task
+                    && menu.pointer(handle, event)
+                {
+                    return self.task_key(id, keyboard::key::Named::Enter);
                 }
             }
             Message::OutputAdded(id) if !self.outputs.contains(&id) => {

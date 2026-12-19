@@ -147,6 +147,32 @@ impl Run {
         assert!(result.success(), "{program}: {}", self.read("events"));
     }
 
+    // wtype can exit before the receiving client has logged its key.
+    // Send once and check both clients, including a wrong-focus failure.
+    fn type_in(&mut self, key: &str, target: &str, other: &str) {
+        let home = self.root().join("home");
+        let typed = |name| {
+            fs::read_to_string(home.join(name))
+                .unwrap()
+                .contains(&format!("utf8: '{key}'"))
+        };
+        self.keys(&["-k", key]);
+        let until = Instant::now() + Duration::from_secs(3);
+        loop {
+            let received = typed(target);
+            assert!(!typed(other), "key {key} reached {other}");
+            if received {
+                return;
+            }
+            assert!(
+                Instant::now() < until && self.child.try_wait().unwrap().is_none(),
+                "key {key} missing in {target}: {}",
+                self.read("events")
+            );
+            sleep(Duration::from_millis(15));
+        }
+    }
+
     fn key(&mut self, name: &str) {
         self.keys(&["-k", name]);
         self.expect("client", &format!("utf8: '{name}'"));
@@ -1419,6 +1445,10 @@ fn expect_selection(run: &Run, x: Option<usize>) {
 }
 
 fn expect_keyboard_popup(run: &Run, scale: f32, commands: bool) {
+    expect_popup_with_ring(run, scale, commands, 160.);
+}
+
+fn expect_popup_with_ring(run: &Run, scale: f32, commands: bool, min_span: f32) {
     let description = format!("task selection at {scale}x, commands={commands}");
     expect_capture(run, &description, |width, height, pixels| {
         let pixel = |x: usize, above: usize| {
@@ -1434,7 +1464,7 @@ fn expect_keyboard_popup(run: &Run, scale: f32, commands: bool) {
                     rgb[2].saturating_sub(rgb[0]) > 60 && rgb[1].saturating_sub(rgb[0]) > 30
                 })
                 .count()
-                > (160. * scale) as usize
+                > (min_span * scale) as usize
         });
         let row = |y: f32| {
             (0..width)
@@ -1497,6 +1527,31 @@ fn panel_state_keyboard_tasks_scale_and_menu() {
     run.finish(true);
 }
 
+// Five rows at scale 2. The selected row and task ring appear only once
+// the layer has taken focus. Locate the rendered row for pointer tests too.
+fn expect_task_list(run: &Run, row: usize) -> (u32, u32) {
+    let position = std::cell::Cell::new((0, 0));
+    expect_frame(run, &format!("overflow selection in row {row}"), |pixels| {
+        let y = 204 + row * 64;
+        let line = |y: usize| pixels[y * 3840..(y + 1) * 3840].as_chunks::<3>().0;
+        let fill = [55, 83, 111];
+        let selected = line(y);
+        let Some(x) = selected.iter().position(|&rgb| rgb == fill) else {
+            return false;
+        };
+        position.set(((x + 120) as u32, y as u32));
+        selected.iter().filter(|&&rgb| rgb == fill).count() > 260
+            && (643..648).any(|y| {
+                line(y)
+                    .iter()
+                    .filter(|&&rgb| rgb == [136, 202, 255])
+                    .count()
+                    > 185
+            })
+    });
+    position.get()
+}
+
 #[test]
 #[ignore = "requires private River, wev, grim, wlr-randr and wtype"]
 fn panel_state_keyboard_tasks_overflow_and_target_loss() {
@@ -1527,39 +1582,42 @@ fn panel_state_keyboard_tasks_overflow_and_target_loss() {
     run.expect("events", "count=5 focus=5");
     run.display_command("wlr-randr", &["--output", "HEADLESS-1"], &["--scale", "2"]);
     run.keys(TASK_KEYS);
-    expect_keyboard_popup(&run, 2., false);
+    expect_task_list(&run, 4);
     run.keys(&["-k", "Home"]);
-    expect_keyboard_popup(&run, 2., false);
+    expect_task_list(&run, 0);
     run.keys(&["-k", "Return"]);
     run.expect_count("events", "count=5 focus=1", 2);
     run.keys(TASK_KEYS);
-    expect_keyboard_popup(&run, 2., false);
+    expect_task_list(&run, 0);
     run.keys(&["-k", "End"]);
-    expect_keyboard_popup(&run, 2., false);
+    expect_task_list(&run, 4);
     run.keys(&["-k", "Return"]);
     run.expect_count("events", "count=5 focus=5", 2);
 
     run.keys(TASK_KEYS);
-    expect_keyboard_popup(&run, 2., false);
+    expect_task_list(&run, 4);
     run.keys(&["-k", "Home"]);
-    expect_frame(&run, "first task outlined after scrolling left", |pixels| {
-        let at = (645 * 1280 + 400) * 3;
-        pixels[at..at + 3] == [136, 202, 255]
-    });
+    expect_task_list(&run, 0);
     run.keys(&["-k", "Escape"]);
     expect_frame(
         &run,
         "active fifth task visible again after Escape",
         |pixels| {
-            let at = (654 * 1280 + 890) * 3;
-            pixels[at..at + 3].iter().all(|v| v.abs_diff(62) <= 2)
+            let at = 654 * 1280 * 3;
+            let bar = pixels[at..at + 3840].as_chunks::<3>().0;
+            // The final task must be active immediately before the count.
+            bar.windows(290).any(|w| {
+                w[..200].iter().all(|&rgb| rgb == [62; 3])
+                    && w[228..].iter().all(|&rgb| rgb == [48; 3])
+            })
         },
     );
 
     run.keys(TASK_KEYS);
-    expect_keyboard_popup(&run, 2., false);
+    expect_task_list(&run, 4);
     run.keys(&["-k", "Home", "-k", "Menu"]);
-    expect_keyboard_popup(&run, 2., true);
+    // Compressed buttons are at least 112 logical pixels wide before rounding.
+    expect_popup_with_ring(&run, 2., true, 100.);
     run.keys(&["-k", "Up"]); // highlight Close, without confirming
     let home = run.root().join("home");
     fs::write(home.join("remove"), "").unwrap();
@@ -1631,13 +1689,7 @@ fn panel_state_keyboard_tasks_activate_and_cancel() {
     run.keys(&["-k", "Escape"]);
     expect_selection(&run, None);
     expect_buttons(&run, 1, 2);
-    run.keys(&["-k", "z"]);
-    let home = run.root().join("home");
-    assert!(
-        fs::read_to_string(home.join("second"))
-            .unwrap()
-            .contains("utf8: 'z'")
-    );
+    run.type_in("z", "second", "first");
 
     run.keys(TASK_KEYS);
     expect_selection(&run, Some(500));
@@ -1646,12 +1698,7 @@ fn panel_state_keyboard_tasks_activate_and_cancel() {
     run.keys(&["-k", "Return"]);
     expect_selection(&run, None);
     expect_buttons(&run, 0, 2);
-    run.keys(&["-k", "y"]);
-    assert!(
-        fs::read_to_string(home.join("first"))
-            .unwrap()
-            .contains("utf8: 'y'")
-    );
+    run.type_in("y", "first", "second");
     run.keys(TASK_KEYS);
     expect_selection(&run, Some(320));
     run.keys(&["-k", "Menu", "-k", "Down", "-k", "Return"]);
@@ -1921,6 +1968,101 @@ fn gtk_tray_registration_timeout_owner_loss_and_panel_restart() {
 }
 
 const TRAY_KEYS: &[&str] = &["-M", "logo", "-k", "b", "-m", "logo"];
+
+#[test]
+#[ignore = "requires private River, GTK, Gio, wtype, wlr-randr and grim"]
+fn gtk_task_overflow_with_tray_and_mixed_titles() {
+    let mut run = Run::start(
+        &binaries()[0],
+        &[
+            "--",
+            "sh",
+            "-ec",
+            r#"
+        sleep infinity | wtype - &
+        python3 -u -c "$1" --many &
+        exec python3 -u -c "$2"
+        "#,
+            "crowded",
+            include_str!("fixtures/tray.py"),
+            include_str!("fixtures/tasks.py"),
+        ],
+    );
+    run.expect("events", "count=8 focus=1");
+    run.expect("events", "tray items=10 unavailable=1");
+    run.display_command("wlr-randr", &["--output", "HEADLESS-1"], &["--scale", "2"]);
+    let y = 676;
+    // Locate the count by its fill and label between the active task and
+    // the chevron. Wait out the intermediate five-icon frame on rescale.
+    let more = std::cell::Cell::new(0);
+    let first_hidden = std::cell::Cell::new(0);
+    expect_frame(&run, "compact bar with labeled overflow button", |pixels| {
+        let line = |y: usize| pixels[y * 3840..(y + 1) * 3840].as_chunks::<3>().0;
+        let bar = line(654);
+        let icons = line(676);
+        if !icons.contains(&[80, 155, 213]) || icons.contains(&[104, 155, 213]) {
+            return false;
+        }
+        let Some(x) = bar
+            .windows(86)
+            .rposition(|w| w.iter().all(|&rgb| rgb == [48; 3]))
+        else {
+            return false;
+        };
+        more.set((x + 34) as u32);
+        first_hidden.set(
+            1 + usize::from(
+                bar[..x]
+                    .windows(200)
+                    .any(|w| w.iter().all(|&rgb| rgb == [43; 3])),
+            ),
+        );
+        x > 400
+            && icons[x + 86..].contains(&[32, 155, 213])
+            && (665..687).any(|y| line(y)[x..x + 82].iter().filter(|rgb| rgb[0] > 190).count() > 5)
+    });
+    let mut mouse = Mouse::new(&run.socket());
+    mouse.move_to(more.get(), y);
+    expect_frame(&run, "overflow hover", |pixels| {
+        let at = (654 * 1280 + more.get() as usize) * 3;
+        pixels[at..at + 3] == [72; 3]
+    });
+    press_at(&mut mouse, more.get(), y, 0x110);
+    let (row_x, row_y) = expect_task_list(&run, first_hidden.get());
+    // The same coordinates refer to a different document on the last page.
+    mouse.move_to(row_x, row_y);
+    mouse.button(0x110, true);
+    expect_frame(&run, "held overflow row", |pixels| {
+        let start = ((row_y - 20) * 1280 + row_x) as usize * 3;
+        pixels[start..start + 3] == [72, 86, 102]
+    });
+    run.keys(&["-k", "End"]);
+    let (x, y) = expect_task_list(&run, 4);
+    mouse.button(0x110, false);
+    run.keys(&["-k", "Home"]);
+    expect_task_list(&run, 0);
+    run.keys(&["-k", "End"]);
+    expect_task_list(&run, 4);
+    // Select the row above the highlighted last one by pointer.
+    press_at(&mut mouse, x, y - 64, 0x110);
+    run.expect("events", "count=8 focus=7");
+    run.keys(&["-k", "z"]);
+    run.expect("client", "typed in document 7");
+    run.keys(TASK_KEYS);
+    expect_task_list(&run, 3);
+    run.keys(&["-k", "Page_Up"]);
+    expect_task_list(&run, 1);
+    run.keys(&["-k", "Return"]);
+    run.expect("events", "count=8 focus=2");
+    run.keys(&["-k", "z"]);
+    run.expect("client", "typed in document 2");
+    let (x, y) = find_status(&run, 0, 2, true);
+    press_at(&mut mouse, x, y, 0x110);
+    run.expect("client", "activated /Icon0");
+    assert_eq!(run.read("events").matches("panel action").count(), 2);
+    kill_process(Pid::from_child(&run.child), Signal::INT).unwrap();
+    run.finish(true);
+}
 
 fn many_items(scale: usize) -> Run {
     let mut run = Run::start(
