@@ -8,12 +8,12 @@ use wayland_client::{
 use wayland_protocols::xdg::shell::client::{xdg_surface, xdg_toplevel, xdg_wm_base};
 
 impl Probe {
-    pub fn open(&mut self, qh: &QueueHandle<Self>) {
+    pub fn open(&mut self, qh: &QueueHandle<Self>, title: String) {
         let id = self.windows.len();
         let surface = self.compositor.create_surface(qh, ());
         let xdg = self.shell.get_xdg_surface(&surface, qh, id);
         let window = xdg.get_toplevel(qh, ());
-        window.set_title(format!("Window {id}"));
+        window.set_title(title);
         surface.commit();
         self.windows.push(surface);
     }

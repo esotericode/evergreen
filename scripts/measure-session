@@ -199,7 +199,7 @@ def switches(bins, mode):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("workload", choices=("idle", "switch", "eager", "smoke"))
+    parser.add_argument("workload", choices=("idle", "switch", "duplicates", "eager", "smoke"))
     mode = parser.parse_args().workload
     if os.getuid() == 0:
         parser.error("run as an ordinary user")

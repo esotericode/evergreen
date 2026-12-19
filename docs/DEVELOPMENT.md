@@ -67,7 +67,7 @@ Install `wev`, `wtype`, `grim`, `wlr-randr`, `dbus-send`, coreutils and a POSIX 
 EVERGREEN_TEST_RENDER_NODE=/dev/dri/renderD128 ./scripts/check-session
 ```
 
-Omit the variable for software rendering. That path also selects Cairo and disables Vulkan for GTK clients on the private Pixman output. The script checks formatting, Clippy, the locked build, 37 unit tests, 19 [live session cases](../crates/evergreen-session/tests/private.rs) and seven panel cases covering Alt+F4, move, resize, both types of frame, title changes, stale panel requests and manager replacement.
+Omit the variable for software rendering. That path also selects Cairo and disables Vulkan for GTK clients on the private Pixman output. The script checks formatting, Clippy, the locked build, 39 unit tests, 19 [live session cases](../crates/evergreen-session/tests/private.rs) and seven panel cases covering Alt+F4, move, resize, both types of frame, title changes, stale panel requests and manager replacement.
 
 For the three extra tests covering close and manager replacement with an [unsaved document](../crates/evergreen-session/tests/fixtures/document.py) and [client-requested move and resize](../crates/evergreen-session/tests/fixtures/drag.py), install GTK 4 and Python with PyGObject (`gtk4` and `python-gobject` on Arch). They are test dependencies only.
 
@@ -77,7 +77,7 @@ EVERGREEN_TEST_RENDER_NODE=/dev/dri/renderD128 ./scripts/check-session --gtk
 
 The [GitHub workflow](../.github/workflows/session.yml) runs this extended check with software rendering as an ordinary user on Arch Linux for pull requests and pushes to main. It also runs `./scripts/check-f04`, `./scripts/check-f01` and the short S08 measurement check. Hardware rendering, the optional sandbox and the isolated systemd check remain separate.
 
-### Check two applications and session cleanup · S09
+### Check real applications and session cleanup · S09 and B01
 
 On an Arch host, install Firefox, KWrite (provided by `kate`), Python 3 and Bubblewrap alongside the launcher tools above. Use an ordinary account with unprivileged user namespaces and Linux PID descriptors. The [script](../scripts/check-apps) builds the locked debug binaries. It expects the usual Cargo output layout under `target` or `CARGO_TARGET_DIR`.
 
@@ -87,7 +87,10 @@ EVERGREEN_TEST_RENDER_NODE=/dev/dri/renderD128 ./scripts/check-apps
 
 Choose the correct render node. The GPU check requires readable per-process DRM engine times. Omit the variable for a software run. The isolated processes see system programs in `/usr/bin`. If you keep test tools outside `/usr`, set `EVERGREEN_TEST_TOOLS` to a dedicated prefix containing only those tools under `bin` and their private libraries. The script mounts it read-only at `/tools`.
 
-Expect seven `PASS` lines. Run one case by appending `panel`, `panel125`, `panel-limit`, `manager`, `recover`, `river` or `bus`. The first two expect normal shutdown. The last five require a failed launcher exit after an injected fault. The [test](../scripts/tests/applications.py) checks the original clients, task buttons, keyboard focus, frame geometry, restart counts and process cleanup before leaving each namespace. It uses a temporary home, private bus, no network, synthetic text and a fresh offline browser profile. Protocol traces disappear with the namespace. Run this check separately from CI.
+Expect nine `PASS` lines. The [test](../scripts/tests/applications.py) checks real clients, task buttons, keyboard focus, recovery and process cleanup. Each case runs offline with a temporary home, private bus and synthetic data. Protocol traces disappear with the namespace. Run separately from CI. To repeat just one case, append its name.
+
+- `panel` and `panel125` check panel replacement with Firefox and KWrite open. The five [fatal cases](research/2026-12-19-m1-exit.md) are `panel-limit`, `manager`, `recover`, `river` and `bus`. Each requires the expected launcher error after the final injected fault.
+- `documents` opens matching KWrite documents. `profiles` opens two independent offline Firefox profiles. Both check [numbered buttons](research/2026-12-19-buttons.md), switching, panel restart and reopening a window on a narrow display. Each needs only the named application.
 
 ### Measure task switching and idle activity · S08
 
@@ -98,13 +101,14 @@ For the [full workload](research/2026-12-19-measurements.md), choose the intende
 ```sh
 export EVERGREEN_TEST_RENDER_NODE=/dev/dri/renderD128
 ./scripts/measure-session switch
+./scripts/measure-session duplicates
 ./scripts/measure-session eager
 ./scripts/measure-session idle
 ```
 
 The GPU check requires nonzero DRM engine time on that device for River and the panel. Omit the export for a separate software run. The full commands use release builds and write JSON lines to standard output. Redirect each to a separate file outside the checkout to retain samples. Check the exit code and the completion records before using any results.
 
-- `switch` runs three new sessions with eight warm-up presses and 40 timed switches each. It waits for output changes and checks both task buttons. `eager` repeats the workload with immediate capture requests to check how observation affects timing. Both report microseconds to keyboard focus and to a capture showing the new selection. Neither measures physical display latency.
+- `switch` runs three new sessions with eight warm-up presses and 40 timed switches each. It waits for output changes and checks both task buttons. `duplicates` repeats that workload with identical window titles. `eager` uses distinct titles and requests captures immediately to check how observation affects timing. All three report microseconds to keyboard focus and to a capture showing the new selection. Physical presentation time remains unmeasured.
 - `idle` starts a desktop without applications and settles for two minutes. It samples the launcher, manager, panel, River and private bus at the start and every 30 seconds for five minutes. CPU and scheduler counters are cumulative since the first observation. Proportional memory is instantaneous. Missing or unreliable scheduler counters appear as `null`.
 
 ### Check display changes and task clicks · S07-R1
@@ -205,7 +209,7 @@ EVERGREEN_TEST_RENDER_NODE=/dev/dri/renderD128 ./scripts/check-f04
 
 Run `./scripts/check-f04` without the variable to compare Pixman and tiny-skia. On the prepared laptop the local wrappers are `../evergreen-dev/test-f04` and `../evergreen-dev/test-f04 --arch` respectively. They supply the tools and caches for this checkout. The [script](../scripts/check-f04) itself has no dependency on those wrappers.
 
-The script checks formatting and Clippy, builds the workspace and runs 37 unit tests. It then runs 16 live tests covering manager replacement, panel state, both frame types, floating windows, a shrinking display, Alt+F4, panel space, composition, outside clicks, focus return, loss of the previous window, panel restart and display removal. Each test starts its own headless River, private runtime directory, temporary home and D-Bus session. It discovers the socket inside that directory and clears inherited display variables before launching clients. The composition test writes a [temporary Fcitx profile](../crates/evergreen-panel/tests/fixtures/fcitx5-profile) and selects Hangul on the private bus.
+The script checks formatting and Clippy, builds the workspace and runs 39 unit tests. It then runs 16 live tests covering manager replacement, panel state, both frame types, floating windows, a shrinking display, Alt+F4, panel space, composition, outside clicks, focus return, loss of the previous window, panel restart and display removal. Each test starts its own headless River, private runtime directory, temporary home and D-Bus session. It discovers the socket inside that directory and clears inherited display variables before launching clients. The composition test writes a [temporary Fcitx profile](../crates/evergreen-panel/tests/fixtures/fcitx5-profile) and selects Hangul on the private bus.
 
 The tests use virtual outputs even when the renderer is hardware accelerated. Child processes are stopped on normal return or test failure. No display manager configuration is needed. River 0.5.2 logs an [inactive text input diagnostic](research/2026-12-18-composition.md) on menu dismissal with Fcitx. Check that all 16 tests pass, including reopening the menu and accepting a task press across a title change.
 

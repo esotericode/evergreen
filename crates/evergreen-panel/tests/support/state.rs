@@ -74,11 +74,16 @@ fn activation_survives_title_changes_but_not_focus_changes() {
                     peer.expect(2, 1).await;
                     let first = peer.view.action(peer.view.state.windows[0].handle);
                     let second = peer.view.action(peer.view.state.windows[1].handle);
-                    client.set_title("Updated while the click was in flight".into());
-                    while peer.view.state.windows[1].title.as_ref()
-                        != "Updated while the click was in flight"
-                    {
-                        assert!(peer.next().await.is_none());
+                    let same_title = peer.view.state.windows[0].title.clone();
+                    for title in [same_title.as_ref(), "Renamed while the click was in flight"] {
+                        client.set_title(title.into());
+                        while peer.view.state.windows[1].title.as_ref() != title {
+                            assert!(peer.next().await.is_none());
+                        }
+                        let windows = &peer.view.state.windows;
+                        assert_eq!(windows[0].handle, first.handle);
+                        assert_eq!(windows[1].handle, second.handle);
+                        assert!(windows[0].title == same_title && windows[1].focused);
                     }
                     assert!(peer.view.state.revision > first.revision);
                     peer.request(
@@ -180,6 +185,22 @@ fn rejects_stale_actions_and_replaces_a_blocked_peer() {
                 press(session, "r");
                 session.expect("second", "utf8: 'r'");
                 assert!(!session.read("second").contains("xdg_toplevel] close"));
+
+                // Reopen an identically named window. A command carrying
+                // the retired handle must fail even at the latest revision.
+                let _third = open_client(session, "third");
+                fresh.expect(2, 1).await;
+                let windows = &fresh.view.state.windows;
+                assert_eq!(windows[0].handle, second);
+                assert!(windows[0].title == windows[1].title);
+                assert!(windows[0].app_id == windows[1].app_id);
+                assert_ne!(windows[1].handle, first);
+                fresh.request(fresh.view.action(first), false).await;
+                press(session, "t");
+                session.expect("third", "utf8: 't'");
+                fresh.request(fresh.view.action(second), true).await;
+                press(session, "s");
+                session.expect("second", "utf8: 's'");
             })
             .await
             .expect("private panel traffic stalled");

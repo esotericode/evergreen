@@ -567,9 +567,13 @@ fn expect_buttons(run: &Run, active: usize, count: usize) {
             .unwrap();
         assert!(shot.status.success(), "grim: {:?}", shot.stderr);
         let pixels = shot.stdout.strip_prefix(b"P6\n1280 720\n255\n").unwrap();
-        // Sample the plain fill above the label. Allow renderer rounding.
+        // Both test windows are called "wev". Find the trailing number
+        // from the button edge so this also works with a wider launcher font.
         let ready = [200, 380].into_iter().enumerate().all(|(i, x)| {
-            let at = (687 * 1280 + x) * 3;
+            let pixel = |x: usize, y: usize| {
+                let at = (y * 1280 + x) * 3;
+                &pixels[at..at + 3]
+            };
             let tone = if i == active {
                 62
             } else if i < count {
@@ -577,14 +581,26 @@ fn expect_buttons(run: &Run, active: usize, count: usize) {
             } else {
                 26
             };
-            pixels[at..at + 3].iter().all(|v| v.abs_diff(tone) <= 2)
+            let fill = |x| pixel(x, 687).iter().all(|v| v.abs_diff(tone) <= 2);
+            if !fill(x) {
+                return false;
+            }
+            if i >= count {
+                return true;
+            }
+            let Some(edge) = (x..x + 188).find(|&x| !fill(x)) else {
+                return false;
+            };
+            let numbered = (edge - 34..edge - 5)
+                .any(|x| (690..706).any(|y| pixel(x, y).iter().all(|&channel| channel > 160)));
+            numbered == (count == 2)
         });
         if ready {
             return;
         }
         assert!(
             Instant::now() < end,
-            "task buttons did not appear: {}",
+            "expected {count} task buttons, active index {active}, numbers only for duplicates: {}",
             run.read("events")
         );
         sleep(Duration::from_millis(25));

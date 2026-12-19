@@ -8,7 +8,7 @@ use iced::{
     Color, Element, Fill, Task, alignment, mouse,
     widget::{container, mouse_area, row, scrollable, space, text},
 };
-use std::{io, os::unix::net::UnixStream};
+use std::{collections::HashMap, io, os::unix::net::UnixStream};
 use tokio::sync::mpsc;
 
 #[derive(Clone, Debug)]
@@ -97,9 +97,34 @@ pub fn start(endpoint: Option<&UnixStream>) -> Task<Message> {
     )
 }
 
+fn label<'a>(title: &'a str, app_id: &'a str) -> &'a str {
+    [title, app_id]
+        .into_iter()
+        .map(str::trim)
+        .find(|s| !s.is_empty())
+        .unwrap_or("Untitled")
+}
+
+// Display positions only. Recompute in manager order on every snapshot and
+// update so a new panel gets the same numbers without storing document names.
+fn duplicate_numbers<'a>(labels: impl ExactSizeIterator<Item = &'a str>) -> Vec<Option<usize>> {
+    let mut numbers = vec![None; labels.len()];
+    let mut groups = HashMap::new();
+    for (index, label) in labels.enumerate() {
+        let (first, count) = groups.entry(label).or_insert((index, 0));
+        *count += 1;
+        if *count > 1 {
+            numbers[*first] = Some(1);
+            numbers[index] = Some(*count);
+        }
+    }
+    numbers
+}
+
 #[derive(Default)]
 pub struct Tasks {
     view: Option<View>,
+    numbers: Vec<Option<usize>>,
     sender: Option<mpsc::Sender<Activate>>,
 }
 
@@ -107,7 +132,15 @@ impl Tasks {
     pub fn update(&mut self, change: Change) {
         match change {
             Change::Connected(sender) => self.sender = Some(sender),
-            Change::View(view) => self.view = Some(view),
+            Change::View(view) => {
+                self.numbers = duplicate_numbers(
+                    view.state
+                        .windows
+                        .iter()
+                        .map(|w| label(&w.title, &w.app_id)),
+                );
+                self.view = Some(view);
+            }
             Change::Activate(command) => {
                 if let Some(sender) = &self.sender {
                     let _ = sender.try_send(command);
@@ -127,20 +160,30 @@ impl Tasks {
             return space::horizontal().into();
         };
         let mut buttons = row![].spacing(5);
-        for window in &view.state.windows {
-            let label = if !window.title.trim().is_empty() {
-                &*window.title
-            } else if !window.app_id.is_empty() {
-                &*window.app_id
-            } else {
-                "Untitled"
-            };
+        for (window, number) in view.state.windows.iter().zip(&self.numbers) {
             let active = window.focused;
-            let label = text(label)
+            let title = text(label(&window.title, &window.app_id))
                 .size(13)
                 .wrapping(text::Wrapping::None)
                 .width(Fill);
-            let item = container(container(label).width(Fill).clip(true))
+            // Reserve the number's space independently of title length and
+            // text direction. The entire row remains one activation target.
+            let mut content = row![container(title).width(Fill).clip(true)]
+                .align_y(alignment::Vertical::Center)
+                .spacing(6);
+            if let Some(number) = number {
+                let badge = container(text(number.to_string()).size(12).color(Color::WHITE))
+                    .height(18)
+                    .padding([0, 6])
+                    .align_y(alignment::Vertical::Center)
+                    .style(|_| container::Style {
+                        background: Some(Color::from_rgb8(83, 83, 83).into()),
+                        border: iced::Border::default().rounded(5),
+                        ..Default::default()
+                    });
+                content = content.push(badge);
+            }
+            let item = container(content)
                 .width(188)
                 .height(32)
                 .align_y(alignment::Vertical::Center)
@@ -186,5 +229,45 @@ impl Tasks {
         .padding([0, 8])
         .width(Fill)
         .into()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn numbers_follow_button_order_within_each_matching_label() {
+        let labels = ["Draft", "Notes", "Draft", "Plan", "Notes", "Draft"];
+        assert_eq!(
+            duplicate_numbers(labels.into_iter()),
+            [Some(1), Some(1), Some(2), None, Some(2), Some(3)]
+        );
+        let mut renamed = labels;
+        renamed[1] = "Summary";
+        assert_eq!(
+            duplicate_numbers(renamed.into_iter()),
+            [Some(1), None, Some(2), None, None, Some(3)]
+        );
+    }
+
+    #[test]
+    fn matching_uses_the_visible_label_including_fallbacks() {
+        let labels = [
+            label(" Draft ", "editor"),
+            label("Draft", "viewer"),
+            label(" ", " editor "),
+            label("editor", "viewer"),
+            label("", " "),
+            label("", ""),
+        ];
+        assert_eq!(
+            labels,
+            ["Draft", "Draft", "editor", "editor", "Untitled", "Untitled"]
+        );
+        assert_eq!(
+            duplicate_numbers(labels.into_iter()),
+            [Some(1), Some(2), Some(1), Some(2), Some(1), Some(2)]
+        );
     }
 }

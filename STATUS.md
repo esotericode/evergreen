@@ -2,9 +2,9 @@
 
 **2026-12-19 · M2 · Make the bottom bar useful**
 
-**S09 · M1 complete for private sessions.** The [exit checks](docs/research/2026-12-19-m1-exit.md) passed from a clean checkout on the Intel GPU with virtual display and input. Both Firefox and KWrite survived panel replacement and one opt-in manager replacement. All seven application cases left no processes behind. The launcher now requires a reply from River before announcing a replacement. This is still a development session.
+**B01 · Matching task labels complete.** The [panel](docs/research/2026-12-19-buttons.md) numbers matching labels in button order. Two KWrite documents and two Firefox profiles kept separate buttons through panel restart, close and reopen. Editing a KWrite document updated its title in place. Both cases passed on the Intel GPU and in software with virtual input and display. [Q1](docs/QUALITY.md) still needs a task menu that dismisses when its window closes. Google Chrome remains untested.
 
-[Manager recovery](docs/research/2026-12-18-manager-recovery.md) remains opt-in and limited to one replacement after startup with a valid checkpoint. An empty desktop qualifies. The last layout can lag an in-flight change. River or private bus loss still ends the session.
+[M1](docs/research/2026-12-19-m1-exit.md) covered private development sessions. [Manager recovery](docs/research/2026-12-18-manager-recovery.md) remains opt-in and limited to one replacement after startup with a valid checkpoint. An empty desktop qualifies. The last layout can lag an in-flight change. River or private bus loss still ends the session.
 
 ## Settled direction
 
@@ -18,7 +18,7 @@
 
 | ID | State | Next outcome |
 |---|---|---|
-| B01 | Ready | Verify two same-app documents keep independent buttons in order through duplicate titles, rename, close, reopen and panel replacement. Start [Q1](docs/QUALITY.md). |
+| B02 | Ready | Add active-button minimize and restore to the [taskbar](docs/INTERACTIONS.md). Keep the button, geometry and focus history intact. Start [Q2](docs/QUALITY.md). |
 | S08 | Baseline recorded | Use the [GPU measurements](docs/research/2026-12-19-measurements.md) before effects. Verify the delay between focus and the active indication on a dedicated display. Check the two panel commits per press. |
 | S04-F1 | Low severity · Monitor | [Startup](docs/research/2026-12-19-firefox-startup.md) and [early focus changes](docs/research/2026-12-19-m1-exit.md) can miss River’s deadline. Check on a dedicated display, investigate sustained delays and revisit initial sizing with M3 maximize support. |
 | F01 | Partial | Run [browser activation](docs/COMPATIBILITY.md) with two workspaces and explicit selection in M3. Repeat consent, sharing and revocation with a supported application sandbox and interactive provider in M4. |
@@ -29,12 +29,12 @@
 
 ## Resume here
 
-**Next · B01.** Start with [task buttons](crates/evergreen-panel/src/tasks.rs) and [live identity checks](crates/evergreen-panel/tests/support/state.rs). Exercise two windows with the same app ID and title. Rename one, restart the panel, activate each and close and reopen one. Check order, fresh focus events and rejection of the retired handle. Keep the later task menu and minimize checks open.
+**Next · B02.** Start with the [manager](crates/evergreen-wm/src/panel.rs), [shared state](crates/evergreen-state/src/lib.rs) and [task buttons](crates/evergreen-panel/src/tasks.rs). Add a private test with two windows. Press the active task, verify focus passes to the last eligible window, then press the minimized task to restore its placement and focus. Repeat after panel replacement. A stale press must never minimize a different window.
 
 Read [AGENTS.md](AGENTS.md) and [Build and test](docs/DEVELOPMENT.md). [Prefer real hardware](docs/QUALITY.md) with `EVERGREEN_TEST_RENDER_NODE` set to the intended GPU render node. Use only disposable sessions.
 
-- Run `./scripts/check-session --gtk`, `./scripts/check-f04` and `./scripts/check-f01` as in [CI](.github/workflows/session.yml). Expect 37 unit tests, 22 live session cases (19 without GTK), 16 live panel cases and one permission case. Seven panel cases overlap. Add `--sandbox` to the permission check where supported.
-- Run `./scripts/measure-session smoke` for two short sessions and four switches. Use [`./scripts/check-apps`](scripts/check-apps) for seven offline two-application cases. Repeat these after taskbar changes.
+- Run `./scripts/check-session --gtk`, `./scripts/check-f04` and `./scripts/check-f01` as in [CI](.github/workflows/session.yml). Expect 39 unit tests, 22 live session cases (19 without GTK), 16 live panel cases and one permission case. Seven panel cases overlap. Add `--sandbox` to the permission check where supported.
+- Run `./scripts/measure-session smoke` for two short sessions and four switches. Use [`./scripts/check-apps`](scripts/check-apps) for nine offline cases, including `documents` and `profiles`. Repeat these after taskbar changes.
 - Run [`./scripts/check-systemd`](scripts/check-systemd) separately with a [delegated cgroup](docs/research/2026-12-18-systemd.md). Expect one session after repeated starts, deliberate failures, recovery and clean shutdown.
 
 [Roadmap](ROADMAP.md) · [Decision register](docs/decisions/README.md)

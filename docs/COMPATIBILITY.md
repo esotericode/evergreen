@@ -2,7 +2,7 @@
 
 [Product](PRODUCT.md) · [Platform decisions](decisions/0003-shell-platform.md) · [Quality cases](QUALITY.md)
 
-**Required workflows · untested on Evergreen.** A user should be able to snap a browser beside an editor, open a link from another application and find the right window again without disturbing the rest of the desktop.
+**Required workflows · partial coverage.** A user should be able to snap a browser beside an editor, open a link from another application and find the right window again without disturbing the rest of the desktop.
 
 ## Coverage
 
@@ -12,6 +12,8 @@
 | A2 | Firefox stable | Repeat the same scenarios using Firefox. Verify it can be the default browser. Check context menus, auxiliary windows, full screen and drag-out tabs independently. |
 
 A1 and A2 are both core release checks. Test the Wayland path first. Record any XWayland fallback explicitly. Keep GTK, Qt, legacy clients, sandboxed apps and the configured terminal in the broader [test matrix](QUALITY.md).
+
+**B01 · A2 partial.** [Two offline Firefox profiles](research/2026-12-19-buttons.md) with matching titles kept separate taskbar buttons through switching, panel replacement, close and reopen. Repeat with `./scripts/check-apps profiles` using the [private test setup](DEVELOPMENT.md). A1 still needs the actual Google Chrome package. External links, downloads and the other browser workflows remain open.
 
 ## What “at home” means
 

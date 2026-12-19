@@ -17,7 +17,8 @@ LAUNCHER = Path("/check/evergreen-session")
 READY = "panel=44 restart="
 FAILURES = {"manager": "Manager", "recover": "Manager", "river": "River",
             "bus": "Bus", "panel-limit": "Panel"}
-RESTARTS = {"panel": 1, "panel125": 1, "panel-limit": 2, "recover": 1}
+RESTARTS = {"panel": 1, "panel125": 1, "panel-limit": 2, "recover": 1,
+            "documents": 1, "profiles": 1}
 
 
 def wait(label, test, timeout=10):
@@ -111,16 +112,28 @@ def frames():
     return rects
 
 
-def buttons(scale, active):
+def buttons(scale, active, numbered=None, count=2):
     # As in private.rs, wait for visible task fills before sending input.
     shot = sp.check_output(["grim", "-t", "ppm", "-"], timeout=5)
     header = b"P6\n1280 720\n255\n"
     assert shot.startswith(header) and len(shot) == len(header) + 1280 * 720 * 3
-    for i, x in enumerate((200, 380)):
-        offset = len(header) + 3 * (round(720 - 33 * scale) * 1280 + round(x * scale))
-        tone = 62 if i == active else 43
-        if any(abs(channel - tone) > 2 for channel in shot[offset:offset + 3]):
+
+    def matches(x, y, tone):
+        offset = len(header) + 3 * (round(720 - y * scale) * 1280 + round(x * scale))
+        return all(abs(channel - tone) <= 2 for channel in shot[offset:offset + 3])
+
+    for i, x in enumerate((200, 380, 565)):
+        tone = 62 if i == active else 43 if i < count else 26
+        if not matches(x, 33, tone):
             return False
+        if numbered is not None and i < count:
+            # Count pixels in the badge fill above the digit, away from the title.
+            right = next((p for p in range(x, x + 188) if not matches(p, 33, tone)), None)
+            if right is None:
+                return False
+            badge = sum(matches(p, 29, 83) for p in range(right - 32, right - 5)) >= 8
+            if badge != numbered:
+                return False
     return True
 
 
@@ -128,22 +141,111 @@ def warnings():
     return PROTOCOL.read_bytes().count(b"imperfect frames")
 
 
-def switch(mouse, logs, scale):
-    wait("initial task buttons", lambda: buttons(scale, 1))
+def switch(mouse, logs, scale, numbered=None):
+    wait("initial task buttons", lambda: buttons(scale, 1, numbered))
     initial = warnings()
-    for i, (x, log) in enumerate(zip((200, 380), logs)):
+    # Exercise clicks on the number itself as well as the text.
+    targets = (305, 498) if numbered else (200, 380)
+    for i, (x, log) in enumerate(zip(targets, logs)):
         previous = enters(log)
         pointer(mouse, x, (720 / scale) - 22, scale)
         wait(f"new focus in {log}", lambda: enters(log) > previous)
-        wait(f"active button {i}", lambda: buttons(scale, i))
+        wait(f"active button {i}", lambda: buttons(scale, i, numbered))
     print(f"Cumulative frame warnings before switches={initial} after={warnings()}", flush=True)
 
 
 def scale_output(scale):
     run("wlr-randr", "--output", "HEADLESS-1", "--scale", str(scale))
-    dimensions = "1280, 720" if scale == 1 else "1024, 576"
+    dimensions = f"{round(1280 / scale)}, {round(720 / scale)}"
     wait("scale", lambda: re.findall(r"river_output_v1#\d+\.dimensions\(([^)]+)\)",
                                      PROTOCOL.read_text(errors="replace"))[-1] == dimensions)
+
+
+def verify_gpu(gpu):
+    if gpu:
+        for role in ("River", "Panel"):
+            wait(f"{role} GPU use", lambda: rendered(role, os.stat(gpu).st_rdev))
+
+
+def open_firefox(profile, log):
+    profile.mkdir(exist_ok=True)
+    (profile / "user.js").write_text(
+        'user_pref("browser.shell.checkDefaultBrowser", false);\n'
+        'user_pref("browser.aboutwelcome.enabled", false);\n'
+        'user_pref("browser.startup.homepage_override.mstone", "ignore");\n')
+    return open_window(log, ["firefox", "-offline", "-no-remote", "-new-instance",
+                             "-profile", profile, "about:blank"],
+                       GDK_BACKEND="wayland", MOZ_ENABLE_WAYLAND="1")
+
+
+def matching_windows(case, mouse, gpu):
+    # Use each client's own trace. An app ID cannot identify these windows.
+    def open_instance(folder, log):
+        if case == "profiles":
+            return open_firefox(folder, log)
+        path = folder / "Draft.txt"
+        if not path.exists():
+            folder.mkdir()
+            path.write_text("Original\n")
+        return open_window(log, ["kwrite", path], QT_QPA_PLATFORM="wayland")
+
+    def attribute(log, name):
+        values = re.findall(rf'xdg_toplevel#\d+\.set_{name}\("([^"]+)"\)',
+                            log.read_text(errors="replace"))
+        return values[-1] if values else None
+
+    def close(app):
+        run("wtype", "-s", "100", "-M", "alt", "-k", "F4", "-m", "alt")
+        assert app.wait(timeout=10) == 0
+
+    folders = [Path(folder).absolute() for folder in ("one", "two")]
+    logs = [Path("first.log"), Path("second.log")]
+    first, second = [open_instance(folder, log) for folder, log in zip(folders, logs)]
+    for name in ("app_id", "title"):
+        value = wait(f"first {name}", lambda: attribute(logs[0], name))
+        wait(f"matching {name}", lambda: attribute(logs[1], name) == value)
+    title = attribute(logs[0], "title")
+    switch(mouse, logs, 1, numbered=True)
+    verify_gpu(gpu)
+
+    if case == "documents":
+        paths = [folder / "Draft.txt" for folder in folders]
+        # KWrite marks just the edited window's title. Saving makes them match again.
+        run("wtype", "-k", "z")
+        wait("changed title", lambda: attribute(logs[1], "title") != title)
+        assert attribute(logs[0], "title") == title
+        switch(mouse, logs, 1, numbered=False)
+        run("wtype", "-M", "ctrl", "-k", "s", "-m", "ctrl")
+        wait("matching titles", lambda: attribute(logs[1], "title") == title)
+        assert paths[0].read_text() == "Original\n" and "z" in paths[1].read_text()
+        wait("numbers after save", lambda: buttons(1, 1, True))
+
+    scale_output(1.25)
+    switch(mouse, logs, 1.25, numbered=True)
+    old = pid("Panel")
+    crash("Panel")
+    wait("new panel", lambda: "work=1024x532 panel=44 restart=1" in events())
+    assert pid("Panel") != old and first.poll() is None and second.poll() is None
+    switch(mouse, logs, 1.25, numbered=True)
+    verify_gpu(gpu)
+
+    # Remove the first window. The survivor moves left, the reopened one
+    # goes on the right and both must still respond independently at 640×360.
+    previous = enters(logs[0])
+    pointer(mouse, 200, 576 - 22, 1.25)
+    wait("focus first window", lambda: enters(logs[0]) > previous)
+    previous = enters(logs[1])
+    close(first)
+    wait("focus survivor", lambda: enters(logs[1]) > previous)
+    wait("single unnumbered task", lambda: buttons(1.25, 0, False, count=1))
+    scale_output(2)
+    reopened = Path("reopened.log")
+    third = open_instance(folders[0], reopened)
+    wait("matching title after reopen", lambda: attribute(reopened, "title") == title)
+    switch(mouse, [logs[1], reopened], 2, numbered=True)
+    close(third)
+    wait("single task on narrow output", lambda: buttons(2, 0, False, count=1))
+    close(second)
 
 
 def exercise(case, gpu):
@@ -154,19 +256,22 @@ def exercise(case, gpu):
             and display.parent == runtime and display.is_socket()
             and Path.cwd() == runtime.parent / "home" and "DISPLAY" not in os.environ)
     wait("initial reservation", lambda: READY in events())
-    scale = 1.25 if case == "panel125" else 1
     keyboard = sp.Popen(["wtype", "-"], stdin=sp.PIPE)
     mouse = sp.Popen(["/check/pointer"], stdin=sp.PIPE, stdout=sp.PIPE, text=True)
+    if case in ("documents", "profiles"):
+        matching_windows(case, mouse, gpu)
+    else:
+        recovery(case, gpu, keyboard, mouse)
+    for device in (mouse, keyboard):
+        device.stdin.close()
+        assert device.wait(timeout=5) == 0
+    DONE.touch()
+
+
+def recovery(case, gpu, keyboard, mouse):
+    scale = 1.25 if case == "panel125" else 1
     logs = [Path("firefox.log"), Path("kwrite.log")]
-    profile = Path("profile").absolute()
-    profile.mkdir()
-    (profile / "user.js").write_text(
-        'user_pref("browser.shell.checkDefaultBrowser", false);\n'
-        'user_pref("browser.aboutwelcome.enabled", false);\n'
-        'user_pref("browser.startup.homepage_override.mstone", "ignore");\n')
-    firefox = open_window(logs[0], ["firefox", "-offline", "-no-remote", "-new-instance",
-                                    "-profile", profile, "about:blank"],
-                          GDK_BACKEND="wayland", MOZ_ENABLE_WAYLAND="1")
+    firefox = open_firefox(Path("profile").absolute(), logs[0])
     wait("Firefox window", lambda: "firefox" in windows())
     document = Path("sample.txt").absolute()
     document.write_text("Evergreen recovery test\n")
@@ -177,9 +282,7 @@ def exercise(case, gpu):
 
     def live():
         assert all(p.poll() is None for p in (firefox, editor, keyboard, mouse))
-        if gpu:
-            for role in ("River", "Panel"):
-                wait(f"{role} GPU use", lambda: rendered(role, os.stat(gpu).st_rdev))
+        verify_gpu(gpu)
 
     if case in ("panel", "panel125"):
         _, x, y, w, h = original["kwrite"]
@@ -237,15 +340,13 @@ def exercise(case, gpu):
     assert firefox.wait(timeout=10) == 0
     for log in logs:
         assert re.search(rb"xdg_toplevel#\d+\.close\(\)", log.read_bytes()), log
-    for device in (mouse, keyboard):
-        device.stdin.close()
-        assert device.wait(timeout=5) == 0
-    DONE.touch()
 
 
 def main(case):
     assert os.getpid() <= 3 and Path.cwd() == Path("/home/test")
-    for tool in ("river", "wtype", "grim", "firefox", "kwrite", "wlr-randr", "dbus-daemon"):
+    apps = {"profiles": ("firefox",), "documents": ("kwrite",)}
+    for tool in ("river", "wtype", "grim", "wlr-randr", "dbus-daemon",
+                 *apps.get(case, ("firefox", "kwrite"))):
         if not shutil.which(tool):
             raise SystemExit(f"Missing {tool} inside test environment")
     wrapper = Path("/tmp/river")

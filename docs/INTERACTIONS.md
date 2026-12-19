@@ -12,7 +12,9 @@
 [Evergreen] [Launchers] | [Draft A] [Draft B] [Browser]   | [Tray] [Clock] [Show desktop]
 ```
 
-**M1 implementation.** The [private panel](research/2026-12-18-panel-state.md) shows labeled buttons in window creation order. Click one to focus and raise that window. The outline follows manager focus. Clicking the active button keeps focus. The table below describes the intended full taskbar. Minimization, dialog handling and the other task commands remain open.
+**Current private panel.** The [panel](research/2026-12-18-panel-state.md) shows a button for each window in creation order. Click one to focus and raise that window. The outline follows manager focus. Clicking the active button keeps focus. The table below describes the intended full taskbar. Minimization, dialog handling and the other task commands remain open.
+
+**Matching labels.** When two or more buttons have the same [display label](research/2026-12-19-buttons.md), a small number at the right of each button shows its place among the matches. Clicking the number activates the same window as clicking the title. Numbers update when labels change or windows close. A unique label needs no number. A reopened document gets a new button at the end. The manager handle identifies the window throughout.
 
 The center belongs to running windows. It gets the remaining width. Align the outside targets to screen edges and keep essential controls reachable at narrow widths. Use the logical start and end edges in right-to-left locales.
 

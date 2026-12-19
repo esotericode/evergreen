@@ -93,6 +93,7 @@ impl Dispatch<wl_registry::WlRegistry, GlobalListContents> for Probe {
 
 fn main() {
     let count = env::args().nth(1).unwrap().parse::<usize>().unwrap();
+    let mode = env::args().nth(2).unwrap_or_default();
     let socket = private_socket();
     let mut keyboard = Command::new("wtype")
         .arg("-")
@@ -110,7 +111,7 @@ fn main() {
         shm: globals.bind(&qh, 1..=1, ()).unwrap(),
         output: globals.bind(&qh, 1..=2, ()).unwrap(),
         capture: globals.bind(&qh, 2..=2, ()).unwrap(),
-        eager: env::args().nth(2).as_deref() == Some("eager"),
+        eager: mode == "eager",
         windows: vec![],
         mapped: [false; 2],
         keyboard: None,
@@ -121,7 +122,8 @@ fn main() {
         feedback: None,
     };
     for target in 0..2 {
-        probe.open(&qh);
+        let title = if mode == "duplicates" { 0 } else { target };
+        probe.open(&qh, format!("Window {title}"));
         if target == 1 {
             probe.observe(target, &qh);
         }
