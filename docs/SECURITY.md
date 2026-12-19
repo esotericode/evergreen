@@ -35,11 +35,15 @@ Also test legacy X11, shell and service clients. Distinguish Wayland access from
 
 [Session lock semantics](https://wayland.app/protocols/ext-session-lock-v1), [Wayland security contexts](https://wayland.app/protocols/security-context-v1) and the [ScreenCast portal](https://flatpak.github.io/xdg-desktop-portal/docs/doc-org.freedesktop.portal.ScreenCast.html) are references for verification. Check behavior on the selected versions.
 
+Use the [login and locking proposal](research/2026-12-19-login-and-lock.md) to exercise the session lock boundary in M4. Current development sessions have no working locker.
+
 ## Development shortcuts
 
 The [private launcher](DEVELOPMENT.md) receives exit requests over the manager’s stdout pipe. Clients have no write endpoint. The manager requires two separate presses on the same seat and disables its bindings when River reports a lock. These checks reduce accidental exit. An ordinary trusted Wayland client can still inject virtual keyboard input, as the [S02 tests](research/2026-12-18-shortcuts.md) demonstrate. Neither the chord nor its confirmation proves physical presence or authorizes privileged actions. Keep it out of general login and lock handling. No physical lock test was performed.
 
 The guarded [console test](research/2026-12-19-session-review.md) checks the calling process’s active local login and terminal. It relies on the operator to use a dedicated test account and a separate recovery path. It provides no screen lock. Do not use it for personal work.
+
+The [launcher](../crates/evergreen-session/src/main.rs) clears ambient Linux capabilities before starting any session components. The [console investigation](research/2026-12-19-physical-console.md) found that passing a login capability to GTK prevented its sandboxed icon loader from starting. Keep the sandbox enabled. The session still runs with the test account’s ordinary file and device permissions.
 
 ## Failure handling
 
@@ -47,7 +51,7 @@ The guarded [console test](research/2026-12-19-session-review.md) checks the cal
 - The [optional service](DEVELOPMENT.md) places applications launched from the panel into separate user scopes. The scope helper contacts the user manager. The program receives the private session runtime and bus. The service captures stdout and stderr, which can contain application data. Keep logs private. No out-of-memory behavior or application isolation boundary is inferred from the cgroups.
 - A failed menu, notification or tray provider must leave switching and session recovery usable. Cap retries and provide a visible degraded state.
 - A failed locker must never be treated as an unlock. Test recovery with a disposable account and a known safe exit path. If lock cannot be confirmed, report the failure and avoid claiming the session is secure.
-- [Opt-in manager replacement](research/2026-12-18-manager-recovery.md) retains only River identifiers, rectangles, minimized state and focus order on the private supervisor channel. Recheck the live set before restoring focus. Clear focus on a mismatch. Start a new panel generation, discard any pending close, exit confirmation or activation, and retain no layout file. Lock or unsupported state invalidates the checkpoint explicitly. Only an eligible empty desktop can send a valid zero-window layout. Lock transitions during replacement have not been tested.
+- [Opt-in manager replacement](research/2026-12-18-manager-recovery.md) retains only River identifiers, rectangles, visibility (including the Show Desktop group) and focus order on the private supervisor channel. Recheck the live set before restoring focus. Clear both current and deferred focus on a mismatch. Start a new panel generation, discard any pending close, exit confirmation or activation, and retain no layout file. Lock or unsupported state invalidates the checkpoint explicitly. Only an eligible empty desktop can send a valid zero-window layout. Lock transitions during replacement have not been tested.
 - Compositor termination can end client connections. Separate that outcome from panel and manager restarts in diagnostics and user guidance.
 - Run capture, input, hotplug, lock, power and failure tests in an isolated session or on explicitly designated test hardware. Stop if the target could be a personal session. Use synthetic documents, identities and notifications. Check artifacts for sensitive data before sharing.
 

@@ -19,7 +19,9 @@ echo "Use Ctrl+Super+Escape twice to exit. Automatic shutdown after ten minutes.
 # Keep stdin attached to the real VT for the launcher's logind check.
 (
     uname -sr
-    river -version
+    # River 0.5.2 can overwrite the kernel line when writing to a regular file.
+    river_version=$(river -version 2>&1)
+    printf '%s\n' "$river_version"
     if command -v pacman >/dev/null; then pacman -Q mesa libinput linux-firmware || true; fi
     timeout --foreground --kill-after=15s 10m "$1/evergreen-session" --test-console
 ) >"$logs/session.log" 2>&1

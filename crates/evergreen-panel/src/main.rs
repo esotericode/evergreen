@@ -723,11 +723,12 @@ impl Panel {
                     .catalog
                     .settings_error
                     .map(|error| text(error).size(13).color(Color::from_rgb8(255, 164, 148))),
-                container(text(&self.clock).size(14)).padding([0, 10])
+                container(text(&self.clock).size(14)).padding([0, if compact { 7 } else { 10 }]),
+                self.tasks.desktop()
             ]
             .align_y(Alignment::Center),
         )
-        .padding([0, 6])
+        .padding(iced::Padding::default().left(6))
         .center_y(Fill)
         .width(Fill)
         .style(|_| container::Style::default().background(Color::from_rgb8(26, 26, 26)));

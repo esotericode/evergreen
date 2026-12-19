@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! A replacement manager gets one chance to match River's initial window set.
 //! Never match by local handle, object number, title, application or map order.
-use crate::{State, policy::Rect};
+use crate::{State, Visibility, policy::Rect};
 use evergreen_state::{
     MAX_WINDOWS,
     layout::{INVALIDATED, Layout, MAX_SIZE},
@@ -68,8 +68,12 @@ impl State {
                 return None;
             }
             ids.insert(client.window.id().protocol_id(), id);
-            if client.minimized {
-                layout.minimized.push(id.clone());
+            match client.visibility {
+                Visibility::Visible => {}
+                Visibility::Minimized => layout.minimized.push(id.clone()),
+                Visibility::Desktop(rank) => {
+                    layout.desktop.insert(id.clone(), rank);
+                }
             }
         }
         for window in self.inputs[0].focus.history() {
@@ -90,11 +94,17 @@ impl State {
                 let Some([x, y, width, height]) = layout.windows.remove(id) else {
                     continue;
                 };
-                if minimized.contains(id) {
-                    client.minimized = true;
-                    client.window.hide();
+                client.visibility = if minimized.contains(id) {
+                    Visibility::Minimized
+                } else if let Some(&rank) = layout.desktop.get(id) {
+                    Visibility::Desktop(rank)
                 } else {
+                    Visibility::Visible
+                };
+                if client.visible() {
                     client.window.show();
+                } else {
+                    client.window.hide();
                 }
                 // Floating::place fits this to the current work area using
                 // the actual dimensions committed in response to our offer.
@@ -109,9 +119,19 @@ impl State {
         }
         // A prompt may have opened while no manager was listening. Do
         // not transfer a missing target's focus to any surviving window.
+        let exact = matched.len() == self.clients.len() && layout.windows.is_empty();
+        if !exact {
+            // Discard deferred focus too. We can still show the surviving
+            // windows on request without guessing which should get input.
+            for client in &mut self.clients {
+                if let Visibility::Desktop(rank) = &mut client.visibility {
+                    *rank = 0;
+                }
+            }
+        }
         let mut restored_focus = false;
         for input in &mut self.inputs {
-            let recent = if matched.len() == self.clients.len() && layout.windows.is_empty() {
+            let recent = if exact {
                 layout.recent.iter().map(|id| matched[id].clone()).collect()
             } else {
                 Vec::new()

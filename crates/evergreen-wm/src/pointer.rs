@@ -183,7 +183,7 @@ impl Dispatch<Button, ()> for State {
                 && state
                     .clients
                     .iter()
-                    .any(|c| !c.minimized && c.window == window)
+                    .any(|c| c.visible() && c.window == window)
             {
                 input.focus.select(window.clone(), true);
                 pointer.request(window, action);
@@ -258,7 +258,7 @@ impl State {
             let Some(client) = self
                 .clients
                 .iter()
-                .find(|c| !c.minimized && c.window == window)
+                .find(|c| c.visible() && c.window == window)
             else {
                 continue;
             };

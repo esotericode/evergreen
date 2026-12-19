@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 mod decorations;
+mod desktop;
 mod geometry;
 mod panel;
 mod pointer;
@@ -8,6 +9,7 @@ mod protocol;
 mod recovery;
 mod shortcuts;
 
+use desktop::Visibility;
 use geometry::{Floating, Limits};
 use pointer::{Action, Pointer};
 use policy::{Focus, LayerFocus, Rect};
@@ -59,7 +61,7 @@ struct Client {
     app_id: std::sync::Arc<str>,
     title: std::sync::Arc<str>,
     wants_frame: bool,
-    minimized: bool,
+    visibility: Visibility,
     chrome: Option<decorations::Frame>,
 }
 struct State {
@@ -83,6 +85,25 @@ struct State {
     last_area: Option<((i32, i32), Rect)>,
 }
 
+impl Client {
+    fn visible(&self) -> bool {
+        self.visibility == Visibility::Visible
+    }
+
+    fn show(&mut self) {
+        self.visibility = Visibility::Visible;
+        self.window.show();
+    }
+
+    fn visible_parent<'a>(&self, clients: &'a [Client]) -> Option<&'a Window> {
+        let handle = self.parent?;
+        clients
+            .iter()
+            .find(|c| c.handle == handle && c.visible())
+            .map(|c| &c.window)
+    }
+}
+
 impl State {
     fn screen(&self) -> Option<&Screen> {
         self.screens.iter().min_by_key(|s| s.origin)
@@ -98,12 +119,7 @@ impl State {
             // Parent events follow window creation. Decide only when River
             // has delivered the whole batch, before processing shortcuts.
             for client in self.clients.iter().filter(|c| !c.proposed) {
-                let parent = client.parent.and_then(|handle| {
-                    self.clients
-                        .iter()
-                        .find(|c| c.handle == handle && !c.minimized)
-                        .map(|c| &c.window)
-                });
+                let parent = client.visible_parent(&self.clients);
                 input.focus.mapped(client.window.clone(), parent);
             }
         }
@@ -288,7 +304,7 @@ impl Dispatch<Manager, ()> for State {
                     proposed: false,
                     frame: Floating::default(),
                     wants_frame: false,
-                    minimized: false,
+                    visibility: Visibility::Visible,
                     title: "".into(),
                     chrome: None,
                 });
@@ -408,8 +424,9 @@ impl Dispatch<Window, ()> for State {
                         child.parent = None;
                     }
                 }
+                let parent = client.visible_parent(&state.clients);
                 for input in &mut state.inputs {
-                    input.focus.remove(window);
+                    input.focus.closed(window, parent);
                     if input.pointer.hovered.as_ref() == Some(window) {
                         input.pointer.hovered = None;
                     }
@@ -517,7 +534,7 @@ impl Dispatch<Seat, ()> for State {
                 if state
                     .clients
                     .iter()
-                    .any(|c| !c.minimized && c.window == window) =>
+                    .any(|c| c.visible() && c.window == window) =>
             {
                 state.inputs[i].focus.select(window, true)
             }

@@ -331,6 +331,7 @@ fn foreground_command_uses_only_the_private_environment() {
             "-ec",
             r#"
         test -z "${DISPLAY+x}"
+        grep -Eq '^CapAmb:[[:space:]]+0+$' /proc/self/status
         test "$PWD" = "$HOME"
         test "$HOME" = "${XDG_RUNTIME_DIR%/run}/home"
         test "$DBUS_SESSION_BUS_ADDRESS" = "unix:path=$XDG_RUNTIME_DIR/bus"
@@ -348,6 +349,7 @@ Name=org.evergreen.Probe
 Exec=/bin/sh $HOME/probe
 EOF
         cat > probe <<'EOF'
+grep -Eq '^CapAmb:[[:space:]]+0+$' /proc/self/status || exit 1
 printf '%s\n' "$WAYLAND_DISPLAY" "$XDG_SESSION_TYPE" > "$HOME/seen.tmp"
 mv "$HOME/seen.tmp" "$HOME/seen"
 EOF
@@ -508,6 +510,46 @@ fn gtk_task_menu_close_allows_save_cancellation() {
         expect_buttons(&run, 0, 1);
     }
     assert_eq!(run.read("client").matches("close request").count(), 2);
+    kill_process(Pid::from_child(&run.child), Signal::INT).unwrap();
+    run.finish(true);
+}
+
+#[test]
+#[ignore = "requires private River, GTK 4, PyGObject, wev, grim and wtype"]
+fn gtk_cancel_returns_to_restored_document_after_other_task_exits() {
+    let mut run = Run::start(
+        &binaries()[0],
+        &[
+            "--",
+            "sh",
+            "-ec",
+            r#"
+                sleep infinity | wtype - &
+                (while [ ! -f open ]; do sleep 0.05; done; exec stdbuf -oL wev) &
+                exec python3 -u -c "$1"
+            "#,
+            "gtk",
+            include_str!("fixtures/document.py"),
+        ],
+    );
+    run.expect("client", "owner focused 0");
+    let mut mouse = Mouse::new(&run.socket());
+    expect_buttons(&run, 0, 1);
+    press_at(&mut mouse, 320, 698, 0x110);
+    expect_tasks(&run, None, 1, &[0]);
+    File::create(run.root().join("home/open")).unwrap();
+    run.expect("client", "activated");
+    run.expect("events", "count=2 focus=2");
+    run.keys(EXIT_KEYS);
+    run.expect("events", "Press Ctrl+Super+Escape again");
+    run.keys(EXIT_KEYS);
+    run.expect("events", "Private session exit cancelled.");
+    run.expect("client", "dialog focused 1");
+    run.keys(&["-k", "Escape"]);
+    run.expect("client", "cancelled 1");
+    expect_buttons(&run, 0, 1);
+    run.keys(&["-k", "z"]);
+    run.expect("client", "owner received key 1");
     kill_process(Pid::from_child(&run.child), Signal::INT).unwrap();
     run.finish(true);
 }
@@ -1785,6 +1827,150 @@ fn panel_state_recovers_current_windows_and_clicks_by_handle() {
             .contains("utf8: 'z'")
     );
     run.keys(&["-M", "alt", "-k", "F4", "-m", "alt"]);
+    run.finish(true);
+}
+
+const SHOW_DESKTOP: &[&str] = &["-M", "logo", "-k", "d", "-m", "logo"];
+
+#[test]
+#[ignore = "requires private River, wev, grim, wlr-randr and wtype"]
+fn show_desktop_at_the_narrow_corner_respects_keyboard_selection() {
+    let run = two_clients(false);
+    run.display_command("wlr-randr", &["--output", "HEADLESS-1"], &["--scale", "2"]);
+    let edge = |color: [u8; 3]| {
+        expect_frame(&run, "Show Desktop edge at 640 logical pixels", |pixels| {
+            // The left border is one logical pixel wide and spans the bar.
+            [634, 718].into_iter().all(|y| {
+                let at = (1280 * y + 1256) * 3;
+                pixels[at..at + 3] == color
+            })
+        });
+    };
+    let inactive = [81; 3];
+    edge(inactive);
+    run.keys(TASK_KEYS);
+    expect_keyboard_popup(&run, 2., false);
+    run.keys(SHOW_DESKTOP);
+    run.keys(&["-k", "Escape"]);
+    edge(inactive);
+    let mut mouse = Mouse::new(&run.socket());
+    mouse.move_to(1279, 719);
+    expect_frame(&run, "corner hover", |pixels| {
+        let at = (1280 * 719 + 1279) * 3;
+        pixels[at..at + 3] == [72; 3]
+    });
+    press_at(&mut mouse, 1279, 719, 0x110);
+    edge([136, 202, 255]);
+    run.keys(SHOW_DESKTOP);
+    edge(inactive);
+    run.keys(&["-M", "alt", "-k", "F4", "-m", "alt"]);
+    run.display_command("wlr-randr", &["--output", "HEADLESS-1"], &["--scale", "1"]);
+    expect_buttons(&run, 0, 1);
+    run.keys(&["-M", "alt", "-k", "F4", "-m", "alt"]);
+    run.finish(true);
+}
+
+#[test]
+#[ignore = "requires private River, wev, grim and wtype"]
+fn show_desktop_restores_focus_and_respects_manual_minimize() {
+    let run = two_clients(false);
+    let mut mouse = Mouse::new(&run.socket());
+    run.keys(SHOW_DESKTOP);
+    expect_tasks(&run, None, 2, &[0, 1]);
+    run.keys(SHOW_DESKTOP);
+    expect_buttons(&run, 1, 2);
+    run.keys(SHOW_DESKTOP);
+    expect_tasks(&run, None, 2, &[0, 1]);
+    // Manually restore, then minimize the second window. The next
+    // global restore must leave that explicit choice alone.
+    mouse.move_to(52, 698);
+    expect_launcher_hover(&run);
+    press_at(&mut mouse, 500, 698, 0x110);
+    expect_tasks(&run, Some(1), 2, &[0]);
+    press_at(&mut mouse, 500, 698, 0x110);
+    expect_tasks(&run, None, 2, &[0, 1]);
+    run.keys(SHOW_DESKTOP);
+    expect_tasks(&run, Some(0), 2, &[1]);
+    run.keys(&["-M", "alt", "-k", "F4", "-m", "alt"]);
+    run.finish(true);
+}
+
+#[test]
+#[ignore = "requires private River, wev, grim and wtype"]
+fn show_desktop_keeps_minimized_tasks_and_survives_restarts() {
+    let mut run = two_clients(true);
+    let mut mouse = Mouse::new(&run.socket());
+    expect_buttons(&run, 1, 2);
+    press_at(&mut mouse, 500, 698, 0x110);
+    expect_tasks(&run, Some(0), 2, &[1]);
+    run.keys(SHOW_DESKTOP);
+    expect_tasks(&run, None, 2, &[0, 1]);
+    run.expect("events", "checkpoint count=2 focused=false");
+    run.keys(&["-k", "z", "-M", "alt", "-k", "F4", "-m", "alt"]);
+    run.stop_component("Panel");
+    run.expect("events", "panel=44 restart=1");
+    expect_tasks(&run, None, 2, &[0, 1]);
+    run.stop_component("Manager");
+    run.expect("events", "manager recovery matched=2 live=2 focus=false");
+    run.expect_count("events", "panel=44 restart=1", 2);
+    expect_tasks(&run, None, 2, &[0, 1]);
+    mouse.move_to(52, 698);
+    expect_launcher_hover(&run);
+    press_at(&mut mouse, 1279, 698, 0x110);
+    expect_tasks(&run, Some(0), 2, &[1]);
+    run.keys(&["-k", "k"]);
+    let first = fs::read_to_string(run.root().join("home/first")).unwrap();
+    assert!(first.contains("utf8: 'k'") && !first.contains("utf8: 'z'"));
+    run.keys(&["-M", "alt", "-k", "F4", "-m", "alt"]);
+    run.finish(true);
+}
+
+#[test]
+#[ignore = "requires private River, wev, grim and wtype"]
+fn show_desktop_preserves_new_work_when_a_hidden_window_closes() {
+    let mut run = application_session();
+    install_app(&run, "quick", "New window");
+    let home = run.root().join("home");
+    fs::write(
+        home.join("record"),
+        r#"set -eu
+if [ ! -e first ]; then
+    exec stdbuf -oL wev >first
+elif [ ! -e second ]; then
+    stdbuf -oL wev >second &
+    pid=$!
+    while [ ! -e close-second ]; do sleep .02; done
+    kill "$pid"
+    wait "$pid" || :
+else
+    exec stdbuf -oL wev >third
+fi
+"#,
+    )
+    .unwrap();
+    let mut mouse = Mouse::new(&run.socket());
+    mouse.move_to(150, 698);
+    expect_quick(&run, 150, 1, 57);
+    run.keys(QUICK_ONE);
+    expect_buttons(&run, 0, 1);
+    run.keys(QUICK_ONE);
+    expect_buttons(&run, 0, 2);
+    press_at(&mut mouse, 500, 698, 0x110);
+    expect_buttons(&run, 1, 2);
+    press_at(&mut mouse, 1279, 698, 0x110);
+    expect_tasks(&run, None, 2, &[0, 1]);
+    run.keys(QUICK_ONE);
+    run.expect("events", "count=3 focus=3");
+    fs::write(home.join("close-second"), "").unwrap();
+    expect_tasks(&run, Some(1), 2, &[0]);
+    run.keys(SHOW_DESKTOP);
+    expect_buttons(&run, 1, 2);
+    run.keys(&["-k", "y"]);
+    let log = |name| fs::read_to_string(home.join(name)).unwrap();
+    assert!(log("third").contains("utf8: 'y'") && !log("first").contains("utf8: 'y'"));
+    run.keys(&["-M", "alt", "-k", "F4", "-m", "alt"]);
+    expect_buttons(&run, 0, 1);
+    kill_process(Pid::from_child(&run.child), Signal::INT).unwrap();
     run.finish(true);
 }
 

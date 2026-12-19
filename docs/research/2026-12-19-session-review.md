@@ -4,7 +4,9 @@
 
 ## H01 · Dedicated console test
 
-**Physical run pending.** The development laptop has one seat and its built-in display is in use by the ordinary graphical login. This process has no dedicated text login and cannot provision an account. The launcher refused the non-console caller before starting River. The [preflight tests](../../crates/evergreen-session/src/console.rs) cover wrong user, remote login, graphical session, inactive VT, pseudo-terminal and root. Neither these checks nor GPU rendering on a headless output establishes physical behavior.
+**Follow-up · [First physical runs](2026-12-19-physical-console.md).** The procedure below has since run on a dedicated laptop.
+
+**Original preflight.** The development laptop has one seat and its built-in display is in use by the ordinary graphical login. This process has no dedicated text login and cannot provision an account. The launcher refused the non-console caller before starting River. The [preflight tests](../../crates/evergreen-session/src/console.rs) cover wrong user, remote login, graphical session, inactive VT, pseudo-terminal and root. Neither these checks nor GPU rendering on a headless output establishes physical behavior.
 
 Use a separate, unprivileged test account on the laptop. Start with the built-in panel only. Use synthetic documents, no accounts, no private data and no existing test applications. The session has **no lock**. Close personal work or secure it before using another console. No display manager changes are required.
 

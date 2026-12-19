@@ -511,6 +511,10 @@ async fn main() -> io::Result<()> {
         args.remove(1);
     }
     let (mode, recover) = options(&args)?;
+    // A local login can carry CAP_WAKE_ALARM. Passing it through exec
+    // breaks bubblewrap, including GTK's sandboxed icon loader in Firefox.
+    // Clear the ambient set before starting any session component.
+    rustix::thread::clear_ambient_capability_set()?;
     let mut interrupt = signal(SignalKind::interrupt())?;
     let mut terminate = signal(SignalKind::terminate())?;
     let mut hangup = signal(SignalKind::hangup())?;
