@@ -95,6 +95,7 @@ enum Message {
     Tick(String),
     Tasks(tasks::Change),
     Tray(tray::Change),
+    TrayMore,
     PanelShortcut(evergreen_state::PanelShortcut),
     TaskList(evergreen_state::PanelShortcut, tasks::Strip),
     TaskMenuAt(TaskRequest, i32),
@@ -111,6 +112,13 @@ struct Menu {
     show: Option<Task<Message>>,
     backgrounds: Vec<window::Id>,
     task: Option<tasks::Menu>,
+    tray: Option<tray::Menu>,
+}
+
+impl Menu {
+    fn launcher(&self) -> bool {
+        self.task.is_none() && self.tray.is_none()
+    }
 }
 
 #[derive(PartialEq, Eq)]
@@ -257,6 +265,7 @@ impl Panel {
     }
 
     fn dismiss(&mut self) -> Task<Message> {
+        self.tray.cancel();
         self.launcher.home();
         let old = std::mem::take(&mut self.menu);
         let restore = old
@@ -273,6 +282,39 @@ impl Panel {
         )
     }
 
+    fn open_tray(&mut self, keyboard: bool) -> Task<Message> {
+        let Some(tray) = tray::Menu::open(&self.tray, self.compact(), keyboard) else {
+            return Task::none();
+        };
+        if self.outputs.is_empty() {
+            return Task::none();
+        }
+        self.menu.tray = Some(tray);
+        self.open_menu(None, 6)
+    }
+
+    fn tray_action(&mut self, action: tray::Action) -> Task<Message> {
+        match action {
+            tray::Action::Stay => Task::none(),
+            tray::Action::Close => self.dismiss(),
+            tray::Action::Activate(id) => {
+                self.tray.activate(id);
+                self.dismiss()
+            }
+            tray::Action::Resize => {
+                self.tray.cancel();
+                let (Some(id), Some(menu)) = (self.menu.popup, &self.menu.tray) else {
+                    return Task::none();
+                };
+                Task::done(Message::LayoutChange {
+                    id,
+                    anchor: Anchor::Bottom | Anchor::Right,
+                    size: menu.size(),
+                })
+            }
+        }
+    }
+
     fn open_menu(&mut self, menu: Option<tasks::Menu>, x: i32) -> Task<Message> {
         if matches!(self.launch, Launch::Waiting(..) | Launch::Failed(_)) {
             self.launch = Launch::Idle;
@@ -283,7 +325,9 @@ impl Panel {
         self.tasks.cancel();
         self.tray.cancel();
         let hide_hint = self.quick.cancel();
-        let (size, left, namespace) = if let Some(context) = &menu {
+        let (size, left, namespace) = if let Some(tray) = &self.menu.tray {
+            (tray.size(), 0, "evergreen-tray")
+        } else if let Some(context) = &menu {
             let max = (self.bar_width - context.width() as i32 - 6).max(6);
             (
                 LayerSize::px(context.width(), context.height()),
@@ -296,9 +340,15 @@ impl Panel {
         let (id, task) = Message::layershell_open(NewLayerShellSettings {
             size,
             layer: Layer::Top,
-            anchor: Anchor::Bottom | Anchor::Left,
+            anchor: Anchor::Bottom
+                | if self.menu.tray.is_some() {
+                    Anchor::Right
+                } else {
+                    Anchor::Left
+                },
             margin: Some(Margin {
                 left,
+                right: if self.menu.tray.is_some() { 12 } else { 0 },
                 bottom: 6,
                 ..Default::default()
             }),
@@ -393,7 +443,26 @@ impl Panel {
             Message::Catalog(catalog) => {
                 return Task::batch([self.quick.refresh(&catalog), self.launcher.refresh(catalog)]);
             }
-            Message::Tray(change) => self.tray.update(change),
+            Message::TrayMore
+                if self.menu.popup.is_none()
+                    && self.tasks.access() == Some(evergreen_state::TaskAccess::Available) =>
+            {
+                return self.open_tray(false);
+            }
+            Message::Tray(change) => {
+                let refresh = matches!(change, tray::Change::Icons(_) | tray::Change::Unavailable);
+                let activated = self.tray.update(change);
+                let compact = self.compact();
+                if let Some(menu) = &mut self.menu.tray {
+                    if activated {
+                        return self.dismiss();
+                    }
+                    if refresh {
+                        let action = menu.refresh(&self.tray, compact);
+                        return self.tray_action(action);
+                    }
+                }
+            }
             Message::QuickHint(token) => {
                 if let Some(output) = self.outputs.first() {
                     return self.quick.show_hint(token, *output, self.compact());
@@ -469,6 +538,9 @@ impl Panel {
                 return self.update(Message::Launched(id, false));
             }
             Message::PanelShortcut(press) if self.menu.popup.is_none() => match press.target {
+                evergreen_state::PanelTarget::Tray if self.tasks.accepts(press) => {
+                    return self.open_tray(true);
+                }
                 evergreen_state::PanelTarget::Launcher if self.tasks.accepts(press) => {
                     return self.open_menu(None, 6);
                 }
@@ -520,6 +592,13 @@ impl Panel {
                 }
             }
             Message::MenuKey(id, key) if self.menu.popup == Some(id) => {
+                if let Some(menu) = &mut self.menu.tray {
+                    // Resume keyboard selection even if the pointer has
+                    // remained over another item since the last key.
+                    self.tray.cancel();
+                    let action = menu.key(key);
+                    return self.tray_action(action);
+                }
                 if self.menu.task.is_some() {
                     return self.task_key(id, key);
                 }
@@ -538,7 +617,7 @@ impl Panel {
             }
             // Pressing a row or scrollbar blurs the input even if the click
             // is cancelled. Preserve cursor placement inside the input.
-            Message::CheckFocus(id) if Some(id) == self.menu.popup && self.menu.task.is_none() => {
+            Message::CheckFocus(id) if Some(id) == self.menu.popup && self.menu.launcher() => {
                 return operation::is_focused(QUERY).then(move |focused| {
                     if focused {
                         Task::none()
@@ -551,7 +630,7 @@ impl Panel {
             // enter. Focus on creation and retry on enter in case the
             // initial event preceded the search widget.
             Message::SurfaceWidth(id, _) | Message::Focused(id)
-                if Some(id) == self.menu.popup && self.menu.task.is_none() =>
+                if Some(id) == self.menu.popup && self.menu.launcher() =>
             {
                 return self.focus_search();
             }
@@ -561,9 +640,7 @@ impl Panel {
                 return self.dismiss();
             }
             Message::Closed(id) => self.menu.backgrounds.retain(|&bg| bg != id),
-            Message::Search(id, value)
-                if self.menu.popup == Some(id) && self.menu.task.is_none() =>
-            {
+            Message::Search(id, value) if self.menu.popup == Some(id) && self.menu.launcher() => {
                 if self.trace && self.launcher.query.is_empty() && !value.is_empty() {
                     println!("menu input accepted");
                 }
@@ -571,14 +648,14 @@ impl Panel {
             }
             // A single input batch can include the last edit and Return.
             // Resolve the selection here, after all preceding edits.
-            Message::Submit(id) if self.menu.popup == Some(id) && self.menu.task.is_none() => {
+            Message::Submit(id) if self.menu.popup == Some(id) && self.menu.launcher() => {
                 if let Some(entry) = self.launcher.choice() {
                     return self.update(Message::Activate(id, entry));
                 }
             }
             Message::Activate(id, entry)
                 if self.menu.popup == Some(id)
-                    && self.menu.task.is_none()
+                    && self.menu.launcher()
                     && self.launcher.entries.contains(&entry) =>
             {
                 match entry {
@@ -613,6 +690,9 @@ impl Panel {
                 }
             }
             Message::Escape(id) if self.menu.popup != Some(id) => {}
+            Message::Escape(id) if self.menu.tray.is_some() => {
+                return self.update(Message::MenuKey(id, keyboard::key::Named::Escape));
+            }
             Message::Escape(_) if !self.launcher.query.is_empty() => {
                 let scroll = self.launcher.edit(String::new());
                 if self.trace {
@@ -635,7 +715,7 @@ impl Panel {
                 self.bar_width = width;
                 self.tray.cancel();
                 let hide_hint = self.quick.cancel();
-                if self.menu.task.is_some() {
+                if !self.menu.launcher() {
                     return Task::batch([hide_hint, self.dismiss()]);
                 }
                 return hide_hint;
@@ -657,7 +737,14 @@ impl Panel {
                 if view_changed
                     && self.tasks.access() != Some(evergreen_state::TaskAccess::Available)
                 {
-                    self.tray.cancel();
+                    if self.tasks.access() == Some(evergreen_state::TaskAccess::Blocked)
+                        && self.menu.tray.is_some()
+                    {
+                        return self.dismiss();
+                    }
+                    if self.menu.tray.is_none() {
+                        self.tray.cancel();
+                    }
                     return self.quick.cancel();
                 }
             }
@@ -676,6 +763,9 @@ impl Panel {
             return hint;
         }
         if self.menu.popup == Some(id) {
+            if let Some(menu) = &self.menu.tray {
+                return self.tray.popup(menu);
+            }
             if let Some(menu) = &self.menu.task {
                 return self.tasks.menu(id, menu);
             }
@@ -710,7 +800,7 @@ impl Panel {
             let tone = match status {
                 button::Status::Pressed => 43,
                 button::Status::Hovered => 72,
-                _ if self.menu.popup.is_some() && self.menu.task.is_none() => 63,
+                _ if self.menu.popup.is_some() && self.menu.launcher() => 63,
                 _ => 48,
             };
             button::Style {
@@ -742,7 +832,8 @@ impl Panel {
                 self.tray.view(
                     compact,
                     self.menu.popup.is_none()
-                        && self.tasks.access() == Some(evergreen_state::TaskAccess::Available)
+                        && self.tasks.access() == Some(evergreen_state::TaskAccess::Available),
+                    self.menu.tray.as_ref(),
                 ),
                 container(text(&self.clock).size(14)).padding([0, if compact { 7 } else { 10 }]),
                 self.tasks.desktop()

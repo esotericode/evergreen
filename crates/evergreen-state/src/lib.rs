@@ -29,7 +29,7 @@ pub fn trace_line(message: std::fmt::Arguments<'_>) {
     let _ = io::stderr().write_all(format!("{message}\n").as_bytes());
 }
 
-const HEADER: &[u8; 8] = b"EVGW\0\0\0\x07";
+const HEADER: &[u8; 8] = b"EVGW\0\0\0\x08";
 const MAX_BYTES: usize = 4 * 1024 * 1024;
 pub const MAX_WINDOWS: usize = 1024;
 
@@ -204,6 +204,7 @@ pub enum PanelTarget {
     Tasks,
     Launcher,
     QuickLaunch(u8),
+    Tray,
 }
 
 // A shortcut is transient. A slow panel must not take keyboard focus
@@ -343,7 +344,7 @@ mod tests {
     #[tokio::test(flavor = "current_thread")]
     async fn incompatible_version_and_malformed_messages_fail() {
         let (mut a, mut b) = tokio::io::duplex(64);
-        b.write_all(b"EVGW\0\0\0\x06").await.unwrap();
+        b.write_all(b"EVGW\0\0\0\x07").await.unwrap();
         assert_eq!(
             handshake(&mut a).await.unwrap_err().kind(),
             io::ErrorKind::InvalidData

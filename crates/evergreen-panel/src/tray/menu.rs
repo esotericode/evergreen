@@ -1,0 +1,218 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+//! Tray navigation follows registrations, never a changing array position.
+use super::{Icon, Tray};
+use iced::keyboard::key::Named;
+use iced_exwlshell::reexport::LayerSize;
+
+pub const COLUMNS: usize = 5;
+pub const CELL: u32 = 36;
+pub const WIDTH: u32 = 224;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Target {
+    More,
+    Item(u64),
+}
+
+#[derive(Default, PartialEq, Eq)]
+pub struct Groups {
+    pub bar: Vec<Target>,
+    pub hidden: Vec<u64>,
+    pub attention: bool,
+}
+
+impl Groups {
+    pub fn new(items: &[(u64, Icon)], compact: bool) -> Self {
+        let mut groups = Self::default();
+        let capacity = if compact { 2 } else { 5 };
+        for (id, icon) in items {
+            if !icon.passive && groups.bar.len() < capacity {
+                groups.bar.push(Target::Item(*id));
+            } else {
+                groups.hidden.push(*id);
+                groups.attention |= icon.attention;
+            }
+        }
+        if !groups.hidden.is_empty() {
+            groups.bar.insert(0, Target::More);
+        }
+        groups
+    }
+}
+
+pub struct Menu {
+    pub groups: Groups,
+    pub selected: Target,
+    pub expanded: bool,
+    keyboard: bool,
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub enum Action {
+    Stay,
+    Resize,
+    Close,
+    Activate(u64),
+}
+
+impl Menu {
+    pub fn open(tray: &Tray, compact: bool, keyboard: bool) -> Option<Self> {
+        let groups = Groups::new(&tray.items, compact);
+        let selected = if keyboard {
+            *groups.bar.first()?
+        } else {
+            Target::Item(*groups.hidden.first()?)
+        };
+        Some(Self {
+            groups,
+            selected,
+            expanded: !keyboard,
+            keyboard,
+        })
+    }
+
+    pub fn height(&self) -> u32 {
+        if self.expanded {
+            48 + self.groups.hidden.len().div_ceil(COLUMNS) as u32 * CELL
+        } else {
+            44
+        }
+    }
+
+    pub fn size(&self) -> LayerSize {
+        LayerSize::px(WIDTH, self.height())
+    }
+
+    // Re-evaluate both surfaces together. If the item moved, follow it.
+    // A missing target must never transfer the next Enter to a neighbour.
+    pub fn refresh(&mut self, tray: &Tray, compact: bool) -> Action {
+        let old = self.height();
+        self.groups = Groups::new(&tray.items, compact);
+        self.expanded = match self.selected {
+            target if self.groups.bar.contains(&target) => false,
+            Target::Item(id) if self.groups.hidden.contains(&id) => true,
+            _ => return Action::Close,
+        };
+        if old != self.height() {
+            Action::Resize
+        } else {
+            Action::Stay
+        }
+    }
+
+    pub fn key(&mut self, key: Named) -> Action {
+        use Named::*;
+        if key == Escape {
+            if self.expanded && self.keyboard {
+                self.expanded = false;
+                self.selected = Target::More;
+                return Action::Resize;
+            }
+            return Action::Close;
+        }
+        if self.selected == Target::More && matches!(key, Enter | ArrowUp | ArrowDown) {
+            self.expanded = true;
+            self.selected = Target::Item(self.groups.hidden[0]);
+            return Action::Resize;
+        }
+        if key == Enter
+            && let Target::Item(id) = self.selected
+        {
+            return Action::Activate(id);
+        }
+        if self.expanded {
+            let hidden = &self.groups.hidden;
+            let Some(i) = hidden
+                .iter()
+                .position(|&id| Target::Item(id) == self.selected)
+            else {
+                return Action::Close;
+            };
+            let last = hidden.len() - 1;
+            let next = match key {
+                Home => 0,
+                End => last,
+                ArrowRight => (i + 1) % hidden.len(),
+                ArrowLeft => (i + last) % hidden.len(),
+                ArrowUp if i >= COLUMNS => i - COLUMNS,
+                ArrowDown if i / COLUMNS < last / COLUMNS => (i + COLUMNS).min(last),
+                _ => i,
+            };
+            self.selected = Target::Item(hidden[next]);
+        } else {
+            let bar = &self.groups.bar;
+            let Some(i) = bar.iter().position(|&slot| slot == self.selected) else {
+                return Action::Close;
+            };
+            let last = bar.len() - 1;
+            self.selected = bar[match key {
+                Home => 0,
+                End => last,
+                ArrowRight | ArrowDown => (i + 1) % bar.len(),
+                ArrowLeft | ArrowUp => (i + last) % bar.len(),
+                _ => i,
+            }];
+        }
+        Action::Stay
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use Named::*;
+
+    fn sample(n: u64) -> Tray {
+        Tray {
+            items: (1..=n).map(|id| (id, Icon::default())).collect(),
+            ..Tray::default()
+        }
+    }
+
+    #[test]
+    fn no_empty_tray_or_empty_expander() {
+        assert!(Menu::open(&sample(0), false, true).is_none());
+        assert!(Menu::open(&sample(2), true, false).is_none());
+        let mut menu = Menu::open(&sample(2), true, true).unwrap();
+        menu.key(ArrowLeft);
+        assert_eq!(menu.key(Enter), Action::Activate(2));
+        assert_eq!(menu.key(Escape), Action::Close);
+    }
+
+    #[test]
+    fn passive_items_move_with_status_and_selection_follows_identity() {
+        let mut tray = sample(3);
+        tray.items[0].1.passive = true;
+        let mut menu = Menu::open(&tray, true, true).unwrap();
+        assert_eq!(menu.key(Enter), Action::Resize);
+        assert_eq!(menu.selected, Target::Item(1));
+        tray.items[0].1.passive = false;
+        tray.items[2].1.attention = true;
+        assert_eq!(menu.refresh(&tray, true), Action::Resize);
+        assert!(menu.groups.attention);
+        assert_eq!(menu.key(Enter), Action::Activate(1));
+        tray.items.remove(0);
+        assert_eq!(menu.refresh(&tray, true), Action::Close);
+    }
+
+    #[test]
+    fn last_partial_row_and_escape_at_each_level() {
+        let tray = sample(10);
+        let mut menu = Menu::open(&tray, true, true).unwrap();
+        menu.key(ArrowUp);
+        menu.key(ArrowRight);
+        menu.key(ArrowDown);
+        assert_eq!(menu.selected, Target::Item(9));
+        menu.key(ArrowUp);
+        assert_eq!(menu.selected, Target::Item(4));
+        menu.key(End);
+        assert_eq!(menu.selected, Target::Item(10));
+        assert_eq!(menu.key(Escape), Action::Resize);
+        assert_eq!(menu.selected, Target::More);
+        assert_eq!(menu.key(Escape), Action::Close);
+        assert_eq!(
+            Menu::open(&tray, true, false).unwrap().key(Escape),
+            Action::Close
+        );
+    }
+}

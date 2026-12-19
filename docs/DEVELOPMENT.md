@@ -82,9 +82,9 @@ Install `wev`, `wtype`, `grim`, `wlr-randr`, `dbus-send`, coreutils and a POSIX 
 EVERGREEN_TEST_RENDER_NODE=/dev/dri/renderD128 ./scripts/check-session
 ```
 
-Omit the variable for software rendering. That path also selects Cairo and disables Vulkan for GTK clients on the private Pixman output. The script checks formatting, Clippy, the locked build, 67 unit tests, 41 [live session cases](../crates/evergreen-session/tests/private.rs) and seven panel cases covering Alt+F4, move, resize, both types of frame, title changes, stale panel requests and manager replacement.
+Omit the variable for software rendering. That path also selects Cairo and disables Vulkan for GTK clients on the private Pixman output. The script checks formatting, Clippy, the locked build, 71 unit tests, 41 [live session cases](../crates/evergreen-session/tests/private.rs) and seven panel cases covering Alt+F4, move, resize, both types of frame, title changes, stale panel requests and manager replacement.
 
-The six extra cases include a [Gio tray service](../crates/evergreen-session/tests/fixtures/tray.py) that leaves a property request pending. The other five cover Alt+F4, task menu close, focus after cancelled exit and manager replacement with an [unsaved document](../crates/evergreen-session/tests/fixtures/document.py) and [client-requested move and resize](../crates/evergreen-session/tests/fixtures/drag.py). Install GTK 4 and Python with PyGObject (`gtk4` and `python-gobject` on Arch). They are test dependencies only.
+Three of the eight extra cases use a [Gio tray service](../crates/evergreen-session/tests/fixtures/tray.py) to exercise a stalled read, registration, hidden items at two widths, keyboard and pointer activation, status changes, loss of selection and recovery. The other five cover Alt+F4, task menu close, focus after cancelled exit and manager replacement with an [unsaved document](../crates/evergreen-session/tests/fixtures/document.py) and [client-requested move and resize](../crates/evergreen-session/tests/fixtures/drag.py). Install GTK 4 and Python with PyGObject (`gtk4` and `python-gobject` on Arch). They are test dependencies only.
 
 ```sh
 EVERGREEN_TEST_RENDER_NODE=/dev/dri/renderD128 ./scripts/check-session --gtk
@@ -92,15 +92,26 @@ EVERGREEN_TEST_RENDER_NODE=/dev/dri/renderD128 ./scripts/check-session --gtk
 
 Use a work branch for changes. Open a pull request and wait for the private session job to pass on the current revision before merging into main. The [GitHub workflow](../.github/workflows/session.yml) runs this extended check with software rendering as an ordinary user on Arch Linux for pull requests and pushes to main. It also runs `./scripts/check-f04`, `./scripts/check-f01` and the short S08 measurement check. Hardware rendering, the optional sandbox and the isolated systemd check remain separate.
 
-### Test status items · B09
+### Test status items · B09 and B10
 
-The supervised panel starts a watcher on the private session bus. A tray item appears next to the clock. Click it to ask the owner to activate. A missing icon or a timed-out read shows an amber exclamation mark. A new icon signal can recover it. The number after the visible slots counts excess items. Keyboard selection and the hidden-items expander are pending.
+The supervised panel starts a watcher on the private session bus. A tray item appears next to the clock. Click it to ask the owner to activate. A missing icon or a timed-out read shows an amber exclamation mark. A new icon signal can recover it. Use Super+B to select the first control. When items are hidden, press Enter on the chevron or click it to open the [grid](research/2026-12-19-tray-expander.md). Test the arrows, Home, End, Enter and Escape.
 
 Use `./scripts/check-session --gtk` for the registration and recovery test. For a quick repeat after the workspace build, run
 
 ```sh
 cargo +stable test --locked -p evergreen-session --test private -- --ignored gtk_tray
 ```
+
+To reproduce a crowded tray, run the following inside the disposable Evergreen session from the checkout. Leave it running while testing. Use a fresh working directory so the fixture sees only your control files.
+
+```sh
+fixture="$PWD/crates/evergreen-session/tests/fixtures/tray.py"
+work=$(mktemp -d)
+echo "$work"
+(cd "$work" && python3 -u "$fixture" --many)
+```
+
+In another test terminal, change to the printed directory. Run `touch NeedsAttention` and then `touch Passive` to move Messages between the bar and the grid. Wait for the status line after each change. Run `sleep 10 && touch drop-service`, then press Super+B, Enter and End before the delay expires. With only this fixture running, Test service is the last item. When it disappears, expect dismissal and focus return. Use `touch drop-owner` to remove the remaining items, then stop the fixture with Ctrl+C.
 
 For a separate [Qt toolkit probe](../crates/evergreen-session/tests/fixtures/tray-qt.cpp), install `qt6-base` and build the test program into the development directory. Run it as the foreground client in a private session.
 
@@ -118,7 +129,7 @@ Press Super+D or click the last 12 logical pixels at the right end of the bar, i
 
 ### Choose and test quick launch shortcuts · B07
 
-Build the manager, session and panel together for private channel version 7. Copy or edit the [TOML defaults](../crates/evergreen-panel/defaults.toml) at `$XDG_CONFIG_HOME/evergreen/settings.toml`, falling back to `$HOME/.config/evergreen/settings.toml`. Use the dedicated account’s path for the console test. For `--private`, use the disposable home under the printed session directory. Its settings disappear when the session ends. Create the directory if missing.
+Build the manager, session and panel together for private channel version 8. Copy or edit the [TOML defaults](../crates/evergreen-panel/defaults.toml) at `$XDG_CONFIG_HOME/evergreen/settings.toml`, falling back to `$HOME/.config/evergreen/settings.toml`. Use the dedicated account’s path for the console test. For `--private`, use the disposable home under the printed session directory. Its settings disappear when the session ends. Create the directory if missing.
 
 ```toml
 terminal = "Alacritty.desktop"
@@ -288,7 +299,7 @@ EVERGREEN_TEST_RENDER_NODE=/dev/dri/renderD128 ./scripts/check-f04
 
 Run `./scripts/check-f04` without the variable to compare Pixman and tiny-skia. On the prepared laptop the local wrappers are `../evergreen-dev/test-f04` and `../evergreen-dev/test-f04 --arch` respectively. They supply the tools and caches for this checkout. The [script](../scripts/check-f04) itself has no dependency on those wrappers.
 
-The script checks formatting and Clippy, builds the workspace and runs 67 unit tests. It then runs 16 live tests covering manager replacement, panel state, both frame types, floating windows, a shrinking display, Alt+F4, panel space, composition, outside clicks, focus return, loss of the previous window, panel restart and display removal. Each test starts its own headless River, private runtime directory, temporary home and D-Bus session. It discovers the socket inside that directory and clears inherited display variables before launching clients. The composition test writes a [temporary Fcitx profile](../crates/evergreen-panel/tests/fixtures/fcitx5-profile) and selects Hangul on the private bus.
+The script checks formatting and Clippy, builds the workspace and runs 71 unit tests. It then runs 16 live tests covering manager replacement, panel state, both frame types, floating windows, a shrinking display, Alt+F4, panel space, composition, outside clicks, focus return, loss of the previous window, panel restart and display removal. Each test starts its own headless River, private runtime directory, temporary home and D-Bus session. It discovers the socket inside that directory and clears inherited display variables before launching clients. The composition test writes a [temporary Fcitx profile](../crates/evergreen-panel/tests/fixtures/fcitx5-profile) and selects Hangul on the private bus.
 
 The tests use virtual outputs even when the renderer is hardware accelerated. Child processes are stopped on normal return or test failure. No display manager configuration is needed. River 0.5.2 logs an [inactive text input diagnostic](research/2026-12-18-composition.md) on menu dismissal with Fcitx. Check that all 16 tests pass, including reopening the menu and accepting a task press across a title change.
 

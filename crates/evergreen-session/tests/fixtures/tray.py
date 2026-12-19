@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Synthetic status items for Evergreen's private test bus only."""
 import os
+import sys
 from pathlib import Path
 
 from gi.repository import Gio, GLib
@@ -14,6 +15,8 @@ path = "/StatusNotifierItem"
 properties = "org.freedesktop.DBus.Properties"
 waiting = []
 stalled = True
+extras = [f"/Icon{i}" for i in range(8)] if "--many" in sys.argv else []
+status = "Passive"
 color = [255, 20, 190, 90]
 
 
@@ -29,7 +32,8 @@ def daemon(member, args):
 
 def register(connection, service, owner):
     waiting.clear()
-    for target in [name, name, path, "/Stalled", "/Stalled"]:
+    targets = extras + ["/Stalled", name] if extras else [name, name, path, "/Stalled", "/Stalled"]
+    for target in targets:
         call(owner, "/StatusNotifierWatcher", watcher, "RegisterStatusNotifierItem",
              GLib.Variant("(s)", (target,)))
     try:
@@ -41,8 +45,9 @@ def register(connection, service, owner):
         raise AssertionError("registered someone else's service")
     ids, = call(owner, "/StatusNotifierWatcher", properties, "Get",
                 GLib.Variant("(ss)", (watcher, "RegisteredStatusNotifierItems")))
-    assert sorted(ids) == sorted([name + path, bus.get_unique_name() + "/Stalled"]), ids
-    print("registered two")
+    expected = [name + path] + [bus.get_unique_name() + obj for obj in extras + ["/Stalled"]]
+    assert sorted(ids) == sorted(expected), ids
+    print("registered many" if extras else "registered two")
 
 
 def method(connection, sender, obj, iface, member, params, reply):
@@ -54,15 +59,25 @@ def method(connection, sender, obj, iface, member, params, reply):
         return
     if member == "Get":
         key = params.unpack()[1]
-        values = {"IconPixmap": GLib.Variant("a(iiay)", [(16, 16, bytes(color * 256))]),
-                  "IconName": GLib.Variant("s", ""), "Status": GLib.Variant("s", "Active")}
+        pixels = color
+        title = "Test service"
+        if obj in extras:
+            index = extras.index(obj)
+            pixels = [255, 32 + 24 * index, 155, 213]
+            title = ["Sound", "Messages", "Music", "Battery", "Update", "Cloud", "Notes",
+                     "اللغة العربية · Long label " * 6][index]
+        values = {"IconPixmap": GLib.Variant("a(iiay)", [(16, 16, bytes(pixels * 256))]),
+                  "Title": GLib.Variant("s", title), "IconName": GLib.Variant("s", ""),
+                  "Status": GLib.Variant("s", status if obj == "/Icon1" else "Active")}
         if key in values:
             reply.return_value(GLib.Variant("(v)", (values[key],)))
         else:
             reply.return_dbus_error("org.freedesktop.DBus.Error.UnknownProperty", key)
     elif member == "Activate":
         reply.return_value(None)
-        print("activated")
+        print("activated", obj)
+        if extras:
+            return
         color[:] = [255, 35, 125, 235]
         bus.emit_signal(None, path, item, "NewIcon", None)
 
@@ -77,13 +92,20 @@ xml = f"""<node>
   <signal name="NewIcon"/>
 </interface>
 </node>"""
-for obj in [path, "/Stalled"]:
+for obj in [path, "/Stalled"] + extras:
     for interface in Gio.DBusNodeInfo.new_for_xml(xml).interfaces:
         bus.register_object(obj, interface, method, None, None)
 
 
 def control():
-    global stalled
+    global stalled, status
+    for state in ("NeedsAttention", "Passive"):
+        marker = Path(state)
+        if extras and marker.exists():
+            marker.unlink()
+            status = state
+            bus.emit_signal(None, "/Icon1", item, "NewStatus", GLib.Variant("(s)", (status,)))
+            print("status", status)
     if stalled and Path("recover-item").exists():
         stalled = False
         bus.emit_signal(None, "/Stalled", item, "NewIcon", None)

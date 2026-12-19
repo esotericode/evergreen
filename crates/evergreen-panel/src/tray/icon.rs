@@ -14,6 +14,8 @@ const MAX_BYTES: usize = 512 * 1024;
 pub struct Icon {
     pub image: Option<Handle>,
     pub attention: bool,
+    pub passive: bool,
+    pub title: String,
     pub unavailable: bool,
 }
 
@@ -78,10 +80,32 @@ async fn image(conn: &Connection, item: &Item) -> Option<Handle> {
         .ok()?
 }
 
+// Plain text only. Keep strong RTL characters but reject line breaks and
+// directional overrides. A missing optional title must not stall a good icon.
+fn title(value: &str) -> String {
+    value
+        .trim()
+        .chars()
+        .filter(|c| {
+            !c.is_control() && !matches!(c,'\u{2028}'..='\u{202e}' | '\u{2066}'..='\u{2069}')
+        })
+        .take(96)
+        .collect()
+}
+
 pub async fn read(conn: &Connection, item: &Item) -> Icon {
-    let (status, image) = tokio::join!(get::<String>(conn, item, "Status", 128), image(conn, item));
+    let (status, image, label) = tokio::join!(
+        get::<String>(conn, item, "Status", 128),
+        image(conn, item),
+        tokio::time::timeout(
+            std::time::Duration::from_millis(180),
+            get::<String>(conn, item, "Title", 1024)
+        )
+    );
     Icon {
         attention: status.as_deref() == Some("NeedsAttention"),
+        passive: status.as_deref() == Some("Passive"),
+        title: label.ok().flatten().map(|s| title(&s)).unwrap_or_default(),
         unavailable: image.is_none(),
         image,
     }
@@ -90,6 +114,12 @@ pub async fn read(conn: &Connection, item: &Item) -> Icon {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn captions_stay_single_line_and_bounded() {
+        assert_eq!(title(" text\n\u{202e}سلام\t"), "textسلام");
+        assert_eq!(title(&"水".repeat(500)).chars().count(), 96);
+    }
 
     #[test]
     fn only_local_theme_names() {

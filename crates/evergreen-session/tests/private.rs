@@ -1920,6 +1920,182 @@ fn gtk_tray_registration_timeout_owner_loss_and_panel_restart() {
     run.finish(true);
 }
 
+const TRAY_KEYS: &[&str] = &["-M", "logo", "-k", "b", "-m", "logo"];
+
+fn many_items(scale: usize) -> Run {
+    let mut run = Run::start(
+        &binaries()[0],
+        &[
+            "--",
+            "sh",
+            "-ec",
+            r#"
+        sleep infinity | wtype - &
+        stdbuf -oL wev >first &
+        exec python3 -u -c "$1" --many
+        "#,
+            "tray",
+            include_str!("fixtures/tray.py"),
+        ],
+    );
+    run.expect("client", "registered many");
+    run.expect("client", "property stalled");
+    run.expect("events", "count=1 focus=1");
+    run.expect("events", "tray items=10 unavailable=1");
+    if scale == 2 {
+        run.display_command("wlr-randr", &["--output", "HEADLESS-1"], &["--scale", "2"]);
+    }
+    run
+}
+
+fn find_status(run: &Run, index: u8, scale: usize, in_bar: bool) -> (u32, u32) {
+    let center = std::cell::Cell::new((0, 0));
+    let color = [32 + 24 * index, 155, 213];
+    expect_frame(
+        run,
+        &format!("status icon {index} on bar={in_bar} at scale {scale}"),
+        |pixels| {
+            let ys = if in_bar {
+                720 - 22 * scale..721 - 22 * scale
+            } else {
+                64..720 - 48 * scale
+            };
+            for y in ys.step_by(3) {
+                let row = &pixels[y * 1280 * 3..(y + 1) * 1280 * 3];
+                if let Some(x) = row
+                    .as_chunks::<3>()
+                    .0
+                    .iter()
+                    .rposition(|pixel| *pixel == color)
+                {
+                    center.set((
+                        (x - 9 * scale) as u32,
+                        if in_bar {
+                            y as u32
+                        } else {
+                            (y + 7 * scale) as u32
+                        },
+                    ));
+                    return true;
+                }
+            }
+            false
+        },
+    );
+    center.get()
+}
+
+fn expect_tray_focus(run: &Run, x: u32, scale: usize) {
+    expect_frame(run, "keyboard focus on tray", |pixels| {
+        (720 - 39 * scale..720 - 35 * scale).any(|y| {
+            let at = (y * 1280 + x as usize) * 3;
+            pixels[at..at + 3] == [136, 202, 255]
+        })
+    });
+}
+
+#[test]
+#[ignore = "requires private River, Gio, wev, wtype and grim"]
+fn gtk_tray_keyboard_attention_and_lost_selection() {
+    let mut run = many_items(1);
+    let home = run.root().join("home");
+    let (x, _) = find_status(&run, 0, 1, true);
+    run.keys(TRAY_KEYS);
+    expect_tray_focus(&run, x - 28, 1);
+    run.keys(&["-k", "Right"]);
+    expect_tray_focus(&run, x, 1);
+    run.keys(&["-k", "Return"]);
+    run.expect("client", "activated /Icon0");
+    expect_buttons(&run, 0, 1);
+
+    run.keys(TRAY_KEYS);
+    expect_tray_focus(&run, x - 28, 1);
+    run.keys(&["-k", "Return"]);
+    find_status(&run, 1, 1, false);
+    run.keys(&["-k", "Right"]);
+    // The selected /Icon6 stays selected even when /Icon1 becomes active.
+    fs::write(home.join("NeedsAttention"), "").unwrap();
+    let (attention, _) = find_status(&run, 1, 1, true);
+    expect_frame(&run, "attention border", |pixels| {
+        (681..685).any(|y| {
+            let at = (y * 1280 + attention as usize) * 3;
+            pixels[at..at + 3] == [255, 196, 122]
+        })
+    });
+    run.keys(&["-k", "Return"]);
+    run.expect("client", "activated /Icon6");
+    expect_buttons(&run, 0, 1);
+
+    run.keys(TRAY_KEYS);
+    expect_tray_focus(&run, x - 28, 1);
+    run.keys(&["-k", "Return"]);
+    find_status(&run, 7, 1, false);
+    run.keys(&["-k", "End"]);
+    fs::write(home.join("drop-service"), "").unwrap();
+    run.expect("client", "service released");
+    run.expect("events", "tray items=9 unavailable=1");
+    expect_buttons(&run, 0, 1);
+    run.keys(&["-k", "Return", "-k", "z"]);
+    assert!(
+        fs::read_to_string(home.join("first"))
+            .unwrap()
+            .contains("utf8: 'z'")
+    );
+    assert_eq!(run.read("client").matches("activated /").count(), 2);
+    kill_process(Pid::from_child(&run.child), Signal::INT).unwrap();
+    run.finish(true);
+}
+
+#[test]
+#[ignore = "requires private River, Gio, wev, wtype, wlr-randr and grim"]
+fn gtk_tray_narrow_pointer_escape_and_restart() {
+    let mut run = many_items(2);
+    // At 2x the first scaled frame may still use the five-slot layout.
+    // Wait for exactly the first two non-passive items before measuring.
+    expect_frame(&run, "two inline tray icons", |pixels| {
+        let row = &pixels[676 * 1280 * 3..677 * 1280 * 3].as_chunks::<3>().0;
+        row.contains(&[32, 155, 213])
+            && row.contains(&[80, 155, 213])
+            && !row.contains(&[104, 155, 213])
+    });
+    let (x, y) = find_status(&run, 0, 2, true);
+    let mut mouse = Mouse::new(&run.socket());
+    mouse.move_to(x - 56, y);
+    expect_frame(&run, "hidden icons hover", |pixels| {
+        let at = ((720 - 34 * 2) * 1280 + (x - 56) as usize) * 3;
+        pixels[at..at + 3] == [57; 3]
+    });
+    press_at(&mut mouse, x - 56, y, 0x110);
+    let (left, top) = find_status(&run, 1, 2, false);
+    press_at(&mut mouse, left, top, 0x110);
+    run.expect("client", "activated /Icon1");
+    run.keys(TRAY_KEYS);
+    expect_tray_focus(&run, x - 56, 2);
+    run.keys(&["-k", "Up"]);
+    find_status(&run, 7, 2, false);
+    run.keys(&["-k", "Escape"]);
+    expect_tray_focus(&run, x - 56, 2);
+    run.keys(&["-k", "Escape"]);
+    run.keys(&["-k", "w"]);
+    assert!(
+        fs::read_to_string(run.root().join("home/first"))
+            .unwrap()
+            .contains("utf8: 'w'")
+    );
+    run.stop_component("Panel");
+    run.expect("events", "panel=44 restart=1");
+    run.expect_count("client", "registered many", 2);
+    run.expect_count("events", "tray items=10 unavailable=1", 2);
+    run.keys(TRAY_KEYS);
+    expect_tray_focus(&run, x - 56, 2);
+    run.keys(&["-k", "Return"]);
+    find_status(&run, 1, 2, false);
+    run.keys(&["-k", "Down", "-k", "Return"]);
+    run.expect("client", "activated /Icon7");
+    kill_process(Pid::from_child(&run.child), Signal::INT).unwrap();
+    run.finish(true);
+}
+
 const SHOW_DESKTOP: &[&str] = &["-M", "logo", "-k", "d", "-m", "logo"];
 
 #[test]

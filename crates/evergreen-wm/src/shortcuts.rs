@@ -42,6 +42,7 @@ impl Shortcuts {
         if panel {
             for (key, modifiers, target) in [
                 (key::t, Modifiers::Mod4, PanelTarget::Tasks),
+                (key::b, Modifiers::Mod4, PanelTarget::Tray),
                 (key::F1, Modifiers::Mod1, PanelTarget::Launcher),
                 (key::_1, Modifiers::Mod4, PanelTarget::QuickLaunch(0)),
                 (key::_2, Modifiers::Mod4, PanelTarget::QuickLaunch(1)),
