@@ -1,5 +1,7 @@
 # S04-F1 · River frame timeouts when Firefox opens
 
+**Review outcome · 2026-12-19.** [Follow-up traces](2026-12-19-firefox-startup.md) separate the first timeout from the later fit request. The issue is under observation. The original request and measurements follow.
+
 **2026-12-19 · M1 · Open for the next reviewer.** Please investigate whether the startup delay is visible and whether Evergreen adds to it. Start with the second launch of an offline Firefox profile. Keep [S08 measurements](../QUALITY.md) separate.
 
 ## What the message means

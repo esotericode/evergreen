@@ -20,7 +20,7 @@ The [manual service](docs/research/2026-12-18-systemd.md) and direct launcher sh
 |---|---|---|
 | S09 | Ready | Check the [M1 exit criteria](ROADMAP.md) from a clean checkout. Record any gaps and the expected fate of both applications for each failure. |
 | S08 | Baseline recorded | Before effects, verify the delay between focus and the active indication on a dedicated display. Check the two panel commits per press. |
-| S04-F1 | Open for reviewer | [Investigate the Firefox startup warnings](docs/research/2026-12-19-frame-timeouts.md) before M1 exit. They persisted on a second launch. Check whether Evergreen adds delay and whether any frames look wrong on a dedicated display. |
+| S04-F1 | Low severity · Monitor | [Startup traces](docs/research/2026-12-19-firefox-startup.md) separated Firefox's first buffer from the later fit request. No warnings during 16 task switches. Check visible impact on a dedicated display and revisit initial sizing with M3 maximize support. |
 | F01 | Partial | Run [browser activation](docs/COMPATIBILITY.md) with two workspaces and explicit selection in M3. Repeat consent, sharing and revocation with a supported application sandbox and interactive provider in M4. |
 | F02 | Limits recorded | Repeat [manager and panel recovery](docs/LIMITS.md) with the full M2 taskbar. Test the proposed window chooser with real applications in M3. |
 | F03 | Decided | Maintain the settled foundation. No alternative port. |
@@ -35,6 +35,6 @@ Run [`./scripts/check-systemd`](scripts/check-systemd) separately on a host with
 
 Run [`./scripts/measure-session smoke`](scripts/measure-session) for the short CI check. Expect two successful private sessions and four measured switches. The [full measurements](docs/research/2026-12-19-measurements.md) run separately from CI.
 
-**Next · S09.** Start from a fresh checkout and repeat the [two-application recovery test](docs/research/2026-12-19-recovery-review.md) using only repository instructions. Confirm switching, both frame types, client survival after panel replacement and cleanup. Check default shutdown, opt-in manager replacement and compositor loss separately. Reconcile S04-F1 with the reviewer before closing M1.
+**Next · S09.** Start from a fresh checkout and repeat the [two-application recovery test](docs/research/2026-12-19-recovery-review.md) using only repository instructions. Confirm switching, both frame types, client survival after panel replacement and cleanup. Check default shutdown, opt-in manager replacement and compositor loss separately.
 
 [Roadmap](ROADMAP.md) · [Decision register](docs/decisions/README.md)
