@@ -20,6 +20,7 @@ pub enum Change {
     View(View),
     Press(TaskRequest),
     DesktopHover(bool),
+    Hover(u64, bool),
     Disconnected,
 }
 
@@ -218,7 +219,7 @@ impl Menu {
     }
 
     fn matches(&self, view: &View) -> bool {
-        view.generation == self.origin.generation && self.origin.state.same_windows(&view.state)
+        matches_windows(&self.origin, view)
     }
 
     fn entries(&self) -> impl Iterator<Item = (&'static str, TaskAction)> {
@@ -327,8 +328,18 @@ impl Menu {
     }
 }
 
+fn desktop_enabled(view: &View) -> bool {
+    !view.state.overflow
+        && (view.state.showing_desktop || view.state.windows.iter().any(|w| !w.minimized))
+}
+
+fn matches_windows(origin: &View, view: &View) -> bool {
+    view.generation == origin.generation && origin.state.same_windows(&view.state)
+}
+
 struct Pending {
-    menu: Menu,
+    origin: View,
+    handle: u64,
     action: TaskAction,
     chosen: std::time::Instant,
 }
@@ -340,6 +351,9 @@ pub struct Tasks {
     sender: Option<mpsc::Sender<TaskRequest>>,
     pending: Option<Pending>,
     desktop_hover: bool,
+    hovered: Option<u64>,
+    // Presentation only. Never use this to infer keyboard focus for an action.
+    anchor: Option<u64>,
 }
 
 impl Tasks {
@@ -418,8 +432,29 @@ impl Tasks {
             && menu.entries().any(|(_, allowed)| action == allowed)
         {
             self.pending = Some(Pending {
-                menu,
+                handle: menu.target().handle,
+                origin: menu.origin,
                 action,
+                chosen: std::time::Instant::now(),
+            });
+        }
+    }
+
+    pub fn desktop_target(&self) -> Option<View> {
+        let view = self.view.as_ref()?;
+        (view.state.access == TaskAccess::Available && desktop_enabled(view)).then(|| view.clone())
+    }
+
+    pub fn choose_desktop(&mut self, origin: View) {
+        if desktop_enabled(&origin)
+            && self.view.as_ref().is_some_and(|view| {
+                view.state.access == TaskAccess::OnDemand && matches_windows(&origin, view)
+            })
+        {
+            self.pending = Some(Pending {
+                origin,
+                handle: 0,
+                action: TaskAction::ShowDesktop,
                 chosen: std::time::Instant::now(),
             });
         }
@@ -437,19 +472,16 @@ impl Tasks {
             return;
         };
         if pending.chosen.elapsed() > std::time::Duration::from_secs(1)
-            || !pending.menu.matches(view)
+            || !matches_windows(&pending.origin, view)
         {
             return;
         }
         if view.state.access == TaskAccess::OnDemand {
             self.pending = Some(pending);
         } else if view.state.access == TaskAccess::Available
-            && pending.menu.origin.state.same_focus(&view.state)
+            && pending.origin.state.same_focus(&view.state)
         {
-            self.send(
-                view.action(pending.menu.target().handle)
-                    .with_action(pending.action),
-            );
+            self.send(view.action(pending.handle).with_action(pending.action));
         }
     }
 
@@ -484,10 +516,42 @@ impl Tasks {
                         .iter()
                         .map(|w| label(&w.title, &w.app_id)),
                 );
+                if view.state.access != TaskAccess::Available
+                    || self
+                        .view
+                        .as_ref()
+                        .is_none_or(|prev| !matches_windows(prev, &view))
+                {
+                    self.hovered = None;
+                }
+                self.anchor = match view.state.access {
+                    TaskAccess::Available => view
+                        .state
+                        .windows
+                        .iter()
+                        .find(|w| w.focused)
+                        .map(|w| w.handle),
+                    TaskAccess::OnDemand
+                        if self
+                            .view
+                            .as_ref()
+                            .is_some_and(|last| last.generation == view.generation) =>
+                    {
+                        self.anchor
+                            .filter(|handle| view.state.windows.iter().any(|w| w.handle == *handle))
+                    }
+                    _ => None,
+                };
                 self.view = Some(view);
                 return dismiss;
             }
             Change::Press(command) => self.send(command),
+            Change::Hover(handle, true) => self.hovered = Some(handle),
+            Change::Hover(handle, false) => {
+                if self.hovered == Some(handle) {
+                    self.hovered = None;
+                }
+            }
             Change::DesktopHover(hover) => self.desktop_hover = hover,
             Change::Disconnected => {
                 // Standalone panels never subscribe. In a supervised session
@@ -659,9 +723,7 @@ impl Tasks {
     // The full right edge is clickable, including the bottom corner.
     pub fn desktop(&self) -> Option<Element<'_, Message>> {
         let view = self.view.as_ref()?;
-        let enabled = view.state.access == TaskAccess::Available
-            && !view.state.overflow
-            && (view.state.showing_desktop || view.state.windows.iter().any(|w| !w.minimized));
+        let enabled = view.state.access == TaskAccess::Available && desktop_enabled(view);
         let active = view.state.showing_desktop;
         let hover = self.desktop_hover && enabled;
         let edge = container(space::vertical()).width(1).style(move |_| {
@@ -695,7 +757,11 @@ impl Tasks {
         Some(target.into())
     }
 
-    pub fn buttons<'a>(&'a self, menu: Option<&'a Menu>) -> Element<'a, Message> {
+    pub fn buttons<'a>(
+        &'a self,
+        menu: Option<&'a Menu>,
+        icons: &'a crate::quick::icons::Cache,
+    ) -> Element<'a, Message> {
         let Some(view) = &self.view else {
             return space::horizontal().into();
         };
@@ -704,16 +770,15 @@ impl Tasks {
         let keyboard =
             menu.filter(|m| m.strip.is_some() && view.state.access == TaskAccess::OnDemand);
         let active = keyboard.map(|m| m.index).unwrap_or_else(|| {
-            menu.map_or(view, |m| &m.origin)
-                .state
+            view.state
                 .windows
                 .iter()
-                .position(|w| w.focused)
+                .position(|w| Some(w.handle) == self.anchor)
                 .unwrap_or(0)
         });
         let strip = responsive(move |size| {
             let plan = Layout::new(size.width, view.state.windows.len(), active);
-            self.strip(view, plan, keyboard.map(|m| m.index))
+            self.strip(view, plan, keyboard.map(|m| m.index), icons)
         })
         .height(32);
         container(container(strip).id(STRIP).width(Fill))
@@ -727,6 +792,7 @@ impl Tasks {
         view: &'a View,
         plan: Layout,
         focus: Option<usize>,
+        icons: &crate::quick::icons::Cache,
     ) -> Element<'a, Message> {
         let mut buttons = row![].spacing(plan.gap);
         for index in plan.visible.clone() {
@@ -735,7 +801,14 @@ impl Tasks {
             let selected = focus == Some(index);
             let active = window.focused;
             let minimized = window.minimized;
+            let hovered = self.hovered == Some(window.handle);
+            // Keep label space on the narrowest buttons. Reserving a slot
+            // before decoding completes prevents a jump as the icon arrives.
+            let icon = icons
+                .window_icon(&window.app_id)
+                .filter(|_| plan.button >= 150.);
             let width = plan.button
+                - if icon.is_some() { 24. } else { 0. }
                 - 20.
                 - if minimized { 16. } else { 0. }
                 - if number.is_some() { 30. } else { 0. };
@@ -755,6 +828,15 @@ impl Tasks {
                         container::Style::default().background(Color::from_rgb8(190, 190, 190))
                     });
                 content = content.push(dash);
+            }
+            if let Some(icon) = icon {
+                content = content.push(
+                    row![
+                        icon.clone()
+                            .map(|handle| iced::widget::image(handle).width(18).height(18))
+                    ]
+                    .width(18),
+                );
             }
             content = content.push(container(title).width(Fill).clip(true));
             if let Some(number) = number {
@@ -784,8 +866,10 @@ impl Tasks {
                         border: iced::Border {
                             color: if selected {
                                 Color::from_rgb8(136, 202, 255)
+                            } else if hovered {
+                                Color::from_rgb8(207, 217, 228)
                             } else if active {
-                                Color::from_rgb8(168, 194, 222)
+                                Color::from_rgb8(150, 188, 227)
                             } else {
                                 Color::from_rgb8(69, 69, 69)
                             },
@@ -800,6 +884,8 @@ impl Tasks {
             if view.state.access == TaskAccess::Available {
                 target = target
                     .interaction(mouse::Interaction::Pointer)
+                    .on_enter(Message::Tasks(Change::Hover(window.handle, true)))
+                    .on_exit(Message::Tasks(Change::Hover(window.handle, false)))
                     .on_right_press(Message::TaskMenu(view.action(window.handle)))
                     .on_press(Message::Tasks(Change::Press(view.action(window.handle))));
             }
@@ -842,17 +928,7 @@ fn popup(items: Element<'_, Message>) -> Element<'_, Message> {
         .padding(8)
         .height(Fill)
         .width(Fill)
-        .style(|_| {
-            container::Style {
-                border: iced::Border {
-                    color: Color::from_rgb8(88, 88, 88),
-                    width: 1.,
-                    radius: 6.into(),
-                },
-                ..Default::default()
-            }
-            .background(Color::from_rgb8(35, 35, 35))
-        })
+        .style(crate::popup_style)
         .into()
 }
 
@@ -921,6 +997,46 @@ mod tests {
         assert!(!tasks.update(Change::View(view(2, TaskAccess::OnDemand)), Some(&menu)));
         tasks.choose(menu, TaskAction::Close);
         (tasks, rx)
+    }
+
+    #[test]
+    fn launcher_and_tray_keep_the_visible_task_but_never_reuse_an_old_handle() {
+        let mut tasks = Tasks::default();
+        tasks.update(Change::View(view(1, TaskAccess::Available)), None);
+        assert_eq!(tasks.anchor, Some(7));
+        tasks.update(Change::View(view(2, TaskAccess::OnDemand)), None);
+        tasks.update(Change::View(view(3, TaskAccess::OnDemand)), None);
+        assert_eq!(tasks.anchor, Some(7));
+        let mut changed = view(4, TaskAccess::OnDemand);
+        Arc::make_mut(&mut changed.state).windows[0].handle = 8;
+        tasks.update(Change::View(changed), None);
+        assert!(tasks.anchor.is_none());
+        tasks.update(Change::View(view(5, TaskAccess::Available)), None);
+        tasks.update(Change::View(view(6, TaskAccess::Blocked)), None);
+        assert!(tasks.anchor.is_none());
+    }
+
+    #[test]
+    fn desktop_from_menu_waits_for_focus_and_cancels_when_the_window_set_changes() {
+        for changed in [false, true] {
+            let mut tasks = Tasks::default();
+            let (tx, mut rx) = mpsc::channel(2);
+            tasks.update(Change::Connected(tx), None);
+            tasks.update(Change::View(view(1, TaskAccess::Available)), None);
+            let origin = tasks.desktop_target().unwrap();
+            tasks.update(Change::View(view(2, TaskAccess::OnDemand)), None);
+            tasks.choose_desktop(origin);
+            assert!(rx.try_recv().is_err());
+            let mut restored = view(3, TaskAccess::Available);
+            if changed {
+                Arc::make_mut(&mut restored.state).windows[0].handle = 8;
+            }
+            tasks.update(Change::View(restored.clone()), None);
+            assert_eq!(
+                rx.try_recv().ok(),
+                (!changed).then(|| restored.desktop_request())
+            );
+        }
     }
 
     #[test]

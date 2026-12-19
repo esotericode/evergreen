@@ -2,7 +2,9 @@
 
 **2026-12-19 · M2 · Make the bottom bar useful**
 
-**B11 · [Crowded taskbars](docs/research/2026-12-19-task-overflow.md) verified locally on `feat/b11-task-overflow`.** Click the count or press Super+T to reach every task. Tested 16 documents and ten tray items on the physical display at 100%, 125% and 300%. Very long titles can still clip. M2 and [Q3](docs/QUALITY.md) remain open.
+**Q3 · [First polish check-in](docs/research/2026-12-19-first-polish.md) verified locally on `feat/q3-shell-polish`.** Alt+F1 opens the revised menu. Try the shortcuts guide and Show desktop or Restore windows. The launcher and tray now keep the same group of tasks in view. Tested on the physical display at 100%, 125% and 300% using virtual input. M2 and [Q3](docs/QUALITY.md) remain open.
+
+**B11 · [Crowded taskbars](docs/research/2026-12-19-task-overflow.md) merged via [PR #5](https://github.com/esotericode/evergreen/pull/5) at `1d7fd86`.** Click the count or press Super+T to reach every task. PR and post-merge checks passed. Very long titles can still clip.
 
 **B10 · [Hidden tray items](docs/research/2026-12-19-tray-expander.md) merged into main at `6a1ac58`.** Use the chevron or Super+B. The [watcher](docs/research/2026-12-19-tray.md) tolerates stalled items and owners can re-register after panel replacement. The post-merge keyboard check passed on retry. B11 checks both clients for a single sent key.
 
@@ -28,8 +30,8 @@
 | ID | State | Next outcome |
 |---|---|---|
 | H01 | Physical baseline recorded | Repeat [touchpad gestures and rapid resizing](docs/research/2026-12-19-physical-console.md) by hand. Watch for busy DRM commits and visible stalls. |
-| B11 | Local · review and CI pending | Check the [layout](crates/evergreen-panel/src/tasks/layout.rs) and held-click regression before merging. |
-| Q3 | Next · [polish check-in](docs/QUALITY.md) | Review the Start menu, taskbar and tray in one continuous session on the test laptop. |
+| Q3 | [First polish pass](docs/research/2026-12-19-first-polish.md) local · review and CI pending | Test search under load and fully mirrored layout. Repeat the physical run with manual input. |
+| B12 | Next · Menu search | Check isolation and visible results during icon loading, catalog changes and stalled tray reads. |
 | S08 | Baseline recorded | Use the [GPU measurements](docs/research/2026-12-19-measurements.md) before effects. Verify the delay between focus and the active indication on a dedicated display. Check the two panel commits per press. |
 | S04-F1 | Low severity · Monitor | [Startup](docs/research/2026-12-19-firefox-startup.md) and [early focus changes](docs/research/2026-12-19-m1-exit.md) can miss River’s deadline. Check on a dedicated display, investigate sustained delays and revisit initial sizing with M3 maximize support. |
 | F01 | Partial | Run [browser activation](docs/COMPATIBILITY.md) with two workspaces and explicit selection in M3. Repeat consent, sharing and revocation with a supported application sandbox and interactive provider in M4. |
@@ -40,11 +42,11 @@
 
 ## Resume here
 
-**Next · Q3 polish check-in.** Start with the [console procedure](docs/research/2026-12-19-session-review.md) and [crowded task setup](docs/DEVELOPMENT.md). Open the menu, search, launch an app, switch tasks and open hidden tray items. Compare alignment, label clipping and focus transitions with [Grove](docs/design/README.md) at normal and narrow widths and 125%. Record specific issues and which refinements can wait.
+**B12 · Search while the desktop is busy.** Start with the [Q3 walkthrough](docs/QUALITY.md) and the [existing trace](docs/research/2026-12-19-applications.md). Extend the [session tests](crates/evergreen-session/tests/private.rs) with a synthetic file, recent entry and unmatched URL. Exercise the [launcher](crates/evergreen-panel/src/launcher.rs) while icons load and a tray owner stalls. Expect only menu entries in results, no activation on a miss and no file or network work caused by the edit. Measure time to visible results separately from launching. Keep mirrored layout as a separate Q3 check.
 
 Read [AGENTS.md](AGENTS.md) and [Build and test](docs/DEVELOPMENT.md). [Prefer real hardware](docs/QUALITY.md) with `EVERGREEN_TEST_RENDER_NODE` set to the intended GPU render node. Use a dedicated account and disposable session for disruptive tests. The primary laptop is also available for development and installing build tools.
 
-- Run `./scripts/check-session --gtk`, `./scripts/check-f04` and `./scripts/check-f01` as in [CI](.github/workflows/session.yml). Expect 73 unit tests, 50 live session cases (41 without GTK), 16 live panel cases and one permission case. Seven panel cases overlap. Add `--sandbox` to the permission check where supported.
+- Run `./scripts/check-session --gtk`, `./scripts/check-f04` and `./scripts/check-f01` as in [CI](.github/workflows/session.yml). Expect 77 unit tests, 51 live session cases (42 without GTK), 16 live panel cases and one permission case. Seven panel cases overlap. Add `--sandbox` to the permission check where supported.
 - Run `./scripts/measure-session smoke` for two short sessions and four switches. Use [`./scripts/check-apps`](scripts/check-apps) for nine offline cases, including `documents` and `profiles`. Run `./scripts/check-apps chrome` separately with Google Chrome stable. Add `./scripts/check-apps alacritty` and `./scripts/check-apps konsole` where installed. Test the menu separately with `launch-firefox`, `launch-chrome` and `launch-kwrite`. Check quick launch with `quick-dolphin`, `quick-firefox`, `quick-chrome` and `quick-kwrite`.
 - Run [`./scripts/check-systemd`](scripts/check-systemd) separately with a [delegated cgroup](docs/research/2026-12-18-systemd.md). Expect one session after repeated starts, deliberate failures, recovery, separate app scopes and clean shutdown.
 

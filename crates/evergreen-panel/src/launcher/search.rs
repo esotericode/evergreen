@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! Keep Escape and subsequent edits in the same input queue.
+use super::symbols::{Symbol, icon};
 use crate::{Message, QUERY};
 use iced::{
     Color, Element, Event, Length, Rectangle, Renderer, Size, Theme,
@@ -8,27 +9,36 @@ use iced::{
         widget::{Operation, Tree, tree},
     },
     keyboard,
-    widget::{TextInput, text_input},
+    widget::{TextInput, container, stack, text_input},
     window,
 };
 
 pub fn field(id: window::Id, query: &str) -> Element<'static, Message> {
-    Element::new(Search {
+    let field = Element::new(Search {
         id,
         input: input(id, query),
-    })
+    });
+    stack![
+        field,
+        container(icon(Symbol::Search, 18))
+            .center_y(38)
+            .padding([0, 10])
+    ]
+    .into()
 }
 
 fn input(id: window::Id, query: &str) -> TextInput<'static, Message> {
     text_input("Search menu", query)
         .id(QUERY)
         .size(15)
-        .padding(9)
+        .padding(iced::Padding::new(9.).left(36))
         .style(|theme, status| {
             let mut style = text_input::default(theme, status);
             style.background = Color::from_rgb8(25, 25, 25).into();
+            style.placeholder = Color::from_rgb8(174, 179, 186);
+            style.border.radius = 6.into();
             style.border.color = if matches!(status, text_input::Status::Focused { .. }) {
-                Color::from_rgb8(191, 213, 242)
+                Color::from_rgb8(126, 181, 228)
             } else {
                 Color::from_rgb8(92, 92, 92)
             };

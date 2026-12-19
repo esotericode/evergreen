@@ -226,16 +226,7 @@ impl Tray {
             .padding([10, 12])
             .width(Fill)
             .height(Fill)
-            .style(|_| {
-                container::Style {
-                    border: Border::default()
-                        .rounded(6)
-                        .width(1)
-                        .color(Color::from_rgb8(88, 88, 88)),
-                    ..Default::default()
-                }
-                .background(Color::from_rgb8(35, 35, 35))
-            })
+            .style(crate::popup_style)
             .into()
     }
 }

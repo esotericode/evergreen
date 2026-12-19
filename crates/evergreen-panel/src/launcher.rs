@@ -1,10 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! Menu filtering and navigation operate only on known entries.
 mod search;
+mod symbols;
 use crate::{
     Message,
     applications::{Application, Catalog},
 };
+use iced::widget::image;
 use iced::{
     Border, Center, Color, Element, Fill, Task,
     keyboard::key::Named,
@@ -15,6 +17,7 @@ use iced::{
     window,
 };
 use std::sync::Arc;
+use symbols::{Symbol, icon};
 
 const ROW: usize = 32;
 const PAGE: usize = 5;
@@ -24,18 +27,21 @@ const MUTED: Color = Color::from_rgb8(187, 197, 209);
 pub enum Entry {
     App(Arc<Application>),
     All,
+    Desktop(bool),
+    Shortcuts,
     About,
     Dismiss,
     Exit,
 }
 
 impl Entry {
-    const PANEL: [Self; 3] = [Self::About, Self::Dismiss, Self::Exit];
-
     fn label(&self) -> &str {
         match self {
             Self::App(app) => &app.name,
             Self::All => "All applications",
+            Self::Desktop(false) => "Show desktop",
+            Self::Desktop(true) => "Restore windows",
+            Self::Shortcuts => "Keyboard shortcuts",
             Self::About => "About Evergreen",
             Self::Dismiss => "Close menu",
             Self::Exit => "Exit panel",
@@ -44,6 +50,7 @@ impl Entry {
 }
 
 pub struct Launcher {
+    pub icons: crate::quick::icons::Cache,
     pub catalog: Arc<Catalog>,
     pub query: String,
     pub all: bool,
@@ -53,38 +60,67 @@ pub struct Launcher {
     pub pressed: Option<Entry>,
     list_id: iced::widget::Id,
     offset: f32,
-    about: bool,
+    info: Option<Entry>,
+    standalone: bool,
+    desktop: Option<bool>,
 }
 
 impl Default for Launcher {
     fn default() -> Self {
-        let mut entries = vec![Entry::All];
-        entries.extend(Entry::PANEL);
-        Self {
+        let mut menu = Self {
+            icons: Default::default(),
             catalog: Arc::default(),
             query: String::new(),
             all: false,
-            entries,
+            entries: Vec::new(),
             selected: None,
             hover: None,
             pressed: None,
             list_id: iced::widget::Id::unique(),
             offset: 0.,
-            about: false,
-        }
+            info: None,
+            standalone: true,
+            desktop: None,
+        };
+        menu.rebuild();
+        menu
     }
 }
 
 impl Launcher {
+    pub fn open(&mut self, standalone: bool, desktop: Option<bool>) {
+        self.standalone = standalone;
+        self.desktop = desktop;
+        self.home();
+    }
+
+    fn actions(&self) -> Vec<Entry> {
+        let mut items = Vec::with_capacity(4);
+        items.extend(self.desktop.map(Entry::Desktop));
+        items.extend([Entry::Shortcuts, Entry::About, Entry::Dismiss]);
+        if self.standalone {
+            items.push(Entry::Exit);
+        }
+        items
+    }
     fn rebuild(&mut self) {
         self.pressed = None;
         self.hover = None;
         self.entries.clear();
+        if self.info.is_some() {
+            return;
+        }
         if !self.all && self.query.is_empty() {
             self.entries
                 .extend(self.catalog.terminal.clone().map(Entry::App));
+            for app in crate::quick::targets(&self.catalog).into_iter().flatten() {
+                let entry = Entry::App(app);
+                if self.entries.len() < 3 && !self.entries.contains(&entry) {
+                    self.entries.push(entry);
+                }
+            }
             self.entries.push(Entry::All);
-            self.entries.extend(Entry::PANEL);
+            self.entries.extend(self.actions());
             return;
         }
         let query = self.query.trim().to_lowercase();
@@ -114,7 +150,7 @@ impl Launcher {
         if !query.is_empty() {
             self.entries.extend(
                 std::iter::once(Entry::All)
-                    .chain(Entry::PANEL)
+                    .chain(self.actions())
                     .filter(|entry| entry.label().to_lowercase().contains(&query)),
             );
         }
@@ -128,12 +164,12 @@ impl Launcher {
             .selected
             .take()
             .filter(|item| self.entries.contains(item));
-        self.reveal()
+        Task::batch([self.icons.refresh(&self.catalog), self.reveal()])
     }
 
     pub fn edit(&mut self, query: String) -> Task<Message> {
         self.query = query;
-        self.about = false;
+        self.info = None;
         self.offset = 0.;
         self.rebuild();
         self.selected = if self.query.is_empty() {
@@ -162,10 +198,14 @@ impl Launcher {
         let _ = self.edit(String::new());
     }
 
-    pub fn toggle_about(&mut self) {
-        let about = !self.about;
+    pub fn show_info(&mut self, page: Entry) {
         self.home();
-        self.about = about;
+        self.info = Some(page);
+        self.rebuild();
+    }
+
+    pub fn in_subpage(&self) -> bool {
+        self.all || self.info.is_some()
     }
 
     fn visible(&self, index: usize) -> bool {
@@ -178,7 +218,7 @@ impl Launcher {
         // between two keyboard scroll operations may report an intermediate
         // offset, so keep the selection itself tied to the application.
         self.index()
-            .filter(|&i| self.visible(i))
+            .filter(|&i| (!self.all && self.query.is_empty()) || self.visible(i))
             .map(|i| self.entries[i].clone())
     }
 
@@ -198,6 +238,7 @@ impl Launcher {
             End if self.all && self.query.is_empty() => n - 1,
             _ => return Task::none(),
         };
+        self.pressed = None;
         self.selected = Some(self.entries[index].clone());
         self.reveal()
     }
@@ -240,65 +281,95 @@ impl Launcher {
         self.pressed = None;
     }
 
-    fn item<'a>(&self, id: window::Id, item: &'a Entry, shortcut: bool) -> Element<'a, Message> {
+    fn symbol(&self, item: &Entry, size: u32) -> Element<'static, Message> {
+        let symbol = match item {
+            Entry::All => Symbol::Grid,
+            Entry::Desktop(false) => Symbol::Desktop,
+            Entry::Desktop(true) => Symbol::Restore,
+            Entry::Shortcuts => Symbol::Keys,
+            Entry::Dismiss => Symbol::Close,
+            Entry::Exit => Symbol::Exit,
+            Entry::About => Symbol::About,
+            Entry::App(app) => {
+                if let Some(handle) = self.icons.get(app) {
+                    return image(handle).width(size).height(size).into();
+                }
+                let letter = app.name.chars().next().unwrap_or('?').to_string();
+                return container(text(letter).size(12).shaping(text::Shaping::Advanced))
+                    .center(size)
+                    .style(|_| {
+                        container::Style {
+                            text_color: Some(Color::from_rgb8(223, 232, 242)),
+                            border: Border::default().rounded(5),
+                            ..Default::default()
+                        }
+                        .background(Color::from_rgb8(60, 71, 82))
+                    })
+                    .into();
+            }
+        };
+        icon(symbol, 19)
+    }
+
+    fn item<'a>(&self, id: window::Id, item: &'a Entry) -> Element<'a, Message> {
         let active = Some(item) == self.selected.as_ref();
         let hovered = Some(item) == self.hover.as_ref();
         let pressed = Some(item) == self.pressed.as_ref();
-        let label = text(item.label())
+        let home = !self.all && self.query.is_empty();
+        let terminal = matches!(item, Entry::App(app) if self.catalog.terminal.as_ref()==Some(app));
+        let title = if home && terminal {
+            "Terminal"
+        } else {
+            item.label()
+        };
+        let label = text(title)
             .size(14)
             .shaping(text::Shaping::Advanced)
             .wrapping(text::Wrapping::None);
-        let mut content = if shortcut {
-            row![
-                container(
-                    column![text("Terminal").size(14), label.size(12).color(MUTED)].spacing(2)
-                )
-                .width(Fill)
-                .clip(true)
-            ]
-        } else {
-            row![container(label).width(Fill).clip(true)]
+        let size = if home { 22 } else { 20 };
+        let mut content = row![
+            container(self.symbol(item, size)).center(22),
+            container(label).width(Fill).clip(true),
+        ];
+        let hint = match item {
+            Entry::App(app) if !home && self.catalog.duplicates.contains(&app.lowercase) => {
+                Some(app.id.as_str())
+            }
+            Entry::App(app) if home && terminal && app.name != "Terminal" => {
+                Some(app.name.as_str())
+            }
+            Entry::App(_) if !home && terminal && !self.query.is_empty() => Some("Terminal"),
+            Entry::Dismiss => Some("Esc"),
+            Entry::Desktop(_) => Some("Super+D"),
+            _ => None,
         };
-        if let Entry::App(app) = item
-            && !shortcut
-            && self.catalog.duplicates.contains(&app.lowercase)
-        {
+        if let Some(hint) = hint {
             content = content.push(
                 container(
-                    text(&app.id)
+                    text(hint)
                         .size(12)
                         .color(MUTED)
                         .wrapping(text::Wrapping::None),
                 )
-                .max_width(190)
+                .max_width(if home { 76 } else { 190 })
                 .clip(true),
             );
-        } else if let Entry::App(app) = item
-            && !shortcut
-            && !self.query.is_empty()
-            && self.catalog.terminal.as_ref() == Some(app)
-        {
-            content = content.push(text("Terminal").size(12).color(MUTED));
         } else if item == &Entry::All {
-            content = content.push(text("›").size(19).color(MUTED));
+            content = content
+                .push(text(self.catalog.apps.len()).size(12).color(MUTED))
+                .push(icon(Symbol::Next, 14));
         }
         let surface = container(content.spacing(10).align_y(Center))
             .width(Fill)
-            .center_y(if shortcut {
-                50
-            } else if !self.all && self.query.is_empty() {
-                40
-            } else {
-                ROW as u32
-            })
+            .center_y(if home { 40 } else { ROW as u32 })
             .padding([0, 8])
             .style(move |_| {
                 let color = if pressed && hovered {
                     Color::from_rgb8(64, 75, 86)
-                } else if hovered {
-                    Color::from_rgb8(57, 57, 57)
                 } else if active {
                     Color::from_rgb8(45, 58, 72)
+                } else if hovered {
+                    Color::from_rgb8(57, 57, 57)
                 } else {
                     Color::TRANSPARENT
                 };
@@ -307,7 +378,9 @@ impl Launcher {
                     border: Border {
                         width: 1.,
                         radius: 5.into(),
-                        color: if active {
+                        color: if active && hovered {
+                            Color::from_rgb8(179, 220, 255)
+                        } else if active {
                             Color::from_rgb8(136, 202, 255)
                         } else {
                             Color::TRANSPARENT
@@ -333,27 +406,30 @@ impl Launcher {
         } else {
             "Search results"
         };
-        let header = row![
-            button(text("‹  Back").size(13))
-                .style(button::subtle)
-                .on_press(Message::Home(id)),
-            text(title).size(14),
-            space::horizontal(),
-            text(count).size(13).color(MUTED)
-        ]
-        .spacing(14)
-        .align_y(Center)
-        .height(32)
-        .padding([0, 8]);
+        let header = header(id, title, Some(count));
         let list: Element<'_, Message> = if count == 0 {
             let empty = if self.query.is_empty() {
                 "No applications available"
             } else {
                 "No matches"
             };
-            container(text(empty).size(14).color(MUTED))
-                .center(Fill)
-                .into()
+            container(
+                column![
+                    icon(Symbol::Search, 22),
+                    text(empty).size(15),
+                    text(if self.query.is_empty() {
+                        "Check your installed applications."
+                    } else {
+                        "Try a different name or press Esc to clear."
+                    })
+                    .size(13)
+                    .color(MUTED)
+                ]
+                .spacing(7)
+                .align_x(Center),
+            )
+            .center(Fill)
+            .into()
         } else {
             // Keep the full scroll range while laying out just the viewport
             // and two extra rows on each side.
@@ -363,7 +439,7 @@ impl Launcher {
                 .extend(
                     self.entries[first..end]
                         .iter()
-                        .map(|item| self.item(id, item, false)),
+                        .map(|item| self.item(id, item)),
                 )
                 .push(space::vertical().height(((count - end) * ROW) as f32));
             let list_id = self.list_id.clone();
@@ -382,50 +458,153 @@ impl Launcher {
         column![header, list].height(192).into()
     }
 
-    pub fn view(&self, id: window::Id, launching: bool) -> Element<'_, Message> {
-        let content = if self.all || !self.query.is_empty() {
-            self.list(id)
+    fn front(&self, id: window::Id, launching: bool) -> Element<'_, Message> {
+        let all = self
+            .entries
+            .iter()
+            .position(|item| item == &Entry::All)
+            .expect("home has an applications list");
+        let mut apps = column![section(if launching {
+            "OPENING APPLICATION…"
         } else {
-            let mut apps = column![section("APPLICATIONS")].width(Fill);
-            if let Some(app @ Entry::App(_)) = self.entries.first() {
-                apps = apps.push(self.item(id, app, true));
-            } else {
-                apps = apps.push(
-                    container(text("Terminal unavailable").size(13).color(MUTED))
-                        .padding([6, 8])
-                        .height(50),
+            "APPLICATIONS"
+        })]
+        .width(Fill)
+        .height(192);
+        if all == 0 {
+            apps = apps
+                .push(container(text("No shortcuts configured").size(13).color(MUTED)).padding(8));
+        }
+        apps = apps
+            .extend(self.entries[..all].iter().map(|item| self.item(id, item)))
+            .push(space::vertical())
+            .push(self.item(id, &self.entries[all]));
+        let mut desktop = column![section("DESKTOP")].width(Fill).height(192);
+        let rest = &self.entries[all + 1..];
+        if !self.standalone && self.desktop.is_none() {
+            desktop = desktop.push(
+                container(
+                    row![
+                        container(icon(Symbol::Desktop, 19)).center(22),
+                        text("Show desktop")
+                            .size(14)
+                            .color(Color::from_rgb8(150, 150, 150)),
+                    ]
+                    .spacing(10)
+                    .align_y(Center),
+                )
+                .padding([0, 8])
+                .center_y(40),
+            );
+        }
+        desktop = desktop.extend(rest.iter().map(|item| self.item(id, item)));
+        row![apps, rule::vertical(1).style(divider), desktop]
+            .spacing(12)
+            .height(192)
+            .into()
+    }
+
+    fn information(&self, id: window::Id, page: &Entry) -> Element<'static, Message> {
+        let mut body = column![header(id, page.label(), None)].height(192);
+        if page == &Entry::Shortcuts {
+            for (label, keys) in [
+                ("Open the menu", "Alt+F1"),
+                ("Switch windows", "Super+T"),
+                ("Focus the tray", "Super+B"),
+                ("Show or restore the desktop", "Super+D"),
+                ("Quick launch", "Super+1, 2 or 3"),
+            ] {
+                body = body.push(
+                    container(
+                        row![
+                            text(label).size(14),
+                            space::horizontal(),
+                            text(keys).size(13).color(MUTED)
+                        ]
+                        .align_y(Center),
+                    )
+                    .center_y(32)
+                    .padding([0, 10]),
                 );
             }
-            apps = apps.push(self.item(id, &Entry::All, false));
-            let panel = column![section("PANEL")]
-                .width(Fill)
-                .extend(Entry::PANEL.iter().map(|item| self.item(id, item, false)));
-            let mut body = column![
-                row![apps, rule::vertical(1), panel].spacing(12).height(152),
-                space::vertical()
-            ];
-            if launching {
-                body = body.push(text("Opening application…").size(13));
-            } else if self.about {
-                body = body.push(text(concat!("Evergreen ", env!("CARGO_PKG_VERSION"))).size(13));
-            }
-            body.height(192).into()
+        } else {
+            body = body.push(
+                container(
+                    column![
+                        text("Evergreen Desktop").size(21),
+                        text(concat!("Development build  ", env!("CARGO_PKG_VERSION")))
+                            .size(14)
+                            .color(MUTED),
+                        text("A Wayland desktop built with River, Rust and Iced.").size(13)
+                    ]
+                    .spacing(8)
+                    .align_x(Center),
+                )
+                .center(Fill),
+            );
+        }
+        body.into()
+    }
+
+    pub fn view(&self, id: window::Id, launching: bool) -> Element<'_, Message> {
+        let content = if let Some(page) = &self.info {
+            self.information(id, page)
+        } else if self.all || !self.query.is_empty() {
+            self.list(id)
+        } else {
+            self.front(id, launching)
         };
-        let search = search::field(id, &self.query);
-        container(column![content, space::vertical(), search])
-            .padding(12)
-            .width(Fill)
-            .height(Fill)
-            .style(|_| container::Style::default().background(Color::from_rgb8(35, 35, 35)))
-            .into()
+        container(column![
+            content,
+            space::vertical(),
+            search::field(id, &self.query)
+        ])
+        .padding(12)
+        .width(Fill)
+        .height(Fill)
+        .style(crate::popup_style)
+        .into()
+    }
+}
+
+fn header(id: window::Id, title: &str, count: Option<usize>) -> Element<'static, Message> {
+    row![
+        button(
+            row![icon(Symbol::Back, 14), text("Back").size(13)]
+                .spacing(4)
+                .align_y(Center)
+        )
+        .style(button::subtle)
+        .padding([4, 7])
+        .on_press(Message::Home(id)),
+        text(title.to_owned()).size(14),
+        space::horizontal(),
+        count.map(|n| text(n).size(13).color(MUTED))
+    ]
+    .spacing(12)
+    .align_y(Center)
+    .height(32)
+    .padding([0, 8])
+    .into()
+}
+
+fn divider(_: &iced::Theme) -> rule::Style {
+    rule::Style {
+        color: Color::from_rgb8(65, 65, 65),
+        radius: 0.into(),
+        fill_mode: rule::FillMode::Full,
+        snap: true,
     }
 }
 
 fn section(label: &'static str) -> Element<'static, Message> {
-    container(text(label).size(12).color(MUTED))
-        .center_y(32)
-        .padding([0, 8])
-        .into()
+    container(text(label).size(12).color(MUTED).font(iced::Font {
+        weight: iced::font::Weight::Semibold,
+        ..iced::Font::DEFAULT
+    }))
+    .center_y(32)
+    .padding([0, 8])
+    .into()
 }
 
 #[cfg(test)]
@@ -443,6 +622,36 @@ mod tests {
 
     fn read(root: &Path) -> Arc<Catalog> {
         Arc::new(Catalog::read(std::iter::once(root.to_owned()), None))
+    }
+
+    #[test]
+    fn supervised_actions_reach_the_last_row_without_exposing_panel_exit() {
+        let dir = tempfile::tempdir().unwrap();
+        for id in ["alpha", "beta", "gamma"] {
+            put(dir.path(), id, id);
+        }
+        let mut catalog = read(dir.path());
+        Arc::get_mut(&mut catalog).unwrap().quick_launch = vec![
+            "alpha.desktop".into(),
+            "beta.desktop".into(),
+            "gamma.desktop".into(),
+        ];
+        let mut launcher = Launcher::default();
+        let _ = launcher.refresh(catalog);
+        launcher.open(false, Some(false));
+        assert_eq!(launcher.entries.len(), 8);
+        let _ = launcher.navigate(Named::ArrowUp);
+        assert_eq!(launcher.choice(), Some(Entry::Dismiss));
+        let _ = launcher.edit("exit panel".into());
+        assert_eq!(launcher.choice(), None);
+        launcher.show_info(Entry::Shortcuts);
+        let _ = launcher.navigate(Named::ArrowDown);
+        assert_eq!(launcher.choice(), None);
+        let _ = launcher.edit("show desktop".into());
+        assert_eq!(launcher.choice(), Some(Entry::Desktop(false)));
+        launcher.open(false, Some(true));
+        let _ = launcher.edit("restore windows".into());
+        assert_eq!(launcher.choice(), Some(Entry::Desktop(true)));
     }
 
     #[test]
