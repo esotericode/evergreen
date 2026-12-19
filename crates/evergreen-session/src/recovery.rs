@@ -1,7 +1,66 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! Keep just the last complete layout from this session's original manager.
+//! Check the display and keep the original manager's last complete layout.
 use evergreen_state::layout::{INVALIDATED, Layout, MAX_SIZE};
-use std::{env, io, os::unix::net::UnixDatagram};
+use std::{
+    env, io,
+    os::{fd::AsFd, unix::net::UnixDatagram},
+    path::Path,
+    time::Duration,
+};
+use tokio::{io::Interest, net::UnixStream, time::timeout};
+use wayland_client::{Connection, backend::WaylandError, delegate_noop, protocol::wl_callback};
+
+// A dying compositor can close client sockets before waitpid sees its exit.
+// Check the same path a replacement would use. A successful connect alone
+// only means the kernel queued it, so require a reply to wl_display.sync.
+pub async fn check_display(path: &Path) -> io::Result<()> {
+    timeout(Duration::from_secs(2), sync(path))
+        .await
+        .map_err(|_| {
+            io::Error::new(
+                io::ErrorKind::TimedOut,
+                "River did not respond before recovery",
+            )
+        })?
+        .map_err(|err| {
+            io::Error::other(format!(
+                "River exited or lost its display before recovery: {err}"
+            ))
+        })
+}
+
+async fn sync(path: &Path) -> io::Result<()> {
+    struct Probe;
+    delegate_noop!(Probe: ignore wl_callback::WlCallback);
+
+    let socket = UnixStream::connect(path).await?;
+    let stream = socket.as_fd().try_clone_to_owned()?.into();
+    let conn = Connection::from_socket(stream).map_err(io::Error::other)?;
+    let mut queue = conn.new_event_queue();
+    // This callback is the only object on the queue and has just one event.
+    conn.display().sync(&queue.handle(), ());
+    conn.flush().map_err(io::Error::other)?;
+    loop {
+        socket
+            .async_io(Interest::READABLE, || {
+                let Some(read) = queue.prepare_read() else {
+                    return Ok(());
+                };
+                match read.read() {
+                    Ok(_) => Ok(()),
+                    Err(WaylandError::Io(e)) => Err(e),
+                    Err(e) => Err(io::Error::other(e)),
+                }
+            })
+            .await?;
+        let dispatched = queue
+            .dispatch_pending(&mut Probe)
+            .map_err(io::Error::other)?;
+        if dispatched != 0 {
+            return Ok(());
+        }
+    }
+}
 
 pub struct Checkpoints {
     buffer: Vec<u8>,

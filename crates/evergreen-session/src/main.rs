@@ -211,9 +211,18 @@ impl Session {
             children.check_core()?;
             stopped?;
             restore = Some(checkpoints.finish(&supervisor)?);
+            self.before_replacement(children).await?;
             self.notify.status("Replacing window manager and panel");
             eprintln!("manager lost, starting one replacement");
         }
+    }
+
+    async fn before_replacement(&self, children: &mut Children) -> io::Result<()> {
+        let display = self.display.as_deref().expect("started private display");
+        let result = recovery::check_display(display).await;
+        // Prefer a specific child exit if it became available during the probe.
+        children.check_core()?;
+        result
     }
 
     async fn run_panel(
@@ -285,7 +294,7 @@ impl Session {
             match role {
                 Role::Panel | Role::Client if status.success() => return Ok(()),
                 Role::Panel if attempt < MAX_PANEL_RESTARTS => {
-                    children.check_core()?;
+                    self.before_replacement(children).await?;
                     self.panel_restarts += 1;
                     self.notify.status("Replacing panel");
                     trace_line(format_args!("panel failed ({status}), restarting"));

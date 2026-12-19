@@ -7,7 +7,7 @@ use std::{
     ffi::OsStr,
     fs::{self, File},
     os::unix::fs::{FileTypeExt, PermissionsExt, symlink},
-    os::unix::net::UnixDatagram,
+    os::unix::net::{UnixDatagram, UnixListener},
     path::{Path, PathBuf},
     process::{Child, Command},
     sync::OnceLock,
@@ -795,6 +795,34 @@ fn manager_recovery_does_not_replace_a_crashed_compositor() {
         "{messages}"
     );
     assert!(!messages.contains("Replacing"), "{messages}");
+}
+
+#[test]
+#[ignore = "requires private River and D-Bus"]
+fn recovery_requires_a_responsive_compositor_before_replacement() {
+    for role in ["Manager", "Panel"] {
+        let mut run = Run::start(&binaries()[0], &["--recover-manager"]);
+        run.expect("events", "panel=44 restart=0");
+        // Model the gap between losing the display and reaping River.
+        // Existing connections remain alive. Even a successful connect to
+        // the private socket cannot prove that River can process a request.
+        let path = run.socket();
+        fs::remove_file(&path).unwrap();
+        let _silent = UnixListener::bind(&path).unwrap();
+        run.stop_component(role);
+        let log = run.finish(false);
+        assert!(log.contains("River did not respond"), "{log}");
+        for message in ["manager lost", "restarting"] {
+            assert!(!log.contains(message), "{log}");
+        }
+        for child in ["Manager", "Panel"] {
+            assert_eq!(
+                log.matches(&format!("started {child} ")).count(),
+                1,
+                "{log}"
+            );
+        }
+    }
 }
 
 #[test]
