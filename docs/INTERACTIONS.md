@@ -49,7 +49,11 @@ For M4, support icons on the desktop surface. Home and Trash in [Grove](design/R
 
 ## Grove menu
 
-**Current private session.** Click Evergreen or press [Alt+F1](research/2026-12-19-terminal.md). Select Terminal with the pointer, or type `term` and press Enter. The name beneath Terminal shows which application will open. You can search for that name too. Up and Down cycle through matches. Enter uses the highlighted entry or a single match. Escape clears a filter before closing. An unavailable terminal has no action. A launch failure appears on the bar for five seconds.
+**Current private session.** Click Evergreen or press [Alt+F1](research/2026-12-19-terminal.md). Choose [All applications](research/2026-12-19-applications.md) or start typing from either page. Matching names appear in a scrollable list. Duplicate names show their desktop IDs. The Terminal shortcut shows which application will open. Typing `term` still selects the configured terminal when available.
+
+Up and Down cycle through entries. Page Up and Page Down move by five rows. In the unfiltered application list, Home and End jump to the first and last rows. Press Enter on the highlighted row or click it. Typing a unique match selects it. If the selected app disappears or its launch command changes, select again before pressing Enter. A launch failure appears on the bar for five seconds.
+
+Escape clears a filter, backs out of All applications, then closes the menu. Back returns directly to the two columns. A click outside dismisses the menu from any page.
 
 **Full menu target.** Open a compact menu directly above the Evergreen button. Keep the account and lock control at the top. In left-to-right layouts, show Favorites and All applications on the left, Places and System on the right. Align **Search menu** and the power controls along the bottom. Mirror the layout for right-to-left text.
 
@@ -63,7 +67,7 @@ Typing filters only entries available through this menu, including applications 
 | Paste an unmatched URL or query | No match. Never open a browser, submit a query, run a command or call a search provider. |
 | Compose text with an input method | Show the unfinished text. Filter when it is committed. Cancelling composition leaves the query unchanged. |
 | Press Escape while filtering, then type again | Clear the filter and keep focus in search. The new query works without a click. |
-| Press Escape with the filter empty | Close the menu and restore focus to the previous window. |
+| Press Escape with the filter empty | Return from All applications to the two columns. From there, close the menu and restore focus to the previous window. |
 
 ## Launchers, tray and dismissal
 

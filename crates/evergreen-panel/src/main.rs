@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+mod applications;
 mod clock;
 mod launcher;
 mod tasks;
-mod terminal;
+use applications::{Application, Catalog};
 use evergreen_state::{TaskAction, TaskRequest};
 use iced::{
     Alignment, Border, Color, Element, Event, Fill, Font, Subscription, Task, Theme, event,
@@ -23,7 +24,6 @@ use iced_exwlshell::{
 };
 use launcher::{Entry, Launcher};
 use std::{sync::Arc, time::Duration};
-use terminal::Terminal;
 
 const HEIGHT: u32 = 44;
 const QUERY: &str = "menu-search";
@@ -32,15 +32,7 @@ fn main() -> Result<(), iced_exwlshell::Error> {
     let endpoint = tasks::endpoint();
     let (shell_broadcast, events) = shell::channel();
     daemon(
-        move || {
-            (
-                Panel::new(events.clone()),
-                Task::batch([
-                    tasks::start(endpoint.as_ref()),
-                    Task::perform(Terminal::discover(), Message::TerminalFound),
-                ]),
-            )
-        },
+        move || (Panel::new(events.clone()), tasks::start(endpoint.as_ref())),
         || "evergreen-panel".to_owned(),
         Panel::update,
         Panel::view,
@@ -72,11 +64,17 @@ enum Message {
     Trace(&'static str),
     Dismiss(window::Id),
     Focused(window::Id),
+    CheckFocus(window::Id),
     Closed(window::Id),
     Search(window::Id, String),
     Submit(window::Id),
     Activate(window::Id, Entry),
-    TerminalFound(Option<Arc<Terminal>>),
+    Catalog(Arc<Catalog>),
+    Home(window::Id),
+    Scroll(window::Id, f32),
+    Hover(window::Id, Entry, bool),
+    Press(window::Id, Entry),
+    Release(window::Id, Entry),
     Launched(window::Id, bool),
     LaunchExpired(window::Id),
     ClearError(window::Id),
@@ -104,7 +102,7 @@ struct Menu {
 #[derive(PartialEq, Eq)]
 enum Launch {
     Idle,
-    Waiting(window::Id, Duration),
+    Waiting(window::Id, Duration, Arc<Application>),
     Running,
     Failed(window::Id),
 }
@@ -141,6 +139,7 @@ impl Panel {
 
     fn subscription(&self) -> Subscription<Message> {
         Subscription::batch([
+            Subscription::run(applications::catalogs).map(Message::Catalog),
             Subscription::run(clock::ticks).map(Message::Tick),
             self.events.listen().filter_map(|event| match event {
                 ShellEvent::OutputAdded(output) => Some(Message::OutputAdded(output.id)),
@@ -154,6 +153,9 @@ impl Panel {
                 ) => Some(Message::SurfaceWidth(id, size.width as i32)),
                 Event::Window(window::Event::Focused) => Some(Message::Focused(id)),
                 Event::Window(window::Event::Unfocused) => Some(Message::Dismiss(id)),
+                Event::Mouse(iced::mouse::Event::ButtonPressed(iced::mouse::Button::Left)) => {
+                    Some(Message::CheckFocus(id))
+                }
                 Event::Mouse(iced::mouse::Event::CursorEntered) => {
                     Some(Message::Trace("pointer entered"))
                 }
@@ -185,9 +187,8 @@ impl Panel {
                             Some(Message::MenuKey(id, ContextMenu))
                         }
                         ContextMenu | Enter if !repeat => Some(Message::MenuKey(id, key)),
-                        ArrowLeft | ArrowRight | ArrowUp | ArrowDown | Home | End => {
-                            Some(Message::MenuKey(id, key))
-                        }
+                        ArrowLeft | ArrowRight | ArrowUp | ArrowDown | Home | End | PageUp
+                        | PageDown => Some(Message::MenuKey(id, key)),
                         _ => None,
                     }
                 }
@@ -238,7 +239,7 @@ impl Panel {
     }
 
     fn dismiss(&mut self) -> Task<Message> {
-        self.launcher.edit(String::new());
+        self.launcher.home();
         let old = std::mem::take(&mut self.menu);
         let restore = old
             .task
@@ -270,7 +271,7 @@ impl Panel {
                 "evergreen-task-menu",
             )
         } else {
-            (LayerSize::px(386, 216), 6, "evergreen-menu")
+            (LayerSize::px(432, 264), 6, "evergreen-menu")
         };
         let (id, task) = Message::layershell_open(NewLayerShellSettings {
             size,
@@ -343,17 +344,46 @@ impl Panel {
         Task::none()
     }
 
-    fn start_terminal(&mut self, id: window::Id, deadline: Duration) -> Task<Message> {
-        let terminal = self.launcher.terminal.clone().expect("visible terminal");
+    fn start_application(
+        &mut self,
+        id: window::Id,
+        deadline: Duration,
+        app: Arc<Application>,
+    ) -> Task<Message> {
         self.launch = Launch::Running;
-        Task::perform(terminal.launch(deadline), move |ok| {
-            Message::Launched(id, ok)
-        })
+        Task::perform(app.launch(deadline), move |ok| Message::Launched(id, ok))
     }
 
     fn update(&mut self, message: Message) -> Task<Message> {
         match message {
-            Message::TerminalFound(terminal) => self.launcher.terminal = terminal,
+            Message::Catalog(catalog) => return self.launcher.refresh(catalog),
+            Message::Scroll(id, y) if self.menu.popup == Some(id) => {
+                self.launcher.scrolled(y);
+            }
+            Message::Hover(id, entry, over) if self.menu.popup == Some(id) => {
+                if over {
+                    self.launcher.hover = Some(entry);
+                } else {
+                    if self.launcher.hover.as_ref() == Some(&entry) {
+                        self.launcher.hover = None;
+                    }
+                    if self.launcher.pressed.as_ref() == Some(&entry) {
+                        self.launcher.pressed = None;
+                    }
+                }
+            }
+            Message::Press(id, entry) if self.menu.popup == Some(id) => {
+                self.launcher.pressed = Some(entry);
+            }
+            Message::Release(id, entry) if self.menu.popup == Some(id) => {
+                if self.launcher.pressed.take().as_ref() == Some(&entry) {
+                    return self.update(Message::Activate(id, entry));
+                }
+            }
+            Message::Home(id) if self.menu.popup == Some(id) => {
+                self.launcher.home();
+                return self.focus_search();
+            }
             Message::Launched(id, success) => {
                 if success {
                     self.launch = Launch::Idle;
@@ -368,7 +398,7 @@ impl Panel {
             Message::ClearError(id) if self.launch == Launch::Failed(id) => {
                 self.launch = Launch::Idle
             }
-            Message::LaunchExpired(id) if matches!(self.launch, Launch::Waiting(old, _) if old == id) =>
+            Message::LaunchExpired(id) if matches!(self.launch, Launch::Waiting(old, ..) if old == id) =>
             {
                 return self.update(Message::Launched(id, false));
             }
@@ -423,10 +453,7 @@ impl Panel {
                 if self.menu.task.is_some() {
                     return self.task_key(id, key);
                 }
-                use keyboard::key::Named::{ArrowDown, ArrowUp};
-                if matches!(key, ArrowDown | ArrowUp) {
-                    self.launcher.navigate(key == ArrowDown);
-                }
+                return self.launcher.navigate(key);
             }
             Message::HoverEntry(id) if self.menu.popup == Some(id) => {
                 if let Some(menu) = &mut self.menu.task {
@@ -438,6 +465,17 @@ impl Panel {
                     self.tasks.choose(menu, action);
                     return self.dismiss();
                 }
+            }
+            // Pressing a row or scrollbar blurs the input even if the click
+            // is cancelled. Preserve cursor placement inside the input.
+            Message::CheckFocus(id) if Some(id) == self.menu.popup && self.menu.task.is_none() => {
+                return operation::is_focused(QUERY).then(move |focused| {
+                    if focused {
+                        Task::none()
+                    } else {
+                        Task::done(Message::Focused(id))
+                    }
+                });
             }
             // A burst of keys can arrive in the same batch as keyboard
             // enter. Focus on creation and retry on enter in case the
@@ -459,7 +497,7 @@ impl Panel {
                 if self.trace && self.launcher.query.is_empty() && !value.is_empty() {
                     println!("menu input accepted");
                 }
-                self.launcher.edit(value);
+                return self.launcher.edit(value);
             }
             // A single input batch can include the last edit and Return.
             // Resolve the selection here, after all preceding edits.
@@ -471,23 +509,29 @@ impl Panel {
             Message::Activate(id, entry)
                 if self.menu.popup == Some(id)
                     && self.menu.task.is_none()
-                    && (entry != Entry::Terminal || self.launch != Launch::Running)
-                    && self.launcher.entries().contains(&entry) =>
+                    && self.launcher.entries.contains(&entry) =>
             {
                 match entry {
                     Entry::Exit => return iced::exit(),
                     Entry::Dismiss => return self.dismiss(),
-                    Entry::Terminal => {
-                        let deadline = terminal::now() + terminal::LAUNCH_TIMEOUT;
+                    Entry::All => {
+                        self.launcher.show_all();
+                        return self.focus_search();
+                    }
+                    Entry::App(app) => {
+                        if self.launch == Launch::Running {
+                            return Task::none();
+                        }
+                        let deadline = applications::now() + applications::LAUNCH_TIMEOUT;
                         let close = self.dismiss();
                         if self.tasks.access().is_none() {
-                            return close.chain(self.start_terminal(id, deadline));
+                            return close.chain(self.start_application(id, deadline, app));
                         }
                         // A fast application mapping beneath a focused layer
                         // cannot take keyboard focus. Await the manager's reply.
-                        self.launch = Launch::Waiting(id, deadline);
+                        self.launch = Launch::Waiting(id, deadline, app);
                         let expiry = Task::perform(
-                            async { tokio::time::sleep(terminal::LAUNCH_TIMEOUT).await },
+                            async { tokio::time::sleep(applications::LAUNCH_TIMEOUT).await },
                             move |_| Message::LaunchExpired(id),
                         );
                         return Task::batch([close, expiry]);
@@ -499,11 +543,15 @@ impl Panel {
                 }
             }
             Message::Escape if !self.launcher.query.is_empty() => {
-                self.launcher.edit(String::new());
+                let scroll = self.launcher.edit(String::new());
                 if self.trace {
                     println!("menu filter cleared");
                 }
                 // Iced blurs a text input on Escape. Keep the menu ready for another query.
+                return Task::batch([scroll, self.focus_search()]);
+            }
+            Message::Escape if self.launcher.all => {
+                self.launcher.home();
                 return self.focus_search();
             }
             Message::Escape => return self.dismiss(),
@@ -524,10 +572,10 @@ impl Panel {
                 if self.tasks.update(change, self.menu.task.as_ref()) {
                     return self.dismiss();
                 }
-                if view_changed && let Launch::Waiting(id, deadline) = self.launch {
+                if view_changed && let Launch::Waiting(id, deadline, ref app) = self.launch {
                     match self.tasks.access() {
                         Some(evergreen_state::TaskAccess::Available) => {
-                            return self.start_terminal(id, deadline);
+                            return self.start_application(id, deadline, app.clone());
                         }
                         Some(evergreen_state::TaskAccess::OnDemand) => {}
                         _ => self.launch = Launch::Idle,
@@ -588,7 +636,7 @@ impl Panel {
                 launcher,
                 self.tasks.buttons(self.menu.task.as_ref()),
                 matches!(self.launch, Launch::Failed(_)).then(|| {
-                    text("Could not open Terminal")
+                    text("Could not open application")
                         .size(13)
                         .color(Color::from_rgb8(255, 164, 148))
                 }),

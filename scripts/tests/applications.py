@@ -16,6 +16,9 @@ DONE = Path("/tmp/completed")
 LAUNCHER = Path("/check/evergreen-session")
 READY = "panel=44 restart="
 TERMINALS = {"alacritty": "Alacritty.desktop", "konsole": "org.kde.konsole.desktop"}
+LAUNCH = {"launch-firefox": ("firefox", "firefox", "firefox"),
+          "launch-kwrite": ("kwrite", "kwrite", "kwrite"),
+          "launch-chrome": ("google chrome", "google-chrome-stable", "google-chrome")}
 FAILURES = {"manager": "Manager", "recover": "Manager", "river": "River",
             "bus": "Bus", "panel-limit": "Panel"}
 RESTARTS = {"panel": 1, "panel125": 1, "panel-limit": 2, "recover": 1,
@@ -337,7 +340,7 @@ def terminal(case, mouse, gpu):
     if case == "alacritty":
         run("wtype", "term", "-k", "Return")
     else:
-        pointer(mouse, 70, 720 / scale - 204, scale)
+        pointer(mouse, 70, 720 / scale - 245, scale)
     wait("focused terminal", lambda: case in windows() and "count=1 focus=1" in events())
     wait("single active task", lambda: buttons(scale, 0, count=1))
     verify_gpu(gpu)
@@ -348,6 +351,31 @@ def terminal(case, mouse, gpu):
     run("wtype", "exit", "-k", "Return")
     wait("terminal task removed", lambda: buttons(scale, None, count=0))
     assert "count=2" not in events()
+
+
+def launch_application(case, mouse, gpu):
+    # Exercise the installed desktop file, with its original Exec arguments.
+    label, _, app_id = LAUNCH[case]
+    if case == "launch-chrome":
+        profile = Path(".config/google-chrome")
+        profile.mkdir(parents=True, exist_ok=True)
+        (profile / "First Run").touch()
+    scale = 1.25
+    scale_output(scale)
+    wait("empty bar", lambda: buttons(scale, None, count=0))
+    run("wtype", "-M", "alt", "-k", "F1", "-m", "alt")
+    wait("launcher", lambda: screenshot(scale)(13, 70, 35))
+    run("wtype", label)
+    wait("unique application", lambda: screenshot(scale)(21, 254, (45, 58, 72)))
+    if case == "launch-kwrite":
+        pointer(mouse, 70, 720 / scale - 254, scale)
+    else:
+        run("wtype", "-k", "Return")
+    wait(f"focused {app_id}", lambda: app_id in windows() and "count=1 focus=1" in events(), 22)
+    wait("single active task", lambda: buttons(scale, 0, count=1))
+    verify_gpu(gpu)
+    run("wtype", "-M", "alt", "-k", "F4", "-m", "alt")
+    wait("application task removed", lambda: buttons(scale, None, count=0))
 
 
 def exercise(case, gpu):
@@ -362,6 +390,8 @@ def exercise(case, gpu):
     mouse = sp.Popen(["/check/pointer"], stdin=sp.PIPE, stdout=sp.PIPE, text=True)
     if case in TERMINALS:
         terminal(case, mouse, gpu)
+    elif case in LAUNCH:
+        launch_application(case, mouse, gpu)
     elif case in ("documents", "profiles", "chrome"):
         matching_windows(case, mouse, gpu)
     else:
@@ -453,6 +483,7 @@ def main(case):
     assert os.getpid() <= 3 and Path.cwd() == Path("/home/test")
     apps = {"profiles": ("firefox",), "documents": ("kwrite",), "chrome": ("google-chrome-stable",)}
     apps.update({name: (name,) for name in TERMINALS})
+    apps.update({name: (tool,) for name, (_, tool, _) in LAUNCH.items()})
     for tool in ("river", "wtype", "grim", "wlr-randr", "dbus-daemon",
                  *apps.get(case, ("firefox", "kwrite"))):
         if not shutil.which(tool):

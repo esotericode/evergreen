@@ -4,11 +4,12 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 if (( EUID == 0 )); then echo "Run as an ordinary user." >&2; exit 1; fi
+extra=(chrome alacritty konsole launch-firefox launch-chrome launch-kwrite)
 cases=(panel panel125 panel-limit manager recover river bus documents profiles)
-if (( $# == 1 )) && [[ $1 =~ ^[a-z0-9-]+$ && " ${cases[*]} chrome alacritty konsole " == *" $1 "* ]]; then
+if (( $# == 1 )) && [[ $1 =~ ^[a-z0-9-]+$ && " ${cases[*]} ${extra[*]} " == *" $1 "* ]]; then
     cases=("$1")
 elif (( $# )); then
-    echo "Usage: ./scripts/check-apps [${cases[*]} chrome alacritty konsole]" >&2
+    echo "Usage: ./scripts/check-apps [${cases[*]} ${extra[*]}]" >&2
     exit 2
 fi
 for tool in bwrap cargo timeout; do
@@ -18,7 +19,7 @@ done
 cargo +stable build --workspace --locked --bins --example app-pointer
 bin="${CARGO_TARGET_DIR:-target}/debug"
 args=()
-if [[ ${cases[0]} == chrome ]]; then
+if [[ ${cases[0]} == chrome || ${cases[0]} == launch-chrome ]]; then
     [[ -x /opt/google/chrome/google-chrome ]] || {
         echo "Install Google Chrome stable to run the chrome case." >&2
         exit 1

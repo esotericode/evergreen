@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! Resolve an installed terminal off the input path. Activation never takes
+//! Resolve installed applications off the input path. Activation never takes
 //! search text, file arguments or a command supplied by the menu.
 use freedesktop_desktop_entry::{DesktopEntry, Iter, default_paths, get_languages_from_env};
 use rustix::fs::{Access, access};
@@ -23,8 +23,10 @@ pub fn now() -> Duration {
 }
 
 #[derive(Debug, PartialEq, Eq)]
-pub struct Terminal {
-    id: String,
+pub struct Application {
+    pub id: String,
+    pub lowercase: String,
+    terminal: bool,
     pub name: String,
     file: PathBuf,
     program: PathBuf,
@@ -42,13 +44,12 @@ fn executable(name: &str) -> Option<PathBuf> {
         .find(|path| runnable(path))
 }
 
-impl Terminal {
+impl Application {
     fn from_entry(entry: DesktopEntry, languages: &[String]) -> Option<Self> {
         if entry.type_() != Some("Application")
             || entry.hidden()
             || entry.no_display()
             || entry.terminal()
-            || !entry.categories()?.contains(&"TerminalEmulator")
             || entry
                 .only_show_in()
                 .is_some_and(|v| !v.contains(&"Evergreen"))
@@ -67,9 +68,17 @@ impl Terminal {
         if directory.as_ref().is_some_and(|p| !p.is_absolute()) {
             return None;
         }
+        let name = entry.name(languages)?.into_owned();
+        if name.trim().is_empty() || name.contains(char::is_control) {
+            return None;
+        }
         Some(Self {
             id: format!("{}.desktop", entry.id()),
-            name: entry.name(languages)?.into_owned(),
+            lowercase: name.to_lowercase(),
+            terminal: entry
+                .categories()
+                .is_some_and(|v| v.contains(&"TerminalEmulator")),
+            name,
             program: executable(program)?,
             args: args.to_vec(),
             directory,
@@ -77,47 +86,39 @@ impl Terminal {
         })
     }
 
-    fn find(paths: impl Iterator<Item = PathBuf>, preferred: Option<&str>) -> Option<Self> {
+    fn entries(
+        paths: impl Iterator<Item = PathBuf>,
+        target: Option<&str>,
+    ) -> impl Iterator<Item = Self> {
         let languages = get_languages_from_env();
         let mut seen = HashSet::new();
-        let mut candidates = Iter::new(paths)
-            // A nested desktop file contributes its directory prefixes to
-            // the ID. Skip unrelated files when rechecking one selection.
-            .filter(|path| {
-                preferred.is_none_or(|id| {
+        Iter::new(paths)
+            // Nested desktop IDs also include the directory prefixes.
+            .filter(move |path| {
+                target.is_none_or(|id| {
                     path.file_name()
                         .and_then(|s| s.to_str())
                         .is_some_and(|name| id.ends_with(name))
                 })
             })
-            .filter_map(|path| DesktopEntry::from_path(path, Some(&languages)).ok())
-            // An earlier hidden entry must also mask a system copy.
-            .filter(|entry| seen.insert(entry.id().to_owned()))
-            .filter_map(|entry| Self::from_entry(entry, &languages));
-        match preferred {
-            Some(id) => candidates.find(|entry| entry.id == id),
-            None => candidates.min_by(|a, b| a.id.cmp(&b.id)),
-        }
-    }
-
-    pub async fn discover() -> Option<Arc<Self>> {
-        tokio::task::spawn_blocking(|| {
-            let id = env::var_os(PREFERENCE);
-            Self::find(
-                default_paths(),
-                id.as_ref().map(|id| id.to_str().unwrap_or_default()),
-            )
-        })
-        .await
-        .ok()
-        .flatten()
-        .map(Arc::new)
+            .filter_map(move |path| {
+                DesktopEntry::from_path(path, Some(&languages))
+                    .ok()
+                    // User entries mask lower priority copies, even when hidden.
+                    .filter(|entry| seen.insert(entry.id().to_owned()))
+                    .and_then(|entry| Self::from_entry(entry, &languages))
+            })
     }
 
     fn prepare(&self, paths: impl Iterator<Item = PathBuf>, deadline: Duration) -> Option<Command> {
         // Check exactly the previously displayed entry. Never retry a
         // failed activation against a different application.
-        if Self::find(paths, Some(&self.id)).as_ref() != Some(self) || now() >= deadline {
+        if Self::entries(paths, Some(&self.id))
+            .find(|app| app.id == self.id)
+            .as_ref()
+            != Some(self)
+            || now() >= deadline
+        {
             return None;
         }
         let mut cmd = Command::new(&self.program);
@@ -150,10 +151,57 @@ impl Terminal {
     }
 }
 
+#[derive(Debug, Default, PartialEq, Eq)]
+pub struct Catalog {
+    pub apps: Vec<Arc<Application>>,
+    pub terminal: Option<Arc<Application>>,
+    pub duplicates: HashSet<String>,
+}
+
+impl Catalog {
+    pub fn read(paths: impl Iterator<Item = PathBuf>, preferred: Option<&str>) -> Self {
+        let mut apps: Vec<_> = Application::entries(paths, None).map(Arc::new).collect();
+        let terminal = apps
+            .iter()
+            .filter(|app| app.terminal && preferred.is_none_or(|id| id == app.id))
+            .min_by_key(|app| &app.id)
+            .cloned();
+        apps.sort_unstable_by(|a, b| a.lowercase.cmp(&b.lowercase).then_with(|| a.id.cmp(&b.id)));
+        let duplicates = apps
+            .windows(2)
+            .filter(|pair| pair[0].lowercase == pair[1].lowercase)
+            .map(|pair| pair[0].lowercase.clone())
+            .collect();
+        Self {
+            apps,
+            terminal,
+            duplicates,
+        }
+    }
+
+    fn installed() -> Self {
+        let id = env::var_os(PREFERENCE);
+        Self::read(
+            default_paths(),
+            id.as_ref().map(|id| id.to_str().unwrap_or_default()),
+        )
+    }
+}
+
+mod watch;
+pub use watch::catalogs;
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use std::fs;
+
+    fn terminal_for(
+        paths: impl Iterator<Item = PathBuf>,
+        preference: Option<&str>,
+    ) -> Option<Arc<Application>> {
+        Catalog::read(paths, preference).terminal
+    }
 
     const VALID: &str = "[Desktop Entry]\nName=Test console\nType=Application\nCategories=System;TerminalEmulator;\nExec=/bin/true \"two words\" %F\n";
 
@@ -162,7 +210,7 @@ mod tests {
         let root = tempfile::tempdir().unwrap();
         fs::write(root.path().join("test.desktop"), VALID).unwrap();
         let paths = || std::iter::once(root.path().to_owned());
-        let app = Terminal::find(paths(), None).unwrap();
+        let app = terminal_for(paths(), None).unwrap();
         assert!(app.prepare(paths(), now() + LAUNCH_TIMEOUT).is_some());
         assert!(app.prepare(paths(), now()).is_none());
     }
@@ -174,7 +222,7 @@ mod tests {
         for path in &paths {
             fs::create_dir_all(path).unwrap();
         }
-        let find = |id| Terminal::find(paths.clone().into_iter(), id);
+        let find = |id| terminal_for(paths.clone().into_iter(), id);
         for id in ["b.desktop", "a.desktop"] {
             fs::write(paths[1].join(id), VALID).unwrap();
         }
@@ -191,6 +239,34 @@ mod tests {
     }
 
     #[test]
+    fn hidden_override_masks_a_nested_application_even_during_activation() {
+        let root = tempfile::tempdir().unwrap();
+        let paths = ["user", "system"].map(|dir| root.path().join(dir).join("applications"));
+        fs::create_dir_all(&paths[0]).unwrap();
+        fs::create_dir_all(paths[1].join("tools")).unwrap();
+        fs::write(
+            paths[1].join("tools/editor.desktop"),
+            VALID.replace("TerminalEmulator", "Utility"),
+        )
+        .unwrap();
+        let read = || Catalog::read(paths.clone().into_iter(), None);
+        let catalog = read();
+        assert!(catalog.terminal.is_none());
+        let app = &catalog.apps[0];
+        assert_eq!(app.id, "tools-editor.desktop");
+        assert!(
+            app.prepare(paths.clone().into_iter(), now() + LAUNCH_TIMEOUT)
+                .is_some()
+        );
+        fs::write(paths[0].join(&app.id), "[Desktop Entry]\nHidden=true\n").unwrap();
+        assert!(read().apps.is_empty());
+        assert!(
+            app.prepare(paths.into_iter(), now() + LAUNCH_TIMEOUT)
+                .is_none()
+        );
+    }
+
+    #[test]
     fn skip_ineligible_or_unavailable_terminals() {
         let root = tempfile::tempdir().unwrap();
         let entry = root.path().join("test.desktop");
@@ -204,7 +280,7 @@ mod tests {
         ] {
             fs::write(&entry, format!("{VALID}{extra}\n")).unwrap();
             assert!(
-                Terminal::find(std::iter::once(root.path().to_owned()), None).is_none(),
+                terminal_for(std::iter::once(root.path().to_owned()), None).is_none(),
                 "{extra}"
             );
         }
@@ -214,7 +290,7 @@ mod tests {
             VALID.replace("Type=Application", "Type=Link"),
         ] {
             fs::write(&entry, invalid).unwrap();
-            assert!(Terminal::find(std::iter::once(root.path().to_owned()), None).is_none());
+            assert!(terminal_for(std::iter::once(root.path().to_owned()), None).is_none());
         }
     }
 }

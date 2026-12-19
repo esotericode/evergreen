@@ -727,6 +727,182 @@ const TASK_KEYS: &[&str] = &["-M", "logo", "-k", "t", "-m", "logo"];
 
 const LAUNCHER_KEYS: &[&str] = &["-M", "alt", "-k", "F1", "-m", "alt"];
 
+fn application_session() -> Run {
+    let mut run = Run::start(
+        &binaries()[0],
+        &[
+            "--",
+            "sh",
+            "-ec",
+            "sleep infinity | wtype - & echo ready; exec sleep infinity",
+        ],
+    );
+    run.expect("client", "ready");
+    let home = run.root().join("home");
+    fs::write(
+        home.join("record"),
+        r#"set -eu
+test "$#" = 1 && test -S "$WAYLAND_DISPLAY" || exit 1
+echo "$1" >> launches
+exec wev >/dev/null
+"#,
+    )
+    .unwrap();
+    run
+}
+
+fn install_app(run: &Run, id: &str, label: &str) -> PathBuf {
+    let apps = run.root().join("home/.local/share/applications");
+    fs::create_dir_all(&apps).unwrap();
+    let path = apps.join(format!("{id}.desktop"));
+    fs::write(
+        &path,
+        format!("[Desktop Entry]\nType=Application\nName={label}\nExec=sh record {id} %U\n"),
+    )
+    .unwrap();
+    path
+}
+
+fn expect_app_selection(run: &Run, row: usize, scale: usize) {
+    expect_frame(run, "highlighted application", |pixels| {
+        let at = ((720 - (254 - row * 32) * scale) * 1280 + 21 * scale) * 3;
+        pixels[at..at + 3] == [45, 58, 72]
+    });
+}
+
+fn hover_app(run: &Run, mouse: &mut Mouse, y: usize, scale: usize) {
+    // Wait for the new pointer to enter the surface before pressing.
+    mouse.move_to(72 * scale as u32, y as u32);
+    expect_frame(run, "application row hover", |pixels| {
+        let at = (y * 1280 + 21 * scale) * 3;
+        pixels[at..at + 3] == [57; 3]
+    });
+}
+
+fn click_app(run: &Run, mouse: &mut Mouse, y: usize) {
+    hover_app(run, mouse, y, 2);
+    mouse.button(0x110, true);
+    mouse.button(0x110, false);
+}
+
+fn expect_app(mut run: Run, id: &str) {
+    run.expect("events", "count=1 focus=1");
+    expect_launcher(&run, false);
+    assert_eq!(
+        fs::read_to_string(run.root().join("home/launches")).unwrap(),
+        format!("{id}\n")
+    );
+    kill_process(Pid::from_child(&run.child), Signal::INT).unwrap();
+    let log = run.finish(true);
+    assert_eq!(log.matches("started Panel ").count(), 1);
+}
+
+#[test]
+#[ignore = "requires private River, wev, grim and wtype"]
+fn launcher_applications_keep_selected_duplicate_on_insert() {
+    let run = application_session();
+    install_app(&run, "test-a", "Zebra B06");
+    install_app(&run, "test-b", "Zebra B06");
+    run.keys(LAUNCHER_KEYS);
+    expect_launcher(&run, true);
+    run.keys(&["zebra", "-k", "Down", "-k", "Down"]);
+    expect_app_selection(&run, 1, 1);
+    install_app(&run, "test-first", "Zebra A");
+    expect_app_selection(&run, 2, 1);
+    run.keys(&["-k", "Return"]);
+    expect_app(run, "test-b");
+}
+
+#[test]
+#[ignore = "requires private River, wev, grim and wtype"]
+fn launcher_applications_reorder_cancels_a_held_click() {
+    let run = application_session();
+    install_app(&run, "a", "Zebra B");
+    install_app(&run, "b", "Zebra C");
+    run.keys(LAUNCHER_KEYS);
+    expect_launcher(&run, true);
+    run.keys(&["zebra", "-k", "Up"]);
+    expect_app_selection(&run, 1, 1);
+    let mut mouse = Mouse::new(&run.socket());
+    hover_app(&run, &mut mouse, 498, 1);
+    mouse.button(0x110, true);
+    expect_frame(&run, "pressed application", |pixels| {
+        let at = (498 * 1280 + 21) * 3;
+        pixels[at..at + 3] == [64, 75, 86]
+    });
+    install_app(&run, "first", "Zebra A");
+    expect_app_selection(&run, 2, 1);
+    mouse.button(0x110, false);
+    run.keys(&["-k", "Down"]);
+    expect_app_selection(&run, 0, 1);
+    run.keys(&["-k", "Return"]);
+    expect_app(run, "first");
+}
+
+#[test]
+#[ignore = "requires private River, wev, grim and wtype"]
+fn launcher_applications_removing_selection_never_arms_survivor() {
+    let run = application_session();
+    install_app(&run, "survivor", "Zebra A");
+    let path = install_app(&run, "removed", "Zebra B");
+    run.keys(LAUNCHER_KEYS);
+    expect_launcher(&run, true);
+    run.keys(&["zebra", "-k", "Up"]);
+    expect_app_selection(&run, 1, 1);
+    fs::remove_file(path).unwrap();
+    expect_frame(
+        &run,
+        "removed selection and no automatic replacement",
+        |pixels| {
+            [466, 498].into_iter().all(|y: usize| {
+                let at = (y * 1280 + 21) * 3;
+                pixels[at..at + 3] == [35; 3]
+            })
+        },
+    );
+    run.keys(&["-k", "Return"]);
+    run.keys(&["-k", "Down"]);
+    expect_app_selection(&run, 0, 1);
+    run.keys(&["-k", "Return"]);
+    expect_app(run, "survivor");
+}
+
+#[test]
+#[ignore = "requires private River, wev, grim, wlr-randr and wtype"]
+fn launcher_applications_narrow_scroll_back_and_open() {
+    let run = application_session();
+    for i in 0..14 {
+        install_app(&run, &format!("entry-{i}"), &format!("000 B06 {i:02}"));
+    }
+    run.display_command("wlr-randr", &["--output", "HEADLESS-1"], &["--scale", "2"]);
+    run.keys(LAUNCHER_KEYS);
+    expect_launcher(&run, true);
+    let mut mouse = Mouse::new(&run.socket());
+    // Open the list by pointer, then travel past the first two pages.
+    click_app(&run, &mut mouse, 312);
+    run.keys(&["-k", "Home", "-k", "Page_Down", "-k", "Page_Down"]);
+    expect_app_selection(&run, 4, 2);
+    run.keys(&["-k", "Escape", "-k", "Escape"]);
+    expect_launcher(&run, false);
+    assert!(!run.root().join("home/launches").exists());
+
+    run.keys(LAUNCHER_KEYS);
+    expect_launcher(&run, true);
+    click_app(&run, &mut mouse, 312);
+    run.keys(&[
+        "000 b06",
+        "-k",
+        "Down",
+        "-k",
+        "Page_Down",
+        "-k",
+        "Page_Down",
+    ]);
+    expect_app_selection(&run, 4, 2);
+    click_app(&run, &mut mouse, 468);
+    expect_app(run, "entry-10");
+}
+
 fn terminal_session() -> Run {
     let mut command = Command::new(&binaries()[0]);
     command.env(
@@ -766,7 +942,7 @@ exec wev >/dev/null
     .unwrap();
     fs::set_permissions(&program, fs::Permissions::from_mode(0o700)).unwrap();
     fs::write(applications.join("evergreen-test-terminal.desktop"), format!(
-        "[Desktop Entry]\nType=Application\nName=Test console\nCategories=System;TerminalEmulator;\nExec={} \"one argument\" %U\n",
+        "[Desktop Entry]\nType=Application\nName=TestConsoleB05\nCategories=System;TerminalEmulator;\nExec={} \"one argument\" %U\n",
         program.display()
     )).unwrap();
     // Discover this session's new entry in a fresh panel.
@@ -784,14 +960,14 @@ fn expect_launcher_hover(run: &Run) {
 
 fn expect_launcher(run: &Run, open: bool) {
     expect_frame(run, "launcher visibility", |pixels| {
-        let at = (650 * 1280 + 13) * 3;
+        let at = (600 * 1280 + 16) * 3;
         pixels[at..at + 3].iter().all(|v| v.abs_diff(35) <= 2) == open
     });
 }
 
 fn expect_terminal_selection(run: &Run, filtered: bool) {
     expect_frame(run, "highlighted terminal entry", |pixels| {
-        let y = if filtered { 487 } else { 516 };
+        let y = if filtered { 466 } else { 475 };
         let at = (y * 1280 + 150) * 3;
         pixels[at..at + 3] == [45, 58, 72]
     });
@@ -823,7 +999,7 @@ fn launcher_terminal_navigation_cancellation_and_no_match() {
     expect_launcher(&run, false);
     run.keys(LAUNCHER_KEYS);
     expect_launcher(&run, true);
-    run.keys(&["console"]);
+    run.keys(&["consoleb05"]);
     expect_terminal_selection(&run, true);
     run.keys(&["-k", "Escape", "touch querymarker", "-k", "Return"]);
     expect_launcher(&run, true);
@@ -857,6 +1033,9 @@ fn launcher_terminal_rechecks_entry_and_reports_failed_spawn() {
     let program = home.join("test-terminal");
     let entry = home.join(".local/share/applications/evergreen-test-terminal.desktop");
     let saved = fs::read_to_string(&entry).unwrap();
+    // Keep the file open through activation so CLOSE_WRITE cannot refresh
+    // the menu before the launch worker rechecks the changed command.
+    let mut writer = File::options().write(true).open(&entry).unwrap();
     let script = fs::read(&program).unwrap();
     for change in ["changed", "missing", "broken"] {
         run.keys(LAUNCHER_KEYS);
@@ -864,14 +1043,16 @@ fn launcher_terminal_rechecks_entry_and_reports_failed_spawn() {
         run.keys(&["term"]);
         expect_terminal_selection(&run, true);
         match change {
-            "changed" => fs::write(
-                &entry,
-                format!(
-                    "{}Exec=touch redirected\n",
+            "changed" => {
+                use std::io::Write;
+                writer.set_len(0).unwrap();
+                writeln!(
+                    writer,
+                    "{}Exec=touch redirected",
                     saved.split_once("Exec=").unwrap().0
-                ),
-            )
-            .unwrap(),
+                )
+                .unwrap();
+            }
             "missing" => fs::rename(&program, home.join("saved")).unwrap(),
             _ => fs::write(&program, "#!/missing-evergreen-interpreter\n").unwrap(),
         }
@@ -916,9 +1097,9 @@ fn launcher_terminal_by_keyboard_and_pointer() {
     mouse.button(0x110, true);
     mouse.button(0x110, false);
     expect_launcher(&run, true);
-    mouse.move_to(75, 516);
+    mouse.move_to(75, 475);
     expect_frame(&run, "terminal row hover", |pixels| {
-        let at = (516 * 1280 + 150) * 3;
+        let at = (475 * 1280 + 150) * 3;
         pixels[at..at + 3].iter().all(|v| v.abs_diff(57) <= 2)
     });
     mouse.button(0x110, true);
