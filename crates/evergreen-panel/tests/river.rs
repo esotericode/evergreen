@@ -80,7 +80,7 @@ impl Session {
 }
 
 #[test]
-#[ignore = "requires river, dbus-daemon, wlr-randr, stdbuf, wev and wtype"]
+#[ignore = "requires river, dbus-daemon, grim, wlr-randr, stdbuf, wev and wtype"]
 fn panel_reservation_and_focus() {
     with_river(|session| check_menu(session, Input::Plain));
 }
@@ -133,6 +133,18 @@ fn check_menu(session: &Session, input: Input) {
     let panel = start_panel(session);
     session.run("wlr-randr", &["--output", "HEADLESS-1", "--scale", "1.25"]);
     session.area(1024, 532);
+    // The work area can change before the resized surface is on screen.
+    // At 125% the bar starts at physical row 665 instead of 676. Wait for
+    // its left margin in that newly covered strip before moving the pointer.
+    wait_for("scaled panel frame", || {
+        let shot = session
+            .cmd("grim")
+            .args(["-s", "1", "-g", "1,534 3x3", "-t", "ppm", "-"])
+            .output()
+            .unwrap();
+        assert!(shot.status.success(), "grim: {:?}", shot.stderr);
+        shot.stdout.ends_with(&[26; 3 * 3 * 3])
+    });
     let (conn, pointer) = point_at_launcher(session, "client", 1024, 576, pointer);
     // Reopen on the same seat. A stale text input context can break the next popup.
     for time in [2, 4] {
@@ -142,8 +154,14 @@ fn check_menu(session: &Session, input: Input) {
         open_menu(session, &conn, &pointer, time);
         session.area(1024, 532);
 
+        session.expect_after("client", client_start, "wl_keyboard] leave:");
+        let unfocused = session.read("client").len();
         type_in_menu(session, &input, panel_start, time == 4);
         session.expect_after("wm", wm_start, "layer-focus None");
+        // Focus returns only after River reports focus_none and the manager
+        // refocuses the window in a later manage sequence. Type after that.
+        session.expect_after("client", unfocused, "wl_keyboard] enter:");
+        session.run("wtype", &["-k", "z"]);
         session.expect_after("client", client_start, "utf8: 'z'");
         let client = session.read("client");
         let presses = client[client_start..]
@@ -154,7 +172,9 @@ fn check_menu(session: &Session, input: Input) {
         assert_eq!(
             presses.len(),
             1,
-            "only the key after dismissal should reach the client: {presses:?}\n{panel_events}"
+            "only the key after dismissal should reach the client: {presses:?}\n{panel_events}\n--- client since menu opened ---\n{}\n--- wm since menu opened ---\n{}",
+            &client[client_start..],
+            &session.read("wm")[wm_start..]
         );
         check_edits(panel_events, &input);
         session.area(1024, 532);
@@ -164,47 +184,48 @@ fn check_menu(session: &Session, input: Input) {
 }
 
 fn type_in_menu(session: &Session, input: &Input, panel_start: usize, reopened: bool) {
-    let sequence: &[&str] = match input {
-        Input::Plain => &["e", "Escape", "e"],
+    // keep_keyboard maintains the seat between commands. Send each key
+    // once and require the edit or composition event before continuing.
+    let step = |key: &str, event: &str| {
+        let start = session.read("panel").len();
+        session.run("wtype", &["-k", key]);
+        session.expect_after("panel", start, event);
+    };
+    match input {
+        Input::Plain => {
+            session.run("wtype", &["-s", "200", "-k", "e"]);
+            session.expect_after("panel", panel_start, "menu input accepted");
+            if reopened {
+                // Preserve the immediate edit after Escape in one input batch.
+                let start = session.read("panel").len();
+                session.run("wtype", &["-k", "Escape", "-k", "e"]);
+                session.expect_after("panel", start, "menu input accepted");
+            } else {
+                step("Escape", "menu filter cleared");
+                step("e", "menu input accepted");
+            }
+            step("Escape", "menu filter cleared");
+        }
         Input::Hangul => {
-            // Wait for the text input context before selecting the engine.
             session.expect_after("panel", panel_start, "preedit cleared");
             session.run("fcitx5-remote", &["-s", "hangul"]);
             wait_for("Hangul engine (install fcitx5-hangul)", || {
                 session.run("fcitx5-remote", &["-n"]);
                 session.read("fcitx5-remote").trim() == "hangul"
             });
-            // Cancel a consonant, commit a syllable, clear and compose again.
-            &[
-                "r",
-                "BackSpace",
-                "r",
-                "k",
-                "Return",
-                "Escape",
-                "r",
-                "k",
-                "Return",
-            ]
-        }
-    };
-    // Keep one keyboard connected across dismissal. A reconnect could mask lost focus.
-    let mut keys = vec!["-s", "200"];
-    for (index, key) in sequence
-        .iter()
-        .copied()
-        .chain(["Escape", "Escape"])
-        .enumerate()
-    {
-        keys.extend(["-k", key]);
-        // On reopening, type again immediately after clearing the first
-        // query. A redraw between these two presses is not guaranteed.
-        if !(reopened && matches!(input, Input::Plain) && index == 1) {
-            keys.extend(["-s", "120"]);
+            // Observe the cancelled consonant and both stages of each
+            // syllable independently, including on a busy compositor.
+            step("r", "preedit updated");
+            step("BackSpace", "preedit cleared");
+            for _ in 0..2 {
+                step("r", "preedit updated");
+                step("k", "preedit updated");
+                step("Return", "menu input accepted");
+                step("Escape", "menu filter cleared");
+            }
         }
     }
-    keys.extend(["-s", "100", "-k", "z"]);
-    session.run("wtype", &keys);
+    session.run("wtype", &["-k", "Escape"]);
 }
 
 fn check_edits(trace: &str, input: &Input) {
@@ -225,8 +246,8 @@ fn check_edits(trace: &str, input: &Input) {
         let (_, restarted) = before_input
             .split_once("preedit cleared")
             .expect("no cancellation");
-        assert_eq!(restarted.matches("preedit updated").count(), 2);
-        assert_eq!(trace.matches("composition committed").count(), 2);
+        assert_eq!(restarted.matches("preedit updated").count(), 2, "{trace}");
+        assert_eq!(trace.matches("composition committed").count(), 2, "{trace}");
     }
 }
 

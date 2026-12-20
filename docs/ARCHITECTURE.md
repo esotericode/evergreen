@@ -138,6 +138,8 @@ On activation from the menu the supervised panel dismisses the menu and waits fo
 
 [New window focus](research/2026-12-19-session-review.md) is decided at manage start after parent information has arrived. The supervised manager places unrelated newcomers behind current work. It never infers a grant from an app ID, process ID or elapsed time. Explicit task selection still uses the live manager handle.
 
+The [focus policy](../crates/evergreen-wm/src/policy.rs) can accept the first newcomer in the same River batch as the last focused window closing when no fallback remains. After task-menu Close or confirmed session exit, the seat remembers the exact windows asked to close for up to three seconds. A direct child of a still-visible target can take focus even if another window is finishing its close. Prompt eligibility is separate from the exit deadline because window creation cancels exit before parent information arrives. See [cases and limits](research/2026-12-19-close-focus.md).
+
 ## Reuse Linux infrastructure
 
 | Need | Starting point for investigation | Integration test |

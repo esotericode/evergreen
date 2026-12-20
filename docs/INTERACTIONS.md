@@ -77,7 +77,7 @@ Typing filters only entries available through this menu, including applications 
 
 ## Launchers, tray and dismissal
 
-- A newly opened window leaves typing in the current application. Select the new task by click or Super+T. The manager can focus the first window on an idle seat and a direct child of the active window. A background dialog cannot take the active window’s focus. See [B07-R](research/2026-12-19-session-review.md).
+- A newly opened window leaves typing in the current application. Select the new task by click or Super+T. The manager can focus the first window on an idle seat and a direct child of the active window. Background dialogs normally stay behind the active window. After you choose Close on a task or confirm session exit, the first [prompt from a window asked to close](research/2026-12-19-close-focus.md) can come forward. Selecting another window takes priority. See [B07-R](research/2026-12-19-session-review.md).
 - Quick launch invokes the application’s desktop entry. The application may reuse a window. A launch request does not identify that window. Keep launchers separate from task buttons and follow the [activation and recovery rules](decisions/0001-compositor.md) for launches, links and notification clicks.
 - Click a [status item](research/2026-12-19-tray.md) to activate it. If the menu is open the first click dismisses the menu. Releasing over a replacement item cancels the action.
 - [Hidden status items](research/2026-12-19-tray-expander.md) include passive items and those beyond the first five visible slots (two below 760 logical pixels). Click the chevron to open the grid. An amber outline on the chevron signals a hidden item that needs attention.

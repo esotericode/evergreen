@@ -62,7 +62,7 @@ Use only input devices attached to the disposable session. The tests below attac
 - For a window without controls, hold **Super** and drag with the **left button** to move or the **right button** to resize from the nearest corner. Release the button to finish or press **Escape** during the drag to cancel.
 - Click Evergreen or press **Alt+F1**. Choose **All applications** or type a name in the [menu](INTERACTIONS.md). Use Up, Down, Page Up and Page Down to select a row. Enter launches it. Type `term` for the terminal shortcut. Escape clears a filter, returns to the two columns and closes the menu in separate steps.
 - Launch an application from its shortcut or press **Super+1**, **Super+2** or **Super+3**. Hover over a shortcut to see its name.
-- The first window gets keyboard focus. When a second window opens, keep typing in the original or explicitly select the new task. A dialog of the active window may take focus.
+- The first window gets keyboard focus. When a second window opens, keep typing in the original or explicitly select the new task. A dialog of the active window or a [prompt from a window you just asked to close](research/2026-12-19-close-focus.md) may take focus.
 - Click the active task to minimize it. Click its button again to restore it. A short dash marks a minimized window.
 - Toggle [Show Desktop](research/2026-12-19-show-desktop.md) with **Super+D** or the right edge of the bar.
 - Press [Super+T](research/2026-12-19-keyboard-tasks.md) and look for the blue outline. Move with the arrows or Home and End. Enter activates or restores, Menu or Shift+F10 shows commands and Escape returns to your application.
@@ -82,9 +82,9 @@ Install `wev`, `wtype`, `grim`, `wlr-randr`, `dbus-send`, coreutils and a POSIX 
 EVERGREEN_TEST_RENDER_NODE=/dev/dri/renderD128 ./scripts/check-session
 ```
 
-Omit the variable for software rendering. That path also selects Cairo and disables Vulkan for GTK clients on the private Pixman output. The script checks formatting, Clippy, the locked build, 77 unit tests, 42 [live session cases](../crates/evergreen-session/tests/private.rs) and seven panel cases covering Alt+F4, move, resize, both types of frame, title changes, stale panel requests and manager replacement.
+Omit the variable for software rendering. That path also selects Cairo and disables Vulkan for GTK clients on the private Pixman output. The script checks formatting, Clippy, the locked build, 80 unit tests, 42 [live session cases](../crates/evergreen-session/tests/private.rs) and seven panel cases covering Alt+F4, move, resize, both types of frame, title changes, stale panel requests and manager replacement.
 
-Four of the nine extra cases use a [Gio tray service](../crates/evergreen-session/tests/fixtures/tray.py) to exercise a stalled read, registration, hidden items at two widths, keyboard and pointer activation, status changes, loss of selection and recovery. One combines the tray with eight [English and Arabic document titles](../crates/evergreen-session/tests/fixtures/tasks.py). The other five cover Alt+F4, task menu close, focus after cancelled exit and manager replacement with an [unsaved document](../crates/evergreen-session/tests/fixtures/document.py) and [client-requested move and resize](../crates/evergreen-session/tests/fixtures/drag.py). Install GTK 4 and Python with PyGObject (`gtk4` and `python-gobject` on Arch). They are test dependencies only.
+Four of the eleven extra cases use a [Gio tray service](../crates/evergreen-session/tests/fixtures/tray.py) to exercise a stalled read, registration, hidden items at two widths, keyboard and pointer activation, status changes, loss of selection and recovery. One combines the tray with eight [English and Arabic document titles](../crates/evergreen-session/tests/fixtures/tasks.py). The other seven cover Alt+F4, closing active and inactive tasks, focus after cancelled exit, manager replacement with an [unsaved document](../crates/evergreen-session/tests/fixtures/document.py) and [client-requested move and resize](../crates/evergreen-session/tests/fixtures/drag.py). Install GTK 4 and Python with PyGObject (`gtk4` and `python-gobject` on Arch). They are test dependencies only.
 
 ```sh
 EVERGREEN_TEST_RENDER_NODE=/dev/dri/renderD128 ./scripts/check-session --gtk
@@ -156,6 +156,17 @@ The five `quick_launch` cases use disposable entries. Check pointer and keyboard
 ```sh
 EVERGREEN_TEST_RENDER_NODE=/dev/dri/renderD128 cargo +stable test --locked -p evergreen-session --test private -- --ignored quick_launch
 ```
+
+### Verify focus after Close and menu dismissal · Q3-R
+
+Use the GTK prerequisites above. These commands cover the [two exit orders and task-menu Close](research/2026-12-19-close-focus.md), followed by plain text and Korean composition. Install the F04 input method tools for the second command.
+
+```sh
+cargo +stable test --locked -p evergreen-session --test private -- --ignored gtk_cancel_returns gtk_exit_prompt gtk_task_menu_close
+cargo +stable test --locked -p evergreen-panel --test river -- --ignored panel_reservation_and_focus panel_composition_and_focus
+```
+
+Expect four session cases and two panel cases. In the [slow-close fixture](../crates/evergreen-session/tests/fixtures/slow-close.py), the second task waits for the test to observe the focused save prompt before it exits. The panel tests require keyboard leave and return and exactly one press reaching the client. To check the interval before focus returns, dismiss the menu and type immediately in a disposable editor under load. Record missing or duplicate characters separately from the automated result.
 
 ### Review the launcher and bar · Q3
 
@@ -320,7 +331,7 @@ EVERGREEN_TEST_RENDER_NODE=/dev/dri/renderD128 ./scripts/check-f04
 
 Run `./scripts/check-f04` without the variable to compare Pixman and tiny-skia. On the prepared laptop the local wrappers are `../evergreen-dev/test-f04` and `../evergreen-dev/test-f04 --arch` respectively. They supply the tools and caches for this checkout. The [script](../scripts/check-f04) itself has no dependency on those wrappers.
 
-The script checks formatting and Clippy, builds the workspace and runs 77 unit tests. It then runs 16 live tests covering manager replacement, panel state, both frame types, floating windows, a shrinking display, Alt+F4, panel space, composition, outside clicks, focus return, loss of the previous window, panel restart and display removal. Each test starts its own headless River, private runtime directory, temporary home and D-Bus session. It discovers the socket inside that directory and clears inherited display variables before launching clients. The composition test writes a [temporary Fcitx profile](../crates/evergreen-panel/tests/fixtures/fcitx5-profile) and selects Hangul on the private bus.
+The script checks formatting and Clippy, builds the workspace and runs 80 unit tests. It then runs 16 live tests covering manager replacement, panel state, both frame types, floating windows, a shrinking display, Alt+F4, panel space, composition, outside clicks, focus return, loss of the previous window, panel restart and display removal. Each test starts its own headless River, private runtime directory, temporary home and D-Bus session. It discovers the socket inside that directory and clears inherited display variables before launching clients. The composition test writes a [temporary Fcitx profile](../crates/evergreen-panel/tests/fixtures/fcitx5-profile) and selects Hangul on the private bus.
 
 The tests use virtual outputs even when the renderer is hardware accelerated. Child processes are stopped on normal return or test failure. No display manager configuration is needed. River 0.5.2 logs an [inactive text input diagnostic](research/2026-12-18-composition.md) on menu dismissal with Fcitx. Check that all 16 tests pass, including reopening the menu and accepting a task press across a title change.
 

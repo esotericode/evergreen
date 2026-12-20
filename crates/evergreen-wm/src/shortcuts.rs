@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 use crate::{
     Seat, State, Window,
-    policy::{ExitGuard, ExitPress},
+    policy::{CLOSE_GRACE, ExitGuard, ExitPress},
     protocol::{
         keys::{
             river_xkb_binding_v1::{Event, RiverXkbBindingV1 as Binding},
@@ -11,7 +11,7 @@ use crate::{
     },
 };
 use evergreen_state::PanelTarget;
-use std::time::{Duration, Instant};
+use std::time::Instant;
 use wayland_client::{Connection, Dispatch, QueueHandle, delegate_noop};
 use xkeysym::key;
 
@@ -219,7 +219,16 @@ impl State {
                 }
                 client.window.close();
             }
-            self.exit_deadline = Some(Instant::now() + Duration::from_secs(3));
+            // A new window cancels exit before its parent is known. Keep the
+            // prompt decision separate until the next manage sequence.
+            let until = Instant::now() + CLOSE_GRACE;
+            if let [input] = self.inputs.as_mut_slice() {
+                input.focus.expect_close_prompt(
+                    self.clients.iter().map(|c| c.window.clone()).collect(),
+                    until,
+                );
+            }
+            self.exit_deadline = Some(until);
         }
         if let Some(until) = self.exit_deadline {
             if Instant::now() >= until {
