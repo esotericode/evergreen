@@ -6,7 +6,7 @@ use evergreen_state::{
     MAX_WINDOWS,
     layout::{INVALIDATED, Layout, MAX_SIZE},
 };
-use std::{io, os::unix::net::UnixDatagram, sync::Arc};
+use std::{collections::HashMap, io, os::unix::net::UnixDatagram, sync::Arc};
 use tokio::sync::watch;
 use wayland_client::Proxy;
 
@@ -60,13 +60,9 @@ impl State {
         for client in &self.clients {
             let id = client.identifier.as_ref()?;
             let r = client.frame.rect?;
-            if layout
+            layout
                 .windows
-                .insert(id.clone(), [r.x, r.y, r.width, r.height])
-                .is_some()
-            {
-                return None;
-            }
+                .push((id.clone(), [r.x, r.y, r.width, r.height]));
             ids.insert(client.window.id().protocol_id(), id);
             match client.visibility {
                 Visibility::Visible => {}
@@ -83,7 +79,14 @@ impl State {
         Some(layout)
     }
 
-    pub fn restore(&mut self, mut layout: Layout) {
+    pub fn restore(&mut self, layout: Layout) -> HashMap<u64, usize> {
+        let mut slots = HashMap::new();
+        let mut saved: HashMap<_, _> = layout
+            .windows
+            .into_iter()
+            .enumerate()
+            .map(|(rank, (id, rect))| (id, (rank, rect)))
+            .collect();
         let mut matched = std::collections::BTreeMap::new();
         let minimized: std::collections::HashSet<_> = layout.minimized.into_iter().collect();
         if !self.locked && self.inputs.len() == 1 && self.screens.len() == 1 {
@@ -91,9 +94,10 @@ impl State {
                 let Some(id) = &client.identifier else {
                     continue;
                 };
-                let Some([x, y, width, height]) = layout.windows.remove(id) else {
+                let Some((slot, [x, y, width, height])) = saved.remove(id) else {
                     continue;
                 };
+                slots.insert(client.handle, slot);
                 client.visibility = if minimized.contains(id) {
                     Visibility::Minimized
                 } else if let Some(&rank) = layout.desktop.get(id) {
@@ -119,7 +123,7 @@ impl State {
         }
         // A prompt may have opened while no manager was listening. Do
         // not transfer a missing target's focus to any surviving window.
-        let exact = matched.len() == self.clients.len() && layout.windows.is_empty();
+        let exact = matched.len() == self.clients.len() && saved.is_empty();
         if !exact {
             // Discard deferred focus too. We can still show the surviving
             // windows on request without guessing which should get input.
@@ -149,5 +153,6 @@ impl State {
                 self.clients.len(),
             ));
         }
+        slots
     }
 }

@@ -1,24 +1,25 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 mod applications;
 mod clock;
+mod direction;
 mod launcher;
 mod quick;
 mod tasks;
 mod tray;
 use applications::{Application, Catalog};
+use direction::{Direction, flow};
 use evergreen_state::{TaskAction, TaskRequest};
 use iced::{
     Alignment, Border, Color, Element, Event, Fill, Font, Subscription, Task, Theme, event,
     keyboard,
-    widget::{button, column, container, operation, row, space, text},
+    widget::{button, column, container, operation, space, text},
     window,
 };
 use iced_exwlshell::reexport::core::input_method;
 use iced_exwlshell::{
     daemon,
     reexport::{
-        Anchor, KeyboardInteractivity, Layer, LayerSize, Margin, NewLayerShellSettings,
-        OutputOption,
+        Anchor, KeyboardInteractivity, Layer, LayerSize, NewLayerShellSettings, OutputOption,
     },
     settings::{ExWlSettings, LayerShellSettings, StartMode},
     shell::{self, ShellEvent, ShellReceiver},
@@ -138,6 +139,7 @@ struct Panel {
     outputs: Vec<u32>,
     bar: Option<window::Id>,
     bar_width: i32,
+    direction: Direction,
     menu: Menu,
     clock: String,
     trace: bool,
@@ -156,6 +158,11 @@ impl Panel {
             outputs: Vec::new(),
             bar: None,
             bar_width: 0,
+            direction: if std::env::args().any(|arg| arg == "--rtl") {
+                Direction::Rtl
+            } else {
+                Direction::Ltr
+            },
             menu: Menu::default(),
             clock: clock::display(),
             tasks: tasks::Tasks::default(),
@@ -308,7 +315,7 @@ impl Panel {
                 };
                 Task::done(Message::LayoutChange {
                     id,
-                    anchor: Anchor::Bottom | Anchor::Right,
+                    anchor: self.direction.opposite().anchor(),
                     size: menu.size(),
                 })
             }
@@ -325,8 +332,8 @@ impl Panel {
         self.tasks.cancel();
         self.tray.cancel();
         let hide_hint = self.quick.cancel();
-        let (size, left, namespace) = if let Some(tray) = &self.menu.tray {
-            (tray.size(), 0, "evergreen-tray")
+        let (size, inset, namespace) = if let Some(tray) = &self.menu.tray {
+            (tray.size(), 12, "evergreen-tray")
         } else if let Some(context) = &menu {
             let max = (self.bar_width - context.width() as i32 - 6).max(6);
             (
@@ -342,21 +349,16 @@ impl Panel {
             );
             (LayerSize::px(480, 264), 6, "evergreen-menu")
         };
+        let edge = if self.menu.tray.is_some() {
+            self.direction.opposite()
+        } else {
+            self.direction
+        };
         let (id, task) = Message::layershell_open(NewLayerShellSettings {
             size,
             layer: Layer::Top,
-            anchor: Anchor::Bottom
-                | if self.menu.tray.is_some() {
-                    Anchor::Right
-                } else {
-                    Anchor::Left
-                },
-            margin: Some(Margin {
-                left,
-                right: if self.menu.tray.is_some() { 12 } else { 0 },
-                bottom: 6,
-                ..Default::default()
-            }),
+            anchor: edge.anchor(),
+            margin: Some(edge.margin(inset)),
             exclusive_zone: Some(0),
             keyboard_interactivity: KeyboardInteractivity::OnDemand,
             output_option: OutputOption::GlobalName(output),
@@ -398,7 +400,7 @@ impl Panel {
             menu.show_commands();
             return Task::done(Message::LayoutChange {
                 id,
-                anchor: Anchor::Bottom | Anchor::Left,
+                anchor: self.direction.anchor(),
                 size: LayerSize::px(menu.width(), menu.height()),
             });
         } else {
@@ -408,14 +410,10 @@ impl Panel {
             if previous == x {
                 return Task::none();
             }
-            let left = x.clamp(6, (self.bar_width - menu.width() as i32 - 6).max(6));
+            let inset = x.clamp(6, (self.bar_width - menu.width() as i32 - 6).max(6));
             return Task::done(Message::MarginChange {
                 id,
-                margin: Margin {
-                    left,
-                    bottom: 6,
-                    ..Default::default()
-                },
+                margin: self.direction.margin(inset),
             });
         }
         Task::none()
@@ -472,7 +470,9 @@ impl Panel {
             }
             Message::QuickHint(token) => {
                 if let Some(output) = self.outputs.first() {
-                    return self.quick.show_hint(token, *output, self.compact());
+                    return self
+                        .quick
+                        .show_hint(token, *output, self.compact(), self.direction);
                 }
             }
             Message::Icons(batch) => return self.launcher.icons.receive(batch),
@@ -555,12 +555,20 @@ impl Panel {
                     return self.quick_launch(slot.into(), press.deadline());
                 }
                 evergreen_state::PanelTarget::Tasks => {
-                    return tasks::locate_strip(tasks::Start::Keys(press));
+                    return tasks::locate_strip(
+                        tasks::Start::Keys(press),
+                        self.direction,
+                        self.bar_width,
+                    );
                 }
                 _ => {}
             },
             Message::TaskOverflow(request) if self.menu.popup.is_none() => {
-                return tasks::locate_strip(tasks::Start::More(request));
+                return tasks::locate_strip(
+                    tasks::Start::More(request),
+                    self.direction,
+                    self.bar_width,
+                );
             }
             Message::TaskList(start, strip) if self.menu.popup.is_none() => {
                 if let Some(menu) = self.tasks.select(start, strip) {
@@ -603,7 +611,7 @@ impl Panel {
             Message::Toggle if self.menu.popup.is_some() => return self.dismiss(),
             Message::Toggle => return self.open_menu(None, 6),
             Message::TaskMenu(request) if self.menu.popup.is_none() => {
-                return tasks::locate(request);
+                return tasks::locate(request, self.direction, self.bar_width);
             }
             Message::TaskMenuAt(request, x) if self.menu.popup.is_none() => {
                 if let Some(menu) = self.tasks.open(request) {
@@ -615,11 +623,11 @@ impl Panel {
                     // Resume keyboard selection even if the pointer has
                     // remained over another item since the last key.
                     self.tray.cancel();
-                    let action = menu.key(key);
+                    let action = menu.key(self.direction.navigation(key));
                     return self.tray_action(action);
                 }
                 if self.menu.task.is_some() {
-                    return self.task_key(id, key);
+                    return self.task_key(id, self.direction.navigation(key));
                 }
                 return self.launcher.navigate(key);
             }
@@ -738,6 +746,7 @@ impl Panel {
             }
             Message::SurfaceWidth(id, width) if Some(id) == self.bar && width != self.bar_width => {
                 self.bar_width = width;
+                self.tasks.cancel();
                 self.tray.cancel();
                 let hide_hint = self.quick.cancel();
                 if !self.menu.launcher() {
@@ -784,17 +793,18 @@ impl Panel {
     }
 
     fn view(&self, id: window::Id) -> Element<'_, Message> {
-        if let Some(hint) = self.quick.hint(id) {
+        let dir = self.direction;
+        if let Some(hint) = self.quick.hint(id, dir) {
             return hint;
         }
         if self.menu.popup == Some(id) {
             if let Some(menu) = &self.menu.tray {
-                return self.tray.popup(menu);
+                return self.tray.popup(menu, dir);
             }
             if let Some(menu) = &self.menu.task {
-                return self.tasks.menu(id, menu);
+                return self.tasks.menu(id, menu, dir);
             }
-            return self.launcher.view(id, self.launch == Launch::Running);
+            return self.launcher.view(id, self.launch == Launch::Running, dir);
         }
         if Some(id) != self.bar {
             return self.outside(iced::widget::Space::new().width(Fill).height(Fill).into());
@@ -802,18 +812,19 @@ impl Panel {
         let mark = column![stripe(16), stripe(12), stripe(8)].spacing(3);
         // Preserve two complete window buttons at 640 logical pixels.
         let compact = self.compact();
-        let mut brand = row![mark].align_y(Alignment::Center).spacing(10);
-        if !compact {
-            brand = brand.push(
-                text("Evergreen")
-                    .size(15)
-                    .wrapping(text::Wrapping::None)
-                    .font(Font {
-                        weight: iced::font::Weight::Semibold,
-                        ..Font::DEFAULT
-                    }),
-            );
-        }
+        let brand = flow![
+            dir,
+            mark,
+            (!compact).then(|| text("Evergreen")
+                .size(15)
+                .wrapping(text::Wrapping::None)
+                .font(Font {
+                    weight: iced::font::Weight::Semibold,
+                    ..Font::DEFAULT
+                }))
+        ]
+        .align_y(Alignment::Center)
+        .spacing(10);
         let launcher = button(
             container(brand)
                 .center_x(if compact { 46 } else { 124 })
@@ -841,11 +852,12 @@ impl Panel {
         });
 
         let bar = container(
-            row![
+            flow![
+                dir,
                 launcher,
-                self.quick.view(id, &self.launcher.icons),
+                self.quick.view(id, &self.launcher.icons, dir),
                 self.tasks
-                    .buttons(self.menu.task.as_ref(), &self.launcher.icons),
+                    .buttons(self.menu.task.as_ref(), &self.launcher.icons, dir),
                 matches!(self.launch, Launch::Failed(_)).then(|| {
                     text("Could not open application")
                         .size(13)
@@ -860,13 +872,14 @@ impl Panel {
                     self.menu.popup.is_none()
                         && self.tasks.access() == Some(evergreen_state::TaskAccess::Available),
                     self.menu.tray.as_ref(),
+                    dir,
                 ),
                 container(text(&self.clock).size(14)).padding([0, if compact { 7 } else { 10 }]),
-                self.tasks.desktop()
+                self.tasks.desktop(dir)
             ]
             .align_y(Alignment::Center),
         )
-        .padding(iced::Padding::default().left(6))
+        .padding(dir.padding(0., 6.))
         .center_y(Fill)
         .width(Fill)
         .style(|_| container::Style::default().background(Color::from_rgb8(26, 26, 26)));

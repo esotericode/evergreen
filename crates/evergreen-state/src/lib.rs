@@ -29,7 +29,7 @@ pub fn trace_line(message: std::fmt::Arguments<'_>) {
     let _ = io::stderr().write_all(format!("{message}\n").as_bytes());
 }
 
-const HEADER: &[u8; 8] = b"EVGW\0\0\0\x08";
+const HEADER: &[u8; 8] = b"EVGW\0\0\0\x09";
 const MAX_BYTES: usize = 4 * 1024 * 1024;
 pub const MAX_WINDOWS: usize = 1024;
 
@@ -172,6 +172,8 @@ pub enum TaskAction {
     Press,
     Minimize,
     Close,
+    /// Occupy the destination window’s current slot, shifting intervening tasks.
+    MoveTo(u64),
     /// A session action. Window handles start at one, so zero is reserved.
     ShowDesktop,
 }
@@ -292,10 +294,12 @@ impl View {
             }
             _ => return Err(invalid()),
         };
+        let mut handles = std::collections::HashSet::new();
         if state.windows.len() > MAX_WINDOWS
-            || state.windows.first().is_some_and(|w| w.handle == 0)
-            || state.windows.iter().any(|w| w.focused && w.minimized)
-            || !state.windows.windows(2).all(|w| w[0].handle < w[1].handle)
+            || state
+                .windows
+                .iter()
+                .any(|w| w.handle == 0 || !handles.insert(w.handle) || (w.focused && w.minimized))
         {
             return Err(invalid());
         }
@@ -344,7 +348,7 @@ mod tests {
     #[tokio::test(flavor = "current_thread")]
     async fn incompatible_version_and_malformed_messages_fail() {
         let (mut a, mut b) = tokio::io::duplex(64);
-        b.write_all(b"EVGW\0\0\0\x07").await.unwrap();
+        b.write_all(b"EVGW\0\0\0\x08").await.unwrap();
         assert_eq!(
             handshake(&mut a).await.unwrap_err().kind(),
             io::ErrorKind::InvalidData
@@ -412,7 +416,7 @@ mod tests {
     }
 
     #[test]
-    fn titles_are_private_and_handles_are_distinct_and_ordered() {
+    fn titles_are_private_and_handles_are_distinct_in_task_order() {
         let view = |handles: Vec<u64>| {
             let windows = handles
                 .into_iter()
@@ -446,7 +450,10 @@ mod tests {
         assert!(View::apply(None, Event::change(1, None, Arc::new(invalid))).is_err());
         assert!(view(vec![0]).is_err());
         assert!(view(vec![2, 2]).is_err());
-        assert!(view(vec![5, 2]).is_err());
+        assert!(view(vec![5, 2, 5]).is_err());
+        assert!(view(vec![5, 0]).is_err());
+        let moved = view(vec![5, 2]).unwrap();
+        assert!(!good.state.same_windows(&moved.state));
         assert!(view((1..=MAX_WINDOWS as u64 + 1).collect()).is_err());
     }
 }

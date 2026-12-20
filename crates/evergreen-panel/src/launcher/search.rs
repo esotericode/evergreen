@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! Keep Escape and subsequent edits in the same input queue.
 use super::symbols::{Symbol, icon};
-use crate::{Message, QUERY};
+use crate::{Message, QUERY, direction::Direction};
 use iced::{
     Color, Element, Event, Length, Rectangle, Renderer, Size, Theme,
     advanced::{
@@ -13,25 +13,29 @@ use iced::{
     window,
 };
 
-pub fn field(id: window::Id, query: &str) -> Element<'static, Message> {
+pub fn field(id: window::Id, query: &str, dir: Direction) -> Element<'static, Message> {
     let field = Element::new(Search {
         id,
-        input: input(id, query),
+        dir,
+        input: input(id, query, dir),
     });
     stack![
         field,
         container(icon(Symbol::Search, 18))
+            .width(Length::Fill)
+            .align_x(dir.start())
             .center_y(38)
             .padding([0, 10])
     ]
     .into()
 }
 
-fn input(id: window::Id, query: &str) -> TextInput<'static, Message> {
+fn input(id: window::Id, query: &str, dir: Direction) -> TextInput<'static, Message> {
     text_input("Search menu", query)
         .id(QUERY)
         .size(15)
-        .padding(iced::Padding::new(9.).left(36))
+        .padding(dir.padding(9., 36.))
+        .align_x(dir.start())
         .style(|theme, status| {
             let mut style = text_input::default(theme, status);
             style.background = Color::from_rgb8(25, 25, 25).into();
@@ -49,6 +53,7 @@ fn input(id: window::Id, query: &str) -> TextInput<'static, Message> {
 }
 
 struct Search {
+    dir: Direction,
     id: window::Id,
     input: TextInput<'static, Message>,
 }
@@ -75,7 +80,7 @@ impl Widget<Message, Theme, Renderer> for Search {
             // before the panel processes any messages or rebuilds the view.
             // Reset the widget's local value now, preserving the input tree.
             if !repeat {
-                self.input = input(self.id, "");
+                self.input = input(self.id, "", self.dir);
                 tree.state
                     .downcast_mut::<text_input::State<<Renderer as text::Renderer>::Paragraph>>()
                     .focus();

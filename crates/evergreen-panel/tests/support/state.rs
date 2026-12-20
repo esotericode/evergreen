@@ -139,6 +139,8 @@ fn rejects_stale_actions_and_replaces_a_blocked_peer() {
                 assert_ne!(first, second);
                 assert_eq!(windows[0].rect, [320, 120, 640, 480]);
                 peer.request(old, false).await;
+                peer.request(old.with_action(TaskAction::MoveTo(second)), false)
+                    .await;
                 peer.request(old.with_action(TaskAction::Close), false)
                     .await;
                 press(session, "x");
@@ -189,6 +191,15 @@ fn rejects_stale_actions_and_replaces_a_blocked_peer() {
                     )
                     .await;
                 fresh.request(fresh.view.action(first), false).await;
+                fresh
+                    .request(
+                        fresh
+                            .view
+                            .action(second)
+                            .with_action(TaskAction::MoveTo(first)),
+                        false,
+                    )
+                    .await;
                 fresh.request(live, true).await;
                 while !fresh.view.state.windows[0].minimized {
                     assert!(fresh.next().await.is_none());
@@ -216,6 +227,15 @@ fn rejects_stale_actions_and_replaces_a_blocked_peer() {
                 assert!(windows[0].app_id == windows[1].app_id);
                 assert_ne!(windows[1].handle, first);
                 fresh.request(fresh.view.action(first), false).await;
+                fresh
+                    .request(
+                        fresh
+                            .view
+                            .action(second)
+                            .with_action(TaskAction::MoveTo(first)),
+                        false,
+                    )
+                    .await;
                 fresh
                     .request(old.with_action(TaskAction::Close), false)
                     .await;
@@ -317,11 +337,16 @@ fn manager_replacement_rejects_a_reused_handle_and_clears_missing_focus() {
                     }
                     let saved = Layout::decode(&packet[..len]).unwrap();
                     if saved.windows.len() == 2
+                        && saved.recent.last().is_some_and(|id| {
+                            saved
+                                .windows
+                                .iter()
+                                .any(|(key, r)| key == id && r[0] == 320)
+                        })
                         && saved
-                            .recent
-                            .last()
-                            .is_some_and(|id| saved.windows[id][0] == 320)
-                        && saved.windows.values().any(|r| *r == [500, 120, 580, 450])
+                            .windows
+                            .iter()
+                            .any(|(_, r)| *r == [500, 120, 580, 450])
                     {
                         packet.truncate(len);
                         break;

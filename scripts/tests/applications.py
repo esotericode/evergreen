@@ -1,10 +1,13 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Real applications, only inside scripts/check-apps' disposable namespace."""
+from contextlib import contextmanager
+import math
 import os
 from pathlib import Path
 import re
 import shutil
 import signal
+import statistics
 import subprocess as sp
 import sys
 import time
@@ -26,7 +29,8 @@ QUICK = {"quick-dolphin": ("dolphin", "dolphin", None),
 FAILURES = {"manager": "Manager", "recover": "Manager", "river": "River",
             "bus": "Bus", "panel-limit": "Panel"}
 RESTARTS = {"panel": 1, "panel125": 1, "panel-limit": 2, "recover": 1,
-            "documents": 1, "profiles": 1, "chrome": 1}
+            "documents": 1, "profiles": 1, "chrome": 1, "tray": 2,
+            "launch-chrome": 1, "launch-firefox": 1}
 RESTARTS.update({case: 1 for case in QUICK})
 
 
@@ -144,27 +148,37 @@ def screenshot(scale):
 
 
 def buttons(scale, active, numbered=None, count=2, minimized=None):
+    return task_targets(scale, active, numbered, count, minimized) is not None
+
+
+def task_targets(scale, active, numbered, count=2, minimized=None):
     # As in private.rs, wait for visible task fills before sending input.
     matches = screenshot(scale)
+    targets = []
     for i, x in enumerate((320, 500, 685)):
         if x >= 1280 / scale:
-            return i >= count
+            return targets if i >= count else None
         tone = 43 if i < count else 26
         if i == active:
             tone = 62
         elif i == minimized:
             tone = 34
         if not matches(x, 33, tone):
-            return False
-        if numbered is not None and i < count:
+            return None
+        if i >= count:
+            continue
+        if numbered is not None:
             # Count pixels in the badge fill above the digit, away from the title.
             right = next((p for p in range(x, x + 188) if not matches(p, 33, tone)), None)
             if right is None:
-                return False
-            badge = sum(matches(p, 29, 83) for p in range(right - 32, right - 5)) >= 8
-            if badge != numbered:
-                return False
-    return True
+                return None
+            badge = [p for p in range(right - 32, right - 5) if matches(p, 29, 83)]
+            if (len(badge) >= 8) != numbered:
+                return None
+            if numbered:
+                x = badge[len(badge) // 2]
+        targets.append(x)
+    return targets
 
 
 def warnings():
@@ -172,13 +186,9 @@ def warnings():
 
 
 def switch(mouse, logs, scale, numbered=None):
-    wait("initial task buttons", lambda: buttons(scale, 1, numbered))
+    # The tray can shrink both buttons. Click the actual rendered badges.
+    targets = wait("initial task buttons", lambda: task_targets(scale, 1, numbered))
     initial = warnings()
-    # Exercise clicks on the number itself as well as the text.
-    targets = (320, 500)
-    if numbered:
-        # Click the badges themselves. The compact launcher frees 78 pixels.
-        targets = (347, 540) if scale == 2 else (425, 618)
     for i, (x, log) in enumerate(zip(targets, logs)):
         previous = enters(log)
         pointer(mouse, x, (720 / scale) - 22, scale)
@@ -207,6 +217,25 @@ def keyboard_tasks(logs, scale):
         wait("active button after task selection", lambda: buttons(scale, active, True))
         if not commit:
             assert enters(logs[target]) == previous[target]
+
+
+def reorder_tasks(mouse, logs, scale):
+    initial = warnings()
+    previous = [enters(log) for log in logs]
+    pointer(mouse, 500, 720 / scale - 22, scale, dx=-180)
+    wait("dragged active task to first slot", lambda: buttons(scale, 0, True))
+    assert [enters(log) for log in logs] == previous
+
+    # Undo with the keyboard. The only move at the first slot precedes Close.
+    run("wtype", "-M", "logo", "-k", "t", "-m", "logo")
+    wait("selection follows task", lambda: screenshot(scale)(320, 37, (136, 202, 255)))
+    run("wtype", "-k", "Menu")
+    wait("move menu", lambda: screenshot(scale)(425, 75, 35))
+    run("wtype", "-k", "Up", "-k", "Up", "-k", "Return")
+    wait("same application regains focus", lambda: enters(logs[1]) > previous[1])
+    assert enters(logs[0]) == previous[0]
+    print(f"Cumulative frame warnings before moves={initial} after={warnings()}", flush=True)
+    switch(mouse, logs, scale, numbered=True)
 
 
 def toggle_second(mouse, logs, scale, minimize, numbered=None):
@@ -243,27 +272,71 @@ def verify_gpu(gpu):
             wait(f"{role} GPU use", lambda: rendered(role, os.stat(gpu).st_rdev))
 
 
-def open_firefox(profile, log):
+def open_firefox(profile, log, url="about:blank"):
     profile.mkdir(exist_ok=True)
     (profile / "user.js").write_text(
         'user_pref("browser.shell.checkDefaultBrowser", false);\n'
         'user_pref("browser.aboutwelcome.enabled", false);\n'
         'user_pref("browser.startup.homepage_override.mstone", "ignore");\n')
     return open_window(log, ["firefox", "-offline", "-no-remote", "-new-instance",
-                             "-profile", profile, "about:blank"],
+                             "-profile", profile, url],
                        GDK_BACKEND="wayland", MOZ_ENABLE_WAYLAND="1")
 
 
-def matching_windows(case, mouse, gpu):
+@contextmanager
+def tray_fixture():
+    log = Path("tray.log")
+    with log.open("w") as output:
+        tray = sp.Popen([sys.executable, "-u", "/check/tray.py"], stdout=output)
+    try:
+        wait("stalled tray owner", lambda: "property stalled" in log.read_text())
+        yield tray, log
+    finally:
+        tray.terminate()
+        tray.wait(timeout=5)
+
+
+def tray_icon(log, scale, attempt, color):
+    # The same owner re-registers with each watcher. Require one healthy icon
+    # alongside the stalled item, without relying on a fixed clock width.
+    wait("tray registration", lambda: log.read_text().count("registered two") == attempt)
+    wait("tray timeout",
+         lambda: "tray items=2 unavailable=1" in events().rsplit("started Panel ", 1)[1])
+
+    def center():
+        matches = screenshot(scale)
+        width = round(1280 / scale)
+        xs = [x for x in range(width - 220, width) if matches(x, 22, color)]
+        if 14 <= len(xs) <= 24:
+            return xs[len(xs) // 2]
+
+    return wait(f"one status icon at {scale}x", center)
+
+
+def matching_windows(case, mouse, gpu, tray_log=None):
+    # Give both browsers a local page that changes its title specifically
+    # when the task menu takes focus, without racing a timer or a network.
+    if case in ("profiles", "chrome"):
+        page = Path("draft.html").absolute()
+        page.write_text("""<title>Draft</title><script>
+            window.onkeydown = event => {
+                if (event.key === "z") document.title = "Draft ready";
+                if (event.key === "r") document.title = "Draft";
+            };
+            window.onblur = () => {
+                if (document.title === "Draft ready") document.title = "Draft paused";
+            };
+        </script>""")
+
     # Use each client's own trace. An app ID cannot identify these windows.
     def open_instance(folder, log):
         if case == "chrome":
             return open_window(log, ["google-chrome-stable", "--ozone-platform=wayland",
                                      f"--user-data-dir={folder}", "--no-first-run",
                                      "--no-default-browser-check", "--disable-background-networking",
-                                     "about:blank"])
+                                     page.as_uri()])
         if case == "profiles":
-            return open_firefox(folder, log)
+            return open_firefox(folder, log, page.as_uri())
         path = folder / "Draft.txt"
         if not path.exists():
             folder.mkdir()
@@ -285,6 +358,8 @@ def matching_windows(case, mouse, gpu):
     wait("first window focus", lambda: enters(logs[0]), 22)
     second = open_instance(folders[1], logs[1])
     select_new_window(mouse, logs[1], 1)
+    if case in ("profiles", "chrome"):
+        wait("first local page", lambda: "Draft" in (attribute(logs[0], "title") or ""))
     for name in ("app_id", "title"):
         value = wait(f"first {name}", lambda: attribute(logs[0], name))
         wait(f"matching {name}", lambda: attribute(logs[1], name) == value)
@@ -305,18 +380,39 @@ def matching_windows(case, mouse, gpu):
         wait("matching titles", lambda: attribute(logs[1], "title") == title)
         assert paths[0].read_text() == "Original\n" and "z" in paths[1].read_text()
         wait("numbers after save", lambda: buttons(1, 1, True))
+    else:
+        run("wtype", "-k", "z")
+        wait("edit in second browser", lambda: "Draft ready" in attribute(logs[1], "title"))
+        wait("distinct tasks", lambda: buttons(1, 1, False))
+        previous = enters(logs[1])
+        pointer(mouse, 500, 698, 1, button="right")
+        wait("title changed under menu",
+             lambda: "Draft paused" in (attribute(logs[1], "title") or "")
+             and screenshot(1)(605, 75, 35))
+        run("wtype", "-k", "Escape")
+        wait("return to renamed browser", lambda: enters(logs[1]) > previous)
+        run("wtype", "-k", "r")
+        wait("matching titles after reset", lambda: attribute(logs[1], "title") == title)
+        assert attribute(logs[0], "title") == title
+        wait("numbers after reset", lambda: buttons(1, 1, True))
 
     scale_output(1.25)
     switch(mouse, logs, 1.25, numbered=True)
     before = toggle_second(mouse, logs, 1.25, minimize=True, numbered=True)
+    green = (20, 190, 90)
+    if tray_log:
+        tray_icon(tray_log, 1.25, 1, green)
     old = pid("Panel")
     crash("Panel")
     wait("new panel", lambda: "work=1024x532 panel=44 restart=1" in events())
     assert pid("Panel") != old and first.poll() is None and second.poll() is None
+    if tray_log:
+        tray_icon(tray_log, 1.25, 2, green)
     wait("minimized after restart", lambda: buttons(1.25, 0, True, minimized=1))
     assert toggle_second(mouse, logs, 1.25, minimize=False, numbered=True) == before
     switch(mouse, logs, 1.25, numbered=True)
     keyboard_tasks(logs, 1.25)
+    reorder_tasks(mouse, logs, 1.25)
     verify_gpu(gpu)
 
     # Remove the first window. The survivor moves left, the reopened one
@@ -340,8 +436,18 @@ def matching_windows(case, mouse, gpu):
     select_new_window(mouse, reopened, 2)
     wait("matching title after reopen", lambda: attribute(reopened, "title") == title)
     pair = [logs[1], reopened]
+    if tray_log:
+        tray_icon(tray_log, 2, 2, green)
+        crash("Panel")
+        wait("compact replacement", lambda: "work=640x316 panel=44 restart=2" in events())
+        x = tray_icon(tray_log, 2, 3, green)
+        pointer(mouse, x, 360 - 22, 2)
+        tray_icon(tray_log, 2, 3, (35, 125, 235))
+        wait("tray activation", lambda: "activated /StatusNotifierItem" in tray_log.read_text())
+        verify_gpu(gpu)
     switch(mouse, pair, 2, numbered=True)
     keyboard_tasks(pair, 2)
+    reorder_tasks(mouse, pair, 2)
     toggle_second(mouse, pair, 2, minimize=True, numbered=True)
     toggle_second(mouse, pair, 2, minimize=False, numbered=True)
     close(third)
@@ -384,12 +490,8 @@ def terminal(case, mouse, gpu):
     assert "count=2" not in events()
 
 
-def launch_application(case, mouse, gpu):
-    # Exercise the installed desktop file, with its original Exec arguments.
-    label, _, app_id = LAUNCH[case]
-    scale = 1.25
-    scale_output(scale)
-    wait("empty bar", lambda: buttons(scale, None, count=0))
+def launch_from_menu(case, mouse, scale):
+    label, _, _ = LAUNCH[case]
     run("wtype", "-M", "alt", "-k", "F1", "-m", "alt")
     wait("launcher", lambda: screenshot(scale)(13, 70, 35))
     run("wtype", label)
@@ -398,23 +500,21 @@ def launch_application(case, mouse, gpu):
         pointer(mouse, 70, 720 / scale - 254, scale)
     else:
         run("wtype", "-k", "Return")
-    wait(f"focused {app_id}", lambda: app_id in windows() and "count=1 focus=1" in events(), 22)
-    wait("single active task", lambda: buttons(scale, 0, count=1))
-    verify_gpu(gpu)
-    run("wtype", "-M", "alt", "-k", "F4", "-m", "alt")
-    wait("application task removed", lambda: buttons(scale, None, count=0))
 
 
-def quick_launch(case, mouse, gpu):
-    _, app_id, _ = QUICK[case]
+def launch_application(case, mouse, gpu):
+    # Use the same task and focus assertions for both launch paths. These
+    # installed browser entries create new windows in the disposable profile.
+    app_id = LAUNCH[case][2] if case in LAUNCH else QUICK[case][1]
     scale = 1.25
     scale_output(scale)
     wait("empty bar", lambda: buttons(scale, None, count=0))
     slot = 1 if case == "quick-dolphin" else 2
-    # These installed entries each open a new window in the empty test profile.
-    # Task count and focus must follow the manager, including after panel loss.
-    for count in (1, 2, 3):
-        if count == 2:
+    total = 1 if case == "launch-kwrite" else 3
+    for count in range(1, total + 1):
+        if case in LAUNCH:
+            launch_from_menu(case, mouse, scale)
+        elif count == 2:
             run("wtype", "-M", "logo", "-k", str(slot), "-m", "logo")
         else:
             pointer(mouse, 150 + 36 * (slot - 1), 576 - 22, scale)
@@ -434,11 +534,92 @@ def quick_launch(case, mouse, gpu):
             wait("restored pair", lambda: buttons(scale, 1, count=2))
             assert windows(by_handle=True).keys() == original.keys()
     verify_gpu(gpu)
-    assert "count=4" not in events() and events().count("panel action accepted=true") == 2
-    for remaining in (2, 1, 0):
+    assert f"count={total + 1}" not in events()
+    assert events().count("panel action accepted=true") == total - 1
+    for remaining in reversed(range(total)):
         run("wtype", "-M", "alt", "-k", "F4", "-m", "alt")
         active = remaining - 1 if remaining else None
         wait(f"{remaining} tasks left", lambda: buttons(scale, active, count=remaining))
+
+
+def search_frame():
+    # Top result, its icon and the empty-state magnifier on HEADLESS-1.
+    header = b"P6\n256 64\n255\n"
+    shot = sp.check_output(["grim", "-g", "18,450 256x64", "-t", "ppm", "-"], timeout=4)
+    assert shot.startswith(header) and len(shot) == len(header) + 256 * 64 * 3
+    pixels = shot[len(header):]
+
+    def region(x, y, w, h):
+        stride = 256 * 3
+        start = stride * y + 3 * x
+        return b"".join(pixels[i:i + 3 * w] for i in range(start, start + h * stride, stride))
+
+    if sum(v > 150 for v in region(214, 23, 28, 31)[::3]) > 12:
+        return "miss"
+    if any(v > 150 for v in region(36, 8, 120, 16)[::3]):
+        if region(3, 16, 1, 1) == bytes((45, 58, 72)):
+            return "icon" if bytes((17, 207, 131)) in region(6, 4, 29, 24) else "selected"
+        return "row"
+    return None
+
+
+def search(gpu):
+    # Publish a complete catalog in one rename. Queue the target's green
+    # icon behind distinct SVG paths so edits can race with the icon worker.
+    stage = Path(".local/share/stage").absolute()
+    stage.mkdir(parents=True)
+    image = Path("tile.svg").absolute()
+    image.write_text('<svg xmlns="http://www.w3.org/2000/svg" width="48" height="48">'
+                     + '<circle cx="24" cy="24" r="12"/>' * 900
+                     + '<rect width="48" height="48" fill="#11cf83"/></svg>')
+    for i in range(1024):
+        name = "B12 Garden" if not i else f"000 Orchard {i}"
+        entry = f"[Desktop Entry]\nName={name}\nType=Application\nExec=/usr/bin/true\n"
+        if i < 193:
+            icon = image.with_name(f"tile{i}.svg")
+            icon.hardlink_to(image)
+            entry += f"Icon={icon}\n"
+        (stage / f"orchard{i}.desktop").write_text(entry)
+
+    run("wtype", "-M", "alt", "-k", "F1", "-m", "alt")
+    wait("launcher", lambda: screenshot(1)(13, 70, 35))
+    run("wtype", "b12 garden")
+    wait("initial miss", lambda: search_frame() == "miss")
+    with tray_fixture() as (tray, _):
+        stage.rename(stage.with_name("applications"))
+        wait("new unselected result", lambda: search_frame() == "row")
+
+        def measure(key, expected):
+            start = time.monotonic_ns()
+            run("wtype", "-k", key)
+            while time.monotonic_ns() - start < 4_000_000_000:
+                state = search_frame()
+                if state in expected:
+                    return state, (time.monotonic_ns() - start) / 1e6
+            raise AssertionError(f"{key} did not render {expected}, last state {state}")
+
+        for _ in range(3):
+            measure("z", ("miss",))
+            measure("BackSpace", ("selected", "icon"))
+        samples = {"miss": [], "hit": []}
+        pending = 0
+        for _ in range(30):
+            _, elapsed = measure("z", ("miss",))
+            samples["miss"].append(elapsed)
+            state, elapsed = measure("BackSpace", ("selected", "icon"))
+            samples["hit"].append(elapsed)
+            pending += state == "selected"
+        wait("loaded icon", lambda: search_frame() == "icon")
+        assert tray.poll() is None and "tray items=2 unavailable=1" in events()
+        verify_gpu(gpu)
+        print(f"Selected results before icon appeared: {pending}", flush=True)
+        for label, values in samples.items():
+            print(f"{label} us", *(round(v * 1000) for v in values), flush=True)
+            values.sort()
+            p95 = values[math.ceil(len(values) * 0.95) - 1]
+            print(f"Command to captured {label} (ms) n={len(values)} "
+                  f"median={statistics.median(values):.1f} p95={p95:.1f} max={values[-1]:.1f}",
+                  flush=True)
 
 
 def exercise(case, gpu):
@@ -455,12 +636,16 @@ def exercise(case, gpu):
         profile = Path(".config/google-chrome")
         profile.mkdir(parents=True, exist_ok=True)
         (profile / "First Run").touch()
-    if case in TERMINALS:
+    if case == "search":
+        search(gpu)
+    elif case in TERMINALS:
         terminal(case, mouse, gpu)
-    elif case in QUICK:
-        quick_launch(case, mouse, gpu)
-    elif case in LAUNCH:
+    elif case in QUICK or case in LAUNCH:
         launch_application(case, mouse, gpu)
+    elif case == "tray":
+        with tray_fixture() as (tray, log):
+            matching_windows("documents", mouse, gpu, log)
+            assert tray.poll() is None and log.read_text().count("activated /StatusNotifierItem") == 1
     elif case in ("documents", "profiles", "chrome"):
         matching_windows(case, mouse, gpu)
     else:
@@ -552,6 +737,8 @@ def recovery(case, gpu, keyboard, mouse):
 def main(case):
     assert os.getpid() <= 3 and Path.cwd() == Path("/home/test")
     apps = {"profiles": ("firefox",), "documents": ("kwrite",), "chrome": ("google-chrome-stable",)}
+    apps["search"] = ()
+    apps["tray"] = apps["documents"]
     apps.update({name: (name,) for name in TERMINALS})
     apps.update({name: (tool,) for name, (_, tool, _) in LAUNCH.items()})
     apps.update({name: (tool,) for name, (tool, _, _) in QUICK.items()})
@@ -560,7 +747,8 @@ def main(case):
         if not shutil.which(tool):
             raise SystemExit(f"Missing {tool} inside test environment")
     wrapper = Path("/tmp/river")
-    wrapper.write_text('#!/bin/sh\nexec env WAYLAND_DEBUG=server ' + shutil.which("river")
+    trace = "" if case == "search" else "env WAYLAND_DEBUG=server "
+    wrapper.write_text('#!/bin/sh\nexec ' + trace + shutil.which("river")
                        + ' "$@" 2>/tmp/river.log\n')
     wrapper.chmod(0o700)
     cmd = [LAUNCHER, "--private"]

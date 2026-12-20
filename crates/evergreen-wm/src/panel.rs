@@ -273,11 +273,13 @@ impl State {
                 && !reply.is_closed()
                 && command.generation == panel.generation.load(Ordering::Acquire)
                 && (self.press_since..=state.revision).contains(&command.revision);
-            if command.action == TaskAction::ShowDesktop {
-                // A global press must still describe this set of windows. In
-                // particular, don't hide a client mapped since button-down.
+            // Both operations depend on the entire ordering. A window may
+            // already have changed in this manage batch, before publication.
+            if matches!(
+                command.action,
+                TaskAction::MoveTo(_) | TaskAction::ShowDesktop
+            ) {
                 let accepted = valid
-                    && command.handle == 0
                     && self.exit_deadline.is_none()
                     && !state.overflow
                     && state.showing_desktop == desktop::active(&self.clients)
@@ -287,9 +289,22 @@ impl State {
                         .iter()
                         .zip(&self.clients)
                         .all(|(shown, live)| {
-                            shown.handle == live.handle && shown.minimized != live.visible()
+                            shown.handle == live.handle
+                                && shown.minimized != live.visible()
+                                && shown.parent == live.parent
+                                && shown.focused
+                                    == (self.inputs[0].focus.focused_window() == Some(&live.window))
                         })
-                    && desktop::toggle(&mut self.clients, &mut self.inputs[0]);
+                    && match command.action {
+                        TaskAction::MoveTo(destination) => {
+                            move_task(&mut self.clients, command.handle, destination, |c| c.handle)
+                        }
+                        TaskAction::ShowDesktop => {
+                            command.handle == 0
+                                && desktop::toggle(&mut self.clients, &mut self.inputs[0])
+                        }
+                        _ => unreachable!(),
+                    };
                 allowed &= !accepted;
                 let _ = reply.send(accepted);
                 continue;
@@ -310,7 +325,7 @@ impl State {
                     client.show();
                 }
                 match command.action {
-                    TaskAction::ShowDesktop => unreachable!(),
+                    TaskAction::ShowDesktop | TaskAction::MoveTo(_) => unreachable!(),
                     TaskAction::Close => {
                         if shown.minimized {
                             input.focus.select(client.window.clone(), true);
@@ -339,5 +354,39 @@ impl State {
             };
             let _ = reply.send(accepted);
         }
+    }
+}
+
+// Task order is independent of River node stacking and the seat’s focus history.
+// Keep the assigned handles intact, including across moves of hidden tasks.
+fn move_task<T>(
+    tasks: &mut [T],
+    source: u64,
+    destination: u64,
+    handle: impl Fn(&T) -> u64,
+) -> bool {
+    let locate = |id| tasks.iter().position(|task| handle(task) == id);
+    match (locate(source), locate(destination)) {
+        (Some(from), Some(to)) if from < to => tasks[from..=to].rotate_left(1),
+        (Some(from), Some(to)) if from > to => tasks[to..=from].rotate_right(1),
+        _ => return false,
+    }
+    true
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn move_shifts_the_range_and_rejects_retired_handles() {
+        let mut tasks = [7, 10, 11, 16];
+        assert!(move_task(&mut tasks, 7, 11, |&id| id));
+        assert_eq!(tasks, [10, 11, 7, 16]);
+        assert!(move_task(&mut tasks, 16, 11, |&id| id));
+        for (from, to) in [(11, 11), (11, 12), (9, 10), (0, 11)] {
+            assert!(!move_task(&mut tasks, from, to, |&id| id));
+        }
+        assert_eq!(tasks, [10, 16, 11, 7]);
     }
 }

@@ -2,7 +2,11 @@
 //! A panel only displays manager-confirmed windows. Each click captures the
 //! handle and revision at button-down, before a later redraw can reuse a slot.
 mod layout;
-use crate::Message;
+mod pointer;
+use crate::{
+    Message,
+    direction::{Direction, flow},
+};
 use evergreen_state::{self as wire, Event, TaskAccess, TaskAction, TaskRequest, View};
 use iced::futures::SinkExt;
 use iced::{
@@ -19,6 +23,9 @@ pub enum Change {
     Connected(mpsc::Sender<TaskRequest>),
     View(View),
     Press(TaskRequest),
+    Down(TaskRequest, f32),
+    Release(u64, f32),
+    CancelDrag,
     DesktopHover(bool),
     Hover(u64, bool),
     Disconnected,
@@ -136,7 +143,7 @@ fn duplicate_numbers<'a>(labels: impl ExactSizeIterator<Item = &'a str>) -> Vec<
 const STRIP: &str = "task-list";
 #[derive(Clone, Copy, Debug)]
 pub struct Strip {
-    left: f32,
+    start: f32,
     width: f32,
 }
 
@@ -146,13 +153,13 @@ pub enum Start {
     More(TaskRequest),
 }
 
-pub fn locate_strip(start: Start) -> Task<Message> {
+pub fn locate_strip(start: Start, dir: Direction, width: i32) -> Task<Message> {
     selector::find(selector::id(STRIP)).then(move |target| {
         match target.and_then(|t| t.visible_bounds()) {
             Some(rect) => Task::done(Message::TaskList(
                 start,
                 Strip {
-                    left: rect.x,
+                    start: dir.inset(width, rect),
                     width: rect.width,
                 },
             )),
@@ -166,10 +173,13 @@ fn button_id(handle: u64) -> String {
 }
 
 // Query only on demand. Use the actual launcher width for this font and scale.
-pub fn locate(request: TaskRequest) -> Task<Message> {
+pub fn locate(request: TaskRequest, dir: Direction, width: i32) -> Task<Message> {
     selector::find(selector::id(button_id(request.handle))).then(move |target| {
         match target.and_then(|t| t.visible_bounds()) {
-            Some(rect) => Task::done(Message::TaskMenuAt(request, rect.x.round() as i32)),
+            Some(rect) => Task::done(Message::TaskMenuAt(
+                request,
+                dir.inset(width, rect).round() as i32,
+            )),
             None => Task::none(),
         }
     })
@@ -222,18 +232,42 @@ impl Menu {
         matches_windows(&self.origin, view)
     }
 
-    fn entries(&self) -> impl Iterator<Item = (&'static str, TaskAction)> {
+    fn entries(&self) -> impl Iterator<Item = TaskAction> {
         let w = self.target();
+        let state = &self.origin.state;
+        let neighbor = |offset| {
+            let i = self.index.checked_add_signed(offset)?;
+            let target = state.windows.get(i)?;
+            (!state.overflow).then_some(TaskAction::MoveTo(target.handle))
+        };
         [
-            (!w.focused).then_some((
-                if w.minimized { "Restore" } else { "Activate" },
-                TaskAction::Press,
-            )),
-            (!w.minimized).then_some(("Minimize", TaskAction::Minimize)),
-            Some(("Close", TaskAction::Close)),
+            (!w.focused).then_some(TaskAction::Press),
+            (!w.minimized).then_some(TaskAction::Minimize),
+            neighbor(-1),
+            neighbor(1),
+            Some(TaskAction::Close),
         ]
         .into_iter()
         .flatten()
+    }
+
+    fn command_name(&self, action: TaskAction, dir: Direction) -> &'static str {
+        match action {
+            TaskAction::Press if self.target().minimized => "Restore",
+            TaskAction::Press => "Activate",
+            TaskAction::Minimize => "Minimize",
+            TaskAction::Close => "Close",
+            TaskAction::MoveTo(handle) => {
+                let next = self.origin.state.windows.get(self.index + 1);
+                let forward = next.is_some_and(|w| w.handle == handle);
+                if forward == (dir == Direction::Ltr) {
+                    "Move right"
+                } else {
+                    "Move left"
+                }
+            }
+            TaskAction::ShowDesktop => unreachable!(),
+        }
     }
 
     pub fn height(&self) -> u32 {
@@ -266,7 +300,7 @@ impl Menu {
         } else {
             layout.x(self.index)
         };
-        (strip.left + offset).round() as i32
+        (strip.start + offset).round() as i32
     }
 
     // A page change or a drag off the pressed row cancels the gesture.
@@ -316,7 +350,7 @@ impl Menu {
     }
 
     pub fn navigate(&mut self, down: bool) {
-        let mut actions: Vec<_> = self.entries().map(|(_, action)| action).collect();
+        let mut actions: Vec<_> = self.entries().collect();
         if !down {
             actions.reverse();
         }
@@ -344,8 +378,17 @@ struct Pending {
     chosen: std::time::Instant,
 }
 
+// A release can arrive over a different widget. Preserve the original
+// request across title updates, never across a layout or access change.
+struct Held {
+    request: TaskRequest,
+    width: f32,
+    left_source: bool,
+}
+
 #[derive(Default)]
 pub struct Tasks {
+    held: Option<Held>,
     view: Option<View>,
     numbers: Vec<Option<usize>>,
     sender: Option<mpsc::Sender<TaskRequest>>,
@@ -429,7 +472,7 @@ impl Tasks {
             .view
             .as_ref()
             .is_some_and(|v| v.state.access == TaskAccess::OnDemand && menu.matches(v))
-            && menu.entries().any(|(_, allowed)| action == allowed)
+            && menu.entries().any(|allowed| action == allowed)
         {
             self.pending = Some(Pending {
                 handle: menu.target().handle,
@@ -461,6 +504,7 @@ impl Tasks {
     }
 
     pub fn cancel(&mut self) {
+        self.held = None;
         self.pending = None;
     }
 
@@ -493,6 +537,14 @@ impl Tasks {
                 let skipped = self.view.as_ref().is_some_and(|last| {
                     last.state.revision.checked_add(1) != Some(view.state.revision)
                 });
+                if self.held.is_some()
+                    && (view.state.access != TaskAccess::Available
+                        || self.view.as_ref().is_none_or(|old| {
+                            !matches_windows(old, &view) || !old.state.same_focus(&view.state)
+                        }))
+                {
+                    self.held = None;
+                }
                 if skipped {
                     self.cancel();
                 } else {
@@ -546,8 +598,39 @@ impl Tasks {
                 return dismiss;
             }
             Change::Press(command) => self.send(command),
+            Change::Down(request, width) => {
+                self.held = self.view.as_ref().and_then(|v| {
+                    (v.state.access == TaskAccess::Available && v.action(request.handle) == request)
+                        .then_some(Held {
+                            request,
+                            width,
+                            left_source: false,
+                        })
+                });
+            }
+            Change::Release(handle, width) => {
+                if let Some(held) = self.held.take()
+                    && held.width == width
+                    && let Some(view) = &self.view
+                    && view.state.access == TaskAccess::Available
+                {
+                    if held.request.handle != handle {
+                        if !view.state.overflow {
+                            self.send(held.request.with_action(TaskAction::MoveTo(handle)));
+                        }
+                    } else if !held.left_source {
+                        self.send(held.request);
+                    }
+                }
+            }
+            Change::CancelDrag => self.held = None,
             Change::Hover(handle, true) => self.hovered = Some(handle),
             Change::Hover(handle, false) => {
+                if let Some(held) = &mut self.held
+                    && held.request.handle == handle
+                {
+                    held.left_source = true;
+                }
                 if self.hovered == Some(handle) {
                     self.hovered = None;
                 }
@@ -563,7 +646,7 @@ impl Tasks {
         false
     }
 
-    fn window_list(&self, id: window::Id, menu: &Menu) -> Element<'_, Message> {
+    fn window_list(&self, id: window::Id, menu: &Menu, dir: Direction) -> Element<'_, Message> {
         use iced::keyboard::key::Named;
         let windows = &self.view.as_ref().unwrap().state.windows;
         let count = windows.len();
@@ -574,7 +657,8 @@ impl Tasks {
                 .style(button::secondary)
                 .on_press_maybe(enabled.then_some(Message::MenuKey(id, key)))
         };
-        let header = row![
+        let header = flow![
+            dir,
             control("Prev", Named::PageUp, page.start > 0),
             space::horizontal(),
             text(format!("{} of {count}", menu.index + 1)).size(13),
@@ -592,9 +676,13 @@ impl Tasks {
                 .size(13)
                 .shaping(text::Shaping::Advanced)
                 .wrapping(text::Wrapping::None);
-            let content = row![container(label).width(Fill).clip(true), number.map(badge),]
-                .spacing(6)
-                .align_y(alignment::Vertical::Center);
+            let content = flow![
+                dir,
+                container(label).width(Fill).align_x(dir.start()).clip(true),
+                number.map(badge),
+            ]
+            .spacing(6)
+            .align_y(alignment::Vertical::Center);
             let fill = if menu.pressed == Some(w.handle) {
                 Color::from_rgb8(72, 86, 102)
             } else if selected {
@@ -635,6 +723,7 @@ impl Tasks {
         let body = rows.push(
             container(detail)
                 .width(Fill)
+                .align_x(dir.start())
                 .center_y(54)
                 .padding([0, 6])
                 .clip(true),
@@ -642,45 +731,68 @@ impl Tasks {
         popup(body.into())
     }
 
-    pub fn menu(&self, id: window::Id, menu: &Menu) -> Element<'_, Message> {
+    pub fn menu(&self, id: window::Id, menu: &Menu, dir: Direction) -> Element<'_, Message> {
         if menu.list && !menu.commands {
-            return self.window_list(id, menu);
+            return self.window_list(id, menu, dir);
         }
         let w = &self.view.as_ref().unwrap().state.windows[menu.index];
         let tall = !menu.commands && menu.height() > 64;
         let height = if tall { 73 } else { 25 };
-        let title = text(layout::readable(label(&w.title, &w.app_id).into()))
-            .shaping(text::Shaping::Advanced)
-            .size(13)
-            .wrapping(if tall {
-                text::Wrapping::WordOrGlyph
+        let name = label(&w.title, &w.app_id);
+        let title = text(if menu.commands {
+            // Preserve both ends of a long name in the single-line heading.
+            let badge = if self.numbers[menu.index].is_some() {
+                34.
             } else {
-                text::Wrapping::None
-            });
-        let mut heading = row![container(title).width(Fill).center_y(height).clip(true)]
-            .spacing(6)
-            .align_y(alignment::Vertical::Center);
+                0.
+            };
+            layout::compact(name, menu.width() as f32 - 36. - badge)
+        } else {
+            layout::readable(name.into())
+        })
+        .shaping(text::Shaping::Advanced)
+        .size(13)
+        .wrapping(if tall {
+            text::Wrapping::WordOrGlyph
+        } else {
+            text::Wrapping::None
+        });
+        let mut heading = vec![
+            container(title)
+                .width(Fill)
+                .align_x(dir.start())
+                .center_y(height)
+                .clip(true)
+                .into(),
+        ];
         if menu.commands
             && let Some(number) = self.numbers[menu.index]
         {
-            heading = heading.push(badge(number));
+            heading.push(badge(number));
         }
         if !menu.commands {
             let count = self.numbers.len();
-            heading = heading.push(
+            heading.push(
                 text(format!("{} of {count}", menu.index + 1))
                     .size(12)
-                    .color(Color::from_rgb8(182, 196, 210)),
+                    .color(Color::from_rgb8(182, 196, 210))
+                    .into(),
             );
         }
+        let heading = dir
+            .row(heading)
+            .width(Fill)
+            .spacing(6)
+            .align_y(alignment::Vertical::Center);
         let mut items = column![container(heading).padding([0, 10]).center_y(height)];
         if !menu.commands {
             let hint = if w.minimized { "Restore" } else { "Activate" };
             items = items.push(
-                container(row![
-                    key_hint("Enter", hint),
+                container(flow![
+                    dir,
+                    key_hint("Enter", hint, dir),
                     space::horizontal(),
-                    key_hint("Shift+F10", "Menu"),
+                    key_hint("Shift+F10", "Menu", dir),
                 ])
                 .padding([1, 10])
                 .style(|_| container::Style {
@@ -689,39 +801,44 @@ impl Tasks {
                 }),
             );
         }
-        for (name, action) in menu.entries().filter(|_| menu.commands) {
+        for action in menu.entries().filter(|_| menu.commands) {
+            let name = menu.command_name(action, dir);
             if action == TaskAction::Close {
                 items = items.push(rule::horizontal(1));
             }
             let selected = menu.selected == Some(action);
             let pointer = menu.selected.is_none();
-            let item = button(text(name).size(14))
-                .padding([6, 10])
-                .width(Fill)
-                .height(32)
-                .style(move |_, status| {
-                    let style = button::Style {
-                        text_color: Color::WHITE,
-                        border: iced::Border::default().rounded(4),
-                        ..Default::default()
-                    };
-                    if selected
-                        || pointer
-                            && matches!(status, button::Status::Hovered | button::Status::Pressed)
-                    {
-                        style.with_background(Color::from_rgb8(65, 76, 90))
-                    } else {
-                        style
-                    }
-                })
-                .on_press(Message::Choose(id, action));
+            let item = button(
+                container(text(name).size(14))
+                    .width(Fill)
+                    .align_x(dir.start()),
+            )
+            .padding([6, 10])
+            .width(Fill)
+            .height(32)
+            .style(move |_, status| {
+                let style = button::Style {
+                    text_color: Color::WHITE,
+                    border: iced::Border::default().rounded(4),
+                    ..Default::default()
+                };
+                if selected
+                    || pointer
+                        && matches!(status, button::Status::Hovered | button::Status::Pressed)
+                {
+                    style.with_background(Color::from_rgb8(65, 76, 90))
+                } else {
+                    style
+                }
+            })
+            .on_press(Message::Choose(id, action));
             items = items.push(mouse_area(item).on_enter(Message::HoverEntry(id)));
         }
         popup(items.into())
     }
 
-    // The full right edge is clickable, including the bottom corner.
-    pub fn desktop(&self) -> Option<Element<'_, Message>> {
+    // The full trailing edge is clickable, including the bottom corner.
+    pub fn desktop(&self, dir: Direction) -> Option<Element<'_, Message>> {
         let view = self.view.as_ref()?;
         let enabled = view.state.access == TaskAccess::Available && desktop_enabled(view);
         let active = view.state.showing_desktop;
@@ -734,6 +851,7 @@ impl Tasks {
             })
         });
         let strip = container(edge)
+            .align_x(dir.start())
             .width(12)
             .height(crate::HEIGHT as f32)
             .style(move |_| {
@@ -761,6 +879,7 @@ impl Tasks {
         &'a self,
         menu: Option<&'a Menu>,
         icons: &'a crate::quick::icons::Cache,
+        dir: Direction,
     ) -> Element<'a, Message> {
         let Some(view) = &self.view else {
             return space::horizontal().into();
@@ -778,7 +897,7 @@ impl Tasks {
         });
         let strip = responsive(move |size| {
             let plan = Layout::new(size.width, view.state.windows.len(), active);
-            self.strip(view, plan, keyboard.map(|m| m.index), icons)
+            self.strip(view, plan, keyboard.map(|m| m.index), icons, dir)
         })
         .height(32);
         container(container(strip).id(STRIP).width(Fill))
@@ -793,8 +912,16 @@ impl Tasks {
         plan: Layout,
         focus: Option<usize>,
         icons: &crate::quick::icons::Cache,
+        dir: Direction,
     ) -> Element<'a, Message> {
-        let mut buttons = row![].spacing(plan.gap);
+        let held = self.held.as_ref().filter(|hold| hold.width == plan.button);
+        let source = held.and_then(|hold| {
+            view.state
+                .windows
+                .iter()
+                .position(|w| w.handle == hold.request.handle)
+        });
+        let mut buttons = Vec::with_capacity(plan.visible.len() + 1);
         for index in plan.visible.clone() {
             let window = &view.state.windows[index];
             let number = self.numbers[index];
@@ -802,6 +929,8 @@ impl Tasks {
             let active = window.focused;
             let minimized = window.minimized;
             let hovered = self.hovered == Some(window.handle);
+            let pressed = source == Some(index);
+            let drop_here = !view.state.overflow && hovered && source.is_some() && !pressed;
             // Keep label space on the narrowest buttons. Reserving a slot
             // before decoding completes prevents a jump as the icon arrives.
             let icon = icons
@@ -815,11 +944,10 @@ impl Tasks {
             let title = text(layout::compact(label(&window.title, &window.app_id), width))
                 .size(13)
                 .shaping(text::Shaping::Advanced)
-                .wrapping(text::Wrapping::None)
-                .width(Fill);
+                .wrapping(text::Wrapping::None);
             // Reserve the number's space independently of title length and
             // text direction. The entire row remains one activation target.
-            let mut content = row![].align_y(alignment::Vertical::Center).spacing(6);
+            let mut content = Vec::with_capacity(4);
             if minimized {
                 let dash = container(space::horizontal())
                     .width(10)
@@ -827,69 +955,116 @@ impl Tasks {
                     .style(|_| {
                         container::Style::default().background(Color::from_rgb8(190, 190, 190))
                     });
-                content = content.push(dash);
+                content.push(dash.into());
             }
             if let Some(icon) = icon {
-                content = content.push(
+                content.push(
                     row![
                         icon.clone()
                             .map(|handle| iced::widget::image(handle).width(18).height(18))
                     ]
-                    .width(18),
+                    .width(18)
+                    .into(),
                 );
             }
-            content = content.push(container(title).width(Fill).clip(true));
+            // Place the shaped label as a unit. Right-aligning a full-width
+            // RTL paragraph can push its first word out of the clip.
+            content.push(
+                container(title)
+                    .width(Fill)
+                    .align_x(dir.start())
+                    .clip(true)
+                    .into(),
+            );
             if let Some(number) = number {
-                content = content.push(badge(number));
+                content.push(badge(number));
             }
-            let item = container(content)
-                .id(button_id(window.handle))
-                .width(plan.button)
-                .height(32)
-                .align_y(alignment::Vertical::Center)
-                .clip(true)
-                .padding([0, 10])
-                .style(move |_| {
-                    let tone = if active {
-                        62
-                    } else if minimized {
-                        34
+            let item = container(
+                dir.row(content)
+                    .width(Fill)
+                    .align_y(alignment::Vertical::Center)
+                    .spacing(6),
+            )
+            .id(button_id(window.handle))
+            .width(plan.button)
+            .height(32)
+            .align_y(alignment::Vertical::Center)
+            .clip(true)
+            .padding([0, 10])
+            .style(move |_| {
+                let tone = if active {
+                    62
+                } else if minimized {
+                    34
+                } else {
+                    43
+                };
+                container::Style {
+                    text_color: Some(if active {
+                        Color::WHITE
                     } else {
-                        43
-                    };
-                    container::Style {
-                        text_color: Some(if active {
-                            Color::WHITE
+                        Color::from_rgb8(222, 222, 222)
+                    }),
+                    border: iced::Border {
+                        color: if selected {
+                            Color::from_rgb8(136, 202, 255)
+                        } else if hovered {
+                            Color::from_rgb8(207, 217, 228)
+                        } else if active {
+                            Color::from_rgb8(150, 188, 227)
                         } else {
-                            Color::from_rgb8(222, 222, 222)
-                        }),
-                        border: iced::Border {
-                            color: if selected {
-                                Color::from_rgb8(136, 202, 255)
-                            } else if hovered {
-                                Color::from_rgb8(207, 217, 228)
-                            } else if active {
-                                Color::from_rgb8(150, 188, 227)
-                            } else {
-                                Color::from_rgb8(69, 69, 69)
-                            },
-                            width: if selected { 2. } else { 1. },
-                            radius: 5.into(),
+                            Color::from_rgb8(69, 69, 69)
                         },
-                        ..Default::default()
-                    }
-                    .background(Color::from_rgb8(tone, tone, tone))
+                        width: if selected { 2. } else { 1. },
+                        radius: 5.into(),
+                    },
+                    ..Default::default()
+                }
+                .background(if pressed {
+                    Color::from_rgb8(72, 86, 102)
+                } else if drop_here {
+                    Color::from_rgb8(45, 58, 72)
+                } else {
+                    Color::from_rgb8(tone, tone, tone)
+                })
+            });
+            let mut layers = iced::widget::stack![item];
+            if drop_here {
+                // The insertion marker faces the edge where the moving
+                // button will land, also in the mirrored layout.
+                let edge = if source.unwrap() < index {
+                    dir.opposite()
+                } else {
+                    dir
+                };
+                let mark = container(space::vertical()).width(3).height(26).style(|_| {
+                    container::Style::default().background(Color::from_rgb8(136, 202, 255))
                 });
-            let mut target = mouse_area(item);
+                layers = layers.push(
+                    container(mark)
+                        .width(Fill)
+                        .center_y(Fill)
+                        .align_x(edge.start()),
+                );
+            }
+            let mut target = mouse_area(layers);
             if view.state.access == TaskAccess::Available {
                 target = target
-                    .interaction(mouse::Interaction::Pointer)
+                    .interaction(if held.is_some() {
+                        mouse::Interaction::Grabbing
+                    } else {
+                        mouse::Interaction::Pointer
+                    })
                     .on_enter(Message::Tasks(Change::Hover(window.handle, true)))
                     .on_exit(Message::Tasks(Change::Hover(window.handle, false)))
                     .on_right_press(Message::TaskMenu(view.action(window.handle)))
-                    .on_press(Message::Tasks(Change::Press(view.action(window.handle))));
+                    .on_press(Message::Tasks(Change::Down(
+                        view.action(window.handle),
+                        plan.button,
+                    )))
+                    .on_release(Message::Tasks(Change::Release(window.handle, plan.button)));
             }
-            buttons = buttons.push(target);
+            buttons.push(target.into());
         }
         if let Some(first) = plan.first_hidden() {
             let suffix = if view.state.overflow { "+" } else { "" };
@@ -917,9 +1092,18 @@ impl Tasks {
                     .on_press_maybe((view.state.access == TaskAccess::Available).then(|| {
                         Message::TaskOverflow(view.action(view.state.windows[first].handle))
                     }));
-            buttons = buttons.push(more);
+            buttons.push(more.into());
         }
-        buttons.into()
+        // Child releases run first. A gap or leaving the strip cancels.
+        let row = container(dir.row(buttons).spacing(plan.gap))
+            .width(Fill)
+            .align_x(dir.start());
+        pointer::ordered(
+            mouse_area(row)
+                .on_exit(Message::Tasks(Change::CancelDrag))
+                .on_release(Message::Tasks(Change::CancelDrag))
+                .into(),
+        )
     }
 }
 
@@ -932,7 +1116,7 @@ fn popup(items: Element<'_, Message>) -> Element<'_, Message> {
         .into()
 }
 
-fn key_hint(key: &'static str, action: &'static str) -> Element<'static, Message> {
+fn key_hint(key: &'static str, action: &'static str, dir: Direction) -> Element<'static, Message> {
     let cap = container(text(key).size(11).color(Color::WHITE))
         .padding([2, 5])
         .style(|_| container::Style {
@@ -940,7 +1124,7 @@ fn key_hint(key: &'static str, action: &'static str) -> Element<'static, Message
             border: iced::Border::default().rounded(4),
             ..Default::default()
         });
-    row![cap, text(action).size(12)]
+    flow![dir, cap, text(action).size(12)]
         .spacing(5)
         .align_y(alignment::Vertical::Center)
         .into()
@@ -984,6 +1168,75 @@ mod tests {
             }
             .into(),
         }
+    }
+
+    fn pair() -> View {
+        let mut view = view(1, TaskAccess::Available);
+        let windows = &mut Arc::make_mut(&mut view.state).windows;
+        windows.push(wire::Window {
+            handle: 8,
+            focused: false,
+            ..windows[0].clone()
+        });
+        view
+    }
+
+    #[test]
+    fn drag_tracks_renames_but_cancels_if_the_target_or_focus_changes() {
+        let (tx, mut rx) = mpsc::channel(4);
+        let mut tasks = Tasks::default();
+        tasks.update(Change::Connected(tx), None);
+        let original = pair();
+        for case in 0..8 {
+            tasks.update(Change::View(original.clone()), None);
+            tasks.update(Change::Down(original.action(7), 180.), None);
+            let mut next = original.clone();
+            let state = Arc::make_mut(&mut next.state);
+            state.revision += 1;
+            match case {
+                0 => state.windows[0].title = "Saved".into(),
+                1 => state.windows[1].handle = 9,
+                2 => state.windows[0].focused = false,
+                3 => state.windows[1].minimized = true,
+                4 => next.generation += 1,
+                5 => state.revision += 1,
+                6 => state.windows.swap(0, 1),
+                _ => state.access = TaskAccess::Blocked,
+            }
+            tasks.update(Change::View(next), None);
+            tasks.update(Change::Release(8, 180.), None);
+            if case == 0 {
+                assert_eq!(
+                    rx.try_recv().unwrap(),
+                    original.action(7).with_action(TaskAction::MoveTo(8))
+                );
+            }
+            assert!(rx.try_recv().is_err());
+        }
+    }
+
+    #[test]
+    fn cancelled_drag_never_becomes_a_click_and_moves_use_visual_direction() {
+        let (tx, mut rx) = mpsc::channel(4);
+        let mut tasks = Tasks::default();
+        tasks.update(Change::Connected(tx), None);
+        let original = pair();
+        tasks.update(Change::View(original.clone()), None);
+        let press = Change::Down(original.action(7), 180.);
+        tasks.update(press.clone(), None);
+        tasks.update(Change::Hover(7, false), None);
+        tasks.update(Change::Release(7, 180.), None);
+        tasks.update(press.clone(), None);
+        tasks.update(Change::Release(8, 100.), None);
+        tasks.update(press, None);
+        tasks.update(Change::CancelDrag, None);
+        tasks.update(Change::Release(8, 180.), None);
+        assert!(rx.try_recv().is_err());
+        let menu = tasks.open(original.action(7)).unwrap();
+        let action = TaskAction::MoveTo(8);
+        assert!(menu.entries().any(|a| a == action));
+        assert_eq!(menu.command_name(action, Direction::Ltr), "Move right");
+        assert_eq!(menu.command_name(action, Direction::Rtl), "Move left");
     }
 
     fn choose_close() -> (Tasks, mpsc::Receiver<TaskRequest>) {
@@ -1055,7 +1308,7 @@ mod tests {
         }
         tasks.update(Change::View(current.clone()), None);
         let strip = Strip {
-            left: 120.,
+            start: 120.,
             width: 300.,
         };
         let press = Start::More(current.action(9));
@@ -1093,7 +1346,7 @@ mod tests {
     fn keyboard_tasks_require_a_current_view_and_never_toggle_the_active_window() {
         let mut tasks = Tasks::default();
         let strip = Strip {
-            left: 137.,
+            start: 137.,
             width: 440.,
         };
         let press = wire::PanelShortcut::new(wire::PanelTarget::Tasks, 1, 1);

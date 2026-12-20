@@ -13,10 +13,12 @@ Build a complete, responsive desktop around [upstream River](0001-compositor.md)
 | One repository | Organize project-owned software as one Rust [Cargo workspace](https://doc.rust-lang.org/cargo/reference/workspaces.html) with independently testable components. Follow the [stable update policy](0002-rust-and-updates.md). Create crates as real responsibilities emerge. |
 | Arch Linux first | Use an up-to-date Arch installation as the first reference for development, integration and packaging. Record package versions and dates. Keep distro-specific setup out of the core window and shell logic. |
 | Init independence | Provide systemd user-session integration and a documented direct session start path. Core behavior must work without a required systemd user manager. Identify any service-specific limitations. |
-| TOML settings | A human-readable configuration and the graphical control center use one schema, validation path and live update mechanism. Respect [XDG configuration paths](https://specifications.freedesktop.org/basedir/latest/). Reject invalid edits safely, preserve the last working values and show the error. |
+| TOML settings | A human-readable configuration and the graphical control center share a schema and validation path. Apply graphical changes live. Respect [XDG configuration paths](https://specifications.freedesktop.org/basedir/latest/). Reject invalid edits safely, preserve the last working values and show the error. |
 | Application trust | Start with River’s native client trust model. Integrate sandboxing and portals. State the limits on direct access explicitly in [security guidance](../SECURITY.md). |
 | Documentation | License original documentation under [CC BY 4.0](../../LICENSE.md). Review the mockup, artwork and third-party material separately. |
 | Software license | Use [GPL-3.0-or-later](https://spdx.org/licenses/GPL-3.0-or-later.html) for Evergreen software. Include the license text and consistent package metadata with the first software sources. Track third-party terms and asset provenance independently. |
+
+**D06 · 2026-12-19.** Keep [live reload](../DEVELOPMENT.md) for terminal and quick launch preferences. New settings can read manual edits at startup. Extend automatic reload when a workflow needs it. Graphical edits must preserve unrelated changes on disk.
 
 ## Why this combination
 

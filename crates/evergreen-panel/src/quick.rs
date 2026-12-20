@@ -4,10 +4,11 @@ pub(crate) mod icons;
 use crate::{
     Message,
     applications::{Application, Catalog},
+    direction::{Direction, flow},
 };
 use iced::{
     Border, Center, Color, Element, Task, mouse,
-    widget::{container, image, mouse_area, row, rule, text},
+    widget::{container, image, mouse_area, rule, text},
     window,
 };
 use std::{sync::Arc, time::Duration};
@@ -116,10 +117,15 @@ impl Shortcuts {
 
     // Iced's inline tooltip would cover adjacent task controls inside a
     // 44-pixel layer. Keep the hint above the bar and out of the input path.
-    pub fn show_hint(&mut self, token: window::Id, output: u32, compact: bool) -> Task<Message> {
+    pub fn show_hint(
+        &mut self,
+        token: window::Id,
+        output: u32,
+        compact: bool,
+        dir: Direction,
+    ) -> Task<Message> {
         use iced_exwlshell::reexport::{
-            Anchor, KeyboardInteractivity, Layer, LayerSize, Margin, NewLayerShellSettings,
-            OutputOption,
+            KeyboardInteractivity, Layer, LayerSize, NewLayerShellSettings, OutputOption,
         };
         let Some(index) = self.hover else {
             return Task::none();
@@ -131,12 +137,8 @@ impl Shortcuts {
         let (id, task) = Message::layershell_open(NewLayerShellSettings {
             size: LayerSize::px(300, 34),
             layer: Layer::Top,
-            anchor: Anchor::Bottom | Anchor::Left,
-            margin: Some(Margin {
-                left: (if compact { 52 } else { 130 }) + index as i32 * 36,
-                bottom: 6,
-                ..Default::default()
-            }),
+            anchor: dir.anchor(),
+            margin: Some(dir.margin((if compact { 52 } else { 130 }) + index as i32 * 36)),
             exclusive_zone: Some(0),
             keyboard_interactivity: KeyboardInteractivity::None,
             events_transparent: true,
@@ -148,7 +150,7 @@ impl Shortcuts {
         task
     }
 
-    pub fn hint(&self, id: window::Id) -> Option<Element<'_, Message>> {
+    pub fn hint(&self, id: window::Id, dir: Direction) -> Option<Element<'_, Message>> {
         if self.hint != Some(id) {
             return None;
         }
@@ -156,14 +158,21 @@ impl Shortcuts {
         let name = self.slots[index]
             .as_ref()
             .map_or("Unavailable", |app| app.name.as_str());
-        let label = container(text(name).size(13).wrapping(text::Wrapping::None))
-            .max_width(194)
-            .clip(true);
+        let label = container(
+            text(name)
+                .size(13)
+                .shaping(text::Shaping::Advanced)
+                .wrapping(text::Wrapping::None),
+        )
+        .max_width(194)
+        .clip(true);
         let keys = text(format!("Super+{}", index + 1))
             .size(12)
             .color(Color::from_rgb8(187, 197, 209));
         Some(
-            container(row![label, keys].spacing(14).align_y(Center))
+            container(flow![dir, label, keys].spacing(14).align_y(Center))
+                .width(iced::Fill)
+                .align_x(dir.start())
                 .center_y(34)
                 .padding([0, 10])
                 .style(|_| {
@@ -180,8 +189,13 @@ impl Shortcuts {
         )
     }
 
-    pub fn view(&self, id: window::Id, icons: &icons::Cache) -> Element<'_, Message> {
-        let mut buttons = row![].spacing(2).align_y(Center);
+    pub fn view(
+        &self,
+        id: window::Id,
+        icons: &icons::Cache,
+        dir: Direction,
+    ) -> Element<'_, Message> {
+        let mut buttons = Vec::with_capacity(COUNT);
         for (index, slot) in self.slots.iter().enumerate() {
             let number = index + 1;
             let icon: Element<'_, Message> =
@@ -226,13 +240,17 @@ impl Shortcuts {
                 .on_exit(event(Pointer::Leave))
                 .on_press(event(Pointer::Press(slot.clone())))
                 .on_release(event(Pointer::Release));
-            buttons = buttons.push(item);
+            buttons.push(item.into());
         }
-        row![buttons, container(rule::vertical(1)).height(22)]
-            .spacing(7)
-            .align_y(Center)
-            .padding([0, 3])
-            .into()
+        flow![
+            dir,
+            dir.row(buttons).spacing(2).align_y(Center),
+            container(rule::vertical(1)).height(22)
+        ]
+        .spacing(7)
+        .align_y(Center)
+        .padding([0, 3])
+        .into()
     }
 }
 
@@ -283,7 +301,7 @@ mod tests {
         let token = bar.pending.unwrap();
         let _ = bar.pointer(1, Pointer::Leave);
         let _ = bar.pointer(2, Pointer::Enter);
-        let _ = bar.show_hint(token, 1, false);
+        let _ = bar.show_hint(token, 1, false, Direction::Ltr);
         assert!(bar.hint.is_none());
     }
 }

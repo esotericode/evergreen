@@ -4,17 +4,16 @@ use super::{MAX_WINDOWS, invalid};
 use serde::{Deserialize, Serialize};
 use std::{collections::BTreeMap, io, sync::Arc};
 
-// A real empty desktop carries a valid layout. Version 4 distinguishes
-// Show Desktop from ordinary minimization across manager replacement.
-const VERSION: &[u8] = b"EVGL\0\0\0\x04";
-pub const INVALIDATED: &[u8] = b"EVGI\0\0\0\x04";
+// Version 5 stores placements in task order, separately from focus history.
+const VERSION: &[u8] = b"EVGL\0\0\0\x05";
+pub const INVALIDATED: &[u8] = b"EVGI\0\0\0\x05";
 // Includes room for UTF-8 JSON escaping of printable ASCII and four i32s.
 pub const MAX_SIZE: usize = 192 * 1024;
 
 #[derive(Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Layout {
-    pub windows: BTreeMap<Arc<str>, [i32; 4]>,
+    pub windows: Vec<(Arc<str>, [i32; 4])>,
     /// Oldest to newest. Empty if the seat has no stable application focus.
     pub recent: Vec<Arc<str>>,
     pub minimized: Vec<Arc<str>>,
@@ -24,12 +23,14 @@ pub struct Layout {
 
 impl Layout {
     fn valid(&self) -> bool {
+        let mut ids = std::collections::BTreeSet::new();
         let mut seen = std::collections::BTreeSet::new();
         let mut ranks = std::collections::BTreeSet::new();
         self.windows.len() <= MAX_WINDOWS
             && self.windows.iter().all(|(id, [_, _, w, h])| {
                 (1..=32).contains(&id.len())
                     && id.bytes().all(|b| (32..=126).contains(&b))
+                    && ids.insert(id)
                     && *w > 0
                     && *h > 0
             })
@@ -38,7 +39,7 @@ impl Layout {
                 .iter()
                 .chain(&self.minimized)
                 .chain(self.desktop.keys())
-                .all(|id| self.windows.contains_key(id) && seen.insert(id))
+                .all(|id| ids.contains(id) && seen.insert(id))
             && self
                 .desktop
                 .values()
@@ -81,9 +82,9 @@ mod tests {
             let id = format!("{i:0>4}{}", "\"".repeat(28));
             layout
                 .windows
-                .insert(id.into(), [i32::MIN, i32::MAX, i32::MAX, i32::MAX]);
+                .push((id.into(), [i32::MIN, i32::MAX, i32::MAX, i32::MAX]));
         }
-        layout.recent = layout.windows.keys().cloned().collect();
+        layout.recent = layout.windows.iter().map(|(id, _)| id.clone()).collect();
         let mut bytes = layout.encode().unwrap();
         assert!(Layout::decode(&bytes).unwrap() == layout);
         assert!(Layout::decode(&bytes[..bytes.len() - 1]).is_err());
@@ -91,7 +92,7 @@ mod tests {
         assert!(Layout::decode(&bytes).is_err());
         layout.desktop = layout.recent.drain(..).zip(1..).collect();
         assert!(Layout::decode(&layout.encode().unwrap()).unwrap() == layout);
-        layout.windows.insert("extra".into(), [1; 4]);
+        layout.windows.push(("extra".into(), [1; 4]));
         assert!(layout.encode().is_err());
     }
 
@@ -100,7 +101,7 @@ mod tests {
         let mut layout = Layout::default();
         layout.minimized.push("a".into());
         assert!(layout.encode().is_err());
-        layout.windows.insert("a".into(), [1; 4]);
+        layout.windows.push(("a".into(), [1; 4]));
         assert!(Layout::decode(&layout.encode().unwrap()).unwrap() == layout);
         layout.recent.push("a".into());
         assert!(layout.encode().is_err());
@@ -110,7 +111,7 @@ mod tests {
     fn desktop_ranks_are_bounded_unique_and_separate_from_minimization() {
         let mut layout = Layout::default();
         for id in ["a", "b"] {
-            layout.windows.insert(id.into(), [1; 4]);
+            layout.windows.push((id.into(), [1; 4]));
             layout.desktop.insert(id.into(), 0);
         }
         assert!(Layout::decode(&layout.encode().unwrap()).unwrap() == layout);
@@ -129,13 +130,16 @@ mod tests {
     fn invalid_identity_geometry_and_dangling_focus_are_rejected() {
         for id in ["", "non-ascii-ß", "abc\n", &"x".repeat(33)] {
             let mut layout = Layout::default();
-            layout.windows.insert(id.into(), [1; 4]);
+            layout.windows.push((id.into(), [1; 4]));
             assert!(layout.encode().is_err());
         }
         let mut layout = Layout::default();
-        layout.windows.insert("a".into(), [0; 4]);
+        layout.windows.push(("a".into(), [0; 4]));
         assert!(layout.encode().is_err());
-        layout.windows.insert("a".into(), [1; 4]);
+        layout.windows[0].1 = [1; 4];
+        layout.windows.push(("a".into(), [1; 4]));
+        assert!(layout.encode().is_err());
+        layout.windows.pop();
         layout.recent = vec!["a".into(), "a".into()];
         assert!(layout.encode().is_err());
         layout.recent = vec!["gone".into()];

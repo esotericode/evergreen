@@ -1,0 +1,28 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""Trace only a synthetic menu edit test, never a user's running desktop."""
+import json
+import os
+from pathlib import Path
+import subprocess as sp
+import tempfile
+
+os.chdir(Path(__file__).resolve().parent.parent)
+build = sp.check_output(["cargo", "+stable", "test", "--locked", "-p", "evergreen-panel",
+                         "--bin", "evergreen-panel", "--no-run", "--message-format=json"])
+binary, = [msg["executable"] for msg in map(json.loads, build.splitlines())
+           if msg.get("executable") and msg["target"]["name"] == "evergreen-panel"]
+
+with tempfile.TemporaryDirectory() as tmp:
+    trace = Path(tmp) / "calls"
+    sp.run(["strace", "-f", "-qq", "-s", "64", "-o", trace,
+            "-e", "trace=%file,%network,%process,%desc", binary, "--exact",
+            "launcher::tests::search_while_icons_are_pending", "--nocapture", "--test-threads=1"],
+           env={"PATH": os.environ["PATH"], "HOME": tmp, "XDG_RUNTIME_DIR": tmp}, check=True)
+    calls = trace.read_text(errors="replace").splitlines()
+    begin, = [i for i, line in enumerate(calls) if 'write(2, "B12_FILTER_BEGIN' in line]
+    end, = [i for i, line in enumerate(calls) if 'write(2, "B12_FILTER_END' in line]
+    if end != begin + 1:
+        names = [line.split("(", 1)[0] for line in calls[begin + 1:end]]
+        raise SystemExit(f"Unexpected calls during menu filtering: {names[:8]}")
+    print("PASS menu edits issued no file, network, process or descriptor calls")

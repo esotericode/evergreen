@@ -110,8 +110,9 @@ impl State {
     }
 
     fn manage(&mut self) {
+        let mut restored_order = None;
         if let Some(layout) = self.restore.take() {
-            self.restore(layout);
+            restored_order = Some(self.restore(layout));
         } else if !self.locked
             && let [input] = self.inputs.as_mut_slice()
             && !input.pointer.busy()
@@ -167,6 +168,12 @@ impl State {
         }
         self.manage_frame_clicks();
         self.manage_pointer();
+        if let Some(order) = restored_order {
+            // Finish initial node placement in River's original order first.
+            // Append any windows mapped during recovery in their arrival order.
+            self.clients
+                .sort_by_key(|c| order.get(&c.handle).copied().unwrap_or(usize::MAX));
+        }
     }
 
     // The private single-output launcher waits for a seat and a usable

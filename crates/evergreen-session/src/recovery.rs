@@ -138,7 +138,7 @@ mod tests {
     #[test]
     fn last_queued_datagram_wins_including_explicit_invalidation() {
         let mut layout = Layout::default();
-        layout.windows.insert("live".into(), [1, 2, 3, 4]);
+        layout.windows.push(("live".into(), [1, 2, 3, 4]));
         for invalidate in [false, true] {
             let (launcher, manager) = UnixDatagram::pair().unwrap();
             launcher.set_nonblocking(true).unwrap();
