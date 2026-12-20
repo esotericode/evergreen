@@ -284,6 +284,10 @@ impl Session {
                 panel.env("ICED_BACKEND", "tiny-skia");
             }
             panel.arg("--panel-state");
+            // Exercise the panel layout independently of installed locales.
+            if env::var_os("EVERGREEN_TEST_RTL").as_deref() == Some(OsStr::new("1")) {
+                panel.arg("--rtl");
+            }
             if self.console {
                 // Only the dedicated login's Evergreen settings persist.
                 // Clients still get a fresh home and a private bus.

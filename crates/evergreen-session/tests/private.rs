@@ -901,7 +901,12 @@ const TASK_KEYS: &[&str] = &["-M", "logo", "-k", "t", "-m", "logo"];
 const LAUNCHER_KEYS: &[&str] = &["-M", "alt", "-k", "F1", "-m", "alt"];
 
 fn application_session() -> Run {
+    application_session_with_layout(false)
+}
+
+fn application_session_with_layout(rtl: bool) -> Run {
     let mut command = Command::new(&binaries()[0]);
+    command.env("EVERGREEN_TEST_RTL", if rtl { "1" } else { "0" });
     command.env(
         "EVERGREEN_QUICK_LAUNCH",
         "quick.desktop:second.desktop:absent.desktop",
@@ -1176,6 +1181,76 @@ fn expect_app(mut run: Run, id: &str) {
     kill_process(Pid::from_child(&run.child), Signal::INT).unwrap();
     let log = run.finish(true);
     assert_eq!(log.matches("started Panel ").count(), 1);
+}
+
+#[test]
+#[ignore = "requires private River, wev, wtype, wlr-randr and grim"]
+fn mirrored_launcher_stays_at_the_start_edge_and_keeps_shortcut_ids() {
+    let mut run = application_session_with_layout(true);
+    install_app(&run, "quick", "Garden B13");
+    install_app(&run, "second", "تقرير المشروع للربع الأخير من العام — B13");
+    let mut mouse = Mouse::new(&run.socket());
+    mouse.move_to(1130, 698);
+    expect_quick(&run, 1130, 1, 57);
+    expect_frame(&run, "hint over rightmost shortcut", |pixels| {
+        let at = (640 * 1280 + 1138) * 3;
+        pixels[at..at + 3] == [35; 3]
+    });
+    for (scale, name) in [(1., "1"), (1.25, "1.25"), (2., "2")] {
+        run.display_command("wlr-randr", &["--output", "HEADLESS-1"], &["--scale", name]);
+        let x = 1280 - (25. * scale) as u32;
+        let y = 720 - (22. * scale) as u32;
+        // Wait for the scaled bar before injecting a new absolute motion.
+        mouse.move_to(640, 360);
+        expect_capture(&run, "rescaled bar", |w, h, pixels| {
+            let at = |above: f32| pixels[((h - (above * scale).round() as usize) * w + w - 3) * 3];
+            at(42.) == 26 && at(47.) == 0
+        });
+        mouse.move_to(x, y);
+        let check = |label: &str, open: bool, selected: bool| {
+            expect_capture(&run, &format!("{label} at {scale}x"), |w, h, pixels| {
+                let at = |right: f32, above: f32| {
+                    let x = w - (right * scale).round() as usize;
+                    let y = h - (above * scale).round() as usize;
+                    &pixels[(y * w + x) * 3..(y * w + x + 1) * 3]
+                };
+                if !open {
+                    return at(14., 33.) == [72; 3] && at(16., 292.) == [0; 3];
+                }
+                // The same top edge and search well on both pages.
+                at(16., 292.) == [35; 3]
+                    && at(460., 80.) == [25; 3]
+                    && if selected {
+                        at(22., 254.) == [45, 58, 72]
+                    } else {
+                        // A one-pixel divider can fall between rounded logical coordinates.
+                        let mid = (246. * scale).round() as usize;
+                        let y = h - (200. * scale).round() as usize;
+                        (mid - 2..=mid + 2).any(|x| pixels[(y * w + w - x) * 3] > 48)
+                    }
+            });
+        };
+        check("mirrored launcher hover", false, false);
+        press_at(&mut mouse, x, y, 0x110);
+        check("home columns", true, false);
+        run.keys(&["garden b13"]);
+        check("selected match", true, true);
+        run.keys(&["-k", "Escape"]);
+        check("home after clearing", true, false);
+        run.keys(&["-k", "Escape"]);
+        check("launcher after dismissal", false, false);
+    }
+    // The first slot stays Super+1, even though it is now on the right.
+    press_at(&mut mouse, 1140, 676, 0x110);
+    run.expect("events", "count=1 focus=1");
+    run.keys(QUICK_TWO);
+    run.expect("events", "count=2 focus=1");
+    assert_eq!(
+        fs::read_to_string(run.root().join("home/launches")).unwrap(),
+        "quick\nsecond\n"
+    );
+    kill_process(Pid::from_child(&run.child), Signal::INT).unwrap();
+    run.finish(true);
 }
 
 #[test]
@@ -2132,11 +2207,11 @@ fn gtk_tray_registration_timeout_owner_loss_and_panel_restart() {
 
 const TRAY_KEYS: &[&str] = &["-M", "logo", "-k", "b", "-m", "logo"];
 
-#[test]
-#[ignore = "requires private River, GTK, Gio, wtype, wlr-randr and grim"]
-fn gtk_task_overflow_with_tray_and_mixed_titles() {
-    let mut run = Run::start(
-        &binaries()[0],
+fn crowded_session(rtl: bool) -> Run {
+    let mut command = Command::new(&binaries()[0]);
+    command.env("EVERGREEN_TEST_RTL", if rtl { "1" } else { "0" });
+    let mut run = Run::configured(
+        command,
         &[
             "--",
             "sh",
@@ -2144,16 +2219,95 @@ fn gtk_task_overflow_with_tray_and_mixed_titles() {
             r#"
         sleep infinity | wtype - &
         python3 -u -c "$1" --many &
-        exec python3 -u -c "$2"
+        exec python3 -u -c "$2" 8 "$3"
         "#,
             "crowded",
             include_str!("fixtures/tray.py"),
             include_str!("fixtures/tasks.py"),
+            if rtl { "--short" } else { "" },
         ],
+        None,
     );
     run.expect("events", "count=8 focus=1");
     run.expect("events", "tray items=10 unavailable=1");
     run.display_command("wlr-randr", &["--output", "HEADLESS-1"], &["--scale", "2"]);
+    run
+}
+
+#[test]
+#[ignore = "requires private River, GTK, Gio, wtype, wlr-randr and grim"]
+fn gtk_mirrored_tasks_tray_and_desktop_follow_the_visible_controls() {
+    let mut run = crowded_session(true);
+    let mut mouse = Mouse::new(&run.socket());
+    expect_compact_tray(&run);
+    let (x, _) = find_status(&run, 0, 2, true);
+    assert!(x < 320);
+    run.keys(TRAY_KEYS);
+    expect_tray_focus(&run, x + 56, 2);
+    run.keys(&["-k", "Up"]);
+    let (first, _) = find_status(&run, 1, 2, false);
+    let (second, _) = find_status(&run, 3, 2, false);
+    assert!(second < first && first < 472);
+    run.expect_new_event("count=8 focus=1", |run| {
+        run.keys(&["-k", "Left", "-k", "Return"])
+    });
+    run.expect("client", "activated /Icon3");
+
+    run.keys(TASK_KEYS);
+    let (row_x, _) = expect_task_list(&run, 0);
+    assert!(row_x < 640);
+    run.keys(&["-k", "Left"]);
+    expect_task_list(&run, 1);
+    run.keys(&["-k", "Return"]);
+    run.expect("events", "count=8 focus=2");
+    run.keys(&["-k", "z"]);
+    run.expect("client", "typed in document 2");
+
+    // The second document has a short Arabic title. A double right
+    // alignment used to push the entire word out of the button.
+    expect_frame(
+        &run,
+        "short title at the active button's right edge",
+        |pixels| {
+            let line = |y: usize| pixels[y * 3840..(y + 1) * 3840].as_chunks::<3>().0;
+            let Some(x) = line(654)
+                .windows(180)
+                .rposition(|w| w.iter().all(|p| *p == [62; 3]))
+            else {
+                return false;
+            };
+            let ink = |x: usize| (660..692).any(|y| line(y)[x][0] > 160);
+            (x + 95..x + 170).filter(|&i| ink(i)).count() >= 14 && !(x..x + 75).any(ink)
+        },
+    );
+
+    // The first button starts just after the compact launcher and shortcuts.
+    press_at(&mut mouse, 840, 676, 0x111);
+    expect_frame(&run, "task commands aligned above first button", |pixels| {
+        let at = (590 * 1280 + 900) * 3;
+        pixels[at..at + 3] == [35; 3]
+    });
+    run.expect_new_event("count=8 focus=2", |run| run.keys(&["-k", "Escape"]));
+    mouse.move_to(0, 719);
+    expect_frame(&run, "left desktop corner hover", |pixels| {
+        let at = 719 * 1280 * 3;
+        pixels[at..at + 3] == [72; 3]
+    });
+    run.expect_new_event("count=8 focus=0", |_| press_at(&mut mouse, 0, 719, 0x110));
+    run.expect_new_event("count=8 focus=2", |run| run.keys(SHOW_DESKTOP));
+    run.stop_component("Panel");
+    run.expect("events", "panel=44 restart=1");
+    run.expect_count("events", "tray items=10 unavailable=1", 2);
+    expect_compact_tray(&run);
+    assert_eq!(find_status(&run, 0, 2, true).0, x);
+    kill_process(Pid::from_child(&run.child), Signal::INT).unwrap();
+    run.finish(true);
+}
+
+#[test]
+#[ignore = "requires private River, GTK, Gio, wtype, wlr-randr and grim"]
+fn gtk_task_overflow_with_tray_and_mixed_titles() {
+    let mut run = crowded_session(false);
     let y = 676;
     // Locate the count by its fill and label between the active task and
     // the chevron. Wait out the intermediate five-icon frame on rescale.
@@ -2251,6 +2405,17 @@ fn many_items(scale: usize) -> Run {
         run.display_command("wlr-randr", &["--output", "HEADLESS-1"], &["--scale", "2"]);
     }
     run
+}
+
+fn expect_compact_tray(run: &Run) {
+    // At 2x the first scaled frame may still use the five-slot layout.
+    // Wait for exactly the first two non-passive items before measuring.
+    expect_frame(run, "two inline tray icons", |pixels| {
+        let row = &pixels[676 * 1280 * 3..677 * 1280 * 3].as_chunks::<3>().0;
+        row.contains(&[32, 155, 213])
+            && row.contains(&[80, 155, 213])
+            && !row.contains(&[104, 155, 213])
+    });
 }
 
 fn find_status(run: &Run, index: u8, scale: usize, in_bar: bool) -> (u32, u32) {
@@ -2351,14 +2516,7 @@ fn gtk_tray_keyboard_attention_and_lost_selection() {
 #[ignore = "requires private River, Gio, wev, wtype, wlr-randr and grim"]
 fn gtk_tray_narrow_pointer_escape_and_restart() {
     let mut run = many_items(2);
-    // At 2x the first scaled frame may still use the five-slot layout.
-    // Wait for exactly the first two non-passive items before measuring.
-    expect_frame(&run, "two inline tray icons", |pixels| {
-        let row = &pixels[676 * 1280 * 3..677 * 1280 * 3].as_chunks::<3>().0;
-        row.contains(&[32, 155, 213])
-            && row.contains(&[80, 155, 213])
-            && !row.contains(&[104, 155, 213])
-    });
+    expect_compact_tray(&run);
     let (x, y) = find_status(&run, 0, 2, true);
     let mut mouse = Mouse::new(&run.socket());
     mouse.move_to(x - 56, y);

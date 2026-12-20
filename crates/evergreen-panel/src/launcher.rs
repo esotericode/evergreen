@@ -5,15 +5,14 @@ mod symbols;
 use crate::{
     Message,
     applications::{Application, Catalog},
+    direction::{Direction, flow},
 };
 use iced::widget::image;
 use iced::{
     Border, Center, Color, Element, Fill, Task,
     keyboard::key::Named,
     mouse,
-    widget::{
-        button, column, container, mouse_area, operation, row, rule, scrollable, space, text,
-    },
+    widget::{button, column, container, mouse_area, operation, rule, scrollable, space, text},
     window,
 };
 use std::sync::Arc;
@@ -311,7 +310,7 @@ impl Launcher {
         icon(symbol, 19)
     }
 
-    fn item<'a>(&self, id: window::Id, item: &'a Entry) -> Element<'a, Message> {
+    fn item<'a>(&self, id: window::Id, item: &'a Entry, dir: Direction) -> Element<'a, Message> {
         let active = Some(item) == self.selected.as_ref();
         let hovered = Some(item) == self.hover.as_ref();
         let pressed = Some(item) == self.pressed.as_ref();
@@ -327,10 +326,15 @@ impl Launcher {
             .shaping(text::Shaping::Advanced)
             .wrapping(text::Wrapping::None);
         let size = if home { 22 } else { 20 };
-        let mut content = row![
-            container(self.symbol(item, size)).center(22),
-            container(label).width(Fill).clip(true),
-        ];
+        let mut content = Vec::with_capacity(4);
+        content.push(container(self.symbol(item, size)).center(22).into());
+        content.push(
+            container(label)
+                .width(Fill)
+                .align_x(dir.start())
+                .clip(true)
+                .into(),
+        );
         let hint = match item {
             Entry::App(app) if !home && self.catalog.duplicates.contains(&app.lowercase) => {
                 Some(app.id.as_str())
@@ -344,22 +348,30 @@ impl Launcher {
             _ => None,
         };
         if let Some(hint) = hint {
-            content = content.push(
+            content.push(
                 container(
                     text(hint)
+                        .shaping(text::Shaping::Advanced)
                         .size(12)
                         .color(MUTED)
                         .wrapping(text::Wrapping::None),
                 )
                 .max_width(if home { 76 } else { 190 })
-                .clip(true),
+                .clip(true)
+                .into(),
             );
         } else if item == &Entry::All {
-            content = content
-                .push(text(self.catalog.apps.len()).size(12).color(MUTED))
-                .push(icon(Symbol::Next, 14));
+            content.push(text(self.catalog.apps.len()).size(12).color(MUTED).into());
+            content.push(icon(
+                if dir == Direction::Rtl {
+                    Symbol::Back
+                } else {
+                    Symbol::Next
+                },
+                14,
+            ));
         }
-        let surface = container(content.spacing(10).align_y(Center))
+        let surface = container(dir.row(content).width(Fill).spacing(10).align_y(Center))
             .width(Fill)
             .center_y(if home { 40 } else { ROW as u32 })
             .padding([0, 8])
@@ -399,14 +411,14 @@ impl Launcher {
             .into()
     }
 
-    fn list(&self, id: window::Id) -> Element<'_, Message> {
+    fn list(&self, id: window::Id, dir: Direction) -> Element<'_, Message> {
         let count = self.entries.len();
         let title = if self.query.is_empty() {
             "All applications"
         } else {
             "Search results"
         };
-        let header = header(id, title, Some(count));
+        let header = header(id, title, Some(count), dir);
         let list: Element<'_, Message> = if count == 0 {
             let empty = if self.query.is_empty() {
                 "No applications available"
@@ -439,7 +451,7 @@ impl Launcher {
                 .extend(
                     self.entries[first..end]
                         .iter()
-                        .map(|item| self.item(id, item)),
+                        .map(|item| self.item(id, item, dir)),
                 )
                 .push(space::vertical().height(((count - end) * ROW) as f32));
             let list_id = self.list_id.clone();
@@ -458,33 +470,45 @@ impl Launcher {
         column![header, list].height(192).into()
     }
 
-    fn front(&self, id: window::Id, launching: bool) -> Element<'_, Message> {
+    fn front(&self, id: window::Id, launching: bool, dir: Direction) -> Element<'_, Message> {
         let all = self
             .entries
             .iter()
             .position(|item| item == &Entry::All)
             .expect("home has an applications list");
-        let mut apps = column![section(if launching {
-            "OPENING APPLICATION…"
-        } else {
-            "APPLICATIONS"
-        })]
+        let mut apps = column![section(
+            dir,
+            if launching {
+                "OPENING APPLICATION…"
+            } else {
+                "APPLICATIONS"
+            }
+        )]
         .width(Fill)
+        .align_x(dir.start())
         .height(192);
         if all == 0 {
             apps = apps
                 .push(container(text("No shortcuts configured").size(13).color(MUTED)).padding(8));
         }
         apps = apps
-            .extend(self.entries[..all].iter().map(|item| self.item(id, item)))
+            .extend(
+                self.entries[..all]
+                    .iter()
+                    .map(|item| self.item(id, item, dir)),
+            )
             .push(space::vertical())
-            .push(self.item(id, &self.entries[all]));
-        let mut desktop = column![section("DESKTOP")].width(Fill).height(192);
+            .push(self.item(id, &self.entries[all], dir));
+        let mut desktop = column![section(dir, "DESKTOP")]
+            .width(Fill)
+            .align_x(dir.start())
+            .height(192);
         let rest = &self.entries[all + 1..];
         if !self.standalone && self.desktop.is_none() {
             desktop = desktop.push(
                 container(
-                    row![
+                    flow![
+                        dir,
                         container(icon(Symbol::Desktop, 19)).center(22),
                         text("Show desktop")
                             .size(14)
@@ -497,15 +521,20 @@ impl Launcher {
                 .center_y(40),
             );
         }
-        desktop = desktop.extend(rest.iter().map(|item| self.item(id, item)));
-        row![apps, rule::vertical(1).style(divider), desktop]
+        desktop = desktop.extend(rest.iter().map(|item| self.item(id, item, dir)));
+        flow![dir, apps, rule::vertical(1).style(divider), desktop]
             .spacing(12)
             .height(192)
             .into()
     }
 
-    fn information(&self, id: window::Id, page: &Entry) -> Element<'static, Message> {
-        let mut body = column![header(id, page.label(), None)].height(192);
+    fn information(
+        &self,
+        id: window::Id,
+        page: &Entry,
+        dir: Direction,
+    ) -> Element<'static, Message> {
+        let mut body = column![header(id, page.label(), None, dir)].height(192);
         if page == &Entry::Shortcuts {
             for (label, keys) in [
                 ("Open the menu", "Alt+F1"),
@@ -516,7 +545,8 @@ impl Launcher {
             ] {
                 body = body.push(
                     container(
-                        row![
+                        flow![
+                            dir,
                             text(label).size(14),
                             space::horizontal(),
                             text(keys).size(13).color(MUTED)
@@ -546,18 +576,18 @@ impl Launcher {
         body.into()
     }
 
-    pub fn view(&self, id: window::Id, launching: bool) -> Element<'_, Message> {
+    pub fn view(&self, id: window::Id, launching: bool, dir: Direction) -> Element<'_, Message> {
         let content = if let Some(page) = &self.info {
-            self.information(id, page)
+            self.information(id, page, dir)
         } else if self.all || !self.query.is_empty() {
-            self.list(id)
+            self.list(id, dir)
         } else {
-            self.front(id, launching)
+            self.front(id, launching, dir)
         };
         container(column![
             content,
             space::vertical(),
-            search::field(id, &self.query)
+            search::field(id, &self.query, dir)
         ])
         .padding(12)
         .width(Fill)
@@ -567,12 +597,29 @@ impl Launcher {
     }
 }
 
-fn header(id: window::Id, title: &str, count: Option<usize>) -> Element<'static, Message> {
-    row![
+fn header(
+    id: window::Id,
+    title: &str,
+    count: Option<usize>,
+    dir: Direction,
+) -> Element<'static, Message> {
+    flow![
+        dir,
         button(
-            row![icon(Symbol::Back, 14), text("Back").size(13)]
-                .spacing(4)
-                .align_y(Center)
+            flow![
+                dir,
+                icon(
+                    if dir == Direction::Rtl {
+                        Symbol::Next
+                    } else {
+                        Symbol::Back
+                    },
+                    14
+                ),
+                text("Back").size(13)
+            ]
+            .spacing(4)
+            .align_y(Center)
         )
         .style(button::subtle)
         .padding([4, 7])
@@ -597,11 +644,13 @@ fn divider(_: &iced::Theme) -> rule::Style {
     }
 }
 
-fn section(label: &'static str) -> Element<'static, Message> {
+fn section(dir: Direction, label: &'static str) -> Element<'static, Message> {
     container(text(label).size(12).color(MUTED).font(iced::Font {
         weight: iced::font::Weight::Semibold,
         ..iced::Font::DEFAULT
     }))
+    .width(Fill)
+    .align_x(dir.start())
     .center_y(32)
     .padding([0, 8])
     .into()

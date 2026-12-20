@@ -25,6 +25,8 @@ def add():
     title = ("تقرير المشروع للربع الأخير من العام" if number % 2 == 0 else
              "Project report for the final quarter of the year")
     window = Gtk.Window(title=f"{title} — {number:02}.odt")
+    if number == 2 and "--short" in sys.argv:
+        window.set_title("تقرير")
     window.set_default_size(340, 176)
     window.set_child(Gtk.Label(label=f"Test document {number}"))
     keys = Gtk.EventControllerKey.new()

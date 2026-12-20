@@ -4,13 +4,13 @@ mod host;
 mod icon;
 mod menu;
 mod watcher;
-use crate::Message;
+use crate::{Message, direction::Direction};
 use iced::{
     Alignment::Center,
     Border, Color, Element, Fill, Task,
     futures::SinkExt,
     mouse,
-    widget::{button, column, container, image, mouse_area, row, space, text},
+    widget::{button, column, container, image, mouse_area, space, text},
 };
 use icon::Icon;
 pub use menu::{Action, Menu};
@@ -150,6 +150,7 @@ impl Tray {
         compact: bool,
         enabled: bool,
         menu: Option<&Menu>,
+        dir: Direction,
     ) -> Option<Element<'_, Message>> {
         if self.failed {
             return Some(text("Tray unavailable").size(13).color(AMBER).into());
@@ -158,7 +159,7 @@ impl Tray {
             return None;
         }
         let groups = Groups::new(&self.items, compact);
-        let mut items = row![].align_y(Center);
+        let mut items = Vec::with_capacity(groups.bar.len());
         for target in groups.bar {
             let focus = menu.is_some_and(|m| !m.expanded && m.selected == target);
             match target {
@@ -182,15 +183,15 @@ impl Tray {
                             }
                             .with_background(Color::from_rgb8(tone, tone, tone))
                         });
-                    items = items.push(more);
+                    items.push(more.into());
                 }
-                Target::Item(id) => items = items.push(self.cell(id, focus, enabled, false)),
+                Target::Item(id) => items.push(self.cell(id, focus, enabled, false)),
             }
         }
-        Some(items.into())
+        Some(dir.row(items).align_y(Center).into())
     }
 
-    pub fn popup<'a>(&'a self, menu: &Menu) -> Element<'a, Message> {
+    pub fn popup<'a>(&'a self, menu: &Menu, dir: Direction) -> Element<'a, Message> {
         let hidden = &menu.groups.hidden;
         let hovered = self.hover.filter(|id| menu.expanded && hidden.contains(id));
         let target = hovered.map(Target::Item).unwrap_or(menu.selected);
@@ -209,17 +210,23 @@ impl Tray {
                 .wrapping(text::Wrapping::None),
         )
         .width(Fill)
+        .align_x(dir.start())
         .center_y(24)
         .clip(true);
-        let mut body = column![caption];
+        let mut body = column![caption].align_x(dir.start());
         if menu.expanded {
             body = body.push(space::vertical().height(4));
             for chunk in hidden.chunks(menu::COLUMNS) {
-                let mut line = row![].height(menu::CELL as f32).align_y(Center).spacing(5);
-                for &id in chunk {
-                    line = line.push(self.cell(id, menu.selected == Target::Item(id), true, true));
-                }
-                body = body.push(line);
+                let cells = chunk
+                    .iter()
+                    .map(|&id| self.cell(id, menu.selected == Target::Item(id), true, true))
+                    .collect::<Vec<_>>();
+                body = body.push(
+                    dir.row(cells)
+                        .height(menu::CELL as f32)
+                        .align_y(Center)
+                        .spacing(5),
+                );
             }
         }
         container(body)
