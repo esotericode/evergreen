@@ -17,6 +17,7 @@ fn main() {
             "c" => keys.chord(0, 46),
             "enter" => keys.chord(0, 28),
             "save" => keys.chord(4, 31),        // Ctrl+S
+            "save-as" => keys.chord(4 | 1, 31), // Ctrl+Shift+S
             "close" => keys.chord(8, 62),       // Alt+F4
             "right" => keys.chord(64, 106),     // Super+Right
             "restore" => keys.chord(64, 108),   // Super+Down

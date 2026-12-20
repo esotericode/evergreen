@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Real applications, only inside scripts/check-apps' disposable namespace."""
 from contextlib import contextmanager
+import json
 import math
 import os
 from pathlib import Path
@@ -118,7 +119,7 @@ def expect_new_window(log, scale):
     wait("new task active without a click", lambda: buttons(scale, 1))
 
 
-def windows(by_handle=False, start=0):
+def windows(by_handle=False, start=0, *, handles=None):
     # Manager replacements and new windows can reuse protocol IDs.
     with PROTOCOL.open("rb") as stream:
         stream.seek(start)
@@ -126,7 +127,13 @@ def windows(by_handle=False, start=0):
                         stream.read().decode(errors="replace"))[-1]
     nodes = re.findall(r"(river_window_v1#\d+)\.get_node\(new id (river_node_v1#\d+)\)", text)
     result = {}
-    for window, node in nodes[-2:]:
+    # A cancelled chooser can reuse its ID. For a dialog family take the
+    # latest node for each requested window, including the original owner.
+    if handles is None:
+        nodes = nodes[-2:]
+    else:
+        nodes = [(w, n) for w, n in dict(nodes).items() if w in handles]
+    for window, node in nodes:
         names = re.findall(window + r'\.app_id\("([^"]+)"', text)
         rects = re.findall(window + r"\.dimensions\((\d+), (\d+)\)", text)
         coords = re.findall(node + r"\.set_position\((-?\d+), (-?\d+)\)", text)
@@ -686,6 +693,119 @@ def switch_windows(case, mouse, gpu, key):
     wait("browser after editor closes", lambda: buttons(1, 0, count=1))
     run("wtype", "-M", "alt", "-k", "F4", "-m", "alt")
     assert browser.wait(timeout=10) == 0
+
+
+def panel_state(active, count, workspace="One"):
+    states = re.findall(r"panel (?:update|snapshot) count=(\d+) focus=(\d+) "
+                        r"revision=\d+ workspace=(\w+)", events())
+    focus = 0 if active is None else active + 1
+    return states and states[-1] == (str(count), str(focus), workspace)
+
+
+def fits_frame(rect, left, right, bottom):
+    ssd, x, y, w, h = rect
+    return (ssd and w > 0 and h > 0 and x >= left + 4 and y >= 36
+            and x + w + 4 <= right and y + h + 4 <= bottom)
+
+
+def unplug_confirmation(secondary, family, width, height):
+    run("wlr-randr", "--output", secondary, "--on", "--custom-mode", "1280x720@75Hz",
+        "--scale", "1.25", "--pos", f"{width},0")
+    outputs = json.loads(sp.check_output(["wlr-randr", "--json"], timeout=5))
+    modes = {o["name"]: (o["scale"], m["refresh"]) for o in outputs if o["enabled"]
+             for m in o["modes"] if m["current"]}
+    assert modes.get(secondary) == (1.25, 75), modes
+    (scale, rate), = [mode for name, mode in modes.items() if name != secondary]
+    assert round(rate) == 60, modes
+    print(f"Moving Save As from {scale:g}x at {rate:g} Hz to 1.25x at 75 Hz", flush=True)
+
+    def together(left, right, bottom):
+        frames = windows(True, handles=family)
+        return (frames.keys() == family and panel_state(3, 4)
+                and all(fits_frame(rect, left, right, bottom) for rect in frames.values()))
+
+    run("wtype", "-M", "logo", "-M", "shift", "-k", "Right", "-m", "shift", "-m", "logo")
+    wait("all three frames on secondary", lambda: together(width, width + 1024, 576))
+    run("wlr-randr", "--output", secondary, "--off")
+    wait("all three frames above surviving taskbar", lambda: together(0, width, height - 44))
+
+
+def save_as(mouse, gpu, key, width=1280, height=720, *, secondary=None):
+    # Identical basenames, different files and separate KWrite processes.
+    other, source = Path("other").absolute(), Path("source").absolute()
+    other_log, source_log = Path("other.log"), Path("source.log")
+    other_editor = open_instance("documents", other, other_log)
+    wait("other editor ready", lambda: enters(other_log) and buttons(1, 0, count=1))
+    editor = open_instance("documents", source, source_log)
+    expect_new_window(source_log, 1)
+    verify_gpu(gpu)
+    _, owner = windows(True)
+    original, copy = source / "Draft.txt", source / "copy.txt"
+    existing = source / "existing.txt"
+    existing.write_text("Keep\n")
+
+    def focus(label, active, count, action):
+        # The chooser and its confirmation share the editor's Wayland
+        # connection. Require a new keyboard enter and the right active task.
+        log = other_log if active == 0 else source_log
+        before = enters(log)
+        action()
+        wait(label, lambda: enters(log) > before and panel_state(active, count))
+        # The fixed pixel samples only cover the first three buttons.
+        if count <= 3:
+            wait(label + " on taskbar", lambda: buttons(1, active, count=count))
+
+    def dialog(label, parent, count, shortcut):
+        start = PROTOCOL.stat().st_size
+        focus(label, count - 1, count, lambda: key(shortcut))
+        (handle, rect), = wait(label + " frame", lambda: windows(True, start)).items()
+        assert f"{handle}.parent({parent})".encode() in PROTOCOL.read_bytes()[start:], label
+        assert fits_frame(rect, 0, width, height - 44), rect
+        return handle
+
+    def filename(name):
+        run("wtype", "-M", "ctrl", "-k", "a", "-m", "ctrl", name)
+
+    def switch():
+        key("next", "release")
+
+    key("a")
+    for cancel in (True, False):
+        chooser = dialog("Save As", owner, 3, "save-as")
+        if not cancel:
+            filename(existing.name)
+            confirmation = dialog("overwrite confirmation", chooser, 4, "enter")
+            focus("away from overwrite", 0, 4, switch)
+            focus("overwrite resumed", 3, 4, switch)
+            if secondary:
+                unplug_confirmation(secondary, {owner, chooser, confirmation}, width, height)
+            focus("overwrite declined", 2, 3, lambda: key("cancel"))
+            assert existing.read_text() == "Keep\n"
+
+        # The pending filename must survive a switch and a real edit elsewhere.
+        filename("cancel.txt" if cancel else copy.name)
+        focus("other document", 0, 3, switch)
+        key("c", "save")
+        expected = "cOriginal\n" if cancel else "ccOriginal\n"
+        wait("other edit saved", lambda: (other / "Draft.txt").read_text() == expected)
+        focus("owner resumed Save As", 2, 3, lambda: pointer(mouse, 500, 698, 1))
+        focus("back in editor", 1, 2, lambda: key("cancel" if cancel else "enter"))
+        assert original.read_text() == "Original\n"
+        assert not (source / "cancel.txt").exists()
+        if cancel:
+            assert not copy.exists()
+            key("b")
+
+    wait("copy contains both edits", lambda: copy.is_file() and copy.read_text() == "abOriginal\n")
+    key("c", "save")
+    wait("further edit saved in copy", lambda: copy.read_text() == "abcOriginal\n")
+    focus("other editor after close", 0, 1, lambda: key("close"))
+    assert editor.wait(timeout=8) == 0
+    key("close")
+    assert other_editor.wait(timeout=8) == 0
+    assert original.read_text() == "Original\n" and existing.read_text() == "Keep\n"
+    assert (other / "Draft.txt").read_text() == "ccOriginal\n"
+    print("Save As resumed, overwrite declined, edits saved in the intended files", flush=True)
 
 
 def dialogs(case, mouse, gpu):
@@ -1719,14 +1839,8 @@ def xwayland(mouse, gpu, key, width=1280, height=720):
     def tasks(active, count=2, workspace="One"):
         # Sending a window and following it can leave both bars looking
         # identical. Check which workspace the panel actually received.
-        def ready():
-            states = re.findall(r"panel (?:update|snapshot) count=(\d+) focus=(\d+) "
-                                r"revision=\d+ workspace=(\w+)", events())
-            focus = 0 if active is None else active + 1
-            return (states and states[-1] == (str(count), str(focus), workspace)
-                    and buttons(1, active, count=count))
-
-        wait(f"workspace {workspace}, task {active} active among {count}", ready)
+        wait(f"workspace {workspace}, task {active} active among {count}",
+             lambda: panel_state(active, count, workspace) and buttons(1, active, count=count))
 
     def framed(start):
         # River can reuse an ID after a close. Match only this map.
@@ -1735,8 +1849,8 @@ def xwayland(mouse, gpu, key, width=1280, height=720):
         trace = PROTOCOL.read_bytes()[start:]
         assert trace.count(b".get_node(new id river_node_v1#") == 1
         assert trace.count(f"{handle}.use_ssd()".encode()) == 1
-        ssd, x, y, w, h = rect
-        assert ssd and 4 <= x and 36 <= y and x + w + 4 <= width and y + h + 4 <= height - 44
+        assert fits_frame(rect, 0, width, height - 44), rect
+        _, x, y, w, _ = rect
         wait("active title bar", lambda: screenshot(1)(x + w - 43, height - y + 18, 26))
         return handle, rect
 
@@ -2022,7 +2136,14 @@ def exercise(case, gpu):
         profile = Path(".config/google-chrome")
         profile.mkdir(parents=True, exist_ok=True)
         (profile / "First Run").touch()
-    if case in ("viewer", "vm"):
+    if case in ("save-as", "save-as-unplug"):
+        secondary = "HEADLESS-2" if case == "save-as-unplug" else None
+        if secondary:
+            run("wlr-randr", "--output", secondary, "--off",
+                "--output", "HEADLESS-1", "--pos", "0,0", "--custom-mode", "1280x720@60Hz")
+        with switch_keyboard() as key:
+            save_as(mouse, gpu, key, secondary=secondary)
+    elif case in ("viewer", "vm"):
         with switch_keyboard() as key:
             viewer(gpu, key, vm=case == "vm")
     elif case == "xwayland":
@@ -2154,6 +2275,7 @@ def recovery(case, gpu, keyboard, mouse):
 def main(case):
     assert os.getpid() <= 3 and Path.cwd() == Path("/home/test")
     apps = {"profiles": ("firefox",), "documents": ("kwrite",), "chrome": ("google-chrome-stable",)}
+    apps["save-as"] = apps["save-as-unplug"] = apps["documents"]
     apps["vm"] = ("kwrite", "remote-viewer", "qemu-system-x86_64", "busybox", "cpio")
     apps["viewer"] = ("kwrite", "Xvnc", "remote-viewer", "xev", "stdbuf")
     apps["xwayland"] = ("kwrite", "Xwayland", "xterm")
@@ -2191,6 +2313,8 @@ set -- -log-level warning -c 'echo "$DISPLAY" > "$XDG_RUNTIME_DIR/x-display"'
     gpu = os.environ.get("EVERGREEN_TEST_RENDER_NODE", "")
     cmd.extend(["--", sys.executable, "-I", __file__, case, "client", gpu])
     env = dict(os.environ, PATH="/tmp:" + os.environ["PATH"], EVERGREEN_TEST_TRACE_STATE="1")
+    if case == "save-as-unplug":
+        env["EVERGREEN_TEST_OUTPUTS"] = "2"
     if case in TERMINALS:
         env["EVERGREEN_TERMINAL_DESKTOP"] = TERMINALS[case]
     if case == "reuse":
