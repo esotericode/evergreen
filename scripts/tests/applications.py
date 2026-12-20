@@ -5,6 +5,7 @@ import math
 import os
 from pathlib import Path
 import re
+import select
 import shutil
 import signal
 import statistics
@@ -27,12 +28,15 @@ QUICK = {"quick-dolphin": ("dolphin", "dolphin", None),
          "quick-firefox": ("firefox", "firefox", None),
          "quick-chrome": ("google-chrome-stable", "google-chrome", ":google-chrome.desktop:"),
          "quick-kwrite": ("kwrite", "kwrite", ":org.kde.kwrite.desktop:")}
+SNAP = {"snap-firefox": "profiles", "snap-chrome": "chrome"}
+MAXIMIZE = {"maximize-kwrite": "documents", "maximize-firefox": "profiles",
+            "maximize-chrome": "chrome"}
 WALKTHROUGH = {"walkthrough-firefox": "profiles", "walkthrough-chrome": "chrome"}
 FAILURES = {"manager": "Manager", "recover": "Manager", "river": "River",
             "bus": "Bus", "panel-limit": "Panel"}
 RESTARTS = {"panel": 1, "panel125": 1, "panel-limit": 2, "recover": 1,
             "documents": 1, "profiles": 1, "chrome": 1, "tray": 2, "reuse": 2,
-            "launch-chrome": 1, "launch-firefox": 1}
+            "launch-chrome": 1, "launch-firefox": 1, "launch-kwrite": 1}
 RESTARTS.update({case: 1 for case in QUICK})
 RESTARTS.update(dict.fromkeys(WALKTHROUGH, 2))
 
@@ -103,12 +107,9 @@ def open_window(log, args, **extra):
     return app
 
 
-def select_new_window(mouse, log, scale):
-    wait("new task leaves previous focus intact", lambda: buttons(scale, 0), 22)
-    assert not enters(log), "new window received keyboard focus before selection"
-    pointer(mouse, 500, 720 / scale - 22, scale)
-    wait("keyboard focus after task press", lambda: enters(log))
-    wait("active second task", lambda: buttons(scale, 1))
+def expect_new_window(log, scale):
+    wait("new window received keyboard focus", lambda: enters(log), 22)
+    wait("new task active without a click", lambda: buttons(scale, 1))
 
 
 def windows(by_handle=False):
@@ -358,14 +359,17 @@ def walkthrough(case, mouse, gpu, tray_log):
     editors = []
     for folder, log in logs.items():
         editors.append(open_instance("documents", folder, log))
-        wait("editor task", lambda: buttons(1, 0, count=len(editors)))
+        wait("new editor active", lambda: enters(log)
+             and buttons(1, len(editors) - 1, count=len(editors)))
     title = wait("first editor title", lambda: attribute(logs[first], "title"))
     wait("duplicate titles", lambda: attribute(logs[second], "title") == title)
     browser_log = Path("browser.log")
     browser = open_instance(case, Path("profile").absolute(), browser_log)
     wait("local browser page", lambda: "Draft" in (attribute(browser_log, "title") or ""), 22)
     original_title = attribute(browser_log, "title")
-    wait("three tasks", lambda: buttons(1, 0, count=3))
+    wait("browser active", lambda: enters(browser_log) and buttons(1, 2, count=3))
+    pointer(mouse, 320, 698, 1)
+    wait("first document selected", lambda: buttons(1, 0, count=3))
     expected = {folder: "Original\n" for folder in logs}
 
     def save(folder, key):
@@ -462,6 +466,214 @@ def minimized_row(scale):
         for y in range(193, 197))
 
 
+def resize_title(mouse, scale, x, y, width, pointer_scale=None):
+    # Capture the title while the pointer is still down. The right side of the
+    # crop exposes the black desktop as the window shrinks, proving it moved.
+    region = f"{x},{y - 34} {width}x32"
+
+    def sample():
+        data = sp.check_output(["grim", "-g", region, "-s", str(scale), "-t", "ppm", "-"],
+                               timeout=5)
+        magic, size, depth, pixels = data.split(b"\n", 3)
+        w, h = map(int, size.split())
+        assert magic == b"P6" and depth == b"255" and len(pixels) == w * h * 3
+        stride = w * 3
+        ink = b"".join(pixels[row:row + round(200 * scale) * 3]
+                       for row in range(0, len(pixels), stride))
+        span = len(pixels[stride:2 * stride].rstrip(b"\0")) // 3
+        return ink, span
+
+    # Output geometry can change one frame before the new text raster arrives.
+    # Establish the resting image before pressing, then compare every sample.
+    def ready():
+        ink, span = sample()
+        if (max(ink) > 150 and span == round(width * scale)
+                and sample() == (ink, span)):
+            return ink, span
+
+    original, full = wait("stable painted title", ready)
+    assert width > 400, f"expected room to resize the editor, got {width}"
+    factor = pointer_scale or scale
+    right = x + width + 2
+    start, end, row = (round(v * factor) for v in
+                       (right, right - min(320, width - 280), y + 40))
+    print(start, row, end, row, "sweep", file=mouse.stdin, flush=True)
+    assert mouse.stdout.readline() == "held\n"
+    widths = set()
+    count = 0
+    while not select.select([mouse.stdout], [], [], 0)[0]:
+        ink, span = sample()
+        assert ink == original, f"title changed during drag at {scale}x, span {span}"
+        widths.add(span)
+        count += 1
+    assert mouse.stdout.readline() == "sent\n"
+    assert len(widths) >= 5 and full - min(widths) > 80 * scale, (full, widths)
+    wait("restored title and width", lambda: sample() == (original, full))
+    print(f"Rapid resize {scale}x: {count} samples, {len(widths)} visible widths", flush=True)
+
+
+def snap_pair(case, gpu):
+    log = Path("editor.log")
+    editor = open_instance("documents", Path("editor").absolute(), log)
+    wait("editor focus", lambda: enters(log) and len(windows(True)) == 1)
+    editor_id, = windows(True)
+    original = windows(True)[editor_id]
+
+    def shortcut(key):
+        run("wtype", "-s", "150", "-M", "logo", "-k", key, "-m", "logo")
+
+    shortcut("Left")
+    wait("editor on left", lambda: windows(True)[editor_id] == (True, 4, 36, 632, 636))
+    page = Path("browser.log")
+    browser = open_instance(case, Path("browser").absolute(), page)
+    expect_new_window(page, 1)
+    wait("browser page", lambda: "Draft" in (attribute(page, "title") or ""))
+    browser_id, = set(windows(True)) - {editor_id}
+    verify_gpu(gpu)
+    shortcut("Right")
+
+    # Resizing the output while snapped must recompute both sides, including
+    # at fractional scale. Each reported rectangle excludes any server frame.
+    for width, height, options in [
+        (1280, 676, []),
+        (1279, 676, ["--custom-mode", "1279x720"]),
+        (1023, 532, ["--scale", "1.25"]),
+        (1280, 676, ["--custom-mode", "1280x720", "--scale", "1"]),
+    ]:
+        if options:
+            run("wlr-randr", "--output", "HEADLESS-1", *options)
+        middle = width // 2
+        pair = {editor_id: (True, 4, 36, middle - 8, height - 40),
+                browser_id: (False, middle, 0, width - middle, height)}
+        wait(f"adjacent frames at {width}", lambda: windows(True) == pair)
+        print("Joined", case, width, "at", middle, flush=True)
+    shortcut("Left")
+    wait("browser on left", lambda: windows(True)[browser_id] == (False, 0, 0, 640, 676))
+    shortcut("Right")
+    wait("browser on right again", lambda: windows(True) == pair)
+    run("wtype", "-M", "alt", "-k", "F4", "-m", "alt")
+    assert browser.wait(timeout=10) == 0
+    wait("editor refocused", lambda: enters(log) >= 2)
+    shortcut("Up")
+    wait("editor maximized", lambda: windows(True)[editor_id] == (True, 4, 36, 1272, 636))
+    shortcut("Down")
+    wait("original editor rectangle", lambda: windows(True)[editor_id] == original)
+    run("wtype", "-M", "alt", "-k", "F4", "-m", "alt")
+    assert editor.wait(timeout=10) == 0
+
+
+def maximize_application(case, gpu):
+    log = Path("application.log")
+    app = open_instance(case, Path("one").absolute(), log)
+    wait("focused window", lambda: enters(log) and len(windows(True)) == 1, 22)
+    if case != "documents":
+        wait("local browser page", lambda: "Draft" in (attribute(log, "title") or ""))
+    verify_gpu(gpu)
+    handle, = windows(True)
+    framed = case == "documents"
+
+    def shortcut(key):
+        run("wtype", "-s", "150", "-M", "logo", "-k", key, "-m", "logo")
+
+    def expect(key, method, rect=None):
+        # An ordinary window may already fill the available space. Check
+        # River's state change as well as the frame the client supplied.
+        request = f"{handle}.inform_{method}()"
+        offset = PROTOCOL.stat().st_size
+        shortcut(key)
+
+        def ready():
+            with PROTOCOL.open("rb") as stream:
+                stream.seek(offset)
+                transaction = stream.read().split(request.encode(), 1)
+            if len(transaction) < 2 or f"{handle}.dimensions(".encode() not in transaction[1]:
+                return False
+            return rect is None or windows(True).get(handle) == rect
+
+        try:
+            wait(f"{method} at {scale}x", ready)
+        except AssertionError:
+            print("Expected", rect, "observed", windows(True).get(handle),
+                  "state request sent", request.encode() in PROTOCOL.read_bytes()[offset:],
+                  file=sys.stderr)
+            raise
+
+    # Firefox can request a maximized first map on a small display.
+    scale = 1
+    trace = PROTOCOL.read_text(errors="replace")
+    if trace.rfind(f"{handle}.inform_maximized()") > trace.rfind(f"{handle}.inform_unmaximized()"):
+        print("Application started maximized", flush=True)
+        expect("Down", "unmaximized")
+    for scale in (1, 1.25, 2):
+        scale_output(scale)
+        width, height = round(1280 / scale), round(720 / scale) - 44
+        full = (True, 4, 36, width - 8, height - 40) if framed else (False, 0, 0, width, height)
+
+        def fitted():
+            rect = windows(True)[handle]
+            _, x, y, w, h = rect
+            if x + w <= full[1] + full[3] and y + h <= full[2] + full[4]:
+                return rect
+
+        normal = wait("window fits before maximize", fitted)
+        assert normal[0] == framed
+        expect("Up", "maximized", full)
+        shortcut("Up")
+        expect("Down", "unmaximized", normal)
+        print(f"Restored {case} {scale}x {normal[1:]} after {full[1:]}", flush=True)
+    run("wtype", "-M", "alt", "-k", "F4", "-m", "alt")
+    assert app.wait(timeout=10) == 0
+
+
+def drag_preview(mouse, scale, x, y, width):
+    normal = windows()["kwrite"]
+    accent = (136, 202, 255)
+
+    def move(command):
+        print(command, file=mouse.stdin, flush=True)
+        assert mouse.stdout.readline() == "sent\n"
+
+    def outline(left, right):
+        matches = screenshot(scale)
+        return (matches(0, 120, accent) == left
+                and matches(1279 / scale, 120, accent) == right)
+
+    grab = x + width // 2
+    pointer(mouse, grab, y - 18, scale, -grab, 300 / scale - (y - 18), "hold")
+    wait("left preview", lambda: outline(True, False))
+    move("move 640 300")
+    wait("preview withdrawn", lambda: outline(False, False))
+    move("move 1279 300")
+    wait("right preview", lambda: outline(False, True))
+    assert windows()["kwrite"][3:] == normal[3:], "resized before release"
+    move("release")
+    half = round(640 / scale)
+    snapped = (True, half + 4, 36, half - 8, round(720 / scale) - 84)
+    wait("placed on right", lambda: windows()["kwrite"] == snapped and outline(False, False))
+    run("wtype", "-M", "logo", "-k", "Down", "-m", "logo")
+    wait("pre-drag rectangle", lambda: windows()["kwrite"] == normal)
+    print(f"Preview and restore {scale}x {normal[1:]} via {snapped[1:]}", flush=True)
+
+
+def editor_gesture(mouse, gpu, gesture):
+    log = Path("kwrite.log")
+    editor = open_instance("documents", Path("one").absolute(), log)
+    wait("focused editor", lambda: enters(log) and "kwrite" in windows())
+    verify_gpu(gpu)
+    for scale in (1, 1.25, 2):
+        scale_output(scale)
+
+        def fitted():
+            decorated, x, y, w, h = windows()["kwrite"]
+            if decorated and (x + w + 4) * scale <= 1280 and (y + h + 48) * scale <= 720:
+                return x, y, w
+
+        x, y, width = wait("fitted editor", fitted)
+        gesture(mouse, scale, x, y, width)
+    run("wtype", "-M", "alt", "-k", "F4", "-m", "alt")
+    assert editor.wait(timeout=10) == 0
+
+
 def matching_windows(case, mouse, gpu, tray_log=None):
     def close(app):
         run("wtype", "-s", "100", "-M", "alt", "-k", "F4", "-m", "alt")
@@ -472,7 +684,7 @@ def matching_windows(case, mouse, gpu, tray_log=None):
     first = open_instance(case, folders[0], logs[0])
     wait("first window focus", lambda: enters(logs[0]), 22)
     second = open_instance(case, folders[1], logs[1])
-    select_new_window(mouse, logs[1], 1)
+    expect_new_window(logs[1], 1)
     if case in ("profiles", "chrome"):
         wait("first local page", lambda: "Draft" in (attribute(logs[0], "title") or ""))
     for name in ("app_id", "title"):
@@ -548,7 +760,7 @@ def matching_windows(case, mouse, gpu, tray_log=None):
     scale_output(2)
     reopened = Path("reopened.log")
     third = open_instance(case, folders[0], reopened)
-    select_new_window(mouse, reopened, 2)
+    expect_new_window(reopened, 2)
     wait("matching title after reopen", lambda: attribute(reopened, "title") == title)
     pair = [logs[1], reopened]
     if tray_log:
@@ -619,13 +831,13 @@ def launch_from_menu(case, mouse, scale):
 
 def launch_application(case, mouse, gpu):
     # Use the same task and focus assertions for both launch paths. These
-    # installed browser entries create new windows in the disposable profile.
+    # installed entries create new windows in the disposable profile.
     app_id = LAUNCH[case][2] if case in LAUNCH else QUICK[case][1]
     scale = 1.25
     scale_output(scale)
     wait("empty bar", lambda: buttons(scale, None, count=0))
     slot = 1 if case == "quick-dolphin" else 2
-    total = 1 if case == "launch-kwrite" else 3
+    total = 3
     for count in range(1, total + 1):
         if case in LAUNCH:
             launch_from_menu(case, mouse, scale)
@@ -633,11 +845,6 @@ def launch_application(case, mouse, gpu):
             run("wtype", "-M", "logo", "-k", str(slot), "-m", "logo")
         else:
             pointer(mouse, 150 + 36 * (slot - 1), 576 - 22, scale)
-        if count > 1:
-            wait("new task keeps previous focus",
-                 lambda: buttons(scale, count - 2, count=count), 22)
-            assert f"count={count} focus={count}" not in events()
-            pointer(mouse, 500 if count == 2 else 685, 576 - 22, scale)
         wait(f"focused {app_id} window {count}",
              lambda: f"count={count} focus={count}" in events() and set(windows()) == {app_id}, 22)
         wait(f"{count} visible tasks", lambda: buttons(scale, count - 1, count=count))
@@ -650,7 +857,7 @@ def launch_application(case, mouse, gpu):
             assert windows(by_handle=True).keys() == original.keys()
     verify_gpu(gpu)
     assert f"count={total + 1}" not in events()
-    assert events().count("panel action accepted=true") == total - 1
+    assert "panel action" not in events(), "new windows required a task action"
     for remaining in reversed(range(total)):
         run("wtype", "-M", "alt", "-k", "F4", "-m", "alt")
         active = remaining - 1 if remaining else None
@@ -707,7 +914,7 @@ def reuse(mouse, gpu):
     doc.write_text("Draft\n")
     log = Path("document.log")
     editor = open_window(log, ["kwrite", doc], QT_QPA_PLATFORM="wayland")
-    select_new_window(mouse, log, 1.25)
+    expect_new_window(log, 1.25)
     original = tuple(windows(by_handle=True))
     assert len(original) == 2 and set(windows()) == {"plasma-systemmonitor", "kwrite"}
     offset = PROTOCOL.stat().st_size
@@ -869,6 +1076,14 @@ def exercise(case, gpu):
         (profile / "First Run").touch()
     if case == "search":
         search(gpu)
+    elif case in SNAP:
+        snap_pair(SNAP[case], gpu)
+    elif case in MAXIMIZE:
+        maximize_application(MAXIMIZE[case], gpu)
+    elif case == "resize-title":
+        editor_gesture(mouse, gpu, resize_title)
+    elif case == "drag-preview":
+        editor_gesture(mouse, gpu, drag_preview)
     elif case in TERMINALS:
         terminal(case, mouse, gpu)
     elif case == "reuse":
@@ -901,7 +1116,7 @@ def recovery(case, gpu, keyboard, mouse):
     document = Path("sample.txt").absolute()
     document.write_text("Evergreen recovery test\n")
     editor = open_window(logs[1], ["kwrite", document], QT_QPA_PLATFORM="wayland")
-    select_new_window(mouse, logs[1], 1)
+    expect_new_window(logs[1], 1)
     wait("two visible clients", lambda: len(windows()) == 2 and "count=2 focus=2" in events())
     original = frames()
     print(f"Frame warnings at second window={warnings()}", flush=True)
@@ -975,8 +1190,10 @@ def main(case):
     assert os.getpid() <= 3 and Path.cwd() == Path("/home/test")
     apps = {"profiles": ("firefox",), "documents": ("kwrite",), "chrome": ("google-chrome-stable",)}
     apps["search"] = ()
-    apps["tray"] = apps["documents"]
-    for name, browser in WALKTHROUGH.items():
+    apps["tray"] = apps["resize-title"] = apps["drag-preview"] = apps["documents"]
+    for name, target in MAXIMIZE.items():
+        apps[name] = apps[target]
+    for name, browser in (WALKTHROUGH | SNAP).items():
         apps[name] = apps["documents"] + apps[browser]
     apps.update({name: (name,) for name in TERMINALS})
     apps.update({name: (tool,) for name, (_, tool, _) in LAUNCH.items()})

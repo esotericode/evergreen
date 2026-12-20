@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 use super::{EDGE, Frame, HEIGHT, Resources, Surface};
 use crate::{Action, State, river_window_v1::Edges};
+use evergreen_state::layout::Placement;
 use wayland_client::{
     Connection, Dispatch, Proxy, QueueHandle, WEnum, delegate_noop,
     globals::GlobalListContents,
@@ -58,7 +59,7 @@ fn title_hit(x: i32, y: i32, width: i32) -> Hit {
 }
 
 impl Frame {
-    fn hit(&self, surface: &Surface, x: i32, y: i32) -> Option<Hit> {
+    fn hit(&self, surface: &Surface, (x, y): (i32, i32), placed: bool) -> Option<Hit> {
         let strip = [
             &self.label,
             &self.gap,
@@ -73,6 +74,15 @@ impl Frame {
         // An implicit pointer grab can deliver motion outside the surface.
         if !(0..rect.width).contains(&x) || !(0..rect.height).contains(&y) {
             return None;
+        }
+        if placed {
+            // No resize handles at the screen edges. The title and its
+            // close button extend all the way to the top of the display.
+            return (rect.y == -HEIGHT).then_some(if surface == &self.close.surface {
+                Hit::Close
+            } else {
+                Hit::Title
+            });
         }
         if rect.y == -HEIGHT {
             // Hit-test in bar coordinates so the top resize edge and its
@@ -96,6 +106,12 @@ impl Frame {
     }
 }
 
+struct TitlePress {
+    surface: Surface,
+    position: (i32, i32),
+    time: u32,
+}
+
 #[derive(Default)]
 pub struct FrameInput {
     seat: Option<WlSeat>,
@@ -107,6 +123,7 @@ pub struct FrameInput {
     hit: Option<Hit>,
     pressed: Option<Surface>,
     close: Option<Surface>,
+    title_press: Option<TitlePress>,
 }
 
 impl FrameInput {
@@ -141,6 +158,11 @@ impl FrameInput {
         self.hit = None;
         self.pressed = None;
         self.close = None;
+        self.title_press = None;
+    }
+
+    pub fn forget_title_press(&mut self) {
+        self.title_press = None;
     }
 
     // Recompute against the current surface size on button events too.
@@ -151,7 +173,7 @@ impl FrameInput {
             let hit = c
                 .chrome
                 .as_ref()?
-                .hit(surface, self.position.0, self.position.1)?;
+                .hit(surface, self.position, c.frame.placed())?;
             Some((&c.window, hit))
         })
     }
@@ -256,6 +278,7 @@ impl Dispatch<WlPointer, ()> for State {
             }
             Event::Button {
                 button: 0x110,
+                time,
                 state: WEnum::Value(button),
                 ..
             } => {
@@ -272,12 +295,40 @@ impl Dispatch<WlPointer, ()> for State {
                     }
                     return;
                 }
+                let previous = device.title_press.take();
                 let Some((target, hit)) = target else {
                     return;
                 };
                 input.focus.select(target.clone(), true);
                 match hit {
-                    Hit::Title => input.pointer.request(target.clone(), Action::Move),
+                    Hit::Title => {
+                        let double = previous.is_some_and(|last| {
+                            last.surface == *surface
+                                && time.wrapping_sub(last.time) <= 400
+                                && last.position.0.abs_diff(device.position.0) < 4
+                                && last.position.1.abs_diff(device.position.1) < 4
+                        });
+                        if double {
+                            let window = target.clone();
+                            if let Some(client) =
+                                state.clients.iter_mut().find(|c| c.window == window)
+                            {
+                                client.frame.request =
+                                    Some(if client.frame.placement() == Placement::Maximized {
+                                        Placement::Normal
+                                    } else {
+                                        Placement::Maximized
+                                    });
+                            }
+                        } else {
+                            device.title_press = Some(TitlePress {
+                                surface: surface.clone(),
+                                position: device.position,
+                                time,
+                            });
+                            input.pointer.request(target.clone(), Action::Move);
+                        }
+                    }
                     Hit::Edge(edges) => {
                         input.pointer.request(target.clone(), Action::Resize(edges))
                     }

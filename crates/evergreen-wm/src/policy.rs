@@ -78,20 +78,38 @@ impl<T: PartialEq> Focus<T> {
         self.closing = None;
     }
 
-    // River has no trusted launch-to-window association. Never grant
-    // focus on the basis of a PID, a name or an expected launch time.
-    pub fn mapped(&mut self, target: T, parent: Option<&T>) {
-        // A restore with no history has nothing to restore. Do not let it
-        // turn away a newcomer that arrived in the same batch as the close.
+    // Apply one focus decision after River has supplied the whole batch.
+    // Mapping a new toplevel is independent of activating an existing one.
+    pub fn mapped<'a>(&mut self, windows: impl IntoIterator<Item = (T, Option<&'a T>)>)
+    where
+        T: 'a,
+    {
         if self.layer_active() || self.pending.is_some() {
             return;
         }
-        let prompt = self.closing.as_ref().is_some_and(|request| {
-            Instant::now() < request.until && parent.is_some_and(|p| request.parents.contains(p))
-        });
-        if prompt || self.recent.is_empty() || (!self.restore && parent == self.recent.last()) {
+        for (target, parent) in windows {
+            let prompt = self.closing.as_ref().is_some_and(|request| {
+                Instant::now() < request.until
+                    && parent.is_some_and(|p| request.parents.contains(p))
+            });
+            if prompt {
+                self.pending = Some(target);
+                break;
+            }
+            // Keep a pending focus restoration, unless the last window
+            // closed and there is no longer a survivor to restore.
+            if self.restore && !self.recent.is_empty() {
+                continue;
+            }
+            // A dialog may follow its parent even if both arrived together.
+            // An unrelated background dialog must not interrupt typing.
+            let active = self.pending.as_ref().or_else(|| self.recent.last());
+            if parent.is_none() || parent == active {
+                self.pending = Some(target);
+            }
+        }
+        if self.pending.is_some() {
             self.cancel_close_request();
-            self.pending = Some(target);
         }
     }
 
@@ -221,41 +239,60 @@ mod tests {
     use super::*;
 
     #[test]
-    fn only_a_first_window_or_a_child_of_the_focused_window_can_interrupt() {
-        let mut focus = Focus::new(None);
-        focus.mapped(1, None);
-        focus.mapped(2, None);
-        assert_eq!(focus.take_request(), Some(&1));
-        focus.mapped(2, None);
-        focus.mapped(3, Some(&2));
-        assert_eq!(focus.take_request(), None);
-        assert_eq!(focus.focused_window(), Some(&1));
-        focus.mapped(4, Some(&1));
+    fn independent_windows_come_forward_and_close_in_focus_order() {
+        let mut focus = Focus::new(Some(1));
+        focus.take_request();
+        focus.mapped([(2, None)]);
+        assert_eq!(focus.take_request(), Some(&2));
+        focus.mapped([(3, None), (4, None)]);
         assert_eq!(focus.take_request(), Some(&4));
+        assert_eq!(focus.history(), &[1, 2, 4]);
+        focus.closed(&4, None);
+        assert_eq!(focus.take_request(), Some(&2));
+        focus.closed(&2, None);
+        assert_eq!(focus.take_request(), Some(&1));
+    }
+
+    #[test]
+    fn dialogs_follow_the_active_parent_including_a_newly_mapped_parent() {
+        let mut focus = Focus::new(Some(1));
+        focus.take_request();
+        focus.mapped([(2, None), (3, Some(&2)), (4, Some(&1))]);
+        assert_eq!(focus.take_request(), Some(&3));
+        focus.mapped([(5, Some(&1))]);
+        assert_eq!(focus.take_request(), None);
+        focus.mapped([(6, Some(&3))]);
+        assert_eq!(focus.take_request(), Some(&6));
+    }
+
+    #[test]
+    fn new_windows_respect_layers_restoration_and_explicit_selection() {
+        let mut focus = Focus::new(Some(1));
+        focus.take_request();
         focus.layer_changed(LayerFocus::OnDemand);
-        focus.mapped(5, Some(&4));
+        focus.mapped([(2, None), (3, Some(&1))]);
         assert_eq!(focus.take_request(), None);
         focus.layer_changed(LayerFocus::None);
-        focus.mapped(6, None);
-        assert_eq!(focus.take_request(), Some(&4));
+        focus.mapped([(4, None)]);
+        assert_eq!(focus.take_request(), Some(&1));
         focus.select(2, true);
-        focus.mapped(7, Some(&4));
+        focus.mapped([(5, None), (6, Some(&1))]);
         assert_eq!(focus.take_request(), Some(&2));
     }
 
     #[test]
     fn newcomer_in_the_same_batch_as_the_last_close_takes_focus() {
         let mut focus = Focus::new(None);
-        focus.mapped(1, None);
+        focus.mapped([(1, None)]);
         assert_eq!(focus.take_request(), Some(&1));
         focus.closed(&1, None);
-        focus.mapped(2, None);
+        focus.mapped([(2, None)]);
         assert_eq!(focus.take_request(), Some(&2));
         // With history left, the restore still wins over an unrelated newcomer.
         focus.select(3, true);
         focus.take_request();
         focus.closed(&3, None);
-        focus.mapped(4, None);
+        focus.mapped([(4, None)]);
         assert_eq!(focus.take_request(), Some(&2));
     }
 
@@ -264,11 +301,11 @@ mod tests {
         let mut focus = Focus::new(Some(1));
         focus.take_request();
         focus.expect_close_prompt(vec![2, 3], Instant::now() + CLOSE_GRACE);
-        focus.mapped(4, Some(&5));
+        focus.mapped([(4, Some(&5))]);
         assert_eq!(focus.take_request(), None);
-        focus.mapped(6, Some(&2));
+        focus.mapped([(5, None), (6, Some(&2)), (8, None)]);
         assert_eq!(focus.take_request(), Some(&6));
-        focus.mapped(7, Some(&3));
+        focus.mapped([(7, Some(&3))]);
         assert_eq!(focus.take_request(), None);
         focus.closed(&6, Some(&2));
         assert_eq!(focus.take_request(), Some(&1));
@@ -279,21 +316,21 @@ mod tests {
         let mut focus = Focus::new(Some(1));
         focus.take_request();
         focus.expect_close_prompt(vec![2], Instant::now());
-        focus.mapped(3, Some(&2));
+        focus.mapped([(3, Some(&2))]);
         assert_eq!(focus.take_request(), None);
         focus.expect_close_prompt(vec![2], Instant::now() + CLOSE_GRACE);
         focus.select(4, true);
-        focus.mapped(5, Some(&2));
+        focus.mapped([(5, Some(&2))]);
         assert_eq!(focus.take_request(), Some(&4));
-        focus.mapped(6, Some(&2));
+        focus.mapped([(6, Some(&2))]);
         assert_eq!(focus.take_request(), None);
         focus.expect_close_prompt(vec![2], Instant::now() + CLOSE_GRACE);
         focus.layer_changed(LayerFocus::OnDemand);
-        focus.mapped(7, Some(&2));
+        focus.mapped([(7, Some(&2))]);
         assert_eq!(focus.take_request(), None);
         focus.layer_changed(LayerFocus::None);
         assert_eq!(focus.take_request(), Some(&4));
-        focus.mapped(8, Some(&2));
+        focus.mapped([(8, Some(&2))]);
         assert_eq!(focus.take_request(), None);
     }
 

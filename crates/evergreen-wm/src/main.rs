@@ -10,6 +10,7 @@ mod recovery;
 mod shortcuts;
 
 use desktop::Visibility;
+use evergreen_state::layout::Placement;
 use geometry::{Floating, Limits};
 use pointer::{Action, Pointer};
 use policy::{Focus, LayerFocus, Rect};
@@ -63,10 +64,13 @@ struct Client {
     wants_frame: bool,
     visibility: Visibility,
     chrome: Option<decorations::Frame>,
+    clip: Option<(i32, i32)>,
+    join: Option<decorations::Strip>,
 }
 struct State {
     layers: LayerShell,
     decorations: decorations::Resources,
+    preview: Option<decorations::Preview>,
     keys: Bindings,
     private: bool,
     locked: bool,
@@ -88,6 +92,30 @@ struct State {
 impl Client {
     fn visible(&self) -> bool {
         self.visibility == Visibility::Visible
+    }
+
+    fn minimize(&mut self, input: &mut Input) {
+        self.window.hide();
+        self.visibility = Visibility::Minimized;
+        if input.focus.remove(&self.window) {
+            input.seat.clear_focus();
+        }
+    }
+
+    fn offer_placement(&self, target: Rect) {
+        let placement = self.frame.placement();
+        let tiled = matches!(placement, Placement::Left | Placement::Right);
+        self.window.set_tiled(if tiled {
+            river_window_v1::Edges::all()
+        } else {
+            river_window_v1::Edges::empty()
+        });
+        if placement == Placement::Maximized {
+            self.window.inform_maximized();
+        } else {
+            self.window.inform_unmaximized();
+        }
+        self.window.propose_dimensions(target.width, target.height);
     }
 
     fn show(&mut self) {
@@ -119,10 +147,15 @@ impl State {
         {
             // Parent events follow window creation. Decide only when River
             // has delivered the whole batch, before processing shortcuts.
-            for client in self.clients.iter().filter(|c| !c.proposed) {
-                let parent = client.visible_parent(&self.clients);
-                input.focus.mapped(client.window.clone(), parent);
-            }
+            let new_windows = self.clients.iter().filter(|c| !c.proposed).filter_map(|c| {
+                // A dialog of a minimized parent is still a dialog.
+                let parent = match c.parent {
+                    Some(_) => Some(c.visible_parent(&self.clients)?),
+                    None => None,
+                };
+                Some((c.window.clone(), parent))
+            });
+            input.focus.mapped(new_windows);
         }
         self.manage_shortcuts();
         self.manage_panel();
@@ -132,18 +165,25 @@ impl State {
         let area = self.screen().and_then(|s| s.area);
         for client in &mut self.clients {
             client.negotiate(&self.decorations);
-            let bounds = area
-                .map(|a| client.content_area(a))
-                .map(|a| (a.width.max(0), a.height.max(0)));
+            let content = area.map(|a| client.content_area(a));
+            let bounds = content.map(|a| (a.width.max(0), a.height.max(0)));
             if let Some((width, height)) = bounds
                 && client.frame.update_bounds((width, height))
                 && client.window.version() >= 4
             {
                 client.window.set_dimension_bounds(width, height);
             }
-            if !client.proposed {
+            if let Some(target) =
+                area.and_then(|work| client.frame.configure(work, client.chrome.is_some()))
+            {
+                client.offer_placement(target);
+            } else if !client.proposed {
                 let (width, height) = client.frame.rect.map_or((0, 0), |r| (r.width, r.height));
                 client.window.propose_dimensions(width, height);
+            } else if let Some((width, height)) = client.frame.take_fit_request() {
+                client.window.propose_dimensions(width, height);
+            }
+            if !client.proposed {
                 if self.private {
                     // Keep the recipient of typing visible. The focused
                     // window is raised below. Other tasks await selection.
@@ -154,8 +194,6 @@ impl State {
                     client.node.place_top();
                 }
                 client.proposed = true;
-            } else if let Some((width, height)) = client.frame.take_fit_request() {
-                client.window.propose_dimensions(width, height);
             }
         }
         for input in &mut self.inputs {
@@ -207,6 +245,10 @@ impl State {
     }
 
     fn render(&mut self) {
+        if let Some(preview) = &mut self.preview {
+            let rect = self.inputs.iter().find_map(|i| i.pointer.preview());
+            preview.render(&self.decorations, rect);
+        }
         let Some((area, origin)) = self.screen().and_then(|s| Some((s.area?, s.origin))) else {
             return;
         };
@@ -243,6 +285,7 @@ impl State {
                         ));
                     }
                 }
+                client.render_join(&self.decorations, rect);
                 client.node.set_position(rect.x, rect.y);
                 if let Some(trace) = &self.trace {
                     let _ = trace.try_send(format!(
@@ -314,6 +357,8 @@ impl Dispatch<Manager, ()> for State {
                     visibility: Visibility::Visible,
                     title: "".into(),
                     chrome: None,
+                    clip: None,
+                    join: None,
                 });
             }
             Event::SessionLocked | Event::SessionUnlocked => {
@@ -407,6 +452,22 @@ impl Dispatch<Window, ()> for State {
             Event::Dimensions { width, height } => {
                 state.clients[i].frame.dimensions = Some((width, height))
             }
+            Event::MaximizeRequested | Event::UnmaximizeRequested => {
+                if !state
+                    .inputs
+                    .iter()
+                    .any(|input| input.pointer.dragging(window))
+                {
+                    let frame = &mut state.clients[i].frame;
+                    if matches!(event, Event::MaximizeRequested) {
+                        frame.request = Some(Placement::Maximized);
+                    } else if frame.placement() == Placement::Maximized
+                        || frame.request == Some(Placement::Maximized)
+                    {
+                        frame.request = Some(Placement::Normal);
+                    }
+                }
+            }
             Event::DimensionsHint {
                 min_width,
                 min_height,
@@ -443,6 +504,7 @@ impl Dispatch<Window, ()> for State {
                     let _ = trace.try_send("window closed".into());
                 }
                 drop(client.chrome);
+                drop(client.join);
                 client.node.destroy();
                 window.destroy();
             }
@@ -616,12 +678,14 @@ fn main() -> Result<(), Box<dyn Error>> {
         .any(|arg| arg == "--panel-state")
         .then(|| panel::Panel::start(manager.clone(), connection.clone(), &mut restore))
         .transpose()?;
+    let decorations = decorations::Resources::new(&globals, &qh, manager, &connection)?;
     let mut state = State {
         restore,
         panel,
         next_handle: 0,
         press_since: 0,
-        decorations: decorations::Resources::new(&globals, &qh, manager, &connection)?,
+        preview: decorations::Preview::new(&decorations)?,
+        decorations,
         layers,
         keys,
         private,

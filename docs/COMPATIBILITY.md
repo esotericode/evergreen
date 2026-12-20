@@ -29,6 +29,16 @@ A1 and A2 are both core release checks. Test the Wayland path first. Record any 
 
 **B17 · [Combined taskbar walkthrough](research/2026-12-20-taskbar-walkthrough.md).** Firefox and Google Chrome each received typing through Super+T alongside two matching KWrite tasks and a stalled tray service. Both sessions kept working after two panel replacements at normal and compact widths. Repeat with `./scripts/check-apps walkthrough-firefox` and `./scripts/check-apps walkthrough-chrome`.
 
+**B19 · [M2 review](research/2026-12-20-m2-review.md).** Both browsers passed the identity, launch, switching and recovery cases on the merged desktop. The [M3 link comparison](research/2026-12-18-permissions.md) and later acceptance cases are still open.
+
+**W01 · [Maximize and restore](research/2026-12-20-maximize.md).** Firefox and Google Chrome each passed the offline placement checks at 100%, 125% and 200%. On the dedicated display a Firefox restore timed out once at 125%. A repeat and ten more cycles passed. Keep the timeout open for investigation if it recurs.
+
+**W02 · [Side by side](research/2026-12-20-snapping.md).** Both browsers snapped alongside KWrite on the dedicated display through 175% scale. At 200% the 480-pixel half was narrower than either browser's 500-pixel minimum. Both returned to floating sizes. Repeat with `./scripts/check-apps snap-firefox` and `./scripts/check-apps snap-chrome` on private outputs.
+
+**W03 · [Drag previews](research/2026-12-20-snap-preview.md).** Super and a left drag placed both browsers on either side at 125% and 175%. At 200% the top preview remained available and neither side offered an undersized window. A slow Firefox restore exposed a lost horizontal position. The manager now retains the restore point when River repeats the old size.
+
+**H01-F · [New window focus](research/2026-12-20-new-window-focus.md).** This replaces the B07-R and B14 launch behavior above. Each new Firefox and Google Chrome window opened in front from both the menu and quick launch at 125%. Reusing an existing window remains a separate activation case.
+
 ## What “at home” means
 
 - **One working window, one task.** A browser with many tabs gets one task per top-level window. Prefer a matching desktop entry and application icon when the browser supplies a reliable identity. Fall back to the browser icon if ambiguous. Website titles and favicons are untrusted display data. Never use them to authorize actions or infer a privileged identity.

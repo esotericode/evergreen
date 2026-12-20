@@ -81,7 +81,8 @@ Typing filters only entries available through this menu, including applications 
 
 ## Launchers, tray and dismissal
 
-- A newly opened window leaves typing in the current application. Select the new task by click or Super+T. The manager can focus the first window on an idle seat and a direct child of the active window. Background dialogs normally stay behind the active window. After you choose Close on a task or confirm session exit, the first [prompt from a window asked to close](research/2026-12-19-close-focus.md) can come forward. Selecting another window takes priority. See [B07-R](research/2026-12-19-session-review.md).
+- A [new independent window](decisions/0006-new-window-focus.md) comes to the front and receives typing, even when a background application opened it. An open menu or a drag keeps control. Closing the new window normally returns you to the last visible window you used.
+- A dialog can come forward with its active parent. Background dialogs normally stay behind your work. After you choose Close on a task or confirm session exit, the first [prompt from a window asked to close](research/2026-12-19-close-focus.md) can come forward. Selecting another window takes priority.
 - Quick launch invokes the application’s desktop entry. An application may [reuse a window](research/2026-12-19-application-reuse.md) in the background. If it stays minimized or behind another window, click its task or select it with Super+T and Enter. A launch request does not identify that window. Keep launchers separate from task buttons and follow the [activation and recovery rules](decisions/0001-compositor.md) for launches, links and notification clicks.
 - Click a [status item](research/2026-12-19-tray.md) to activate it. If the menu is open the first click dismisses the menu. Releasing over a replacement item cancels the action.
 - [Hidden status items](research/2026-12-19-tray-expander.md) include passive items and those beyond the first five visible slots (two below 760 logical pixels). Click the chevron to open the grid. An amber outline on the chevron signals a hidden item that needs attention.
@@ -104,14 +105,19 @@ If a launch, link or notification action has no clear destination, preserve focu
 
 **Title bars in the private session.** Show one frame. Leave application controls in place when the application draws them. On an [Evergreen frame](research/2026-12-18-frames.md), drag the title to move and any edge or corner to resize. Keep the title 12 logical pixels from the left edge. Center its line vertically with the close control so the baseline stays steady when the title changes. During a [resize](research/2026-12-19-title-resize.md), the text keeps its size and clips as space runs out. The close control stays at the right edge. The close button turns red on hover. Press and release on **×** to ask the application to close. Release elsewhere to cancel. An application can prompt or decline, just as with Alt+F4. The title and controls stay separate from the application content and clear of the panel for windows that fit.
 
-**Planned snapping and output behavior**
+**[Maximize and restore](research/2026-12-20-maximize.md) in the private session.** Press Super+Up to fill the area above the taskbar. Press Super+Down to return to the saved size and position. Press it again to minimize. Double-click an Evergreen title bar to toggle maximize. Application-drawn controls can request either state. If the window's size limits prevent it from filling the area, keep its current placement.
 
-1. Drag a title bar to a left or right edge. Show a lightweight outline for the proposed half of the usable area. Release to commit. Drag away or press Escape to cancel.
-2. Drag to the top edge to maximize. Respect work area reservations. Fullscreen and maximized have distinct semantics. Leave neighboring outputs alone.
-3. Remember the last normal rectangle separately from the snapped or maximized rectangle. Dragging a maximized window away from the top restores it under the pointer. Repeated snapping must not overwrite the normal rectangle.
-4. At a shared monitor edge, allow crossing without an unwanted snap. Test both slow docking and fast transit. Recompute the preview after scale or output changes. Snap the two halves to a common boundary on odd widths.
-5. Respect client size limits and resize capability. If a half would hide controls or violate constraints, show the actual possible result or decline the snap. Keep a way to move and restore.
-6. On monitor removal or resolution change, relocate work to a reachable area, retain a usable title bar and keep dialogs with their owners. Handle client-side decorations without drawing duplicate frames.
+Drag a maximized title away to restore the window under the pointer. Release to keep its new position. Press Escape during the drag to return to maximized and keep the earlier restore point. The edges of a maximized frame do not resize it. If an application first opens maximized with no previous size, start its restored window centered at three quarters of each available dimension, subject to its limits.
+
+**[Keyboard snapping](research/2026-12-20-snapping.md) in the private session.** Press Super+Left or Super+Right to place the focused window on that side above the taskbar. On odd widths the right half gets the extra logical pixel. Repeating the same shortcut leaves the window in place. Change sides or maximize with Super+Up. Super+Down returns to the original floating rectangle from any of these positions. A taskbar minimize and restore keeps the chosen side.
+
+Pull a snapped title to move the window freely. Press Escape before release to put it back on its side. Restore before resizing. If the application cannot fit a half, leave it where it is. If the display shrinks and the current half no longer fits, return the window to a reachable floating size.
+
+**[Drag to an edge](research/2026-12-20-snap-preview.md) on one display.** Drag the title or use Super and the left button. At the left or right edge, a blue outline shows the matching half. At the top it shows the whole area above the taskbar. Release to apply the outlined placement. Super+Down brings back the floating rectangle from before the drag, even after changing sides.
+
+Move away from the edge to clear the outline and continue moving freely. Press Escape before release to return to the starting placement. If the window cannot fit, the outline stays hidden and the window moves normally. Resizing and dragging over the taskbar never trigger a snap.
+
+**Planned output behavior.** Keep fullscreen distinct from maximize. At shared edges allow crossing between monitors without an unwanted snap. Test slow docking and fast transit. On monitor removal or a resolution change, keep the title reachable and dialogs with their owners. Leave neighboring outputs alone.
 
 ## Proposed keyboard map
 

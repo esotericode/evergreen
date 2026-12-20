@@ -1,18 +1,22 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! The manager owns the decoration surfaces on its River connection.
-//! None overlap the client. Their logical extents also define the input regions.
+//! Frame strips surround the client. A snapped client's inner edge can have
+//! a noninteractive backing strip below it.
 mod input;
 mod paint;
+mod preview;
+pub use preview::Preview;
 
 use crate::{
     Client, Manager, Rect, State, Window, river_decoration_v1::RiverDecorationV1 as Role,
     river_window_v1::DecorationHint,
 };
+use evergreen_state::layout::Placement;
 pub use input::FrameInput;
 use paint::{Image, Painter, Style};
 use std::{io, os::fd::AsFd, sync::Arc};
 use wayland_client::{
-    Connection, Dispatch, QueueHandle, delegate_noop,
+    Connection, Dispatch, Proxy, QueueHandle, delegate_noop,
     globals::GlobalList,
     protocol::{
         wl_buffer::WlBuffer,
@@ -121,7 +125,7 @@ impl Resources {
     }
 }
 
-struct Strip {
+pub(super) struct Strip {
     surface: Surface,
     role: Role,
     viewport: Viewport,
@@ -131,10 +135,18 @@ struct Strip {
 }
 
 impl Strip {
-    fn new(window: &Window, res: &Resources, viewporter: &Viewporter) -> Self {
+    fn new(window: &Window, res: &Resources, viewporter: &Viewporter, below: bool) -> Self {
         let surface = res.compositor.create_surface(&res.qh, ());
+        let role = if below {
+            let empty = res.compositor.create_region(&res.qh, ());
+            surface.set_input_region(Some(&empty));
+            empty.destroy();
+            window.get_decoration_below(&surface, &res.qh, ())
+        } else {
+            window.get_decoration_above(&surface, &res.qh, ())
+        };
         Self {
-            role: window.get_decoration_above(&surface, &res.qh, ()),
+            role,
             viewport: viewporter.get_viewport(&surface, &res.qh, ()),
             surface,
             rect: None,
@@ -216,7 +228,7 @@ pub struct Frame {
 
 impl Frame {
     fn new(window: &Window, res: &Resources, viewporter: &Viewporter) -> Self {
-        let strip = || Strip::new(window, res, viewporter);
+        let strip = || Strip::new(window, res, viewporter, false);
         let close = strip();
         let fractional = res
             .scales
@@ -369,6 +381,14 @@ pub fn server_frame(hint: wayland_client::WEnum<DecorationHint>) -> bool {
     )
 }
 
+pub(super) fn placement_content(area: Rect, framed: bool) -> Option<Rect> {
+    if !framed {
+        return (area.width > 0 && area.height > 0).then_some(area);
+    }
+    // The one-pixel fallback used for floating windows cannot fit here.
+    (area.width > 2 * EDGE && area.height > HEIGHT + EDGE).then(|| inset(area))
+}
+
 fn inset(area: Rect) -> Rect {
     Rect {
         x: area.x.saturating_add(EDGE),
@@ -379,6 +399,43 @@ fn inset(area: Rect) -> Rect {
 }
 
 impl Client {
+    // A tiled client's shadow can otherwise darken its neighbor.
+    pub fn render_join(&mut self, res: &Resources, rect: Rect) {
+        let snapped = matches!(self.frame.placement(), Placement::Left | Placement::Right);
+        let clip = (snapped && self.chrome.is_none()).then_some((rect.width, rect.height));
+        if self.clip != clip && self.window.version() >= 3 {
+            let (w, h) = clip.unwrap_or_default();
+            self.window.set_content_clip_box(0, 0, w, h);
+            self.clip = clip;
+        }
+        // Fractional scaling can leave the first column of client content
+        // translucent. Back only the inner edge, without covering any pixels
+        // the client actually draws or adding an input surface over it.
+        if let Some((width, height)) = clip
+            && let Some(viewporter) = &res.viewporter
+        {
+            let strip = self
+                .join
+                .get_or_insert_with(|| Strip::new(&self.window, res, viewporter, true));
+            let x = if self.frame.placement() == Placement::Left {
+                width - 1
+            } else {
+                0
+            };
+            strip.solid(
+                res,
+                Rect {
+                    x,
+                    y: 0,
+                    width: 1,
+                    height,
+                },
+            );
+        } else {
+            self.join = None;
+        }
+    }
+
     pub fn content_area(&self, area: Rect) -> Rect {
         if self.chrome.is_some() {
             inset(area)
@@ -429,6 +486,7 @@ delegate_noop!(State: ignore WlShm);
 delegate_noop!(State: ignore WlShmPool);
 delegate_noop!(State: ignore WlBuffer);
 delegate_noop!(State: ignore Surface);
+delegate_noop!(State: ignore wayland_client::protocol::wl_region::WlRegion);
 delegate_noop!(State: ignore Role);
 delegate_noop!(State: ignore Viewporter);
 delegate_noop!(State: ignore Viewport);

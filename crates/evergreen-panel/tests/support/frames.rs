@@ -26,6 +26,12 @@ use wayland_protocols::xdg::{
     },
     shell::client::{xdg_surface, xdg_toplevel, xdg_wm_base},
 };
+use wayland_protocols_wlr::layer_shell::v1::client::{
+    zwlr_layer_shell_v1::{Layer, ZwlrLayerShellV1 as Layers},
+    zwlr_layer_surface_v1::{
+        self as layer_surface, KeyboardInteractivity, ZwlrLayerSurfaceV1 as LayerSurface,
+    },
+};
 
 struct App {
     surface: wl_surface::WlSurface,
@@ -34,6 +40,9 @@ struct App {
     mode: Option<Mode>,
     width: i32,
     height: i32,
+    maximized: bool,
+    tiled: bool,
+    active: bool,
     closes: usize,
     presses: usize,
 }
@@ -43,6 +52,7 @@ struct Pair {
     shm: wl_shm::WlShm,
     manager: Decorations,
     shell: xdg_wm_base::XdgWmBase,
+    layers: Layers,
     seat: wl_seat::WlSeat,
     apps: Vec<App>,
     over: Option<usize>,
@@ -62,7 +72,8 @@ impl Pair {
                 compositor: globals.bind(&qh, 1..=4, ()).unwrap(),
                 shm: globals.bind(&qh, 1..=1, ()).unwrap(),
                 manager: globals.bind(&qh, 1..=1, ()).unwrap(),
-                shell: globals.bind(&qh, 1..=1, ()).unwrap(),
+                shell: globals.bind(&qh, 2..=2, ()).unwrap(),
+                layers: globals.bind(&qh, 1..=1, ()).unwrap(),
                 seat,
                 apps: vec![],
                 over: None,
@@ -73,6 +84,15 @@ impl Pair {
     }
 
     fn open(&mut self, qh: &QueueHandle<Self>, mode: Mode) {
+        self.open_with(qh, mode, |_| {});
+    }
+
+    fn open_with(
+        &mut self,
+        qh: &QueueHandle<Self>,
+        mode: Mode,
+        setup: impl FnOnce(&xdg_toplevel::XdgToplevel),
+    ) {
         let index = self.apps.len();
         let surface = self.compositor.create_surface(qh, ());
         let xdg = self.shell.get_xdg_surface(&surface, qh, index);
@@ -80,6 +100,7 @@ impl Pair {
         let decoration = self.manager.get_toplevel_decoration(&toplevel, qh, index);
         decoration.set_mode(mode);
         toplevel.set_title("Two windows".into());
+        setup(&toplevel);
         surface.commit();
         self.apps.push(App {
             surface,
@@ -88,6 +109,9 @@ impl Pair {
             mode: None,
             width: 320,
             height: 200,
+            maximized: false,
+            tiled: false,
+            active: false,
             closes: 0,
             presses: 0,
         });
@@ -101,6 +125,32 @@ delegate_noop!(Pair: ignore wl_shm::WlShm);
 delegate_noop!(Pair: ignore wl_shm_pool::WlShmPool);
 delegate_noop!(Pair: ignore wl_buffer::WlBuffer);
 delegate_noop!(Pair: ignore Decorations);
+delegate_noop!(Pair: ignore Layers);
+
+// A small exclusive layer can take focus while a pointer grab prevents a
+// normal taskbar press. Keep the dragged window alive for the rollback check.
+impl Dispatch<LayerSurface, wl_surface::WlSurface> for Pair {
+    fn event(
+        state: &mut Self,
+        layer: &LayerSurface,
+        event: layer_surface::Event,
+        surface: &wl_surface::WlSurface,
+        _: &Connection,
+        qh: &QueueHandle<Self>,
+    ) {
+        if let layer_surface::Event::Configure { serial, .. } = event {
+            layer.ack_configure(serial);
+            let file = tempfile::tempfile().unwrap();
+            file.set_len(4).unwrap();
+            let pool = state.shm.create_pool(file.as_fd(), 4, qh, ());
+            let buffer = pool.create_buffer(0, 1, 1, 4, wl_shm::Format::Xrgb8888, qh, ());
+            surface.attach(Some(&buffer), 0, 0);
+            surface.commit();
+            buffer.destroy();
+            pool.destroy();
+        }
+    }
+}
 
 impl Dispatch<wl_registry::WlRegistry, GlobalListContents> for Pair {
     fn event(
@@ -156,9 +206,32 @@ impl Dispatch<xdg_toplevel::XdgToplevel, usize> for Pair {
         let app = &mut state.apps[*index];
         match event {
             xdg_toplevel::Event::Close => app.closes += 1,
-            xdg_toplevel::Event::Configure { width, height, .. } if width > 0 && height > 0 => {
-                app.width = width;
-                app.height = height;
+            xdg_toplevel::Event::Configure {
+                width,
+                height,
+                states,
+            } => {
+                use xdg_toplevel::State;
+                let has = |state: State| {
+                    states
+                        .as_chunks::<4>()
+                        .0
+                        .contains(&(state as u32).to_ne_bytes())
+                };
+                app.maximized = has(State::Maximized);
+                app.active = has(State::Activated);
+                app.tiled = [
+                    State::TiledLeft,
+                    State::TiledRight,
+                    State::TiledTop,
+                    State::TiledBottom,
+                ]
+                .into_iter()
+                .all(has);
+                if width > 0 && height > 0 {
+                    app.width = width;
+                    app.height = height;
+                }
             }
             _ => {}
         }
@@ -194,6 +267,12 @@ impl Dispatch<xdg_surface::XdgSurface, usize> for Pair {
                         [192, 60, 60]
                     }));
                 }
+            }
+        }
+        if app.mode == Some(Mode::ClientSide) && app.tiled {
+            // Reproduce a transparent column at a fractional client edge.
+            for row in pixels.chunks_exact_mut(w as usize * 4).skip(120).take(24) {
+                row[..4].fill(0);
             }
         }
         let mut file = tempfile::tempfile().unwrap();
@@ -269,7 +348,33 @@ struct Driver<'a> {
     scale: f64,
 }
 
-impl Driver<'_> {
+impl<'a> Driver<'a> {
+    fn new(session: &'a Session) -> Self {
+        let mouse = Mouse::new(&session.socket);
+        let (pair, queue) = Pair::new(session);
+        Self {
+            pair,
+            queue,
+            mouse,
+            session,
+            scale: 1.,
+        }
+    }
+
+    fn hold_title(&mut self, x: i32, y: i32) {
+        let mark = self.session.read("wm").len();
+        self.point(x, y);
+        self.mouse.button(0x110, true);
+        self.trace(mark, "drag begin move");
+    }
+
+    fn release_move(&mut self, expected: &str) {
+        let mark = self.session.read("wm").len();
+        self.mouse.button(0x110, false);
+        self.trace(mark, "drag commit");
+        self.frame(mark, expected);
+    }
+
     fn until(&mut self, label: &str, mut ready: impl FnMut(&Pair) -> bool) {
         wait_for(label, || {
             self.queue.roundtrip(&mut self.pair).unwrap();
@@ -280,6 +385,17 @@ impl Driver<'_> {
     fn trace(&mut self, offset: usize, event: &str) {
         let session = self.session;
         self.until(event, |_| session.read("wm")[offset..].contains(event));
+    }
+
+    // A maximized client can have exactly the work area's coordinates.
+    // Wait for the window's render event, not the earlier area report.
+    fn frame(&mut self, offset: usize, rect: &str) {
+        let session = self.session;
+        self.until(rect, |_| {
+            session.read("wm")[offset..]
+                .lines()
+                .any(|line| line.starts_with("frame ") && line.ends_with(rect))
+        });
     }
 
     fn point(&mut self, x: i32, y: i32) {
@@ -308,6 +424,10 @@ impl Driver<'_> {
     // Read pixels only from this test's private socket. Check on both sides
     // of each boundary so a missing, misplaced or second frame fails.
     fn pixels(&mut self, samples: &[(i32, i32, [u8; 3])]) -> Vec<u8> {
+        self.output_pixels(1280, samples)
+    }
+
+    fn output_pixels(&mut self, width: usize, samples: &[(i32, i32, [u8; 3])]) -> Vec<u8> {
         let session = self.session;
         let scale = self.scale;
         let mut frame = Vec::new();
@@ -320,12 +440,12 @@ impl Driver<'_> {
             assert!(shot.status.success(), "grim: {:?}", shot.stderr);
             let mut parts = shot.stdout.splitn(4, |&b| b == b'\n');
             assert_eq!(parts.next(), Some(&b"P6"[..]));
-            assert_eq!(parts.next(), Some(&b"1280 720"[..]));
+            assert_eq!(parts.next(), Some(format!("{width} 720").as_bytes()));
             assert_eq!(parts.next(), Some(&b"255"[..]));
             let data = parts.next().unwrap();
             let pixel = |v: i32| ((v as f64 + 0.5) * scale) as usize;
             let ready = samples.iter().all(|&(x, y, rgb)| {
-                let i = (pixel(y) * 1280 + pixel(x)) * 3;
+                let i = (pixel(y) * width + pixel(x)) * 3;
                 data[i..i + 3]
                     .iter()
                     .zip(rgb)
@@ -593,4 +713,426 @@ fn frame_ownership_and_input() {
     for scale in [1., 1.25] {
         with_river(|session| compare(session, scale));
     }
+}
+
+#[test]
+#[ignore = "requires private River and wtype"]
+fn dialogs_follow_the_active_parent_and_a_new_window_cannot_interrupt_a_drag() {
+    with_river(|session| {
+        let _panel = start_panel(session);
+        let _keyboard = super::keep_keyboard(session);
+        let mut d = Driver::new(session);
+        let qh = d.queue.handle();
+        d.pair.open(&qh, Mode::ServerSide);
+        d.until("first active", |p| p.apps[0].active);
+        d.pair.open(&qh, Mode::ServerSide);
+        d.until("second active", |p| p.apps[1].active && !p.apps[0].active);
+
+        let first = d.pair.apps[0].toplevel.clone();
+        let second = d.pair.apps[1].toplevel.clone();
+        let mark = session.read("wm").len();
+        d.pair.open_with(&qh, Mode::ClientSide, |child| {
+            child.set_parent(Some(&first))
+        });
+        d.frame(mark, " 480 238 320 200");
+        assert!(d.pair.apps[1].active && !d.pair.apps[2].active);
+
+        d.pair.open_with(&qh, Mode::ClientSide, |child| {
+            child.set_parent(Some(&second))
+        });
+        d.until("active parent's dialog", |p| {
+            p.apps[3].active && !p.apps[1].active
+        });
+        d.hold_title(640, 256);
+        let mark = session.read("wm").len();
+        d.pair.open(&qh, Mode::ClientSide);
+        d.until("new window configured during drag", |p| {
+            p.apps[4].mode.is_some()
+        });
+        d.point(710, 286);
+        d.frame(mark, " 550 268 320 200");
+        d.release_move(" 550 268 320 200");
+        assert!(d.pair.apps[3].active && !d.pair.apps[4].active);
+    });
+}
+
+#[test]
+#[ignore = "requires private River, grim and wtype"]
+fn maximize_restore_and_cancel_a_title_pull() {
+    for mode in [Mode::ServerSide, Mode::ClientSide] {
+        with_river(|session| {
+            let _panel = start_panel(session);
+            let _keyboard = super::keep_keyboard(session);
+            let mut d = Driver::new(session);
+            d.pair.open(&d.queue.handle(), mode);
+            let server = mode == Mode::ServerSide;
+            let (normal, full, y) = if server {
+                (" 529 296 320 200", " 4 36 1272 636", 254)
+            } else {
+                (" 529 280 320 200", " 0 0 1280 676", 238)
+            };
+            d.trace(0, &format!(" 480 {y} 320 200"));
+            d.drag(
+                (640, if server { y - 18 } else { y + 18 }),
+                (49, 42),
+                "move",
+                normal,
+            );
+            let shortcut = |key| {
+                session.run(
+                    "wtype",
+                    &["-s", "150", "-M", "logo", "-k", key, "-m", "logo"],
+                )
+            };
+            let app = d.pair.apps[0].toplevel.clone();
+            let mark = session.read("wm").len();
+            shortcut("Up");
+            d.frame(mark, full);
+            assert!(d.pair.apps[0].maximized);
+            d.pixels(&[
+                (640, 18, if server { [26; 3] } else { HEADER }),
+                (640, 670, CONTENT),
+            ]);
+            shortcut("Up");
+            app.set_maximized();
+            d.queue.roundtrip(&mut d.pair).unwrap();
+
+            // Escape after the restored buffer is visible must keep the
+            // original floating position, even if the title was pulled far.
+            let mark = session.read("wm").len();
+            d.point(640, 18);
+            d.mouse.button(0x110, true);
+            d.trace(mark, "drag begin move");
+            d.mouse.drag_by(0, 96);
+            d.trace(mark, " 320 200");
+            assert!(!d.pair.apps[0].maximized);
+            let cancel = session.read("wm").len();
+            super::press(session, "Escape");
+            d.trace(cancel, "drag cancel");
+            d.mouse.button(0x110, false);
+            d.frame(cancel, full);
+            assert!(d.pair.apps[0].maximized);
+            let mark = session.read("wm").len();
+            shortcut("Down");
+            d.frame(mark, normal);
+            assert!(!d.pair.apps[0].maximized);
+
+            let mark = session.read("wm").len();
+            app.set_maximized();
+            d.frame(mark, full);
+            assert!(d.pair.apps[0].maximized);
+            let mark = session.read("wm").len();
+            app.unset_maximized();
+            d.frame(mark, normal);
+            assert!(!d.pair.apps[0].maximized);
+
+            let mark = session.read("wm").len();
+            if server {
+                d.click(640, 278);
+                d.trace(mark, "drag commit");
+                d.click(640, 278);
+            } else {
+                shortcut("Up");
+            }
+            d.frame(mark, full);
+            let pulled = if server {
+                " 480 132 320 200"
+            } else {
+                " 480 109 320 200"
+            };
+            d.drag((640, 18), (0, 96), "move", pulled);
+            assert!(!d.pair.apps[0].maximized);
+            let mark = session.read("wm").len();
+            shortcut("Up");
+            d.frame(mark, full);
+            let mark = session.read("wm").len();
+            if server {
+                d.click(640, 1);
+                d.trace(mark, "drag commit");
+                d.click(640, 1);
+            } else {
+                shortcut("Down");
+            }
+            d.frame(mark, pulled);
+            assert!(!d.pair.apps[0].maximized);
+        });
+    }
+}
+
+#[test]
+#[ignore = "requires private River and wtype"]
+fn application_can_start_maximized_and_later_require_a_fixed_size() {
+    with_river(|session| {
+        let _panel = start_panel(session);
+        let _keyboard = super::keep_keyboard(session);
+        let mut d = Driver::new(session);
+        d.pair
+            .open_with(&d.queue.handle(), Mode::ClientSide, |app| {
+                app.set_maximized()
+            });
+        d.frame(0, " 0 0 1280 676");
+        assert!(d.pair.apps[0].maximized);
+        let app = d.pair.apps[0].toplevel.clone();
+        let mark = session.read("wm").len();
+        app.unset_maximized();
+        d.frame(mark, " 160 84 960 507");
+        assert!(!d.pair.apps[0].maximized);
+
+        let mark = session.read("wm").len();
+        app.set_maximized();
+        d.frame(mark, " 0 0 1280 676");
+        let mark = session.read("wm").len();
+        app.set_min_size(320, 200);
+        app.set_max_size(320, 200);
+        d.pair.apps[0].surface.commit();
+        d.frame(mark, " 160 84 320 200");
+        assert!(!d.pair.apps[0].maximized);
+    });
+}
+
+#[test]
+#[ignore = "requires private River, wlr-randr, grim and wtype"]
+fn snap_mixed_frames_on_an_odd_output_and_restore_after_cancel() {
+    with_river(|session| {
+        let _panel = start_panel(session);
+        let _keyboard = super::keep_keyboard(session);
+        session.run(
+            "wlr-randr",
+            &["--output", "HEADLESS-1", "--custom-mode", "1279x720"],
+        );
+        session.area(1279, 676);
+        let mut d = Driver::new(session);
+        let shortcut = |d: &mut Driver<'_>, key: &str, rect: &str| {
+            let mark = session.read("wm").len();
+            session.run(
+                "wtype",
+                &["-s", "150", "-M", "logo", "-k", key, "-m", "logo"],
+            );
+            d.frame(mark, rect);
+        };
+        d.pair.open(&d.queue.handle(), Mode::ServerSide);
+        d.frame(0, " 479 254 320 200");
+        shortcut(&mut d, "Left", " 4 36 631 636");
+        assert!(d.pair.apps[0].tiled && !d.pair.apps[0].maximized);
+
+        d.pair.open(&d.queue.handle(), Mode::ClientSide);
+        d.frame(0, " 479 238 320 200");
+        d.until("new client focused", |p| {
+            p.apps[1].active && !p.apps[0].active
+        });
+        shortcut(&mut d, "Right", " 639 0 640 676");
+        assert!(d.pair.apps[1].tiled && !d.pair.apps[1].maximized);
+        // The border ends at x=638. The next pixel belongs to the other
+        // client. Both windows stop immediately above the reserved panel.
+        d.output_pixels(
+            1279,
+            &[
+                (634, 220, CONTENT),
+                (635, 220, [38; 3]),
+                (638, 220, [38; 3]),
+                (639, 220, CONTENT),
+                (639, 125, [38; 3]),
+                (640, 125, CONTENT),
+                (639, 10, HEADER),
+                (1278, 675, CONTENT),
+                (200, 675, [38; 3]),
+            ],
+        );
+
+        let mark = session.read("wm").len();
+        d.point(820, 18);
+        d.mouse.button(0x110, true);
+        d.trace(mark, "drag begin move");
+        d.mouse.drag_by(40, 120);
+        d.trace(mark, " 320 200");
+        assert!(!d.pair.apps[1].tiled);
+        let cancel = session.read("wm").len();
+        super::press(session, "Escape");
+        d.trace(cancel, "drag cancel");
+        d.mouse.button(0x110, false);
+        d.frame(cancel, " 639 0 640 676");
+        assert!(d.pair.apps[1].tiled);
+
+        shortcut(&mut d, "Left", " 0 0 639 676");
+        shortcut(&mut d, "Up", " 0 0 1279 676");
+        assert!(d.pair.apps[1].maximized && !d.pair.apps[1].tiled);
+        shortcut(&mut d, "Right", " 639 0 640 676");
+        shortcut(&mut d, "Down", " 479 238 320 200");
+        assert!(!d.pair.apps[1].tiled && !d.pair.apps[1].maximized);
+        d.click(220, 320);
+        d.until("first client selected", |p| p.apps[0].active);
+        shortcut(&mut d, "Down", " 479 254 320 200");
+        assert!(!d.pair.apps[0].tiled);
+    });
+}
+
+const OUTLINE: [u8; 3] = [136, 202, 255];
+
+#[test]
+#[ignore = "requires private River, grim and wtype"]
+fn drag_preview_commits_the_indicated_half_or_maximize_and_keeps_restore_point() {
+    for mode in [Mode::ServerSide, Mode::ClientSide] {
+        with_river(|session| {
+            let _panel = start_panel(session);
+            let _keyboard = super::keep_keyboard(session);
+            let mut d = Driver::new(session);
+            d.pair.open(&d.queue.handle(), mode);
+            let (normal, title, left, right, full) = if mode == Mode::ServerSide {
+                (
+                    " 480 254 320 200",
+                    236,
+                    " 4 36 632 636",
+                    " 644 36 632 636",
+                    " 4 36 1272 636",
+                )
+            } else {
+                (
+                    " 480 238 320 200",
+                    256,
+                    " 0 0 640 676",
+                    " 640 0 640 676",
+                    " 0 0 1280 676",
+                )
+            };
+            d.frame(0, normal);
+            d.hold_title(640, title);
+            d.point(1, 300);
+            d.pixels(&[
+                (0, 100, OUTLINE),
+                (639, 500, OUTLINE),
+                (510, 675, OUTLINE),
+                (480, 450, [13, 19, 24]),
+                (640, 500, [0; 3]),
+            ]);
+            assert!(!d.pair.apps[0].tiled);
+            d.release_move(left);
+            assert!(d.pair.apps[0].tiled);
+            d.hold_title(240, 18);
+            d.point(1279, 180);
+            d.pixels(&[
+                (640, 200, OUTLINE),
+                (1279, 600, OUTLINE),
+                (639, 540, [0; 3]),
+            ]);
+            d.release_move(right);
+            d.hold_title(900, 18);
+            d.point(610, 0);
+            d.pixels(&[
+                (0, 0, OUTLINE),
+                (1279, 675, OUTLINE),
+                (640, 540, [13, 19, 24]),
+            ]);
+            d.release_move(full);
+            assert!(d.pair.apps[0].maximized);
+            let mark = session.read("wm").len();
+            session.run(
+                "wtype",
+                &["-s", "150", "-M", "logo", "-k", "Down", "-m", "logo"],
+            );
+            // Simulate a slow client by withholding its response across
+            // River's redraw deadline. The old dimensions can arrive first.
+            if mode == Mode::ClientSide {
+                std::thread::sleep(std::time::Duration::from_millis(250));
+            }
+            d.frame(mark, normal);
+            d.pixels(&[(0, 0, [0; 3]), (1279, 675, [0; 3]), (640, 340, CONTENT)]);
+        });
+    }
+}
+
+#[test]
+#[ignore = "requires private River, grim, wtype and wlr-randr"]
+fn drag_preview_clears_on_escape_focus_loss_and_scale_change() {
+    with_river(|session| {
+        let _panel = start_panel(session);
+        let _keyboard = super::keep_keyboard(session);
+        let mut d = Driver::new(session);
+        let qh = d.queue.handle();
+        d.pair.open(&qh, Mode::ServerSide);
+        let normal = " 480 254 320 200";
+        d.frame(0, normal);
+        for reason in ["escape", "focus", "scale"] {
+            d.hold_title(640, 236);
+            d.point(1, 270);
+            d.pixels(&[(0, 100, OUTLINE)]);
+            let mark = session.read("wm").len();
+            let mut focus_layer = None;
+            match reason {
+                "escape" => super::press(session, "Escape"),
+                "focus" => {
+                    let surface = d.pair.compositor.create_surface(&qh, ());
+                    let layer = d.pair.layers.get_layer_surface(
+                        &surface,
+                        None,
+                        Layer::Overlay,
+                        "test focus".into(),
+                        &qh,
+                        surface.clone(),
+                    );
+                    layer.set_size(1, 1);
+                    layer.set_keyboard_interactivity(KeyboardInteractivity::Exclusive);
+                    surface.commit();
+                    d.trace(mark, "layer-focus Exclusive");
+                    focus_layer = Some((layer, surface));
+                }
+                _ => {
+                    let mut change = session.start(
+                        session.cmd("wlr-randr").args([
+                            "--output",
+                            "HEADLESS-1",
+                            "--scale",
+                            "1.25",
+                        ]),
+                        "scale",
+                    );
+                    d.until("new scale", |_| {
+                        change.0.try_wait().unwrap().is_some_and(|s| s.success())
+                    });
+                    d.trace(mark, " 0 0 1024 532");
+                    d.scale = 1.25;
+                }
+            }
+            d.trace(mark, "drag cancel");
+            d.mouse.button(0x110, false);
+            d.frame(mark, normal);
+            d.pixels(&[(0, 100, [0; 3]), (638, 400, CONTENT)]);
+            if let Some((layer, surface)) = focus_layer {
+                layer.destroy();
+                surface.destroy();
+                d.trace(mark, "layer-focus None");
+                d.until("focus restored", |p| p.apps[0].active);
+            }
+        }
+    });
+}
+
+#[test]
+#[ignore = "requires private River, grim and wtype"]
+fn drag_preview_clears_away_from_the_edge_and_rejects_a_fixed_window() {
+    with_river(|session| {
+        let _panel = start_panel(session);
+        let _keyboard = super::keep_keyboard(session);
+        let mut d = Driver::new(session);
+        d.pair.open(&d.queue.handle(), Mode::ClientSide);
+        d.frame(0, " 480 238 320 200");
+        d.hold_title(640, 256);
+        d.point(1279, 300);
+        d.pixels(&[(1279, 100, OUTLINE)]);
+        d.point(580, 280);
+        d.pixels(&[(1279, 100, [0; 3]), (480, 400, CONTENT)]);
+        d.release_move(" 420 262 320 200");
+        assert!(!d.pair.apps[0].tiled);
+
+        let app = &d.pair.apps[0];
+        app.toplevel.set_min_size(320, 200);
+        app.toplevel.set_max_size(320, 200);
+        app.surface.commit();
+        d.hold_title(580, 280);
+        let mark = session.read("wm").len();
+        d.point(0, 300);
+        d.frame(mark, " 0 282 320 200");
+        d.pixels(&[(0, 100, [0; 3]), (160, 352, CONTENT)]);
+        d.release_move(" 0 282 320 200");
+        assert!(!d.pair.apps[0].tiled);
+    });
 }
