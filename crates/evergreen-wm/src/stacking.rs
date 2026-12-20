@@ -146,6 +146,55 @@ pub fn arrange(clients: &[Client], focus: &Focus<Window>, links_changed: bool) {
     }
 }
 
+// Represent a visible family once, by the window that would resume.
+// Minimized windows have left the focus history. Keep them reachable
+// after recent work, in the same order as their task buttons.
+pub fn switch_order(clients: &[Client], focus: &Focus<Window>) -> Vec<u64> {
+    let visible = Visible::new(clients, focus);
+    ordered(
+        &visible.tree,
+        clients.iter().map(|c| (c.handle, c.visible())),
+    )
+}
+
+fn ordered(tree: &Tree, tasks: impl Iterator<Item = (u64, bool)>) -> Vec<u64> {
+    let mut roots = tasks
+        .filter(|(id, _)| !tree.parent.contains_key(id))
+        .collect::<Vec<_>>();
+    roots.sort_by_key(|(id, shown)| (!shown, tree.recent.get(id).copied().unwrap_or(usize::MAX)));
+    roots
+        .into_iter()
+        .map(|(id, _)| *tree.resume(id).last().unwrap())
+        .collect()
+}
+
+pub fn activate_choice(clients: &mut [Client], handle: u64, focus: &mut Focus<Window>) {
+    let Some(target) = clients.iter_mut().find(|c| c.handle == handle) else {
+        return;
+    };
+    // Wrapping back to the starting dialog must leave its fallback alone.
+    if focus.focused_window() == Some(&target.window) {
+        return;
+    }
+    if !target.visible() || target.parent.is_none() {
+        if !target.visible() {
+            target.show();
+        }
+        focus.select(target.window.clone(), true);
+    } else {
+        let visible = Visible::new(clients, focus);
+        let root = visible.tree.root(handle);
+        let path = visible.tree.resume(root);
+        if path.last() == Some(&handle) {
+            focus.select_path(
+                path.iter()
+                    .map(|id| visible.clients[id].window.clone())
+                    .collect(),
+            );
+        }
+    }
+}
+
 pub fn select_task(clients: &[Client], owner: u64, focus: &mut Focus<Window>) {
     if !clients
         .iter()
@@ -168,6 +217,26 @@ pub fn select_task(clients: &[Client], owner: u64, focus: &mut Focus<Window>) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn switching_shows_each_family_once_then_keeps_unvisited_and_minimized_tasks_reachable() {
+        // Windows 2 and 7 are minimized. 3 belongs to 1, and 6 to 3.
+        let tree = Tree::new([(3, 1), (6, 3)].into_iter(), [1, 3, 4, 6].into_iter());
+        let order = ordered(
+            &tree,
+            [
+                (7, false),
+                (5, true),
+                (4, true),
+                (6, true),
+                (1, true),
+                (2, false),
+                (3, true),
+            ]
+            .into_iter(),
+        );
+        assert_eq!(order, [6, 4, 5, 7, 2]);
+    }
 
     #[test]
     fn the_last_used_branch_stays_above_siblings_with_its_deepest_dialog_on_top() {

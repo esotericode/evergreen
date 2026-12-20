@@ -43,3 +43,5 @@ For title bars, follow [decoration hints](https://github.com/riverwm/river/blob/
 **2026-12-18 · S06.** [Manager replacement](../research/2026-12-18-manager-recovery.md) preserved two applications and rebuilt the panel while River stayed up. An editor prompt exposed the need to restore focus history. The private launcher now offers one opt-in attempt using only compositor-confirmed identities. Keep this proposal open pending measurements and the full taskbar work.
 
 **2026-12-19 · S08.** [Two-window measurements](../research/2026-12-19-measurements.md) showed a gap between keyboard focus and the captured active task. The observer affected focus timing. These results include client dispatch and rendering, so they cannot isolate the cost of the private channel. Keep the proposal open for full M2 recovery, larger window lists and physical presentation timing.
+
+**2026-12-20 · W06.** [Alt+Tab](../research/2026-12-20-alt-tab.md) committed with a suspended panel and cancelled across panel replacement. The new panel had no stale overlay. The Firefox Alt-menu interaction remains open. This evidence covers the switcher portion of M3. The process split remains proposed.

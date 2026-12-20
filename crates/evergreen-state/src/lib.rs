@@ -29,7 +29,7 @@ pub fn trace_line(message: std::fmt::Arguments<'_>) {
     let _ = io::stderr().write_all(format!("{message}\n").as_bytes());
 }
 
-const HEADER: &[u8; 8] = b"EVGW\0\0\0\x09";
+const HEADER: &[u8; 8] = b"EVGW\0\0\0\x0a";
 const MAX_BYTES: usize = 4 * 1024 * 1024;
 pub const MAX_WINDOWS: usize = 1024;
 
@@ -137,6 +137,13 @@ pub enum TaskAccess {
     Available,
 }
 
+/// The manager owns traversal. The panel only paints live handles.
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Switcher {
+    pub order: Vec<u64>,
+    pub selected: usize,
+}
+
 #[derive(Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct State {
     pub revision: u64,
@@ -144,6 +151,7 @@ pub struct State {
     pub access: TaskAccess,
     pub overflow: bool,
     pub showing_desktop: bool,
+    pub switcher: Option<Switcher>,
 }
 
 impl State {
@@ -303,6 +311,14 @@ impl View {
         {
             return Err(invalid());
         }
+        if let Some(cycle) = &state.switcher
+            && (state.access != TaskAccess::Blocked
+                || state.overflow
+                || cycle.selected >= cycle.order.len()
+                || cycle.order.iter().any(|id| !handles.remove(id)))
+        {
+            return Err(invalid());
+        }
         Ok(Self { generation, state })
     }
 
@@ -348,7 +364,7 @@ mod tests {
     #[tokio::test(flavor = "current_thread")]
     async fn incompatible_version_and_malformed_messages_fail() {
         let (mut a, mut b) = tokio::io::duplex(64);
-        b.write_all(b"EVGW\0\0\0\x08").await.unwrap();
+        b.write_all(b"EVGW\0\0\0\x09").await.unwrap();
         assert_eq!(
             handshake(&mut a).await.unwrap_err().kind(),
             io::ErrorKind::InvalidData
@@ -452,6 +468,16 @@ mod tests {
         assert!(view(vec![2, 2]).is_err());
         assert!(view(vec![5, 2, 5]).is_err());
         assert!(view(vec![5, 0]).is_err());
+        let with_preview = |order, selected| {
+            let mut state = (*good.state).clone();
+            state.switcher = Some(Switcher { order, selected });
+            View::apply(None, Event::change(1, None, Arc::new(state)))
+        };
+        assert!(with_preview(vec![5, 2], 1).is_ok());
+        assert!(with_preview(vec![], 0).is_err());
+        assert!(with_preview(vec![5, 2], 2).is_err());
+        assert!(with_preview(vec![5, 7], 1).is_err());
+        assert!(with_preview(vec![5, 5], 0).is_err());
         let moved = view(vec![5, 2]).unwrap();
         assert!(!good.state.same_windows(&moved.state));
         assert!(view((1..=MAX_WINDOWS as u64 + 1).collect()).is_err());

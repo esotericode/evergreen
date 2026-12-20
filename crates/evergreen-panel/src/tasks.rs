@@ -3,6 +3,7 @@
 //! handle and revision at button-down, before a later redraw can reuse a slot.
 mod layout;
 mod pointer;
+mod switcher;
 use crate::{
     Message,
     direction::{Direction, flow},
@@ -97,6 +98,13 @@ pub fn start(endpoint: Option<&UnixStream>) -> Task<Message> {
                                 state.windows.len(),
                                 focus,
                                 state.revision
+                            ));
+                        }
+                        if trace && let Some(cycle) = &view.state.switcher {
+                            wire::trace_line(format_args!(
+                                "switcher choice={} total={}",
+                                cycle.selected + 1,
+                                cycle.order.len()
                             ));
                         }
                         output
@@ -1182,6 +1190,7 @@ mod tests {
                 }],
                 overflow: false,
                 showing_desktop: false,
+                switcher: None,
             }
             .into(),
         }

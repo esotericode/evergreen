@@ -22,6 +22,10 @@
 
 **[Keyboard selection](research/2026-12-19-keyboard-tasks.md).** Press Super+T to outline the active task in blue. When all windows are minimized, selection starts on the first task. Left and Right follow the visible direction along the bar. Up moves back and Down moves forward in task order. The arrows wrap. Home and End jump to the first and last task. The bar shows the group of buttons that includes the selection. Enter activates or restores the window. Choosing the active window leaves it visible. Menu or Shift+F10 shows commands for the selection in the same popup. Escape dismisses the popup and returns to the original window and button if they still exist.
 
+**[Recent windows](research/2026-12-20-alt-tab.md).** Hold Alt and tap Tab to highlight the last window you used. Tap again to move forward, or use Shift+Tab to go back. Release Alt to switch. Escape cancels while Alt is still down. The list shows up to five rows at a time. Matching titles keep their taskbar numbers. An owner and its visible dialogs share one entry. Minimized tasks follow visible ones in taskbar order and stay hidden until selected. If a window opens or closes during selection, start again. Use Super+T for individual task buttons.
+
+In windowed Firefox, cancelling can expose the browser's menu bar. If you see it, press Escape again before typing. See the [compatibility note](COMPATIBILITY.md).
+
 **[Reorder tasks](research/2026-12-19-task-order.md).** Drag a button over another visible button. A blue line marks where it will land. Release to move it into that slot. The buttons in between shift one place. Drag out of the row or back to the source to cancel. For keyboard control, use Super+T, select a window and press Shift+F10 or Menu. Choose Move left or Move right to shift one place, including across the edge of an overflow page. Only available directions appear. These commands also appear on right-click. Moving a button leaves its window where it was, including when minimized. The order lasts for the session and survives panel replacement.
 
 **Matching labels.** When two or more buttons have the same [display label](research/2026-12-19-buttons.md), a small number at the trailing edge of each button shows its place among the matches. The number and title share one click target. Numbers update when labels change, tasks move or windows close. A unique label needs no number. A reopened document gets a new button at the end. The manager handle identifies the window throughout.
@@ -134,7 +138,7 @@ Super+Up and Super+Left or Right leave fullscreen and request the new placement.
 | Super + 1 / 2 / 3 | Launch the application at the corresponding quick launch position. |
 | Super + T | Focus the task list. Arrows, Home and End navigate. Enter activates, Menu or Shift+F10 shows commands and Escape returns. |
 | Super + B | Focus the tray, including its hidden-items control. |
-| Alt + Tab / Alt + Shift + Tab | Traverse eligible windows in recent-use order. Commit on release. Escape cancels. |
+| Alt + Tab / Alt + Shift + Tab | Traverse recent windows forward or backward. Release Alt to switch. Escape cancels. |
 | Super + Page Up / Page Down | Switch to the previous or next workspace. |
 | Super + Shift + Page Up / Page Down | Move the focused window to the previous or next workspace. |
 | Super + Left / Right | Snap to the indicated half. |
