@@ -35,6 +35,7 @@ UNPLUG = ("save-as-unplug", "xwayland-unplug")
 TABS = {"tabs-firefox": "profiles", "tabs-chrome": "chrome"}
 WORKSPACE = {"workspace-firefox": "profiles", "workspace-chrome": "chrome"}
 SWITCH = {"switch-firefox": "profiles", "switch-chrome": "chrome"}
+AUTH = {"auth-firefox": "profiles", "auth-chrome": "chrome"}
 DIALOGS = {"dialog-firefox": "profiles", "dialog-chrome": "chrome"}
 FULLSCREEN = {"fullscreen-firefox": "profiles", "fullscreen-chrome": "chrome"}
 SNAP = {"snap-firefox": "profiles", "snap-chrome": "chrome"}
@@ -334,13 +335,13 @@ def tray_icon(log, scale, attempt, color):
     return wait(f"one status icon at {scale}x", center)
 
 
-def open_browser(case, folder, log, page):
+def open_browser(case, folder, log, url):
     if case == "chrome":
         return open_window(log, ["google-chrome-stable", "--ozone-platform=wayland",
                                  f"--user-data-dir={folder}", "--no-first-run",
                                  "--no-default-browser-check", "--disable-background-networking",
-                                 page.as_uri()])
-    return open_firefox(folder, log, page.as_uri())
+                                 url])
+    return open_firefox(folder, log, url)
 
 
 def open_instance(case, folder, log, *, fullscreen=False):
@@ -361,7 +362,7 @@ def open_instance(case, folder, log, *, fullscreen=False):
         if fullscreen:
             with page.open("a") as markup:
                 markup.write("<style>html{background:#2878a0}</style>")
-        return open_browser(case, folder, log, page)
+        return open_browser(case, folder, log, page.as_uri())
     path = folder / "Draft.txt"
     if not path.exists():
         folder.mkdir()
@@ -833,6 +834,118 @@ def save_as(mouse, gpu, key, width=1280, height=720, *, secondary=None):
     assert original.read_text() == "Original\n" and existing.read_text() == "Keep\n"
     assert (other / "Draft.txt").read_text() == "ccOriginal\n"
     print("Save As resumed, overwrite declined, edits saved in the intended files", flush=True)
+
+
+def authentication(case, mouse, gpu, key):
+    # Use a real browser prompt with a fresh profile in the isolated network.
+    import http.server
+    import threading
+
+    challenged = threading.Event()
+    submitted = threading.Event()
+
+    class Page(http.server.BaseHTTPRequestHandler):
+        def log_message(self, *args):
+            pass
+
+        def do_GET(self):
+            if "Authorization" in self.headers:
+                submitted.set()
+                self.send_error(403)
+            elif self.path == "/protected":
+                self.send_response(401)
+                self.send_header("WWW-Authenticate", 'Basic realm="Evergreen test"')
+                self.send_header("Cache-Control", "no-store")
+                self.end_headers()
+                challenged.set()
+            elif self.path == "/":
+                self.send_response(200)
+                self.send_header("Content-Type", "text/html")
+                self.end_headers()
+                self.wfile.write(b"""<title>Auth pending</title>
+                <style>html { background: #2878a0 }</style>
+                <script>
+                onload = async () => {
+                    const reply = await fetch('/protected');
+                    if (reply.status !== 401) return;
+                    document.title = 'Auth cancelled';
+                    onkeydown = e => {
+                        document.title = 'Page key ' + e.key;
+                        onkeydown = null;
+                    };
+                };
+                </script>""")
+            else:
+                self.send_error(404)
+
+    @contextmanager
+    def site():
+        with http.server.ThreadingHTTPServer(("127.0.0.1", 0), Page) as server:
+            threading.Thread(target=server.serve_forever, daemon=True).start()
+            try:
+                yield f"http://127.0.0.1:{server.server_port}/"
+            finally:
+                server.shutdown()
+
+    doc = Path("editor").absolute()
+    editor_log, browser_log = Path("editor.log"), Path("browser.log")
+    editor = open_instance("documents", doc, editor_log)
+    wait("editor ready", lambda: enters(editor_log) and buttons(1, 0, count=1))
+
+    def title():
+        return attribute(browser_log, "title") or ""
+
+    def page_matches(*, prompt):
+        # The prompt sits over the upper center and dims the blue page on
+        # either side. Sample relative to the browser in logical pixels.
+        rects = windows(True)
+        if len(rects) != 2:
+            return False
+        _, x, y, width, _ = list(rects.values())[-1]
+        region = f"{x + width // 2 - 300},{y + 200} 601x1"
+        strip = sp.check_output(["grim", "-g", region, "-s", "1", "-t", "ppm", "-"], timeout=5)
+        header = b"P6\n601 1\n255\n"
+        assert strip.startswith(header) and len(strip) == len(header) + 601 * 3
+        row = strip[len(header):]
+        left, middle, right = row[:3], row[300 * 3:301 * 3], row[-3:]
+
+        def difference(a, b):
+            return max(abs(x - y) for x, y in zip(a, b))
+
+        if prompt:
+            return (difference(left, right) <= 2 and left[0] < left[1] < left[2] < 150
+                    and difference(left, middle) > 40)
+        return all(difference(pixel, (40, 120, 160)) <= 2 for pixel in (left, middle, right))
+
+    with site() as url:
+        start = PROTOCOL.stat().st_size
+        browser = open_browser(case, Path("profile").absolute(), browser_log, url)
+        assert challenged.wait(22), "browser did not request the protected resource"
+        wait("browser ready", lambda: enters(browser_log) and buttons(1, 1))
+        verify_gpu(gpu)
+        wait("visible challenge", lambda: "Auth pending" in title() and page_matches(prompt=True))
+        before = enters(editor_log)
+        pointer(mouse, 320, 698, 1)
+        wait("editor above prompt", lambda: enters(editor_log) > before and buttons(1, 0))
+        key("c", "save")
+        wait("editor received key", lambda: (doc / "Draft.txt").read_text() == "cOriginal\n")
+        before = enters(browser_log)
+        pointer(mouse, 500, 698, 1)
+        wait("browser resumed", lambda: enters(browser_log) > before and buttons(1, 1))
+        wait("challenge on return", lambda: "Auth pending" in title() and page_matches(prompt=True))
+        key("cancel")
+        wait("challenge cancelled", lambda: "Auth cancelled" in title() and page_matches(prompt=False))
+        key("b")
+        wait("page received next key", lambda: "Page key b" in title())
+        # Catch even a short-lived extra task that could escape the bar samples.
+        nodes = re.findall(rb"river_window_v1#\d+\.get_node\(", PROTOCOL.read_bytes()[start:])
+        assert len(nodes) == 1, "expected one browser window including its prompt"
+        key("close")
+        assert browser.wait(timeout=10) == 0
+    assert not submitted.is_set(), "unexpected authentication attempt"
+    wait("editor after browser closes", lambda: buttons(1, 0, count=1))
+    key("close")
+    assert editor.wait(timeout=10) == 0
 
 
 def dialogs(case, mouse, gpu):
@@ -1561,7 +1674,7 @@ def browser_tabs(case, mouse, gpu):
     shortcut("Right")
     wait("editor snapped right", lambda: next(iter(windows(True).values()))[1] > 600)
 
-    browser = open_browser(case, Path("browser").absolute(), log, page)
+    browser = open_browser(case, Path("browser").absolute(), log, page.as_uri())
     wait("local page ready", lambda: enters(log) and "Alpha" in (attribute(log, "title") or ""), 22)
     original = titled(0, "Alpha")
     wait("browser task", lambda: buttons(1, 1))
@@ -2210,6 +2323,9 @@ def exercise(case, gpu):
     elif case in SWITCH:
         with switch_keyboard() as key:
             switch_windows(SWITCH[case], mouse, gpu, key)
+    elif case in AUTH:
+        with switch_keyboard() as key:
+            authentication(AUTH[case], mouse, gpu, key)
     elif case in DIALOGS:
         dialogs(DIALOGS[case], mouse, gpu)
     elif case in FULLSCREEN:
@@ -2334,7 +2450,7 @@ def main(case):
     apps["tray"] = apps["resize-title"] = apps["drag-preview"] = apps["documents"]
     for name, target in (MAXIMIZE | FULLSCREEN).items():
         apps[name] = apps[target]
-    for name, browser in (WALKTHROUGH | SNAP | DIALOGS | SWITCH | WORKSPACE | TABS).items():
+    for name, browser in (WALKTHROUGH | SNAP | DIALOGS | AUTH | SWITCH | WORKSPACE | TABS).items():
         apps[name] = apps["documents"] + apps[browser]
     if case in WORKSPACE:
         apps[case] += ("gio",)

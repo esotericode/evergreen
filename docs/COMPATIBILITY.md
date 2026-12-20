@@ -55,6 +55,8 @@ A1 and A2 are both core release checks. Test the Wayland path first. Record any 
 
 **W11 · [Link attention](research/2026-12-20-workspace-attention.md).** Both browsers requested activation for the incoming link. River sent Evergreen only a title change, just as it did for a routine page update. The launcher and task buttons looked identical in both captures. Manual selection worked at 100%, 125% and 200% on the built-in display.
 
+**W18 · [Browser sign-in prompts](research/2026-12-20-browser-prompts.md).** Firefox and Chrome showed the HTTP challenge inside the existing browser window. Selecting KWrite let it save an edit. Selecting the browser again showed the pending prompt. One Escape returned typing to the page.
+
 ## What “at home” means
 
 - **One working window, one task.** A browser with many tabs gets one task per top-level window. Prefer a matching desktop entry and application icon when the browser supplies a reliable identity. Fall back to the browser icon if ambiguous. Website titles and favicons are untrusted display data. Never use them to authorize actions or infer a privileged identity.

@@ -641,3 +641,17 @@ Use a second entry for additional work on the same ID. Evidence should let anoth
 - Evidence — [Before and after, repeat steps and hardware](../research/2026-12-20-xwayland-displays.md). A save prompt shifted 22 logical pixels on transfer and 44 on unplug with a simultaneous scale change. Both offsets now hold. Both renderers passed formatting, Clippy with warnings denied, locked builds, 120 unit tests, 82 live session tests, 30 panel tests, the permission case and measurement smoke. The built-in panel at 100%, 125% and 200% passed with a virtual neighbor and no River frame deadline warnings.
 - Remaining — Input was scripted. Only the built-in panel was connected. Scaled X11 content appeared softer than the title bar. KWrite still reported a queued notification at shutdown. Firefox could require a second Escape after Alt+Tab cancellation.
 - Resume — W18. Test switching away from and cancelling a browser authentication prompt in a disposable offline session. Keep the fields empty and check typing after dismissal.
+
+### 2026-12-20 · W17 · Merge
+
+- State — Merged [PR #20](https://github.com/esotericode/evergreen/pull/20) at `2a196c6`. The merged tree matched `ffb3319`. Both laptops advanced to the same base.
+- Evidence — [PR checks](https://github.com/esotericode/evergreen/actions/runs/50688112957) and [main checks](https://github.com/esotericode/evergreen/actions/runs/50688546616) passed. The [XWayland display test](../research/2026-12-20-xwayland-displays.md) runs separately.
+- Remaining — Physical docking and hands-on input are open.
+- Resume — W18 on the merged base.
+
+### 2026-12-20 · W18 · Browser sign-in prompts
+
+- State — On `test/w18-browser-prompts` above `2a196c6`, extended the [offline runner](../../scripts/check-apps) and [application checks](../../scripts/tests/applications.py). Updated the handoff, development, compatibility, quality and limits guides. No change to desktop behavior or the [compositor decision](../decisions/0001-compositor.md).
+- Evidence — [Method, versions and repeat steps](../research/2026-12-20-browser-prompts.md). Each browser kept the challenge in its existing task and accepted the first key after Escape. Four private runs per renderer per browser and all six built-in display runs passed. Two negative controls failed as expected. Both laptops passed formatting, Clippy, locked builds, 120 unit tests, 82 session tests, 30 panel tests, the permission case and measurement smoke. All twelve application checks completed with the existing Firefox menu and Chrome tab recovery steps.
+- Remaining — Input was scripted. Only the built-in display was connected. The cancellation test used no credentials. System authentication remains in M4. The graphical guest check is still open.
+- Resume — W19. Compare [guest console shortcuts](../research/2026-12-20-m3-review.md) with guest menu activation and typing under a window manager.
