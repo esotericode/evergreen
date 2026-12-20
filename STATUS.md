@@ -1,26 +1,12 @@
 # Current status and handoff
 
-**2026-12-20 · M2 · Make the bottom bar useful**
+**2026-12-20 · M3 · Make window management predictable**
 
-**B19 · [M2 review](docs/research/2026-12-20-m2-review.md) on `test/b19-m2-exit`.** The automated taskbar and menu cases passed. The [rapid resize check](scripts/tests/applications.py) caught the old title stretch and passed on both laptops. The physical display passed 40 injected typing trials across menu dismissal, half under CPU load. Record hands-on observations separately.
+**B19 · [M2 exit review](docs/research/2026-12-20-m2-review.md) passed on `test/b19-m2-exit`.** The taskbar and menu passed on normal and compact outputs. The maintainer tried rapid resizing, moving a minimized task and typing immediately after dismissal on the laptop at 125%. All three worked smoothly. The separate automated check delivered all 40 test keys, half under load. The [rapid resize case](scripts/tests/applications.py) caught the original title stretch and passed on both laptops.
 
 **B16–B18 · Merged via [PR #9](https://github.com/esotericode/evergreen/pull/9) at `5022f28`.** [Application reuse](docs/research/2026-12-19-application-reuse.md), [minimized tasks and recovery](docs/research/2026-12-20-taskbar-walkthrough.md) and [sharp first menu frames](docs/research/2026-12-20-menu-scale.md) are on main. Both GitHub checks passed. Retest without the [temporary Wayland override](vendor/README.md) on adapter upgrades. The [live test helper](crates/evergreen-test-support/src/lib.rs) follows the active Cargo checkout.
 
-**B12–B15 and D06 · Merged via [PR #8](https://github.com/esotericode/evergreen/pull/8) at `481a7d1`.** [Search](docs/research/2026-12-19-search-under-load.md), [mirrored layout](docs/research/2026-12-19-mirrored-layout.md), [duplicate tasks](docs/research/2026-12-19-task-recovery.md) and [task order](docs/research/2026-12-19-task-order.md) are on main. Drag a task or use Super+T, Shift+F10 and Move left or Move right. Order survives panel and manager replacement. Left-to-right remains the default. Set `EVERGREEN_TEST_RTL=1` for the mirrored preview. See the [priorities](ROADMAP.md).
-
-**Q3-R · [Close prompts and keyboard return](docs/research/2026-12-19-close-focus.md) merged via [PR #7](https://github.com/esotericode/evergreen/pull/7) at `3369815`.** Post-merge checks passed. The manager can focus a save prompt before another application finishes closing. Tested both exit and closing an inactive task on the physical display with injected input. The tests now wait for keyboard focus to return before sending a key. Typing during that transition under load remains a manual check.
-
-**Q3 · [First polish check-in](docs/research/2026-12-19-first-polish.md) merged via [PR #6](https://github.com/esotericode/evergreen/pull/6) at `dc407e3`.** Alt+F1 opens the revised menu. Try the shortcuts guide and Show desktop or Restore windows. The launcher and tray now keep the same group of tasks in view. Tested on the physical display at 100%, 125% and 300% using virtual input. M2 and [Q3](docs/QUALITY.md) remain open.
-
-**B11 · [Crowded taskbars](docs/research/2026-12-19-task-overflow.md) merged via [PR #5](https://github.com/esotericode/evergreen/pull/5) at `1d7fd86`.** Click the count or press Super+T to reach every task. PR and post-merge checks passed. Very long titles can still clip.
-
-**B10 · [Hidden tray items](docs/research/2026-12-19-tray-expander.md) merged into main at `6a1ac58`.** Use the chevron or Super+B. The [watcher](docs/research/2026-12-19-tray.md) tolerates stalled items and owners can re-register after panel replacement. The post-merge keyboard check passed on retry. B11 checks both clients for a single sent key.
-
-**B08 · [Show Desktop](docs/research/2026-12-19-show-desktop.md) verified on one laptop.** Super+D and the corner beside the clock hide and restore windows together. Earlier minimizations and new work survive. The work area matched pixel for pixel after restore and manager replacement. M2 remains open.
-
-**H01 · [First physical runs](docs/research/2026-12-19-physical-console.md) verified on one laptop.** Firefox now opens from a local text login. Cancelling a save prompt after another task closes returns typing to the restored editor. Panel and manager replacement kept Firefox alive. Three sessions returned cleanly to the console. Keep the [manual input checks](docs/QUALITY.md) open.
-
-**B07-R · [Launch and session review](docs/research/2026-12-19-session-review.md) verified locally.** The panel reloads [TOML](docs/DEVELOPMENT.md) and keeps the last valid choices on an invalid edit. New windows leave current typing alone. Select another task explicitly with a click or Super+T. Confirming exit restores minimized windows before close. The optional systemd service launches applications in separate scopes. [A1 and A2](docs/COMPATIBILITY.md) and [Q3](docs/QUALITY.md) remain partial.
+[Task order](docs/research/2026-12-19-task-order.md) survives panel and manager replacement. Use Super+T for [crowded taskbars](docs/research/2026-12-19-task-overflow.md), Super+B for [hidden tray items](docs/research/2026-12-19-tray-expander.md) and Super+D for [Show Desktop](docs/research/2026-12-19-show-desktop.md). Left-to-right remains the default. Set `EVERGREEN_TEST_RTL=1` for the [mirrored preview](docs/research/2026-12-19-mirrored-layout.md). The [session review](docs/research/2026-12-19-session-review.md) covers live preferences and launch focus. See the [log](docs/tracking/LOG.md) for earlier merges.
 
 [M1](docs/research/2026-12-19-m1-exit.md) covered private development sessions. [Manager recovery](docs/research/2026-12-18-manager-recovery.md) remains opt-in and limited to one replacement after startup with a valid checkpoint. An empty desktop qualifies. The last layout can lag an in-flight change. River or private bus loss still ends the session.
 
@@ -37,10 +23,10 @@
 
 | ID | State | Next outcome |
 |---|---|---|
-| H01 | Physical baseline recorded | Repeat [touchpad gestures and rapid resizing](docs/research/2026-12-19-physical-console.md) by hand. Watch for busy DRM commits and visible stalls. |
-| Q3 | [First polish pass](docs/research/2026-12-19-first-polish.md) merged · [focus fixes](docs/research/2026-12-19-close-focus.md) merged | Repeat [search under load](docs/research/2026-12-19-search-under-load.md) and [mirrored layout](docs/research/2026-12-19-mirrored-layout.md) with manual input on the physical display. |
-| B17 | Automated checks passed | Repeat [the short manual checks](docs/research/2026-12-20-taskbar-walkthrough.md) with a touchpad and keyboard. |
-| B18 | Confirmed · First menu frame | [Trace](docs/research/2026-12-20-menu-scale.md) shows a 1× buffer before the display scale arrives. Check a sharp first frame without delaying input. |
+| W01 | Ready · Maximize and restore | [Q4](docs/QUALITY.md) starts with saving normal geometry and respecting the bar and client limits. |
+| H01 | [Hands-on baseline passed](docs/research/2026-12-20-m2-review.md) | Repeat with new M3 controls. Watch for busy DRM commits, visible jumps and clipped frames. |
+| Q3 | Ongoing polish | Keep [search under load](docs/research/2026-12-19-search-under-load.md) and [mirrored layout](docs/research/2026-12-19-mirrored-layout.md) in the next hands-on pass. Very long titles can still clip. |
+| B18 | Verified · First menu frame | Repeat the [first-buffer test](docs/research/2026-12-20-menu-scale.md) before removing the local event loop patch. |
 | S08 | Baseline recorded | Use the [GPU measurements](docs/research/2026-12-19-measurements.md) before effects. Verify the delay between focus and the active indication on a dedicated display. Check the two panel commits per press. |
 | S04-F1 | Low severity · Monitor | [Startup](docs/research/2026-12-19-firefox-startup.md) and [early focus changes](docs/research/2026-12-19-m1-exit.md) can miss River’s deadline. Check on a dedicated display, investigate sustained delays and revisit initial sizing with M3 maximize support. |
 | F01 | Partial | Run [browser activation](docs/COMPATIBILITY.md) with two workspaces and explicit selection in M3. Repeat consent, sharing and revocation with a supported application sandbox and interactive provider in M4. |
@@ -51,7 +37,7 @@
 
 ## Resume here
 
-**B19 · Hands-on check.** On the [dedicated laptop](docs/DEVELOPMENT.md), use two disposable documents. Rapidly resize one window, move a minimized button with the touchpad, restore it, then open search and type immediately after dismissing it. Verify text stays sharp, the task keeps its identity and the first key reaches the editor. Record any failures in the [review](docs/research/2026-12-20-m2-review.md). The automated pass alone cannot establish touchpad feel.
+**W01 · Maximize and restore.** Start with the [planned behavior](docs/INTERACTIONS.md), [geometry](crates/evergreen-wm/src/geometry.rs) and [River events](crates/evergreen-wm/src/main.rs). Keep normal geometry separate from placement. Repeated maximize requests must preserve the original rectangle. Respect the panel reservation and size limits, handle application requests, then verify Super+Up and Super+Down on both frame types. Add policy cases and a private River check. Repeat on the dedicated display.
 
 Read [AGENTS.md](AGENTS.md) and [Build and test](docs/DEVELOPMENT.md). [Prefer real hardware](docs/QUALITY.md) with `EVERGREEN_TEST_RENDER_NODE` set to the intended GPU render node. Use a dedicated account and disposable session for disruptive tests. The primary laptop is also available for development and installing build tools.
 

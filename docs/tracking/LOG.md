@@ -417,3 +417,10 @@ Use a second entry for additional work on the same ID. Evidence should let anoth
 - Evidence — [M2 review](../research/2026-12-20-m2-review.md). PR and main CI passed, as did formatting, Clippy, the locked build, 85 unit tests, 58 live session cases, 17 panel cases, permissions, search tracing and 16 offline application cases. The new test caught the pre-fix title stretch. A baseline taken too soon after a scale change failed on software. Confirmed it changed before any motion, required two matching pre-drag captures and passed three software repeats. All 719 final physical title samples matched. All 40 injected keys arrived, including 20 under load. Reviewed diffs and links.
 - Remaining — The physical probes used injected input. Their timings cannot establish touchpad feel or guarantee delivery during the focus transition. Keep physical input feedback separate and preserve the earlier [keyboard observation](../research/2026-12-19-close-focus.md).
 - Resume — B19. Record the hands-on result and reconcile the [M2 exit criteria](../../ROADMAP.md) before M3.
+
+### 2026-12-20 · B19 · Hands-on pass and M2 exit
+
+- State — Completed the [M2 review](../research/2026-12-20-m2-review.md) on `test/b19-m2-exit`. Moved the [handoff](../../STATUS.md) to M3 and retained the [planned interaction rules](../INTERACTIONS.md).
+- Evidence — The maintainer reported smooth rapid resizing, moving a minimized task and immediate typing after search dismissal using the test laptop at 125%. This complements the separate automated load check and narrow-output coverage. All nine standard offline cases also passed in software. Checked links and diffs.
+- Remaining — Manual results cover one display under ordinary load. Keep monitoring [focus under load](../research/2026-12-19-close-focus.md), startup warnings and long title clipping. Full [A1 and A2](../COMPATIBILITY.md) acceptance continues beyond M2.
+- Resume — W01. Preserve normal geometry on maximize and restore for [Q4](../QUALITY.md). Check repeated requests and the reserved area above the bar.
