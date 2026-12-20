@@ -1179,6 +1179,102 @@ fn expect_app(mut run: Run, id: &str) {
 }
 
 #[test]
+#[ignore = "requires private River, GTK 4, PyGObject, wev, grim and wtype"]
+fn gtk_launcher_search_excludes_open_documents_recent_items_and_urls() {
+    let mut run = Run::start(
+        &binaries()[0],
+        &[
+            "--",
+            "sh",
+            "-ec",
+            r#"
+                sleep infinity | wtype - &
+                python3 -u -c "$1" &
+                exec python3 -u -c "$2"
+            "#,
+            "search",
+            include_str!("fixtures/tray.py"),
+            include_str!("fixtures/search.py"),
+        ],
+    );
+    run.expect("client", "document registered");
+    run.expect("client", "property stalled");
+    run.expect("events", "count=1 focus=1");
+    let home = run.root().join("home");
+    fs::write(
+        home.join("record"),
+        "echo \"$1\" >> launches\nexec wev >/dev/null\n",
+    )
+    .unwrap();
+    let app = install_app(&run, "b12", "B12 Garden");
+    install_app(&run, "absent", "B12 Gone\nTryExec=/missing/b12");
+    run.keys(LAUNCHER_KEYS);
+    expect_launcher(&run, true);
+    // Wait for the catalog before the edit that selects the only row.
+    run.keys(&["b12 garde"]);
+    expect_frame(&run, "installed result", result_label);
+    run.keys(&["n"]);
+    expect_app_selection(&run, 0, 1);
+    // A miss must replace the previous selection, leave the menu open
+    // on Enter and accept another query without a click.
+    for query in ["b12orchid", "b12cobalt", "b12 gone", "https://b12.invalid"] {
+        run.keys(&["-k", "Escape", query]);
+        expect_no_matches(&run);
+        run.keys(&["-k", "Return", "-k", "Escape", "b12 garden"]);
+        expect_app_selection(&run, 0, 1);
+        assert!(!home.join("launches").exists());
+    }
+    fs::remove_file(app).unwrap();
+    expect_no_matches(&run);
+    run.keys(&["-k", "Return", "-k", "Escape", "about evergreen"]);
+    expect_app_selection(&run, 0, 1);
+    run.keys(&["-k", "Escape", "b12 pond"]);
+    expect_no_matches(&run);
+    install_app(&run, "pond", "B12 Pond");
+    // A new entry under the cursor must wait for a deliberate choice.
+    expect_frame(&run, "new unselected result", |pixels| {
+        let at = (466 * 1280 + 21) * 3;
+        pixels[at..at + 3] == [35; 3] && result_label(pixels)
+    });
+    run.keys(&["-k", "Return", "-k", "Down"]);
+    expect_app_selection(&run, 0, 1);
+    run.keys(&["-k", "Return"]);
+    run.expect("events", "count=2 focus=");
+    assert_eq!(fs::read_to_string(home.join("launches")).unwrap(), "pond\n");
+    run.expect("events", "tray items=2 unavailable=1");
+    kill_process(Pid::from_child(&run.child), Signal::INT).unwrap();
+    let log = run.finish(true);
+    assert_eq!(log.matches("started Panel ").count(), 1);
+    assert!(!log.contains("b12orchid") && !log.contains("b12.invalid"));
+}
+
+fn result_label(pixels: &[u8]) -> bool {
+    (458..474).any(|y| {
+        pixels[(y * 1280 + 54) * 3..(y * 1280 + 180) * 3]
+            .iter()
+            .any(|&v| v > 150)
+    })
+}
+
+fn expect_no_matches(run: &Run) {
+    // Magnifier and message in the middle of the empty result area.
+    expect_frame(run, "no matches", |pixels| {
+        let bright = |rows: std::ops::Range<usize>, x: std::ops::Range<usize>| {
+            rows.flat_map(|y| {
+                pixels[(y * 1280 + x.start) * 3..(y * 1280 + x.end) * 3]
+                    .as_chunks::<3>()
+                    .0
+            })
+            .filter(|p| p[0] > 150)
+            .count()
+        };
+        bright(473..504, 232..260) > 12
+            && bright(504..540, 212..280) > 20
+            && bright(450..610, 20..85) == 0
+    });
+}
+
+#[test]
 #[ignore = "requires private River, wev, grim and wtype"]
 fn launcher_applications_keep_selected_duplicate_on_insert() {
     let run = application_session();

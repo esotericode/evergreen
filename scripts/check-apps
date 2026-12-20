@@ -4,7 +4,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 if (( EUID == 0 )); then echo "Run as an ordinary user." >&2; exit 1; fi
-extra=(chrome alacritty konsole launch-firefox launch-chrome launch-kwrite quick-firefox quick-chrome quick-kwrite quick-dolphin)
+extra=(search chrome alacritty konsole launch-firefox launch-chrome launch-kwrite quick-firefox quick-chrome quick-kwrite quick-dolphin)
 cases=(panel panel125 panel-limit manager recover river bus documents profiles)
 if (( $# == 1 )) && [[ $1 =~ ^[a-z0-9-]+$ && " ${cases[*]} ${extra[*]} " == *" $1 "* ]]; then
     cases=("$1")
@@ -16,9 +16,16 @@ for tool in bwrap cargo timeout; do
     command -v "$tool" >/dev/null || { echo "Missing $tool" >&2; exit 1; }
 done
 
-cargo +stable build --workspace --locked --bins --example app-pointer
-bin="${CARGO_TARGET_DIR:-target}/debug"
 args=()
+profile=debug
+build=()
+if [[ ${cases[0]} == search ]]; then
+    profile=release
+    build+=(--release)
+    args+=(--ro-bind crates/evergreen-session/tests/fixtures/tray.py /check/tray.py)
+fi
+cargo +stable build --workspace --locked --bins --example app-pointer "${build[@]}"
+bin="${CARGO_TARGET_DIR:-target}/$profile"
 if [[ ${cases[0]} == chrome || ${cases[0]} == *-chrome ]]; then
     [[ -x /opt/google/chrome/google-chrome ]] || {
         echo "Install Google Chrome stable to run the chrome case." >&2

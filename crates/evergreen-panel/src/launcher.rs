@@ -677,6 +677,49 @@ mod tests {
     }
 
     #[test]
+    fn search_while_icons_are_pending() {
+        let dir = tempfile::tempdir().unwrap();
+        put(
+            dir.path(),
+            "garden",
+            "Garden\nKeywords=Orchard;\nIcon=garden",
+        );
+        let catalog = read(dir.path());
+        let app = catalog.apps[0].clone();
+        let mut panel = crate::Panel::new(crate::shell::channel().1, true);
+        let _ = panel.update(Message::OutputAdded(1));
+        // Leave the icon worker task pending until after the edits.
+        let _pending = panel.update(Message::Catalog(catalog));
+        let _ = panel.update(Message::Toggle);
+        let id = panel.menu.popup.unwrap();
+        dir.close().unwrap();
+
+        // scripts/check-search traces this synchronous part of a menu edit.
+        eprintln!("B12_FILTER_BEGIN");
+        for query in ["ga", "garden", "orchard"] {
+            let _ = panel.update(Message::Search(id, query.into()));
+            assert_eq!(panel.launcher.choice(), Some(Entry::App(app.clone())));
+            assert!(panel.launcher.icons.get(&app).is_none());
+        }
+        for query in ["garden.txt", "https://garden.invalid", "   "] {
+            let _ = panel.update(Message::Search(id, query.into()));
+            assert!(panel.launcher.entries.is_empty());
+            assert_eq!(panel.launcher.choice(), None);
+            let _ = panel.update(Message::Submit(id));
+            assert_eq!(panel.menu.popup, Some(id));
+        }
+        let _ = panel.update(Message::Escape(id));
+        assert!(panel.launcher.query.is_empty());
+        let _ = panel.update(Message::Search(id, "garden".into()));
+        eprintln!("B12_FILTER_END");
+
+        let icon = iced::widget::image::Handle::from_rgba(1, 1, vec![255; 4]);
+        let _ = panel.update(Message::Icons(vec![("garden".to_owned(), Some(icon))]));
+        assert!(panel.launcher.icons.get(&app).is_some());
+        assert_eq!(panel.launcher.choice(), Some(Entry::App(app)));
+    }
+
+    #[test]
     fn filter_stays_within_menu_entries() {
         let mut menu = Launcher::default();
         let _ = menu.edit("EVER".into());

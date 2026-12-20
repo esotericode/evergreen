@@ -1,10 +1,12 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Real applications, only inside scripts/check-apps' disposable namespace."""
+import math
 import os
 from pathlib import Path
 import re
 import shutil
 import signal
+import statistics
 import subprocess as sp
 import sys
 import time
@@ -441,6 +443,93 @@ def quick_launch(case, mouse, gpu):
         wait(f"{remaining} tasks left", lambda: buttons(scale, active, count=remaining))
 
 
+def search_frame():
+    # Top result, its icon and the empty-state magnifier on HEADLESS-1.
+    header = b"P6\n256 64\n255\n"
+    shot = sp.check_output(["grim", "-g", "18,450 256x64", "-t", "ppm", "-"], timeout=4)
+    assert shot.startswith(header) and len(shot) == len(header) + 256 * 64 * 3
+    pixels = shot[len(header):]
+
+    def region(x, y, w, h):
+        stride = 256 * 3
+        start = stride * y + 3 * x
+        return b"".join(pixels[i:i + 3 * w] for i in range(start, start + h * stride, stride))
+
+    if sum(v > 150 for v in region(214, 23, 28, 31)[::3]) > 12:
+        return "miss"
+    if any(v > 150 for v in region(36, 8, 120, 16)[::3]):
+        if region(3, 16, 1, 1) == bytes((45, 58, 72)):
+            return "icon" if bytes((17, 207, 131)) in region(6, 4, 29, 24) else "selected"
+        return "row"
+    return None
+
+
+def search(gpu):
+    # Publish a complete catalog in one rename. Queue the target's green
+    # icon behind distinct SVG paths so edits can race with the icon worker.
+    stage = Path(".local/share/stage").absolute()
+    stage.mkdir(parents=True)
+    image = Path("tile.svg").absolute()
+    image.write_text('<svg xmlns="http://www.w3.org/2000/svg" width="48" height="48">'
+                     + '<circle cx="24" cy="24" r="12"/>' * 900
+                     + '<rect width="48" height="48" fill="#11cf83"/></svg>')
+    for i in range(1024):
+        name = "B12 Garden" if not i else f"000 Orchard {i}"
+        entry = f"[Desktop Entry]\nName={name}\nType=Application\nExec=/usr/bin/true\n"
+        if i < 193:
+            icon = image.with_name(f"tile{i}.svg")
+            icon.hardlink_to(image)
+            entry += f"Icon={icon}\n"
+        (stage / f"orchard{i}.desktop").write_text(entry)
+
+    run("wtype", "-M", "alt", "-k", "F1", "-m", "alt")
+    wait("launcher", lambda: screenshot(1)(13, 70, 35))
+    run("wtype", "b12 garden")
+    wait("initial miss", lambda: search_frame() == "miss")
+    log = Path("tray.log")
+    with log.open("w") as output:
+        tray = sp.Popen([sys.executable, "-u", "/check/tray.py"], stdout=output)
+    try:
+        wait("stalled tray owner", lambda: "property stalled" in log.read_text())
+        stage.rename(stage.with_name("applications"))
+        wait("new unselected result", lambda: search_frame() == "row")
+
+        def measure(key, expected):
+            start = time.monotonic_ns()
+            run("wtype", "-k", key)
+            while time.monotonic_ns() - start < 4_000_000_000:
+                state = search_frame()
+                if state in expected:
+                    return state, (time.monotonic_ns() - start) / 1e6
+            raise AssertionError(f"{key} did not render {expected}, last state {state}")
+
+        for _ in range(3):
+            measure("z", ("miss",))
+            measure("BackSpace", ("selected", "icon"))
+        samples = {"miss": [], "hit": []}
+        pending = 0
+        for _ in range(30):
+            _, elapsed = measure("z", ("miss",))
+            samples["miss"].append(elapsed)
+            state, elapsed = measure("BackSpace", ("selected", "icon"))
+            samples["hit"].append(elapsed)
+            pending += state == "selected"
+        wait("loaded icon", lambda: search_frame() == "icon")
+        assert tray.poll() is None and "tray items=2 unavailable=1" in events()
+        verify_gpu(gpu)
+        print(f"Selected results before icon appeared: {pending}", flush=True)
+        for label, values in samples.items():
+            print(f"{label} us", *(round(v * 1000) for v in values), flush=True)
+            values.sort()
+            p95 = values[math.ceil(len(values) * 0.95) - 1]
+            print(f"Command to captured {label} (ms) n={len(values)} "
+                  f"median={statistics.median(values):.1f} p95={p95:.1f} max={values[-1]:.1f}",
+                  flush=True)
+    finally:
+        tray.terminate()
+        tray.wait(timeout=5)
+
+
 def exercise(case, gpu):
     runtime = Path(os.environ["XDG_RUNTIME_DIR"])
     display = Path(os.environ["WAYLAND_DISPLAY"])
@@ -455,7 +544,9 @@ def exercise(case, gpu):
         profile = Path(".config/google-chrome")
         profile.mkdir(parents=True, exist_ok=True)
         (profile / "First Run").touch()
-    if case in TERMINALS:
+    if case == "search":
+        search(gpu)
+    elif case in TERMINALS:
         terminal(case, mouse, gpu)
     elif case in QUICK:
         quick_launch(case, mouse, gpu)
@@ -552,6 +643,7 @@ def recovery(case, gpu, keyboard, mouse):
 def main(case):
     assert os.getpid() <= 3 and Path.cwd() == Path("/home/test")
     apps = {"profiles": ("firefox",), "documents": ("kwrite",), "chrome": ("google-chrome-stable",)}
+    apps["search"] = ()
     apps.update({name: (name,) for name in TERMINALS})
     apps.update({name: (tool,) for name, (_, tool, _) in LAUNCH.items()})
     apps.update({name: (tool,) for name, (tool, _, _) in QUICK.items()})
@@ -560,7 +652,8 @@ def main(case):
         if not shutil.which(tool):
             raise SystemExit(f"Missing {tool} inside test environment")
     wrapper = Path("/tmp/river")
-    wrapper.write_text('#!/bin/sh\nexec env WAYLAND_DEBUG=server ' + shutil.which("river")
+    trace = "" if case == "search" else "env WAYLAND_DEBUG=server "
+    wrapper.write_text('#!/bin/sh\nexec ' + trace + shutil.which("river")
                        + ' "$@" 2>/tmp/river.log\n')
     wrapper.chmod(0o700)
     cmd = [LAUNCHER, "--private"]
