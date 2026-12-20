@@ -364,7 +364,12 @@ impl State {
                     && let Some(destination) = screen.neighbor(&self.screens, right)
                 {
                     let handle = client.handle;
-                    crate::outputs::move_family(&mut self.clients, handle, destination);
+                    crate::outputs::move_family(
+                        &mut self.clients,
+                        handle,
+                        destination,
+                        crate::outputs::Transfer::Shortcut,
+                    );
                 }
             } else if let WorkspaceRequest::Move(target) = request {
                 if input.focus.focused_window() == Some(&target)

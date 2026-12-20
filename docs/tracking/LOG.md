@@ -627,3 +627,17 @@ Use a second entry for additional work on the same ID. Evidence should let anoth
 - Evidence — [Workflow, files and hardware](../research/2026-12-20-save-as.md). Both cases passed five consecutive times per renderer and on the physical display at 100%, 125% and 200%. A deliberately omitted key failed the file check. Both renderers passed formatting, Clippy, locked builds, 117 unit tests, 82 session tests, 30 panel tests, permissions, measurement smoke, matching documents, Firefox and Chrome chooser and switching checks and XWayland. Intel also passed the VNC and SPICE recovery cases. The known Firefox second Escape and Remote Viewer second F11 recurred.
 - Remaining — The secondary was virtual and the input scripted. Only the built-in display was connected. Physical hotplug, mixed-refresh presentation, hands-on input and other dialog implementations still need checking.
 - Resume — W17. Extend the [isolated XWayland workflow](../research/2026-12-20-xwayland.md) to remove a second output with a save prompt open. Verify placement, decorations and typing in both editors.
+
+### 2026-12-20 · W15–W16 · Merge
+
+- State — Merged [PR #19](https://github.com/esotericode/evergreen/pull/19) at `58b019c`. Both laptops advanced to that base and the merged tree matched `4585e2a`.
+- Evidence — [PR checks](https://github.com/esotericode/evergreen/actions/runs/50684974862) and [main checks](https://github.com/esotericode/evergreen/actions/runs/50685439316) passed. The [VM](../research/2026-12-20-m3-review.md) and [Save As](../research/2026-12-20-save-as.md) cases remain separate from CI.
+- Remaining — Hands-on input, a physical second display and guest desktop behavior are still open.
+- Resume — W17 on the merged base.
+
+### 2026-12-20 · W17 · Floating dialog placement across displays
+
+- State — On `test/w17-xwayland-displays` above `58b019c`, added a [private XWayland removal check](../../scripts/tests/applications.py) to the [runner](../../scripts/check-apps). Corrected [floating placement](../../crates/evergreen-wm/src/outputs.rs) for keyboard transfers and removed outputs. The [shortcut](../../crates/evergreen-wm/src/shortcuts.rs) and [drag](../../crates/evergreen-wm/src/pointer.rs) paths distinguish a group transfer from a pointer drop. Updated the handoff, architecture, development, interaction, security, quality and limits guides. Kept the [compositor choice](../decisions/0001-compositor.md) and normal XWayland setting unchanged.
+- Evidence — [Before and after, repeat steps and hardware](../research/2026-12-20-xwayland-displays.md). A save prompt shifted 22 logical pixels on transfer and 44 on unplug with a simultaneous scale change. Both offsets now hold. Both renderers passed formatting, Clippy with warnings denied, locked builds, 120 unit tests, 82 live session tests, 30 panel tests, the permission case and measurement smoke. The built-in panel at 100%, 125% and 200% passed with a virtual neighbor and no River frame deadline warnings.
+- Remaining — Input was scripted. Only the built-in panel was connected. Scaled X11 content appeared softer than the title bar. KWrite still reported a queued notification at shutdown. Firefox could require a second Escape after Alt+Tab cancellation.
+- Resume — W18. Test switching away from and cancelling a browser authentication prompt in a disposable offline session. Keep the fields empty and check typing after dismissal.
