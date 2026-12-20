@@ -12,6 +12,8 @@ Repeat the [M3 check-in](research/2026-12-20-shell-polish.md) at 100%, 125% and 
 
 ## Acceptance cases
 
+For Q4–Q6, combine the [M3 application checks](../scripts/check-m3) with the session and panel suites and the [physical display walkthrough](research/2026-12-20-m3-checks.md). Report a workflow that needed recovery separately from one that worked on the first attempt. Record the effect on the user even when the final saved file is correct.
+
 Keep these IDs stable so tests, regressions and progress entries can refer to them. Each case describes a group of behaviors. Mark partial coverage honestly. A passing unit test establishes only the policy it exercises.
 
 | ID | Exercise | Pass condition |
@@ -69,7 +71,7 @@ Repeat the [H01 check](research/2026-12-19-session-review.md) against the [first
 
 Use 100%, 125% and 200% for a full scale check on the laptop. For a two-scale walkthrough, use 125% and 200%. At 200% the built-in 1920 × 1080 display gives 960 × 540 logical pixels. To exercise the compact bar at 640 × 360, use a virtual 1280 × 720 output at 200%.
 
-First verify the built-in panel, keyboard and touchpad. Once the corresponding features exist, repeat Q4–Q6 with a real external monitor, unplug it with a dialog open and verify that focus and work remain reachable. Test Q9 lock and suspend only in a dedicated session with no personal work at risk. Record each unrun case separately. Keep a disposable Arch installation for reference runs.
+For hotplug, use a test login that [receives device events](DEVELOPMENT.md). First verify the built-in panel, keyboard and touchpad. Once the corresponding features exist, repeat Q4–Q6 with a real external monitor, unplug it with a dialog open and verify that focus and work remain reachable. Test Q9 lock and suspend only in a dedicated session with no personal work at risk. Record each unrun case separately. Keep a disposable Arch installation for reference runs.
 
 ## Responsiveness experiments
 

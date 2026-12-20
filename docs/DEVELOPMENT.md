@@ -56,6 +56,8 @@ Use a disposable session only. The replacement needs a valid checkpoint. [An emp
 
 Follow the [console procedure](research/2026-12-19-session-review.md) on dedicated hardware. The [test wrapper](../scripts/test-console) requires a separate local text login, a second way to stop the test and synthetic files. It never switches seats or changes the display manager. Use the [laptop test scales](QUALITY.md#physical-session-on-a-dedicated-test-machine). See the [first physical runs](research/2026-12-19-physical-console.md) for Firefox, recovery and input limitations.
 
+For physical hotplug, start the console in the host network namespace. [systemd.exec(5)](https://www.freedesktop.org/software/systemd/man/latest/systemd.exec.html#PrivateNetwork=) explains why `PrivateNetwork=yes` prevents delivery of udev device events. Compare the connector status in `/sys/class/drm/` with `wlr-randr` inside the test login before attributing a missed unplug to the desktop. See the [W20 walkthrough](research/2026-12-20-m3-checks.md). Keep the isolation in the private application and viewer checks.
+
 ### Control windows or end a private session
 
 Use only input devices attached to the disposable session. The tests below attach a virtual keyboard and pointer. **Keep test input away from your login desktop.**
@@ -229,7 +231,7 @@ EVERGREEN_TERMINAL_DESKTOP=org.kde.konsole.desktop "$session" --private
 
 The three automated `launcher_terminal` cases create disposable desktop entries. They need no installed terminal. To check a real installation, run `./scripts/check-apps alacritty` or `./scripts/check-apps konsole` with the isolation tools below. Set `EVERGREEN_TEST_RENDER_NODE` for GPU rendering. Each test expects the chosen terminal to open from the menu and again with Super+3. It must receive typing, exit and leave an empty bar after each launch. See [results and limits](research/2026-12-19-terminal.md).
 
-### Check real applications and session cleanup · S09, B01–B07, B14–B19 and W01–W17
+### Check real applications and session cleanup · S09, B01–B07, B14–B19 and W01–W20
 
 On an Arch host, install Firefox, KWrite (provided by `kate`), Python 3 and Bubblewrap alongside the launcher tools above. Use an ordinary account with unprivileged user namespaces and Linux PID descriptors. The [script](../scripts/check-apps) builds the locked debug binaries. It expects the usual Cargo output layout under `target` or `CARGO_TARGET_DIR`.
 
@@ -239,7 +241,11 @@ EVERGREEN_TEST_RENDER_NODE=/dev/dri/renderD128 ./scripts/check-apps
 
 Choose the correct render node. The GPU check requires readable per-process DRM engine times. Omit the variable for a software run. The isolated processes see system programs in `/usr/bin`. If you keep test tools outside `/usr`, set `EVERGREEN_TEST_TOOLS` to a dedicated prefix containing only those tools under `bin` and their private libraries. The script mounts it read-only at `/tools`.
 
-Expect nine `PASS` lines. The [test](../scripts/tests/applications.py) checks real clients, task buttons, keyboard focus, recovery and process cleanup. Each case runs offline with a temporary home, private bus and synthetic data. Protocol traces disappear with the namespace. Run separately from CI. To repeat just one case, append its name.
+For the [M3 review](research/2026-12-20-m3-checks.md), use [`./scripts/check-m3`](../scripts/check-m3). It runs 20 placement, browser and editor workflows with the same renderer setting and offline isolation. Install the prerequisites for both browsers, the GTK chooser and the editor below. Use `./scripts/check-m3 --full` on a prepared KVM host to add the two XWayland, one VNC and three VM cases. Only the VM cases expose `/dev/kvm`.
+
+The summary groups completed workflows by whether the test needed an extra recovery action (`DEGRADED`). A separate list records other observations (`LIMIT`) in either group. A missing tool, failed assertion or missing completion line makes the command exit unsuccessfully after the remaining cases run. Use `./scripts/check-apps NAME` to investigate one result. Run the session, panel and permission suites separately. Use the physical walkthrough separately for input feel and hotplug.
+
+For `./scripts/check-apps` without arguments, expect nine `PASS` lines. The [test](../scripts/tests/applications.py) checks real clients, task buttons, keyboard focus, recovery and process cleanup. Each case runs offline with a temporary home, private bus and synthetic data. Protocol traces disappear with the namespace. Run separately from CI. To repeat just one case, append its name.
 
 - `panel` and `panel125` check panel replacement with Firefox and KWrite open. The five [fatal cases](research/2026-12-19-m1-exit.md) are `panel-limit`, `manager`, `recover`, `river` and `bus`. Each requires the expected launcher error after the final injected fault.
 - `documents` opens matching KWrite documents. `profiles` opens two independent offline Firefox profiles. Both check [numbered buttons](research/2026-12-19-buttons.md), switching, minimize and restore, panel restart with one window hidden, task menu close at 125% and reopening a window on a narrow display. Both test Super+T, Escape and Enter at 125% and 200%. Each needs only the named application.

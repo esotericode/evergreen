@@ -682,7 +682,7 @@ def switch_windows(case, mouse, gpu, key):
         return None
 
     if wait("page key or visible Firefox menu bar", response) == "menu":
-        print("Firefox menu bar after Alt+Tab cancellation, second Escape required", flush=True)
+        print("DEGRADED Firefox menu bar after Alt+Tab cancellation, second Escape required", flush=True)
         run("wtype", "-k", "Escape")
         wait("page after Escape", lambda: page_top() == top)
         page_key()
@@ -1702,7 +1702,7 @@ def browser_tabs(case, mouse, gpu):
     assert detached != original
     wait("new active task", lambda: buttons(1, 2, count=3))
     print("Separate window during drag" if detached + ".get_node(" in held
-          else "Separate window on release", flush=True)
+          else "LIMIT Separate window on release", flush=True)
     wait("detached keyboard focus", lambda: enters(log) > before)
     visible("Alpha", 640)
     type_in(detached, "Alpha", "z")
@@ -2257,8 +2257,10 @@ def workspace_link(case, mouse, gpu):
     original = task_strip()
     updated, changed = observe("Title only", rename.set, "Routine update")
     assert updated == second and not changed, "hidden title update affected visible tasks"
-    recipient, _ = observe("Link recipient", lambda: run("gio", "open", base + "/link"),
-                           "Incoming link")
+    recipient, changed = observe("Link recipient", lambda: run("gio", "open", base + "/link"),
+                                 "Incoming link")
+    if recipient == second and not changed:
+        print("LIMIT Link opened on workspace 2 without a visible task strip change", flush=True)
     # A link is never permission for the manager to guess a focus target.
     run("wtype", "-k", "Home", "-k", "j", "-M", "ctrl", "-k", "s", "-m", "ctrl")
     wait("editor kept typing", lambda: doc.read_text() == "jOriginal\n")
