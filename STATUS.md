@@ -2,11 +2,9 @@
 
 **2026-12-20 · M3 · Make window management predictable**
 
-**W14 · [Shell polish](docs/research/2026-12-20-shell-polish.md) on `feat/w14-shell-polish`, based on W13.** Back has a larger target and a centered page title. Alt+Tab separates document titles from app names and identifies the owner of a prompt. The bar fits more of each filename. Checked at 100%, 125% and 200% on the built-in display with synthetic input.
+**W15 · [M3 review](docs/research/2026-12-20-m3-review.md) on `test/w15-m3-review`.** All 19 application workflows completed, including the documented recovery steps. A booted Linux guest received mapped shortcuts over SPICE. The host editor resumed typing after disconnect at 100%, 125% and 200% on the built-in display. M3 remains open for application and display checks.
 
-**W13 · [Viewer shortcuts](docs/research/2026-12-20-viewer-shortcuts.md) on `feat/w13-viewer-shortcuts`, based on W12.** Evergreen kept Alt+Tab, Alt+F4 and workspace switching. Remote Viewer sent equivalent keys through explicit mappings. After a host restore, re-entering fullscreen could take two F11 presses. Verified with an isolated VNC desktop on the built-in display at 100%, 125% and 200%.
-
-**W12 · [Legacy application checks](docs/research/2026-12-20-xwayland.md) on `feat/w12-xwayland-apps`.** xterm and an X11 KWrite save prompt worked alongside native KWrite. Tested on the built-in display at 100%, 125% and 200%. Only the isolated test enables XWayland.
+**W12–W14 · Merged via [PR #18](https://github.com/esotericode/evergreen/pull/18) at `fdb6027`.** Both GitHub checks passed. [Legacy application checks](docs/research/2026-12-20-xwayland.md) keep XWayland isolated. [Remote Viewer](docs/research/2026-12-20-viewer-shortcuts.md) can need two F11 presses after host restore. [Shell polish](docs/research/2026-12-20-shell-polish.md) improved Back, document labels and Alt+Tab. All three used scripted input on the built-in display at 100%, 125% and 200%.
 
 **W11 · Merged via [PR #17](https://github.com/esotericode/evergreen/pull/17) at `6a3356b`.** Both GitHub checks passed. [Links](docs/research/2026-12-20-workspace-attention.md) can open silently in either browser. River 0.5.2 reported only a title change. Switch with Super+Page Down and choose the browser by task button or Super+T.
 
@@ -44,9 +42,10 @@
 | ID | State | Next outcome |
 |---|---|---|
 | H01-F | Verified · Single display | [Launch checks](crates/evergreen-session/tests/private.rs) cover stacking and typing without a click. Watch for interruptions from background apps. |
-| W15 | Next · M3 review | Reconcile Q4–Q6 with the remaining hardware and application checks. |
+| W16 | Next · Save As | Test cancellation and saving a copy after switching away from the chooser in KWrite. Verify the document contents. |
+| W15 | Reviewed · Q5 and Q6 partial | [Evidence and gaps](docs/research/2026-12-20-m3-review.md) include physical input, mixed refresh and dock removal. |
 | W14 | Built-in display | Repeat the [menu and switcher walkthrough](docs/research/2026-12-20-shell-polish.md) by hand and on a mixed-scale dock. |
-| W13 | Verified with limits | [Remote Viewer](docs/research/2026-12-20-viewer-shortcuts.md) reached an empty VNC desktop. Try a booted VM, a SPICE viewer and physical input. |
+| W13 | Verified with limits | [VNC](docs/research/2026-12-20-viewer-shortcuts.md) and [SPICE](docs/research/2026-12-20-m3-review.md) passed with a second F11 after restore. Check guest menus and text with a window manager and physical keys. |
 | W12 | Verified · Isolated session | Repeat [X11 switching and placement](docs/research/2026-12-20-xwayland.md) with physical input and mixed displays. |
 | W11 | Limited · Silent links | Retest [attention](docs/research/2026-12-20-workspace-attention.md) when River changes. Keep explicit selection. |
 | W10 | Verified with limits | Repeat [manager replacement](docs/research/2026-12-20-display-recovery.md) with a physical dock. Keep compositor loss separate. |
@@ -55,7 +54,7 @@
 | W07 | Verified · Single display | [Workspace checks](docs/research/2026-12-20-workspaces.md) passed. Confirm the controls by hand. |
 | W06 | Implemented · Firefox follow-up | [Switching checks](docs/research/2026-12-20-alt-tab.md) cover release, cancellation, target loss, panel interruption and both browsers. Retest the [Firefox menu](docs/LIMITS.md) with physical keys. |
 | W05 | Verified · Single display | [Dialog checks](docs/research/2026-12-20-dialog-stacking.md) cover task selection, stacking, cancellation and a vanished parent. Automated Escape needs a standard keymap. Try the built-in keyboard during the next hands-on pass. |
-| W04 | Verified · Single display | [Fullscreen checks](docs/research/2026-12-20-fullscreen.md) cover scale, delayed redraw, launcher access and manager replacement. Multi-output placement remains open. |
+| W04 | Verified · Single display | [Fullscreen checks](docs/research/2026-12-20-fullscreen.md) cover scale, delayed redraw, launcher access and manager replacement. [Browser removal checks](docs/research/2026-12-20-display-changes.md) used a virtual second display. |
 | W03 | Verified · Single display | [Preview and release](docs/research/2026-12-20-snap-preview.md) with KWrite and both browsers. Try the edge thresholds by hand. |
 | W02 | Verified · Single display | [Mixed frames](docs/research/2026-12-20-snapping.md) meet on an odd width. At 200% on the test laptop each browser needs more than a half. |
 | W01 | Verified · Single display | [Placement checks](docs/research/2026-12-20-maximize.md) passed with both kinds of frame. Monitor one unexplained Firefox restore timeout at 125%. |
@@ -72,13 +71,15 @@
 
 ## Resume here
 
-**W15 · M3 review.** Map the [Q4–Q6 checks](docs/QUALITY.md) to W01–W14 and [known limits](docs/COMPATIBILITY.md). Start with the [W14 walkthrough](docs/research/2026-12-20-shell-polish.md) using the keyboard and touchpad. Check snap, restore, Back, Alt+Tab and the first key after closing a prompt. Repeat on a mixed-scale [physical dock](docs/research/2026-12-20-display-changes.md) when available. Unplug with a dialog on the secondary and verify the dialog, document, taskbar and typing stay reachable. Keep M3 open while evidence is incomplete.
+**W16 · Save As.** Extend the [offline application tests](scripts/tests/applications.py) for [Q5](docs/QUALITY.md). Start with `./scripts/check-apps dialog-firefox` to check prompt selection. In KWrite, open Save As, switch away, select the owner and cancel. Check the first edit. Repeat and save a new file, then verify the original is unchanged and subsequent typing goes to the copy.
+
+When a second display is available, repeat the [shell walkthrough](docs/research/2026-12-20-shell-polish.md) by hand on a mixed-scale [physical dock](docs/research/2026-12-20-display-changes.md). Unplug with a prompt on the secondary. Verify the prompt, document, taskbar and typing stay reachable.
 
 Read [AGENTS.md](AGENTS.md) and [Build and test](docs/DEVELOPMENT.md). [Prefer real hardware](docs/QUALITY.md) with `EVERGREEN_TEST_RENDER_NODE` set to the intended GPU render node. Use a dedicated account and disposable session for disruptive tests. The primary laptop is also available for development and installing build tools.
 
 - Run `./scripts/check-session --gtk`, `./scripts/check-f04` and `./scripts/check-f01` as in [CI](.github/workflows/session.yml). Expect 117 unit tests, 82 live session cases (57 without GTK), 30 live panel cases and one permission case. Twenty panel cases overlap. Add `--sandbox` to the permission check where supported.
 - Run `cargo +stable test --locked -p evergreen-session --test private -- --ignored --nocapture display_reordered gtk_display` for the eight two-output cases, including three manager replacements. Check [tabs and popups](docs/research/2026-12-20-browser-tabs.md) separately with `./scripts/check-apps tabs-firefox` and `./scripts/check-apps tabs-chrome`.
-- Run `./scripts/check-apps viewer` for [host and guest shortcuts](docs/research/2026-12-20-viewer-shortcuts.md). Expect keyboard input to return to KWrite after a fullscreen disconnect.
+- Run `./scripts/check-apps viewer` for [VNC](docs/research/2026-12-20-viewer-shortcuts.md) and `./scripts/check-apps vm` for [Linux over SPICE](docs/research/2026-12-20-m3-review.md). Expect keyboard input to return to KWrite after a fullscreen disconnect.
 - Run `./scripts/check-apps xwayland` with xterm, XWayland and KWrite. Expect [both editors](docs/research/2026-12-20-xwayland.md) to save the intended text and the X11 socket to disappear at shutdown.
 - Run `./scripts/check-apps workspace-firefox` and `./scripts/check-apps workspace-chrome` with KWrite and GIO. Compare [a routine title change and an incoming link](docs/research/2026-12-20-workspace-attention.md). Expect the editor to keep typing and explicit selection to restore the receiving page.
 - Run `./scripts/check-apps switch-firefox` and `./scripts/check-apps switch-chrome` with KWrite. Expect Escape to preserve fullscreen, switching to resume the save prompt and both edits to persist after restoring the minimized editor.

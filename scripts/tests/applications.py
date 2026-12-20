@@ -5,6 +5,7 @@ import math
 import os
 from pathlib import Path
 import re
+import runpy
 import select
 import shutil
 import signal
@@ -1557,7 +1558,7 @@ def guest_desktop():
             observer = sp.Popen(["stdbuf", "-oL", "xev", "-display", ":" + number,
                                  "-root", "-event", "keyboard"], stdout=out, stderr=log)
             try:
-                yield
+                yield "vnc://127.0.0.1:5965"
                 assert observer.poll() is None and server.poll() is None
             finally:
                 observer.terminate()
@@ -1568,7 +1569,7 @@ def guest_desktop():
             server.stdout.close()
 
 
-def viewer(gpu, key, width=1280, height=720):
+def viewer(gpu, key, width=1280, height=720, *, vm=False):
     native = Path("native").absolute()
     draft = native / "Draft.txt"
     editor_log = Path("native.log")
@@ -1577,15 +1578,26 @@ def viewer(gpu, key, width=1280, height=720):
     viewlog = Path("viewer.log")
     guest = Path("guest.log")
 
-    def received():
+    def vnc_received():
         # Require a complete event, even if xev is still writing its output.
         return re.findall(r"Key(Press|Release) event,.*?state (0x\w+), keycode \d+ "
                           r"\(keysym 0x\w+, ([^)]+)\)", guest.read_text(errors="replace"), re.S)
 
+    if vm:
+        fixture = runpy.run_path(str(Path(__file__).with_name("vm.py")))
+        connection = fixture["boot"](wait)
+        received = fixture["received"]
+    else:
+        connection = guest_desktop()
+        received = vnc_received
+
     def delivered(command, name, state="0x0"):
         start = len(received())
         key(command)
-        wait("guest released " + name, lambda: ("Release", state, name) in received()[start:])
+        try:
+            wait("guest released " + name, lambda: ("Release", state, name) in received()[start:])
+        except AssertionError as error:
+            raise AssertionError(f"{command} expected {name} with {state}, got {received()[start:]}") from error
         assert ("Press", state, name) in received()[start:], name
 
     def resumed(start, letter):
@@ -1612,26 +1624,35 @@ def viewer(gpu, key, width=1280, height=720):
         size = f"{handle}.dimensions({width}, {height})".encode()
         wait("viewer covers output", lambda: size in PROTOCOL.read_bytes()[start:])
 
-    with guest_desktop():
+    with connection as uri:
         start = PROTOCOL.stat().st_size
-        args = ["remote-viewer", "--auto-resize=never",
-                "--hotkeys=toggle-fullscreen=F11,release-cursor=Shift+F12,secure-attention=F12",
-                "--keymap=F8=Alt_L+Tab,F9=Alt_L+F4,F10=Super_L+Page_Down", "vnc://127.0.0.1:5965"]
+        hotkeys = "toggle-fullscreen=F11,release-cursor=Shift+F12"
+        if not vm:
+            hotkeys += ",secure-attention=F12"
+        args = ["remote-viewer", "--auto-resize=never", "--hotkeys=" + hotkeys,
+                "--keymap=F8=Alt_L+Tab,F9=Alt_L+F4,F10=Super_L+Page_Down", uri]
         view = open_window(viewlog, args, GDK_BACKEND="wayland")
+        title = "EvergreenTest" if vm else "Guest"
         wait("connected viewer", lambda: enters(viewlog)
-             and "Guest" in (attribute(viewlog, "title") or "") and buttons(1, 1))
+             and title in (attribute(viewlog, "title") or "") and buttons(1, 1))
         handle, = windows(True, start)
         verify_gpu(gpu)
+        if vm:
+            # Wait for an end-to-end acknowledgement from the booted guest.
+            delivered("b", "b")
         for full, text in ((False, "y"), (True, "yz")):
             if full:
                 fullscreen()
             delivered("f8", "Tab", "0x8")
             delivered("f9", "F4", "0x8")
             delivered("f10", "Next", "0x40")
-            delivered("send-key", "Delete", "0xc")
+            if not vm:
+                delivered("send-key", "Delete", "0xc")
             delivered("position-z", "z")
             key("de")
-            delivered("position-z", "y")
+            # SPICE sends the physical key position. The VNC guest reports
+            # a keysym, which follows the host layout.
+            delivered("position-z", "z" if vm else "y")
 
             before = len(received())
             key("workspace")
@@ -1664,7 +1685,7 @@ def viewer(gpu, key, width=1280, height=720):
             wait("connection kept", lambda: buttons(1, 1))
             resumed(before, "c")
             print("Fullscreen" if full else "Windowed",
-                  "host shortcuts, viewer mappings, guest send-key and layout change passed", flush=True)
+                  "host shortcuts, viewer mappings and layout change passed", flush=True)
 
         # Leave fullscreen without focusing a different application.
         fullscreen()
@@ -2001,9 +2022,9 @@ def exercise(case, gpu):
         profile = Path(".config/google-chrome")
         profile.mkdir(parents=True, exist_ok=True)
         (profile / "First Run").touch()
-    if case == "viewer":
+    if case in ("viewer", "vm"):
         with switch_keyboard() as key:
-            viewer(gpu, key)
+            viewer(gpu, key, vm=case == "vm")
     elif case == "xwayland":
         with switch_keyboard() as key:
             xwayland(mouse, gpu, key)
@@ -2133,6 +2154,7 @@ def recovery(case, gpu, keyboard, mouse):
 def main(case):
     assert os.getpid() <= 3 and Path.cwd() == Path("/home/test")
     apps = {"profiles": ("firefox",), "documents": ("kwrite",), "chrome": ("google-chrome-stable",)}
+    apps["vm"] = ("kwrite", "remote-viewer", "qemu-system-x86_64", "busybox", "cpio")
     apps["viewer"] = ("kwrite", "Xvnc", "remote-viewer", "xev", "stdbuf")
     apps["xwayland"] = ("kwrite", "Xwayland", "xterm")
     apps["search"] = ()

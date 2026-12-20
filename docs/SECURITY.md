@@ -21,6 +21,8 @@ The [X11 application test](research/2026-12-20-xwayland.md) enables XWayland onl
 
 The [viewer test](research/2026-12-20-viewer-shortcuts.md) uses an unauthenticated VNC server on loopback inside a private network namespace. Keep that server inside the offline runner. Its X event observer uses only the display number returned by the new server.
 
+Only the explicit [VM check](research/2026-12-20-m3-review.md) exposes `/dev/kvm` to the offline test environment. Run it with trusted local packages and the installed kernel. The [guest](../scripts/tests/vm.py) has no disk, network adapter or host input devices. Remote Viewer connects to a private Unix socket with clipboard and file transfer disabled. The guest reports synthetic console key events over its virtual serial port into the disposable test home. Keep the unauthenticated socket there and keep the secure attention test confined to the empty VNC desktop.
+
 Also test shell and service clients. Distinguish Wayland access from broader isolation among processes running under the same account. Avoid any claim of universal capture prevention or detection. Report unexpected behavior without silently loosening isolation.
 
 ## Design review checklist
