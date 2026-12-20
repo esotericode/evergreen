@@ -4,7 +4,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 if (( EUID == 0 )); then echo "Run as an ordinary user." >&2; exit 1; fi
-extra=(search chrome alacritty konsole launch-firefox launch-chrome launch-kwrite quick-firefox quick-chrome quick-kwrite quick-dolphin)
+extra=(search tray chrome alacritty konsole launch-firefox launch-chrome launch-kwrite quick-firefox quick-chrome quick-kwrite quick-dolphin)
 cases=(panel panel125 panel-limit manager recover river bus documents profiles)
 if (( $# == 1 )) && [[ $1 =~ ^[a-z0-9-]+$ && " ${cases[*]} ${extra[*]} " == *" $1 "* ]]; then
     cases=("$1")
@@ -22,6 +22,8 @@ build=()
 if [[ ${cases[0]} == search ]]; then
     profile=release
     build+=(--release)
+fi
+if [[ ${cases[0]} == search || ${cases[0]} == tray ]]; then
     args+=(--ro-bind crates/evergreen-session/tests/fixtures/tray.py /check/tray.py)
 fi
 cargo +stable build --workspace --locked --bins --example app-pointer "${build[@]}"

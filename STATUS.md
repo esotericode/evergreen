@@ -2,6 +2,8 @@
 
 **2026-12-19 · M2 · Make the bottom bar useful**
 
+**B14 · [Task identity and recovery](docs/research/2026-12-19-task-recovery.md) verified locally on `test/b14-task-recovery`.** A held Close followed the renamed document and cancelled when its target disappeared. The physical panel recovered twice with duplicate documents and a stalled tray item. Firefox and Chrome passed separate offline checks. M2 remains open for task reordering and manual checks.
+
 **D06 · [Priorities](ROADMAP.md) pushed on `docs/desktop-priorities` at `83ab6c7`.** M2 stays open. Keep mirrored layout and composition checks. Use the [task list](docs/INTERACTIONS.md) for recovery. Reserve full desktop comparisons for release checks.
 
 **B13 · [Mirrored layout](docs/research/2026-12-19-mirrored-layout.md) verified locally on `feat/b13-mirrored-layout` above B12.** Set `EVERGREEN_TEST_RTL=1` for the private session to put Evergreen on the right. Left-to-right stays the default. Fixed clipped Arabic task titles in the preview and shortened long task menu headings. Tested injected input on the built-in display at 100%, 125% and 300%. Both B12 and B13 remain local.
@@ -39,24 +41,24 @@
 |---|---|---|
 | H01 | Physical baseline recorded | Repeat [touchpad gestures and rapid resizing](docs/research/2026-12-19-physical-console.md) by hand. Watch for busy DRM commits and visible stalls. |
 | Q3 | [First polish pass](docs/research/2026-12-19-first-polish.md) merged · [focus fixes](docs/research/2026-12-19-close-focus.md) merged | Repeat [search under load](docs/research/2026-12-19-search-under-load.md) and [mirrored layout](docs/research/2026-12-19-mirrored-layout.md) with manual input on the physical display. |
-| B14 | Ready · M2 exit review | Check task identity and recovery on the complete bar and reconcile Q1–Q3 and A1–A2 evidence. |
+| B15 | Ready · Task order | Move a task by keyboard and drag. Keep duplicate identities, focus and minimized state through panel replacement. |
 | S08 | Baseline recorded | Use the [GPU measurements](docs/research/2026-12-19-measurements.md) before effects. Verify the delay between focus and the active indication on a dedicated display. Check the two panel commits per press. |
 | S04-F1 | Low severity · Monitor | [Startup](docs/research/2026-12-19-firefox-startup.md) and [early focus changes](docs/research/2026-12-19-m1-exit.md) can miss River’s deadline. Check on a dedicated display, investigate sustained delays and revisit initial sizing with M3 maximize support. |
 | F01 | Partial | Run [browser activation](docs/COMPATIBILITY.md) with two workspaces and explicit selection in M3. Repeat consent, sharing and revocation with a supported application sandbox and interactive provider in M4. |
-| F02 | Limits recorded | Repeat [manager and panel recovery](docs/LIMITS.md) with the full M2 taskbar. Test explicit task selection with both browsers across workspaces in M3. |
+| F02 | Limits recorded | The [complete bar](docs/research/2026-12-19-task-recovery.md) recovered on one display. Keep [recovery limits](docs/LIMITS.md) visible. Test explicit task selection with both browsers across workspaces in M3. |
 | F03 | Decided | Maintain the settled foundation. No alternative port. |
 | F04 | Intermittent input failures | Investigate [an extra key during composition and a menu timeout under load](docs/research/2026-12-18-floating.md) alongside River’s inactive input diagnostic on dismissal. Keep the one-key assertion. Repeat on a dedicated seat when available. The [process split](docs/decisions/0005-window-manager-and-shell.md) remains proposed. |
 | F05 | Software license and metadata present | Review dependency and artwork terms, third-party marks, resolutions and package names before packaging. |
 
 ## Resume here
 
-**B14 · Check the [M2 exit criteria](ROADMAP.md).** Start with [task identity and recovery](docs/QUALITY.md) and the [browser matrix](docs/COMPATIBILITY.md). Run `./scripts/check-apps documents`, `./scripts/check-apps profiles` and `./scripts/check-apps chrome`. Extend the [offline checks](scripts/tests/applications.py) where coverage is missing, especially closing or renaming a selected duplicate during a task menu and panel replacement with an active tray. Expect one button per surviving window, no stale action, and focus on the intended target at both normal and narrow widths. Record remaining gaps before deciding on M3.
+**B15 · Reorder window buttons.** Follow the [taskbar interactions](docs/INTERACTIONS.md) and [browser matrix](docs/COMPATIBILITY.md). Start with two numbered tasks and an unrelated window. Add move commands to the [task menu](crates/evergreen-panel/src/tasks.rs) and use the same ordering for drag. Keep order separate from stacking and focus. Cancel stale moves on target loss. Test at normal and narrow widths, including panel replacement. Repeat `./scripts/check-apps profiles`, `./scripts/check-apps chrome` and `./scripts/check-apps tray`. Confirm [M2 exit criteria](ROADMAP.md) before M3.
 
 Read [AGENTS.md](AGENTS.md) and [Build and test](docs/DEVELOPMENT.md). [Prefer real hardware](docs/QUALITY.md) with `EVERGREEN_TEST_RENDER_NODE` set to the intended GPU render node. Use a dedicated account and disposable session for disruptive tests. The primary laptop is also available for development and installing build tools.
 
-- Run `./scripts/check-session --gtk`, `./scripts/check-f04` and `./scripts/check-f01` as in [CI](.github/workflows/session.yml). Expect 82 unit tests, 56 live session cases (43 without GTK), 16 live panel cases and one permission case. Seven panel cases overlap. Add `--sandbox` to the permission check where supported.
+- Run `./scripts/check-session --gtk`, `./scripts/check-f04` and `./scripts/check-f01` as in [CI](.github/workflows/session.yml). Expect 82 unit tests, 57 live session cases (43 without GTK), 16 live panel cases and one permission case. Seven panel cases overlap. Add `--sandbox` to the permission check where supported.
 - Run [`./scripts/check-search`](scripts/check-search) with strace and `./scripts/check-apps search` for the offline timings.
-- Run `./scripts/measure-session smoke` for two short sessions and four switches. Use [`./scripts/check-apps`](scripts/check-apps) for nine offline cases, including `documents` and `profiles`. Run `./scripts/check-apps chrome` separately with Google Chrome stable. Add `./scripts/check-apps alacritty` and `./scripts/check-apps konsole` where installed. Test the menu separately with `launch-firefox`, `launch-chrome` and `launch-kwrite`. Check quick launch with `quick-dolphin`, `quick-firefox`, `quick-chrome` and `quick-kwrite`.
+- Run `./scripts/measure-session smoke` for two short sessions and four switches. Use [`./scripts/check-apps`](scripts/check-apps) for nine offline cases, including `documents` and `profiles`. Add `./scripts/check-apps tray` with PyGObject and `./scripts/check-apps chrome` with Google Chrome stable. Add `./scripts/check-apps alacritty` and `./scripts/check-apps konsole` where installed. Test the menu separately with `launch-firefox`, `launch-chrome` and `launch-kwrite`. Check quick launch with `quick-dolphin`, `quick-firefox`, `quick-chrome` and `quick-kwrite`.
 - Run [`./scripts/check-systemd`](scripts/check-systemd) separately with a [delegated cgroup](docs/research/2026-12-18-systemd.md). Expect one session after repeated starts, deliberate failures, recovery, separate app scopes and clean shutdown.
 
 [Roadmap](ROADMAP.md) · [Decision register](docs/decisions/README.md)

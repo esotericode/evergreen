@@ -2,6 +2,7 @@
 """Open numbered documents on a disposable Evergreen display."""
 import os
 import sys
+from pathlib import Path
 
 import gi
 
@@ -27,6 +28,9 @@ def add():
     window = Gtk.Window(title=f"{title} — {number:02}.odt")
     if number == 2 and "--short" in sys.argv:
         window.set_title("تقرير")
+    if "--duplicates" in sys.argv:
+        window.set_title("Draft.txt")
+        window.connect("close-request", lambda *_: print("close request", number))
     window.set_default_size(340, 176)
     window.set_child(Gtk.Label(label=f"Test document {number}"))
     keys = Gtk.EventControllerKey.new()
@@ -39,5 +43,26 @@ def add():
     return False
 
 
+def control():
+    # Change a window independently of keyboard focus and held pointer buttons.
+    for action in ("rename", "remove", "reopen"):
+        marker = Path(action)
+        if marker.exists():
+            marker.unlink()
+            if action == "rename":
+                windows[0].set_title("Edited.txt")
+            elif action == "remove":
+                windows[1].destroy()
+            else:
+                add()
+    return True
+
+
 add()
+if "--duplicates" in sys.argv:
+    root = Path(os.environ["XDG_RUNTIME_DIR"]).parent
+    if not (count == 2 and root.parent == Path("/tmp")
+            and root.name.startswith("evergreen-session-") and Path.cwd() == root / "home"):
+        raise SystemExit("Expected two documents in the disposable session home")
+    GLib.timeout_add(30, control)
 GLib.MainLoop().run()

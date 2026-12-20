@@ -84,7 +84,7 @@ EVERGREEN_TEST_RENDER_NODE=/dev/dri/renderD128 ./scripts/check-session
 
 Omit the variable for software rendering. That path also selects Cairo and disables Vulkan for GTK clients on the private Pixman output. The script checks formatting, Clippy, the locked build, 82 unit tests, 43 [live session cases](../crates/evergreen-session/tests/private.rs) and seven panel cases covering Alt+F4, move, resize, both types of frame, title changes, stale panel requests and manager replacement.
 
-Five of the thirteen extra cases focus on a [Gio tray service](../crates/evergreen-session/tests/fixtures/tray.py) to exercise a stalled read, registration, hidden items at two widths, keyboard and pointer activation, status changes, loss of selection and recovery. Two combine the tray with eight [English and Arabic document titles](../crates/evergreen-session/tests/fixtures/tasks.py). The [search fixture](../crates/evergreen-session/tests/fixtures/search.py) opens a file and checks its recent-list entry while a tray owner stalls. The other seven cover Alt+F4, closing active and inactive tasks, focus after cancelled exit, manager replacement with an [unsaved document](../crates/evergreen-session/tests/fixtures/document.py) and [client-requested move and resize](../crates/evergreen-session/tests/fixtures/drag.py). Install GTK 4 and Python with PyGObject (`gtk4` and `python-gobject` on Arch). They are test dependencies only.
+Five of the fourteen extra cases focus on a [Gio tray service](../crates/evergreen-session/tests/fixtures/tray.py) to exercise a stalled read, registration, hidden items at two widths, keyboard and pointer activation, status changes, loss of selection and recovery. Two combine the tray with eight [English and Arabic document titles](../crates/evergreen-session/tests/fixtures/tasks.py). The [search fixture](../crates/evergreen-session/tests/fixtures/search.py) opens a file and checks its recent-list entry while a tray owner stalls. The [duplicate task check](research/2026-12-19-task-recovery.md) changes or removes a window while Close is held. The other seven cover Alt+F4, closing active and inactive tasks, focus after cancelled exit, manager replacement with an [unsaved document](../crates/evergreen-session/tests/fixtures/document.py) and [client-requested move and resize](../crates/evergreen-session/tests/fixtures/drag.py). Install GTK 4 and Python with PyGObject (`gtk4` and `python-gobject` on Arch). They are test dependencies only.
 
 ```sh
 EVERGREEN_TEST_RENDER_NODE=/dev/dri/renderD128 ./scripts/check-session --gtk
@@ -220,7 +220,7 @@ EVERGREEN_TERMINAL_DESKTOP=org.kde.konsole.desktop "$session" --private
 
 The three automated `launcher_terminal` cases create disposable desktop entries. They need no installed terminal. To check a real installation, run `./scripts/check-apps alacritty` or `./scripts/check-apps konsole` with the isolation tools below. Set `EVERGREEN_TEST_RENDER_NODE` for GPU rendering. Each test expects the chosen terminal to open from the menu and again with Super+3. It must receive typing, exit and leave an empty bar after each launch. See [results and limits](research/2026-12-19-terminal.md).
 
-### Check real applications and session cleanup · S09 and B01–B07
+### Check real applications and session cleanup · S09, B01–B07 and B14
 
 On an Arch host, install Firefox, KWrite (provided by `kate`), Python 3 and Bubblewrap alongside the launcher tools above. Use an ordinary account with unprivileged user namespaces and Linux PID descriptors. The [script](../scripts/check-apps) builds the locked debug binaries. It expects the usual Cargo output layout under `target` or `CARGO_TARGET_DIR`.
 
@@ -234,7 +234,8 @@ Expect nine `PASS` lines. The [test](../scripts/tests/applications.py) checks re
 
 - `panel` and `panel125` check panel replacement with Firefox and KWrite open. The five [fatal cases](research/2026-12-19-m1-exit.md) are `panel-limit`, `manager`, `recover`, `river` and `bus`. Each requires the expected launcher error after the final injected fault.
 - `documents` opens matching KWrite documents. `profiles` opens two independent offline Firefox profiles. Both check [numbered buttons](research/2026-12-19-buttons.md), switching, minimize and restore, panel restart with one window hidden, task menu close at 125% and reopening a window on a narrow display. Both test Super+T, Escape and Enter at 125% and 200%. Each needs only the named application.
-- `launch-firefox`, `launch-kwrite` and `launch-chrome` each use the installed desktop entry from the [menu](research/2026-12-19-applications.md) at 125%. Expect a focused application with one active task and an empty bar after Alt+F4. Each needs the named program and its normal desktop entry. All Chrome cases require the installation below.
+- `tray` adds a [Gio fixture](../crates/evergreen-session/tests/fixtures/tray.py) to the KWrite case. Install PyGObject. Expect the same owner to register its healthy and stalled items on the original panel and two replacements. Check one activation at 640 logical pixels.
+- `launch-firefox`, `launch-kwrite` and `launch-chrome` each use the installed desktop entry from the [menu](research/2026-12-19-applications.md) at 125%. Open KWrite once. Launch each browser with zero, one and two windows already open, restarting the panel after the second window appears. Only the first launch takes focus automatically. Close each window with Alt+F4 and check that the bar is empty. Each case needs the named program and its normal desktop entry. All Chrome cases require the installation below.
 - `quick-dolphin`, `quick-firefox`, `quick-chrome` and `quick-kwrite` each require the named application. The [quick launch cases](research/2026-12-19-quick-launch.md) start three windows at 125% using a click, the number shortcut and a click after panel replacement. Check that a new window leaves the previous task active until selected. Verify surviving handles and normal close.
 - Run `./scripts/check-apps chrome` separately for [Google Chrome stable](research/2026-12-19-minimize.md). Set the same render variable to use the GPU. This optional case expects `google-chrome-stable` in `/usr/bin` and mounts `/opt/google/chrome` read-only. It runs the same checks with two temporary profiles, no network and the browser sandbox enabled.
 
@@ -309,7 +310,7 @@ EVERGREEN_TEST_RENDER_NODE=/dev/dri/renderD128 cargo +stable test --locked -p ev
 
 Expect four launcher cases with GTK or three without, plus one direct replacement case. The tests stop only their own child processes. Check [results and limits](research/2026-12-18-manager-recovery.md) before relying on the opt-in path.
 
-### Check task buttons and panel recovery · S05 and B02–B04
+### Check task buttons and panel recovery · S05, B02–B04 and B14
 
 Use the same tools as the session script. Build the launcher, manager and panel together when updating. Older builds use incompatible panel and recovery protocols. To check [panel state](research/2026-12-18-panel-state.md) and [minimized windows](research/2026-12-19-minimize.md), run
 
@@ -319,6 +320,18 @@ EVERGREEN_TEST_RENDER_NODE=/dev/dri/renderD128 cargo +stable test --locked -p ev
 ```
 
 Expect seven launcher cases and one direct panel case. Four cover keyboard selection, commands at 14 scales, scrolling and cancellation, target loss, expired shortcuts and panel replacement. The launcher cases check where typing goes after pressing each button, minimizing every window and replacing the panel and manager. They also check that a disappearing menu target cannot transfer its action to an identically titled replacement. The direct case submits obsolete actions and stalls a reader while ordinary window controls stay live. For diagnostics, set `EVERGREEN_TEST_TRACE_STATE=1` before starting the private launcher. It reports counts, focus position, revisions and acceptance without labels.
+
+For the [B14 checks](research/2026-12-19-task-recovery.md), install the GTK and application dependencies above. Run the following commands with the same render node or omit the export for software.
+
+```sh
+export EVERGREEN_TEST_RENDER_NODE=/dev/dri/renderD128
+cargo +stable test --locked -p evergreen-session --test private -- --ignored gtk_duplicate_menu
+./scripts/check-apps tray
+./scripts/check-apps profiles
+./scripts/check-apps chrome
+```
+
+The GTK case holds Close during a rename and then during a replacement at 1280 and 640 logical pixels. Only the renamed original should get a close request. The replacement must survive and typing should reach the previous window. Each browser case loads the same local page in two profiles. Opening the second task menu changes its title. Escape should return typing to the second browser.
 
 ### Check window frames · S04
 

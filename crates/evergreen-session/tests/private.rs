@@ -2050,6 +2050,109 @@ fn panel_state_task_menu_tracks_one_window() {
 }
 
 #[test]
+#[ignore = "requires private River, GTK, grim, wlr-randr and wtype"]
+fn gtk_duplicate_menu_rename_and_replacement_during_close() {
+    for scale in [1_usize, 2] {
+        let mut run = Run::start(
+            &binaries()[0],
+            &[
+                "--",
+                "sh",
+                "-ec",
+                r#"sleep infinity | wtype - & exec python3 -u -c "$1" 2 --duplicates"#,
+                "duplicates",
+                include_str!("fixtures/tasks.py"),
+            ],
+        );
+        run.expect("events", "count=2 focus=1");
+        let home = run.root().join("home");
+        if scale == 2 {
+            run.display_command(
+                "wlr-randr",
+                &["--output", "HEADLESS-1", "--scale", "2"],
+                &[],
+            );
+        }
+        #[derive(Debug)]
+        enum Frame {
+            Pair,
+            CloseHeld,
+            Renamed,
+            Survivor,
+        }
+        use Frame::*;
+
+        let check = |frame| {
+            expect_frame(&run, &format!("{frame:?} at {scale}x"), |pixels| {
+                let rgb = |x: usize, above: usize| {
+                    let pos = ((720 - above * scale) * 1280 + x * scale) * 3;
+                    &pixels[pos..pos + 3]
+                };
+                // Scan above the digits, between the short titles. A
+                // rename must remove both badges before we release Close.
+                let badge =
+                    |xs: std::ops::Range<usize>| xs.filter(|&x| rgb(x, 29) == [83; 3]).count() >= 8;
+                let numbered = matches!(frame, Pair | CloseHeld);
+                let second = if matches!(frame, Survivor) { 26 } else { 43 };
+                badge(320..470) == numbered
+                    && badge(500..640) == numbered
+                    && rgb(500, 33) == [second; 3]
+                    && match frame {
+                        CloseHeld | Renamed => rgb(320, 70) == [65, 76, 90],
+                        Pair | Survivor => rgb(320, 33) == [62; 3],
+                    }
+            });
+        };
+        let mut mouse = Mouse::new(&run.socket());
+        check(Pair);
+        let x = 320 * scale as u32;
+        let hold_close = |mouse: &mut Mouse| {
+            // Only previously focused windows can receive fallback focus.
+            let bar = 720 - 22 * scale as u32;
+            press_at(mouse, 500 * scale as u32, bar, 0x110);
+            expect_frame(&run, "second document active", |pixels| {
+                let pos = ((720 - 33 * scale) * 1280 + 500 * scale) * 3;
+                pixels[pos..pos + 3] == [62; 3]
+            });
+            press_at(mouse, x, bar, 0x110);
+            check(Pair);
+            press_at(mouse, x, bar, 0x111);
+            expect_frame(&run, "first task menu", |pixels| {
+                let pos = ((720 - 74 * scale) * 1280 + 320 * scale) * 3;
+                pixels[pos..pos + 3] == [35; 3]
+            });
+            mouse.move_to(x, 720 - 70 * scale as u32);
+            mouse.button(0x110, true);
+            check(CloseHeld);
+        };
+        hold_close(&mut mouse);
+        fs::write(home.join("rename"), "").unwrap();
+        check(Renamed);
+        mouse.button(0x110, false);
+        check(Survivor);
+        assert!(run.read("client").contains("close request 1"));
+        fs::write(home.join("reopen"), "").unwrap();
+        check(Pair);
+
+        // Document two now occupies the first slot. Remove it while
+        // Close is held, then reuse the title and slot before releasing.
+        hold_close(&mut mouse);
+        let actions = run.read("events").matches("panel action").count();
+        fs::write(home.join("remove"), "").unwrap();
+        check(Survivor);
+        fs::write(home.join("reopen"), "").unwrap();
+        check(Pair);
+        mouse.button(0x110, false);
+        run.keys(&["-k", "z"]);
+        run.expect("client", "typed in document 3");
+        assert_eq!(run.read("client").matches("close request").count(), 1);
+        assert_eq!(run.read("events").matches("panel action").count(), actions);
+        kill_process(Pid::from_child(&run.child), Signal::INT).unwrap();
+        run.finish(true);
+    }
+}
+
+#[test]
 #[ignore = "requires private River, wev, grim and wtype"]
 fn panel_state_recovers_current_windows_and_clicks_by_handle() {
     let mut run = two_clients(false);
