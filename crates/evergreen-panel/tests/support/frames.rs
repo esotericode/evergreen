@@ -35,6 +35,8 @@ struct App {
     width: i32,
     height: i32,
     maximized: bool,
+    tiled: bool,
+    active: bool,
     closes: usize,
     presses: usize,
 }
@@ -63,7 +65,7 @@ impl Pair {
                 compositor: globals.bind(&qh, 1..=4, ()).unwrap(),
                 shm: globals.bind(&qh, 1..=1, ()).unwrap(),
                 manager: globals.bind(&qh, 1..=1, ()).unwrap(),
-                shell: globals.bind(&qh, 1..=1, ()).unwrap(),
+                shell: globals.bind(&qh, 2..=2, ()).unwrap(),
                 seat,
                 apps: vec![],
                 over: None,
@@ -100,6 +102,8 @@ impl Pair {
             width: 320,
             height: 200,
             maximized: false,
+            tiled: false,
+            active: false,
             closes: 0,
             presses: 0,
         });
@@ -173,10 +177,23 @@ impl Dispatch<xdg_toplevel::XdgToplevel, usize> for Pair {
                 height,
                 states,
             } => {
-                app.maximized = states
-                    .as_chunks::<4>()
-                    .0
-                    .contains(&(xdg_toplevel::State::Maximized as u32).to_ne_bytes());
+                use xdg_toplevel::State;
+                let has = |state: State| {
+                    states
+                        .as_chunks::<4>()
+                        .0
+                        .contains(&(state as u32).to_ne_bytes())
+                };
+                app.maximized = has(State::Maximized);
+                app.active = has(State::Activated);
+                app.tiled = [
+                    State::TiledLeft,
+                    State::TiledRight,
+                    State::TiledTop,
+                    State::TiledBottom,
+                ]
+                .into_iter()
+                .all(has);
                 if width > 0 && height > 0 {
                     app.width = width;
                     app.height = height;
@@ -216,6 +233,12 @@ impl Dispatch<xdg_surface::XdgSurface, usize> for Pair {
                         [192, 60, 60]
                     }));
                 }
+            }
+        }
+        if app.mode == Some(Mode::ClientSide) && app.tiled {
+            // Reproduce a transparent column at a fractional client edge.
+            for row in pixels.chunks_exact_mut(w as usize * 4).skip(120).take(24) {
+                row[..4].fill(0);
             }
         }
         let mut file = tempfile::tempfile().unwrap();
@@ -341,6 +364,10 @@ impl Driver<'_> {
     // Read pixels only from this test's private socket. Check on both sides
     // of each boundary so a missing, misplaced or second frame fails.
     fn pixels(&mut self, samples: &[(i32, i32, [u8; 3])]) -> Vec<u8> {
+        self.output_pixels(1280, samples)
+    }
+
+    fn output_pixels(&mut self, width: usize, samples: &[(i32, i32, [u8; 3])]) -> Vec<u8> {
         let session = self.session;
         let scale = self.scale;
         let mut frame = Vec::new();
@@ -353,12 +380,12 @@ impl Driver<'_> {
             assert!(shot.status.success(), "grim: {:?}", shot.stderr);
             let mut parts = shot.stdout.splitn(4, |&b| b == b'\n');
             assert_eq!(parts.next(), Some(&b"P6"[..]));
-            assert_eq!(parts.next(), Some(&b"1280 720"[..]));
+            assert_eq!(parts.next(), Some(format!("{width} 720").as_bytes()));
             assert_eq!(parts.next(), Some(&b"255"[..]));
             let data = parts.next().unwrap();
             let pixel = |v: i32| ((v as f64 + 0.5) * scale) as usize;
             let ready = samples.iter().all(|&(x, y, rgb)| {
-                let i = (pixel(y) * 1280 + pixel(x)) * 3;
+                let i = (pixel(y) * width + pixel(x)) * 3;
                 data[i..i + 3]
                     .iter()
                     .zip(rgb)
@@ -775,5 +802,88 @@ fn application_can_start_maximized_and_later_require_a_fixed_size() {
         d.pair.apps[0].surface.commit();
         d.frame(mark, " 160 84 320 200");
         assert!(!d.pair.apps[0].maximized);
+    });
+}
+
+#[test]
+#[ignore = "requires private River, wlr-randr, grim and wtype"]
+fn snap_mixed_frames_on_an_odd_output_and_restore_after_cancel() {
+    with_river(|session| {
+        let _panel = start_panel(session);
+        let _keyboard = super::keep_keyboard(session);
+        session.run(
+            "wlr-randr",
+            &["--output", "HEADLESS-1", "--custom-mode", "1279x720"],
+        );
+        session.area(1279, 676);
+        let mouse = Mouse::new(&session.socket);
+        let (pair, queue) = Pair::new(session);
+        let mut d = Driver {
+            pair,
+            queue,
+            mouse,
+            session,
+            scale: 1.,
+        };
+        let shortcut = |d: &mut Driver<'_>, key: &str, rect: &str| {
+            let mark = session.read("wm").len();
+            session.run(
+                "wtype",
+                &["-s", "150", "-M", "logo", "-k", key, "-m", "logo"],
+            );
+            d.frame(mark, rect);
+        };
+        d.pair.open(&d.queue.handle(), Mode::ServerSide);
+        d.frame(0, " 479 254 320 200");
+        shortcut(&mut d, "Left", " 4 36 631 636");
+        assert!(d.pair.apps[0].tiled && !d.pair.apps[0].maximized);
+
+        d.pair.open(&d.queue.handle(), Mode::ClientSide);
+        d.frame(0, " 479 238 320 200");
+        d.click(728, 320);
+        d.until("second client selected", |p| p.apps[1].active);
+        shortcut(&mut d, "Right", " 639 0 640 676");
+        assert!(d.pair.apps[1].tiled && !d.pair.apps[1].maximized);
+        // The border ends at x=638. The next pixel belongs to the other
+        // client. Both windows stop immediately above the reserved panel.
+        d.output_pixels(
+            1279,
+            &[
+                (634, 220, CONTENT),
+                (635, 220, [38; 3]),
+                (638, 220, [38; 3]),
+                (639, 220, CONTENT),
+                (639, 125, [38; 3]),
+                (640, 125, CONTENT),
+                (639, 10, HEADER),
+                (1278, 675, CONTENT),
+                (200, 675, [38; 3]),
+            ],
+        );
+
+        let mark = session.read("wm").len();
+        d.point(820, 18);
+        d.mouse.button(0x110, true);
+        d.trace(mark, "drag begin move");
+        d.mouse.drag_by(40, 120);
+        d.trace(mark, " 320 200");
+        assert!(!d.pair.apps[1].tiled);
+        let cancel = session.read("wm").len();
+        super::press(session, "Escape");
+        d.trace(cancel, "drag cancel");
+        d.mouse.button(0x110, false);
+        d.frame(cancel, " 639 0 640 676");
+        assert!(d.pair.apps[1].tiled);
+
+        shortcut(&mut d, "Left", " 0 0 639 676");
+        shortcut(&mut d, "Up", " 0 0 1279 676");
+        assert!(d.pair.apps[1].maximized && !d.pair.apps[1].tiled);
+        shortcut(&mut d, "Right", " 639 0 640 676");
+        shortcut(&mut d, "Down", " 479 238 320 200");
+        assert!(!d.pair.apps[1].tiled && !d.pair.apps[1].maximized);
+        d.click(220, 320);
+        d.until("first client selected", |p| p.apps[0].active);
+        shortcut(&mut d, "Down", " 479 254 320 200");
+        assert!(!d.pair.apps[0].tiled);
     });
 }

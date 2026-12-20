@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 use super::{EDGE, Frame, HEIGHT, Resources, Surface};
 use crate::{Action, State, river_window_v1::Edges};
+use evergreen_state::layout::Placement;
 use wayland_client::{
     Connection, Dispatch, Proxy, QueueHandle, WEnum, delegate_noop,
     globals::GlobalListContents,
@@ -58,7 +59,7 @@ fn title_hit(x: i32, y: i32, width: i32) -> Hit {
 }
 
 impl Frame {
-    fn hit(&self, surface: &Surface, (x, y): (i32, i32), maximized: bool) -> Option<Hit> {
+    fn hit(&self, surface: &Surface, (x, y): (i32, i32), placed: bool) -> Option<Hit> {
         let strip = [
             &self.label,
             &self.gap,
@@ -74,7 +75,7 @@ impl Frame {
         if !(0..rect.width).contains(&x) || !(0..rect.height).contains(&y) {
             return None;
         }
-        if maximized {
+        if placed {
             // No resize handles at the screen edges. The title and its
             // close button extend all the way to the top of the display.
             return (rect.y == -HEIGHT).then_some(if surface == &self.close.surface {
@@ -172,7 +173,7 @@ impl FrameInput {
             let hit = c
                 .chrome
                 .as_ref()?
-                .hit(surface, self.position, c.frame.maximized())?;
+                .hit(surface, self.position, c.frame.placed())?;
             Some((&c.window, hit))
         })
     }
@@ -312,7 +313,12 @@ impl Dispatch<WlPointer, ()> for State {
                             if let Some(client) =
                                 state.clients.iter_mut().find(|c| c.window == window)
                             {
-                                client.frame.maximize_request = Some(!client.frame.maximized());
+                                client.frame.request =
+                                    Some(if client.frame.placement() == Placement::Maximized {
+                                        Placement::Normal
+                                    } else {
+                                        Placement::Maximized
+                                    });
                             }
                         } else {
                             device.title_press = Some(TitlePress {

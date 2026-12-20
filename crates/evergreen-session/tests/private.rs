@@ -2842,9 +2842,7 @@ fi
     run.finish(true);
 }
 
-#[test]
-#[ignore = "requires private River, wev, grim and wtype"]
-fn maximize_follows_work_area_and_survives_manager_replacement() {
+fn placement_session() -> Run {
     let mut run = Run::start(
         &binaries()[0],
         &[
@@ -2855,10 +2853,58 @@ fn maximize_follows_work_area_and_survives_manager_replacement() {
             "sleep infinity | wtype - & exec stdbuf -oL wev",
         ],
     );
-    let up = &["-M", "logo", "-k", "Up", "-m", "logo"];
-    let down = &["-M", "logo", "-k", "Down", "-m", "logo"];
     run.expect("client", "activated");
     run.expect("events", "checkpoint count=1 focused=true maximized=0");
+    run
+}
+
+#[test]
+#[ignore = "requires private River, wev, grim and wtype"]
+fn snap_survives_minimize_manager_replacement_and_rescaling() {
+    let mut run = placement_session();
+    let mut mouse = Mouse::new(&run.socket());
+    run.keys(&["-M", "logo", "-k", "Left", "-m", "logo"]);
+    run.expect("events", "maximized=0 left=1 right=0");
+    run.expect("client", "width: 640; height: 676");
+    run.keys(&["-M", "logo", "-k", "Right", "-m", "logo"]);
+    run.expect("events", "maximized=0 left=0 right=1");
+    expect_buttons(&run, 0, 1);
+    press_at(&mut mouse, 320, 698, 0x110);
+    run.expect(
+        "events",
+        "checkpoint count=1 focused=false maximized=0 left=0 right=1",
+    );
+    run.stop_component("Manager");
+    run.expect("events", "manager recovery matched=1 live=1 focus=false");
+    run.expect_count("events", "ready 1280x720 work=1280x676 panel=44", 2);
+    expect_tasks(&run, None, 1, &[0]);
+    press_at(&mut mouse, 320, 698, 0x110);
+    expect_buttons(&run, 0, 1);
+    // Position matters even though both halves have the same size.
+    let enter = "wl_pointer] enter:";
+    let count = run.read("client").matches(enter).count();
+    mouse.move_to(1160, 140);
+    run.expect_count("client", enter, count + 1);
+    run.display_command(
+        "wlr-randr",
+        &[],
+        &["--output", "HEADLESS-1", "--scale", "1.25"],
+    );
+    run.expect("client", "width: 512; height: 532");
+    let normal = "width: 640; height: 480";
+    let count = run.read("client").matches(normal).count();
+    run.keys(&["-M", "logo", "-k", "Down", "-m", "logo"]);
+    run.expect_count("client", normal, count + 1);
+    run.keys(&["-M", "alt", "-k", "F4", "-m", "alt"]);
+    run.finish(true);
+}
+
+#[test]
+#[ignore = "requires private River, wev, grim and wtype"]
+fn maximize_follows_work_area_and_survives_manager_replacement() {
+    let mut run = placement_session();
+    let up = &["-M", "logo", "-k", "Up", "-m", "logo"];
+    let down = &["-M", "logo", "-k", "Down", "-m", "logo"];
     run.keys(up);
     run.expect("client", "maximized");
     run.expect("client", "width: 1280; height: 676");

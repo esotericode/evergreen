@@ -2,7 +2,9 @@
 
 **2026-12-20 · M3 · Make window management predictable**
 
-**W01 · [Maximize and restore](docs/research/2026-12-20-maximize.md) on `feat/w01-maximize`.** Built on B19 at `723ccb3`. Super+Up maximizes, Super+Down restores and a further press minimizes. Double-click an Evergreen title or pull it down. Escape cancels the pull. Build the manager and session together for [checkpoint version 6](docs/ARCHITECTURE.md). The panel channel stays at version 9.
+**W02 · [Keyboard snapping](docs/research/2026-12-20-snapping.md) on `feat/w02-snapping`.** Built on W01 at `4fca9aa`. Super+Left and Super+Right select a half. Super+Down returns to the original floating rectangle. Build the manager and session together for [checkpoint version 7](docs/ARCHITECTURE.md). The panel channel stays at version 9.
+
+**W01 · [Maximize and restore](docs/research/2026-12-20-maximize.md) on `feat/w01-maximize`.** Built on B19 at `723ccb3`. Super+Up maximizes, Super+Down restores and a further press minimizes. Double-click an Evergreen title or pull it down. Escape cancels the pull.
 
 **B19 · [M2 exit review](docs/research/2026-12-20-m2-review.md) passed on `test/b19-m2-exit`.** The taskbar and menu passed on normal and compact outputs. The maintainer tried rapid resizing, moving a minimized task and typing immediately after dismissal on the laptop at 125%. All three worked smoothly. The separate automated check delivered all 40 test keys, half under load. The [rapid resize case](scripts/tests/applications.py) caught the original title stretch and passed on both laptops.
 
@@ -25,7 +27,8 @@
 
 | ID | State | Next outcome |
 |---|---|---|
-| W02 | Ready · Keyboard snapping | Split the usable area at one shared boundary. Preserve the restore point through snap and maximize. |
+| W03 | Ready · Drag-to-edge preview | Preview the same half or maximized area that release would apply. Escape cancels. |
+| W02 | Verified · Single display | [Mixed frames](docs/research/2026-12-20-snapping.md) meet on an odd width. At 200% on the test laptop each browser needs more than a half. |
 | W01 | Verified · Single display | [Placement checks](docs/research/2026-12-20-maximize.md) passed with both kinds of frame. Monitor one unexplained Firefox restore timeout at 125%. |
 | H01 | [Hands-on baseline passed](docs/research/2026-12-20-m2-review.md) | Try title double-click, pull and Escape by hand. Watch for busy DRM commits, visible jumps and clipped frames. |
 | Q3 | Ongoing polish | Keep [search under load](docs/research/2026-12-19-search-under-load.md) and [mirrored layout](docs/research/2026-12-19-mirrored-layout.md) in the next hands-on pass. Very long titles can still clip. |
@@ -40,11 +43,12 @@
 
 ## Resume here
 
-**W02 · Left and right halves.** Start with [Q4](docs/QUALITY.md), [interactions](docs/INTERACTIONS.md) and [geometry](crates/evergreen-wm/src/geometry.rs). Use Super+Left and Super+Right. Test two adjacent outer frames on an odd logical width with both decoration types. Keep the taskbar visible, respect size limits and preserve the normal rectangle through repeated side changes, maximize and restore. Verify in private River and on the dedicated display. Pointer previews and shared monitor edges follow separately.
+**W03 · Drag-to-edge preview.** Start with [Q4](docs/QUALITY.md), [interactions](docs/INTERACTIONS.md), [pointer operations](crates/evergreen-wm/src/pointer.rs) and [placement](crates/evergreen-wm/src/geometry.rs). On a single display, show a noninteractive outline at the left, right and top edges. Only preview placements that fit. Release commits the indicated placement. Moving away clears the preview. Escape restores the starting placement. Test both kinds of frame, size limits, cancellation, focus loss and a scale change during a drag. Keep shared monitor edges for multi-output testing.
 
 Read [AGENTS.md](AGENTS.md) and [Build and test](docs/DEVELOPMENT.md). [Prefer real hardware](docs/QUALITY.md) with `EVERGREEN_TEST_RENDER_NODE` set to the intended GPU render node. Use a dedicated account and disposable session for disruptive tests. The primary laptop is also available for development and installing build tools.
 
-- Run `./scripts/check-session --gtk`, `./scripts/check-f04` and `./scripts/check-f01` as in [CI](.github/workflows/session.yml). Expect 90 unit tests, 59 live session cases (45 without GTK), 19 live panel cases and one permission case. Nine panel cases overlap. Add `--sandbox` to the permission check where supported.
+- Run `./scripts/check-session --gtk`, `./scripts/check-f04` and `./scripts/check-f01` as in [CI](.github/workflows/session.yml). Expect 94 unit tests, 60 live session cases (46 without GTK), 20 live panel cases and one permission case. Ten panel cases overlap. Add `--sandbox` to the permission check where supported.
+- Repeat [snapping checks](docs/research/2026-12-20-snapping.md) with `./scripts/check-apps snap-firefox` and `./scripts/check-apps snap-chrome`.
 - Repeat [placement checks](docs/research/2026-12-20-maximize.md) with `./scripts/check-apps maximize-kwrite`, `maximize-firefox` and `maximize-chrome`.
 - Run [`./scripts/check-search`](scripts/check-search) with strace and `./scripts/check-apps search` for the offline timings.
 - Run `./scripts/measure-session smoke` for two short sessions and four switches. Run `./scripts/check-apps resize-title` with KWrite to sample the title during rapid resizing. Use [`./scripts/check-apps`](scripts/check-apps) for nine offline cases, including `documents` and `profiles`. Run `./scripts/check-apps walkthrough-firefox` and `./scripts/check-apps walkthrough-chrome` with KWrite and PyGObject. Add `./scripts/check-apps reuse` with KDE System Monitor and KWrite, `./scripts/check-apps tray` with PyGObject and `./scripts/check-apps chrome` with Google Chrome stable. Add `./scripts/check-apps alacritty` and `./scripts/check-apps konsole` where installed. Test the menu separately with `launch-firefox`, `launch-chrome` and `launch-kwrite`. Check quick launch with `quick-dolphin`, `quick-firefox`, `quick-chrome` and `quick-kwrite`.

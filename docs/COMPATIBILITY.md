@@ -33,6 +33,8 @@ A1 and A2 are both core release checks. Test the Wayland path first. Record any 
 
 **W01 · [Maximize and restore](research/2026-12-20-maximize.md).** Firefox and Google Chrome each passed the offline placement checks at 100%, 125% and 200%. On the dedicated display a Firefox restore timed out once at 125%. A repeat and ten more cycles passed. Keep the timeout open for investigation if it recurs.
 
+**W02 · [Side by side](research/2026-12-20-snapping.md).** Both browsers snapped alongside KWrite on the dedicated display through 175% scale. At 200% the 480-pixel half was narrower than either browser's 500-pixel minimum. Both returned to floating sizes. Repeat with `./scripts/check-apps snap-firefox` and `./scripts/check-apps snap-chrome` on private outputs.
+
 ## What “at home” means
 
 - **One working window, one task.** A browser with many tabs gets one task per top-level window. Prefer a matching desktop entry and application icon when the browser supplies a reliable identity. Fall back to the browser icon if ambiguous. Website titles and favicons are untrusted display data. Never use them to authorize actions or infer a privileged identity.

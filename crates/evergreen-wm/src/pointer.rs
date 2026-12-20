@@ -16,6 +16,7 @@ use crate::{
         },
     },
 };
+use evergreen_state::layout::Placement;
 use wayland_client::{Connection, Dispatch, QueueHandle};
 
 pub enum Action {
@@ -34,7 +35,7 @@ enum Phase {
 struct Drag {
     window: Window,
     start: Rect,
-    before_pull: Option<Rect>,
+    before_pull: Option<(Placement, Rect)>,
     area: Rect,
     edges: Edges,
     delta: (i32, i32),
@@ -47,24 +48,24 @@ impl Drag {
         self.delta.0.unsigned_abs().max(self.delta.1.unsigned_abs()) >= 4
     }
 
-    fn apply(&mut self, client: &mut Client, area: Option<Rect>) {
+    fn apply(&mut self, client: &mut Client, work: Option<Rect>) {
         let frame = &mut client.frame;
-        if let Some(normal) = self.before_pull {
+        if let Some((kind, normal)) = self.before_pull {
             if self.phase == Phase::Cancel {
-                // Restore both the maximized state and the pre-drag restore
+                // Restore both the starting placement and the pre-drag restore
                 // point, even if the client has already committed a new size.
-                if !frame.maximized()
-                    && let Some(area) = area
-                {
+                if !frame.placed() {
                     frame.restore(normal);
-                    frame.maximize_request = Some(true);
-                    if let Some(target) = frame.placement(area) {
+                    frame.request = Some(kind);
+                    if let Some(work) = work
+                        && let Some(target) = frame.configure(work, client.chrome.is_some())
+                    {
                         client.offer_placement(target);
                     }
                 }
                 return;
             }
-            if frame.maximized() {
+            if frame.placed() {
                 if !self.moved() {
                     return;
                 }
@@ -263,7 +264,7 @@ impl State {
                     if drag.moved() || drag.phase == Phase::Cancel {
                         input.frame_input.forget_title_press();
                     }
-                    drag.apply(client, area);
+                    drag.apply(client, work);
                 } else {
                     drag.phase = Phase::Cancel;
                 }
@@ -308,7 +309,7 @@ impl State {
                 Action::Resize(edges) => edges,
                 Action::Corner => start.corner(pointer.position.unwrap_or((i32::MAX, i32::MAX))),
             };
-            let (start, before_pull) = if client.frame.maximized() {
+            let (start, before_pull) = if client.frame.placed() {
                 if !edges.is_empty() {
                     continue;
                 }
@@ -316,7 +317,10 @@ impl State {
                 let grip = pointer
                     .position
                     .unwrap_or((start.x.saturating_add(start.width / 2), start.y));
-                (normal.under_pointer(start, grip), client.frame.normal())
+                (
+                    normal.under_pointer(start, grip),
+                    client.frame.normal().map(|r| (client.frame.placement(), r)),
+                )
             } else {
                 (start, None)
             };

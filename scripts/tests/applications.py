@@ -28,6 +28,7 @@ QUICK = {"quick-dolphin": ("dolphin", "dolphin", None),
          "quick-firefox": ("firefox", "firefox", None),
          "quick-chrome": ("google-chrome-stable", "google-chrome", ":google-chrome.desktop:"),
          "quick-kwrite": ("kwrite", "kwrite", ":org.kde.kwrite.desktop:")}
+SNAP = {"snap-firefox": "profiles", "snap-chrome": "chrome"}
 MAXIMIZE = {"maximize-kwrite": "documents", "maximize-firefox": "profiles",
             "maximize-chrome": "chrome"}
 WALKTHROUGH = {"walkthrough-firefox": "profiles", "walkthrough-chrome": "chrome"}
@@ -509,6 +510,56 @@ def resize_title(mouse, scale, x, y, width, pointer_scale=None):
     assert len(widths) >= 5 and full - min(widths) > 80 * scale, (full, widths)
     wait("restored title and width", lambda: sample() == (original, full))
     print(f"Rapid resize {scale}x: {count} samples, {len(widths)} visible widths", flush=True)
+
+
+def snap_pair(case, mouse, gpu):
+    log = Path("editor.log")
+    editor = open_instance("documents", Path("editor").absolute(), log)
+    wait("editor focus", lambda: enters(log) and len(windows(True)) == 1)
+    editor_id, = windows(True)
+    original = windows(True)[editor_id]
+
+    def shortcut(key):
+        run("wtype", "-s", "150", "-M", "logo", "-k", key, "-m", "logo")
+
+    shortcut("Left")
+    wait("editor on left", lambda: windows(True)[editor_id] == (True, 4, 36, 632, 636))
+    page = Path("browser.log")
+    browser = open_instance(case, Path("browser").absolute(), page)
+    select_new_window(mouse, page, 1)
+    wait("browser page", lambda: "Draft" in (attribute(page, "title") or ""))
+    browser_id, = set(windows(True)) - {editor_id}
+    verify_gpu(gpu)
+    shortcut("Right")
+
+    # Resizing the output while snapped must recompute both sides, including
+    # at fractional scale. Each reported rectangle excludes any server frame.
+    for width, height, options in [
+        (1280, 676, []),
+        (1279, 676, ["--custom-mode", "1279x720"]),
+        (1023, 532, ["--scale", "1.25"]),
+        (1280, 676, ["--custom-mode", "1280x720", "--scale", "1"]),
+    ]:
+        if options:
+            run("wlr-randr", "--output", "HEADLESS-1", *options)
+        middle = width // 2
+        pair = {editor_id: (True, 4, 36, middle - 8, height - 40),
+                browser_id: (False, middle, 0, width - middle, height)}
+        wait(f"adjacent frames at {width}", lambda: windows(True) == pair)
+        print("Joined", case, width, "at", middle, flush=True)
+    shortcut("Left")
+    wait("browser on left", lambda: windows(True)[browser_id] == (False, 0, 0, 640, 676))
+    shortcut("Right")
+    wait("browser on right again", lambda: windows(True) == pair)
+    run("wtype", "-M", "alt", "-k", "F4", "-m", "alt")
+    assert browser.wait(timeout=10) == 0
+    wait("editor refocused", lambda: enters(log) >= 2)
+    shortcut("Up")
+    wait("editor maximized", lambda: windows(True)[editor_id] == (True, 4, 36, 1272, 636))
+    shortcut("Down")
+    wait("original editor rectangle", lambda: windows(True)[editor_id] == original)
+    run("wtype", "-M", "alt", "-k", "F4", "-m", "alt")
+    assert editor.wait(timeout=10) == 0
 
 
 def maximize_application(case, gpu):
@@ -1000,6 +1051,8 @@ def exercise(case, gpu):
         (profile / "First Run").touch()
     if case == "search":
         search(gpu)
+    elif case in SNAP:
+        snap_pair(SNAP[case], mouse, gpu)
     elif case in MAXIMIZE:
         maximize_application(MAXIMIZE[case], gpu)
     elif case == "resize-title":
@@ -1113,7 +1166,7 @@ def main(case):
     apps["tray"] = apps["resize-title"] = apps["documents"]
     for name, target in MAXIMIZE.items():
         apps[name] = apps[target]
-    for name, browser in WALKTHROUGH.items():
+    for name, browser in (WALKTHROUGH | SNAP).items():
         apps[name] = apps["documents"] + apps[browser]
     apps.update({name: (name,) for name in TERMINALS})
     apps.update({name: (tool,) for name, (_, tool, _) in LAUNCH.items()})

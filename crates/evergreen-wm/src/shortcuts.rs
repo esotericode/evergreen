@@ -10,7 +10,7 @@ use crate::{
         wm::river_seat_v1::Modifiers,
     },
 };
-use evergreen_state::PanelTarget;
+use evergreen_state::{PanelTarget, layout::Placement};
 use std::time::Instant;
 use wayland_client::{Connection, Dispatch, QueueHandle, delegate_noop};
 use xkeysym::key;
@@ -19,9 +19,8 @@ delegate_noop!(State: ignore Bindings);
 
 pub struct Shortcuts {
     close: Binding,
-    maximize: Binding,
-    down: Binding,
-    placement: Option<(Window, bool)>,
+    arrows: [(Binding, Placement); 4],
+    placement: Option<(Window, Placement)>,
     exit: Option<Binding>,
     desktop: Option<Binding>,
     toggle_desktop: bool,
@@ -56,8 +55,18 @@ impl Shortcuts {
         }
         Self {
             close: keys.get_xkb_binding(seat, key::F4, Modifiers::Mod1, qh, ()),
-            maximize: keys.get_xkb_binding(seat, key::Up, Modifiers::Mod4, qh, ()),
-            down: keys.get_xkb_binding(seat, key::Down, Modifiers::Mod4, qh, ()),
+            arrows: [
+                (key::Up, Placement::Maximized),
+                (key::Down, Placement::Normal),
+                (key::Left, Placement::Left),
+                (key::Right, Placement::Right),
+            ]
+            .map(|(key, placement)| {
+                (
+                    keys.get_xkb_binding(seat, key, Modifiers::Mod4, qh, ()),
+                    placement,
+                )
+            }),
             placement: None,
             desktop: panel.then(|| keys.get_xkb_binding(seat, key::d, Modifiers::Mod4, qh, ())),
             toggle_desktop: false,
@@ -75,8 +84,9 @@ impl Shortcuts {
 
     pub fn destroy(self) {
         self.close.destroy();
-        self.maximize.destroy();
-        self.down.destroy();
+        for (binding, _) in self.arrows {
+            binding.destroy();
+        }
         for (binding, _) in self.panel {
             binding.destroy();
         }
@@ -90,8 +100,8 @@ impl Shortcuts {
 
     fn enable(&mut self, enabled: bool) {
         if self.enabled != enabled {
-            for binding in [&self.close, &self.maximize, &self.down]
-                .into_iter()
+            for binding in std::iter::once(&self.close)
+                .chain(self.arrows.iter().map(|(binding, _)| binding))
                 .chain(&self.exit)
                 .chain(&self.desktop)
                 .chain(self.panel.iter().map(|(binding, _)| binding))
@@ -136,15 +146,12 @@ impl Dispatch<Binding, ()> for State {
             if binding == &keys.close && matches!(event, Event::Pressed) {
                 keys.guard = ExitGuard::default();
                 keys.close_request = input.focus.focused_window().cloned();
-            } else if (binding == &keys.maximize || binding == &keys.down)
-                && matches!(event, Event::Pressed)
+            } else if matches!(event, Event::Pressed)
+                && let Some((_, kind)) = keys.arrows.iter().find(|(key, _)| key == binding)
             {
                 keys.guard = ExitGuard::default();
                 if !input.pointer.busy() {
-                    keys.placement = input
-                        .focus
-                        .focused_window()
-                        .map(|w| (w.clone(), binding == &keys.maximize));
+                    keys.placement = input.focus.focused_window().map(|w| (w.clone(), *kind));
                 }
             } else if keys.desktop.as_ref() == Some(binding) && matches!(event, Event::Pressed) {
                 keys.guard = ExitGuard::default();
@@ -203,7 +210,7 @@ impl State {
             confirmed |= std::mem::take(&mut keys.confirmed);
             toggle_desktop |= std::mem::take(&mut keys.toggle_desktop);
             panel_target = keys.panel_target.take().or(panel_target);
-            if let Some((target, maximize)) = keys.placement.take()
+            if let Some((target, placement)) = keys.placement.take()
                 && !self.locked
                 && !confirmed
                 && self.exit_deadline.is_none()
@@ -214,8 +221,8 @@ impl State {
                     .iter_mut()
                     .find(|c| c.visible() && c.window == target)
             {
-                if maximize || client.frame.maximized() {
-                    client.frame.maximize_request = Some(maximize);
+                if placement != Placement::Normal || client.frame.placed() {
+                    client.frame.request = Some(placement);
                 } else if self.panel.is_some() {
                     client.minimize(input);
                 }

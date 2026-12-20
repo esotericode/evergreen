@@ -104,16 +104,20 @@ If a launch, link or notification action has no clear destination, preserve focu
 
 **Title bars in the private session.** Show one frame. Leave application controls in place when the application draws them. On an [Evergreen frame](research/2026-12-18-frames.md), drag the title to move and any edge or corner to resize. Keep the title 12 logical pixels from the left edge. Center its line vertically with the close control so the baseline stays steady when the title changes. During a [resize](research/2026-12-19-title-resize.md), the text keeps its size and clips as space runs out. The close control stays at the right edge. The close button turns red on hover. Press and release on **×** to ask the application to close. Release elsewhere to cancel. An application can prompt or decline, just as with Alt+F4. The title and controls stay separate from the application content and clear of the panel for windows that fit.
 
-**[Maximize and restore](research/2026-12-20-maximize.md) in the private session.** Press Super+Up to fill the area above the taskbar. Press Super+Down to return to the saved size and position. Press it again to minimize. Double-click an Evergreen title bar to toggle maximize. Application-drawn controls can request either state. If the window's size limits prevent it from filling the area, leave it floating.
+**[Maximize and restore](research/2026-12-20-maximize.md) in the private session.** Press Super+Up to fill the area above the taskbar. Press Super+Down to return to the saved size and position. Press it again to minimize. Double-click an Evergreen title bar to toggle maximize. Application-drawn controls can request either state. If the window's size limits prevent it from filling the area, keep its current placement.
 
 Drag a maximized title away to restore the window under the pointer. Release to keep its new position. Press Escape during the drag to return to maximized and keep the earlier restore point. The edges of a maximized frame do not resize it. If an application first opens maximized with no previous size, start its restored window centered at three quarters of each available dimension, subject to its limits.
 
-**Planned snapping and output behavior**
+**[Keyboard snapping](research/2026-12-20-snapping.md) in the private session.** Press Super+Left or Super+Right to place the focused window on that side above the taskbar. On odd widths the right half gets the extra logical pixel. Repeating the same shortcut leaves the window in place. Change sides or maximize with Super+Up. Super+Down returns to the original floating rectangle from any of these positions. A taskbar minimize and restore keeps the chosen side.
+
+Pull a snapped title to move the window freely. Press Escape before release to put it back on its side. Restore before resizing. If the application cannot fit a half, leave it where it is. If the display shrinks and the current half no longer fits, return the window to a reachable floating size.
+
+**Planned drag-to-edge and output behavior**
 
 1. Drag a title bar to a left or right edge. Show a lightweight outline for the proposed half of the usable area. Release to commit. Drag away or press Escape to cancel.
 2. Drag to the top edge to maximize. Respect work area reservations. Fullscreen and maximized have distinct semantics. Leave neighboring outputs alone.
-3. Carry the same normal rectangle through snapping and maximizing. Repeated snapping must preserve the restore point.
-4. At a shared monitor edge, allow crossing without an unwanted snap. Test both slow docking and fast transit. Recompute the preview after scale or output changes. Snap the two halves to a common boundary on odd widths.
+3. Use the keyboard placement rules for preview and release. Preserve the same floating rectangle throughout.
+4. At a shared monitor edge, allow crossing without an unwanted snap. Test both slow docking and fast transit. Recompute the preview after scale or output changes.
 5. Respect client size limits and resize capability. If a half would hide controls or violate constraints, show the actual possible result or decline the snap. Keep a way to move and restore.
 6. On monitor removal or resolution change, relocate work to a reachable area, retain a usable title bar and keep dialogs with their owners. Handle client-side decorations without drawing duplicate frames.
 
