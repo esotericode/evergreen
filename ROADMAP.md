@@ -47,8 +47,9 @@ In F04, start Evergreen’s Cargo workspace and implement only the manager capab
 **Depends on M2.** Complete the [interaction walkthrough](docs/INTERACTIONS.md) with real applications.
 
 - Implement decorations where appropriate, snapping, maximize and restore, fullscreen, stacking, Alt+Tab, workspaces and dialog focus. Preserve normal geometry.
-- Handle output changes, mixed scales, rotation, work area changes and disconnections. Verify keyboard-only control, visible attention and focus restoration.
-- Run the [F01 external-link comparison](docs/COMPATIBILITY.md) on Evergreen in Firefox and Google Chrome. Test workspace switching, moving a window with its dialog, Alt+Tab commit and cancellation, tab dragging and fullscreen restore. Check dialogs, legacy apps and shortcut conflicts.
+- Handle output changes, mixed scales, work area changes, docking and disconnections. Verify keyboard-only control, visible attention and focus restoration. Defer rotation until a target setup needs it.
+- Run the [F01 external-link comparison](docs/COMPATIBILITY.md) on Evergreen in Firefox and Google Chrome. Use the [taskbar and Super+T](docs/INTERACTIONS.md) to reach background windows. Defer a separate **Choose window…** control unless those paths prove inadequate.
+- Test workspace switching, moving a window with its dialog, Alt+Tab commit and cancellation, tab dragging and fullscreen restore. Check dialogs, legacy apps and shortcut conflicts.
 
 **Exit** — Pass Q4–Q6. No disappearing documents, unreachable dialogs or lost restore sizes in the recorded scenarios. Document every degraded path and the exact application versions.
 
@@ -56,12 +57,13 @@ In F04, start Evergreen’s Cargo workspace and implement only the manager capab
 
 **Depends on M3 for integration.** Research standards and service reuse earlier where it reduces risk.
 
-- Integrate notifications, desktop icons and files, an existing file manager, clipboard, default applications, input methods, shortcuts and appearance. Apply TOML and graphical settings changes live, with safe recovery from invalid edits.
+- Integrate notifications, desktop icons and files, an existing file manager, clipboard, default applications, input methods, shortcuts and appearance.
+- Apply graphical settings live and recover safely from invalid [TOML](docs/decisions/0003-shell-platform.md). Keep live reload for terminal and quick launch preferences. New settings can read manual edits at startup.
 - Default new profiles to [Daybreak](docs/design/README.md). Verify wallpaper selection, readability, focus and persistence under Q8.
 - Offer Evergreen as a session in an existing login manager. Follow the [login and locking proposal](docs/research/2026-12-19-login-and-lock.md) for manual, idle and pre-suspend locking.
 - Connect network, Bluetooth, audio, brightness, battery, power, authentication, locking and session actions to existing providers. Handle service unavailability and changes.
 - Verify file pickers, screenshots, consent and screen sharing, including revocation in both priority browsers. Provide clear user-facing failure states.
-- Exercise installed translations, right-to-left navigation, alternate keyboard layouts and composed text. Repeat Q3 in real locales.
+- Keep Unicode, mirrored navigation and text composition checks. Add translations when requested and expand keyboard layout or input method testing when a workflow or regression warrants it.
 
 **Exit** — Pass Q8–Q10, including lock, hotplug and suspend tests on real hardware. A user can complete a normal work session without another desktop shell running. Publish a support matrix and explicit limitations.
 
@@ -69,7 +71,7 @@ In F04, start Evergreen’s Cargo workspace and implement only the manager capab
 
 **Depends on M4 and F05.** Use [the measurement plan](docs/QUALITY.md) on representative hardware.
 
-- Compare cold and warm launch, input response, idle wakeups, memory, frame pacing and power under matched conditions. Investigate regressions and publish methodology.
+- Reserve full GNOME and KDE Plasma comparisons for release milestones. Compare cold and warm launch, input response, idle wakeups, memory, frame pacing and power under matched conditions. Investigate regressions and publish methodology.
 - Run sustained sessions, crash and upgrade tests. Check configuration migration, data preservation, rollback, installation alongside existing desktops and removal.
 - Prepare packages, license notices, security reporting instructions, user help, troubleshooting, recovery and release notes. Define supported versions and update policy.
 
