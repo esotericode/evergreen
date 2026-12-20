@@ -2,7 +2,9 @@
 
 **2026-12-20 · M3 · Make window management predictable**
 
-**W10 · [Manager recovery on two displays](docs/research/2026-12-20-display-recovery.md) on `feat/w10-display-recovery`.** Restored save prompts, workspace focus and window placement with an unchanged, rearranged or missing output. Verified on virtual displays and with the built-in panel plus one virtual neighbor. Rebuild all three executables together for panel channel 11 and checkpoint 9.
+**W11 · [Link attention](docs/research/2026-12-20-workspace-attention.md) on `feat/w11-workspace-attention`.** Firefox and Chrome each requested activation on workspace 2. River 0.5.2 gave Evergreen the same title event as an ordinary update. KWrite kept focus. Switch with Super+Page Down and choose the browser by task button or Super+T. Verified on the built-in display at 100%, 125% and 200%.
+
+**W10 · Merged via [PR #16](https://github.com/esotericode/evergreen/pull/16) at `9a30f27`.** Both GitHub checks passed. [Manager recovery on two displays](docs/research/2026-12-20-display-recovery.md) restored save prompts, workspace focus and window placement with an unchanged, rearranged or missing output. Verified on virtual displays and with the built-in panel plus one virtual neighbor. Rebuild all three executables together for panel channel 11 and checkpoint 9.
 
 **W08–W09-F · Merged via [PR #15](https://github.com/esotericode/evergreen/pull/15) at `36f259c`.** Both GitHub checks passed. [Free dragging](docs/research/2026-12-20-free-drag.md) follows the grab to an exposed edge and keeps a grip after release. [Display transfers](docs/research/2026-12-20-display-changes.md) move linked dialogs with their owner. Physical docking remains open. In the [browser tab checks](docs/research/2026-12-20-browser-tabs.md), Chrome could lose focus after reattachment. Minimize and restore the surviving browser to type again.
 
@@ -36,11 +38,12 @@
 | ID | State | Next outcome |
 |---|---|---|
 | H01-F | Verified · Single display | [Launch checks](crates/evergreen-session/tests/private.rs) cover stacking and typing without a click. Watch for interruptions from background apps. |
-| W11 | Next · Attention | Check whether a browser receiving a link on the other workspace can signal attention reliably. |
+| W12 | Next · Legacy clients | Exercise a real X11 application in an isolated XWayland test with a native editor alongside. |
+| W11 | Limited · Silent links | Retest [attention](docs/research/2026-12-20-workspace-attention.md) when River changes. Keep explicit selection. |
 | W10 | Verified with limits | Repeat [manager replacement](docs/research/2026-12-20-display-recovery.md) with a physical dock. Keep compositor loss separate. |
 | W09 | Verified with limits | Repeat [display checks](docs/research/2026-12-20-display-changes.md) with a physical external monitor, mixed refresh rates and hands-on input. |
 | W08 | Verified with limits | Repeat [tab and popup checks](docs/research/2026-12-20-browser-tabs.md) on River or browser updates. Check for a window during drag and direct typing after Chrome reattachment. |
-| W07 | Verified · Single display | [Workspace checks](docs/research/2026-12-20-workspaces.md) passed. Confirm the controls by hand. Investigate visible attention without guessing an activation target. |
+| W07 | Verified · Single display | [Workspace checks](docs/research/2026-12-20-workspaces.md) passed. Confirm the controls by hand. |
 | W06 | Implemented · Firefox follow-up | [Switching checks](docs/research/2026-12-20-alt-tab.md) cover release, cancellation, target loss, panel interruption and both browsers. Retest the [Firefox menu](docs/LIMITS.md) with physical keys. Check guest shortcuts separately. |
 | W05 | Verified · Single display | [Dialog checks](docs/research/2026-12-20-dialog-stacking.md) cover task selection, stacking, cancellation and a vanished parent. Automated Escape needs a standard keymap. Try the built-in keyboard during the next hands-on pass. |
 | W04 | Verified · Single display | [Fullscreen checks](docs/research/2026-12-20-fullscreen.md) cover scale, delayed redraw, launcher access and manager replacement. Multi-output placement remains open. |
@@ -60,13 +63,13 @@
 
 ## Resume here
 
-**W11 · Attention for work on the other workspace.** Repeat the [cross-workspace link checks](docs/research/2026-12-20-workspaces.md) with the two browser commands below. Trace the signals River actually exposes for an existing background window. Check whether the desktop can reliably indicate attention while keeping typing in the sending editor. Include a control where only a title changes. If there is no reliable signal, record the limit and preserve explicit task selection. Physical docking, legacy apps and shortcut conflicts also remain before M3 exit.
+**W12 · Legacy applications.** Start with the [launcher](crates/evergreen-session/src/main.rs) and [application checks](scripts/check-apps). River currently starts with `-no-xwayland`. Test a real X11 client in a disposable session with its own display. Keep the ordinary Wayland checks isolated. Verify one frame and task per window, typing after Alt+Tab and workspace changes, snap and restore, a reachable dialog and clean shutdown. Physical docking and guest shortcut conflicts also remain open.
 
 Read [AGENTS.md](AGENTS.md) and [Build and test](docs/DEVELOPMENT.md). [Prefer real hardware](docs/QUALITY.md) with `EVERGREEN_TEST_RENDER_NODE` set to the intended GPU render node. Use a dedicated account and disposable session for disruptive tests. The primary laptop is also available for development and installing build tools.
 
 - Run `./scripts/check-session --gtk`, `./scripts/check-f04` and `./scripts/check-f01` as in [CI](.github/workflows/session.yml). Expect 115 unit tests, 81 live session cases (56 without GTK), 30 live panel cases and one permission case. Twenty panel cases overlap. Add `--sandbox` to the permission check where supported.
 - Run `cargo +stable test --locked -p evergreen-session --test private -- --ignored --nocapture display_reordered gtk_display` for the eight two-output cases, including three manager replacements. Check [tabs and popups](docs/research/2026-12-20-browser-tabs.md) separately with `./scripts/check-apps tabs-firefox` and `./scripts/check-apps tabs-chrome`.
-- Run `./scripts/check-apps workspace-firefox` and `./scripts/check-apps workspace-chrome` with KWrite and GIO. Expect the editor to keep typing and explicit selection to restore the browser page. Record which workspace received the link.
+- Run `./scripts/check-apps workspace-firefox` and `./scripts/check-apps workspace-chrome` with KWrite and GIO. Compare [a routine title change and an incoming link](docs/research/2026-12-20-workspace-attention.md). Expect the editor to keep typing and explicit selection to restore the receiving page.
 - Run `./scripts/check-apps switch-firefox` and `./scripts/check-apps switch-chrome` with KWrite. Expect Escape to preserve fullscreen, switching to resume the save prompt and both edits to persist after restoring the minimized editor.
 - Run `./scripts/check-apps dialog-firefox` and `./scripts/check-apps dialog-chrome` with KWrite and the GTK portal backend. Expect the chooser and save prompt to return on owner selection. Verify typing after dismissal.
 - Run `./scripts/check-apps fullscreen-firefox` and `./scripts/check-apps fullscreen-chrome`. Expect seven returns to the previous placement per browser, with a visible active task and typing in the page.
