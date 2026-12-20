@@ -86,9 +86,14 @@ impl Checkpoints {
         let layout = Layout::decode(packet)?;
         if self.trace {
             evergreen_state::trace_line(format_args!(
-                "checkpoint count={} focused={}",
+                "checkpoint count={} focused={} maximized={}",
                 layout.windows.len(),
-                !layout.recent.is_empty()
+                !layout.recent.is_empty(),
+                layout
+                    .windows
+                    .iter()
+                    .filter(|(_, _, maximized)| *maximized)
+                    .count()
             ));
         }
         self.latest = Some(layout);
@@ -138,7 +143,7 @@ mod tests {
     #[test]
     fn last_queued_datagram_wins_including_explicit_invalidation() {
         let mut layout = Layout::default();
-        layout.windows.push(("live".into(), [1, 2, 3, 4]));
+        layout.windows.push(("live".into(), [1, 2, 3, 4], false));
         for invalidate in [false, true] {
             let (launcher, manager) = UnixDatagram::pair().unwrap();
             launcher.set_nonblocking(true).unwrap();

@@ -90,6 +90,23 @@ impl Client {
         self.visibility == Visibility::Visible
     }
 
+    fn minimize(&mut self, input: &mut Input) {
+        self.window.hide();
+        self.visibility = Visibility::Minimized;
+        if input.focus.remove(&self.window) {
+            input.seat.clear_focus();
+        }
+    }
+
+    fn offer_placement(&self, target: Rect) {
+        if self.frame.maximized() {
+            self.window.inform_maximized();
+        } else {
+            self.window.inform_unmaximized();
+        }
+        self.window.propose_dimensions(target.width, target.height);
+    }
+
     fn show(&mut self) {
         self.visibility = Visibility::Visible;
         self.window.show();
@@ -132,18 +149,23 @@ impl State {
         let area = self.screen().and_then(|s| s.area);
         for client in &mut self.clients {
             client.negotiate(&self.decorations);
-            let bounds = area
-                .map(|a| client.content_area(a))
-                .map(|a| (a.width.max(0), a.height.max(0)));
+            let content = area.map(|a| client.content_area(a));
+            let bounds = content.map(|a| (a.width.max(0), a.height.max(0)));
             if let Some((width, height)) = bounds
                 && client.frame.update_bounds((width, height))
                 && client.window.version() >= 4
             {
                 client.window.set_dimension_bounds(width, height);
             }
-            if !client.proposed {
+            if let Some(target) = content.and_then(|area| client.frame.placement(area)) {
+                client.offer_placement(target);
+            } else if !client.proposed {
                 let (width, height) = client.frame.rect.map_or((0, 0), |r| (r.width, r.height));
                 client.window.propose_dimensions(width, height);
+            } else if let Some((width, height)) = client.frame.take_fit_request() {
+                client.window.propose_dimensions(width, height);
+            }
+            if !client.proposed {
                 if self.private {
                     // Keep the recipient of typing visible. The focused
                     // window is raised below. Other tasks await selection.
@@ -154,8 +176,6 @@ impl State {
                     client.node.place_top();
                 }
                 client.proposed = true;
-            } else if let Some((width, height)) = client.frame.take_fit_request() {
-                client.window.propose_dimensions(width, height);
             }
         }
         for input in &mut self.inputs {
@@ -406,6 +426,16 @@ impl Dispatch<Window, ()> for State {
             }
             Event::Dimensions { width, height } => {
                 state.clients[i].frame.dimensions = Some((width, height))
+            }
+            Event::MaximizeRequested | Event::UnmaximizeRequested => {
+                if !state
+                    .inputs
+                    .iter()
+                    .any(|input| input.pointer.dragging(window))
+                {
+                    state.clients[i].frame.maximize_request =
+                        Some(matches!(event, Event::MaximizeRequested));
+                }
             }
             Event::DimensionsHint {
                 min_width,

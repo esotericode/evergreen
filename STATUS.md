@@ -2,6 +2,8 @@
 
 **2026-12-20 · M3 · Make window management predictable**
 
+**W01 · [Maximize and restore](docs/research/2026-12-20-maximize.md) on `feat/w01-maximize`.** Built on B19 at `723ccb3`. Super+Up maximizes, Super+Down restores and a further press minimizes. Double-click an Evergreen title or pull it down. Escape cancels the pull. Build the manager and session together for [checkpoint version 6](docs/ARCHITECTURE.md). The panel channel stays at version 9.
+
 **B19 · [M2 exit review](docs/research/2026-12-20-m2-review.md) passed on `test/b19-m2-exit`.** The taskbar and menu passed on normal and compact outputs. The maintainer tried rapid resizing, moving a minimized task and typing immediately after dismissal on the laptop at 125%. All three worked smoothly. The separate automated check delivered all 40 test keys, half under load. The [rapid resize case](scripts/tests/applications.py) caught the original title stretch and passed on both laptops.
 
 **B16–B18 · Merged via [PR #9](https://github.com/esotericode/evergreen/pull/9) at `5022f28`.** [Application reuse](docs/research/2026-12-19-application-reuse.md), [minimized tasks and recovery](docs/research/2026-12-20-taskbar-walkthrough.md) and [sharp first menu frames](docs/research/2026-12-20-menu-scale.md) are on main. Both GitHub checks passed. Retest without the [temporary Wayland override](vendor/README.md) on adapter upgrades. The [live test helper](crates/evergreen-test-support/src/lib.rs) follows the active Cargo checkout.
@@ -23,12 +25,13 @@
 
 | ID | State | Next outcome |
 |---|---|---|
-| W01 | Ready · Maximize and restore | [Q4](docs/QUALITY.md) starts with saving normal geometry and respecting the bar and client limits. |
-| H01 | [Hands-on baseline passed](docs/research/2026-12-20-m2-review.md) | Repeat with new M3 controls. Watch for busy DRM commits, visible jumps and clipped frames. |
+| W02 | Ready · Keyboard snapping | Split the usable area at one shared boundary. Preserve the restore point through snap and maximize. |
+| W01 | Verified · Single display | [Placement checks](docs/research/2026-12-20-maximize.md) passed with both kinds of frame. Monitor one unexplained Firefox restore timeout at 125%. |
+| H01 | [Hands-on baseline passed](docs/research/2026-12-20-m2-review.md) | Try title double-click, pull and Escape by hand. Watch for busy DRM commits, visible jumps and clipped frames. |
 | Q3 | Ongoing polish | Keep [search under load](docs/research/2026-12-19-search-under-load.md) and [mirrored layout](docs/research/2026-12-19-mirrored-layout.md) in the next hands-on pass. Very long titles can still clip. |
 | B18 | Verified · First menu frame | Repeat the [first-buffer test](docs/research/2026-12-20-menu-scale.md) before removing the local event loop patch. |
 | S08 | Baseline recorded | Use the [GPU measurements](docs/research/2026-12-19-measurements.md) before effects. Verify the delay between focus and the active indication on a dedicated display. Check the two panel commits per press. |
-| S04-F1 | Low severity · Monitor | [Startup](docs/research/2026-12-19-firefox-startup.md) and [early focus changes](docs/research/2026-12-19-m1-exit.md) can miss River’s deadline. Check on a dedicated display, investigate sustained delays and revisit initial sizing with M3 maximize support. |
+| S04-F1 | Low severity · Monitor | [Startup](docs/research/2026-12-19-firefox-startup.md) and [early focus changes](docs/research/2026-12-19-m1-exit.md) can miss River’s deadline. Check on a dedicated display, investigate sustained delays and keep [initial maximize](docs/research/2026-12-20-maximize.md) in startup comparisons. |
 | F01 | Partial | Run [browser activation](docs/COMPATIBILITY.md) with two workspaces and explicit selection in M3. Repeat consent, sharing and revocation with a supported application sandbox and interactive provider in M4. |
 | F02 | Limits recorded | The [complete bar](docs/research/2026-12-19-task-recovery.md) recovered on one display. Keep [recovery limits](docs/LIMITS.md) visible. Test explicit task selection with both browsers across workspaces in M3. |
 | F03 | Decided | Maintain the settled foundation. No alternative port. |
@@ -37,11 +40,12 @@
 
 ## Resume here
 
-**W01 · Maximize and restore.** Start with the [planned behavior](docs/INTERACTIONS.md), [geometry](crates/evergreen-wm/src/geometry.rs) and [River events](crates/evergreen-wm/src/main.rs). Keep normal geometry separate from placement. Repeated maximize requests must preserve the original rectangle. Respect the panel reservation and size limits, handle application requests, then verify Super+Up and Super+Down on both frame types. Add policy cases and a private River check. Repeat on the dedicated display.
+**W02 · Left and right halves.** Start with [Q4](docs/QUALITY.md), [interactions](docs/INTERACTIONS.md) and [geometry](crates/evergreen-wm/src/geometry.rs). Use Super+Left and Super+Right. Test two adjacent outer frames on an odd logical width with both decoration types. Keep the taskbar visible, respect size limits and preserve the normal rectangle through repeated side changes, maximize and restore. Verify in private River and on the dedicated display. Pointer previews and shared monitor edges follow separately.
 
 Read [AGENTS.md](AGENTS.md) and [Build and test](docs/DEVELOPMENT.md). [Prefer real hardware](docs/QUALITY.md) with `EVERGREEN_TEST_RENDER_NODE` set to the intended GPU render node. Use a dedicated account and disposable session for disruptive tests. The primary laptop is also available for development and installing build tools.
 
-- Run `./scripts/check-session --gtk`, `./scripts/check-f04` and `./scripts/check-f01` as in [CI](.github/workflows/session.yml). Expect 85 unit tests, 58 live session cases (44 without GTK), 17 live panel cases and one permission case. Seven panel cases overlap. Add `--sandbox` to the permission check where supported.
+- Run `./scripts/check-session --gtk`, `./scripts/check-f04` and `./scripts/check-f01` as in [CI](.github/workflows/session.yml). Expect 90 unit tests, 59 live session cases (45 without GTK), 19 live panel cases and one permission case. Nine panel cases overlap. Add `--sandbox` to the permission check where supported.
+- Repeat [placement checks](docs/research/2026-12-20-maximize.md) with `./scripts/check-apps maximize-kwrite`, `maximize-firefox` and `maximize-chrome`.
 - Run [`./scripts/check-search`](scripts/check-search) with strace and `./scripts/check-apps search` for the offline timings.
 - Run `./scripts/measure-session smoke` for two short sessions and four switches. Run `./scripts/check-apps resize-title` with KWrite to sample the title during rapid resizing. Use [`./scripts/check-apps`](scripts/check-apps) for nine offline cases, including `documents` and `profiles`. Run `./scripts/check-apps walkthrough-firefox` and `./scripts/check-apps walkthrough-chrome` with KWrite and PyGObject. Add `./scripts/check-apps reuse` with KDE System Monitor and KWrite, `./scripts/check-apps tray` with PyGObject and `./scripts/check-apps chrome` with Google Chrome stable. Add `./scripts/check-apps alacritty` and `./scripts/check-apps konsole` where installed. Test the menu separately with `launch-firefox`, `launch-chrome` and `launch-kwrite`. Check quick launch with `quick-dolphin`, `quick-firefox`, `quick-chrome` and `quick-kwrite`.
 - Run [`./scripts/check-systemd`](scripts/check-systemd) separately with a [delegated cgroup](docs/research/2026-12-18-systemd.md). Expect one session after repeated starts, deliberate failures, recovery, separate app scopes and clean shutdown.

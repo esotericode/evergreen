@@ -34,6 +34,7 @@ enum Phase {
 struct Drag {
     window: Window,
     start: Rect,
+    before_pull: Option<Rect>,
     area: Rect,
     edges: Edges,
     delta: (i32, i32),
@@ -42,8 +43,40 @@ struct Drag {
 }
 
 impl Drag {
-    fn apply(&mut self, client: &mut Client) {
+    fn moved(&self) -> bool {
+        self.delta.0.unsigned_abs().max(self.delta.1.unsigned_abs()) >= 4
+    }
+
+    fn apply(&mut self, client: &mut Client, area: Option<Rect>) {
         let frame = &mut client.frame;
+        if let Some(normal) = self.before_pull {
+            if self.phase == Phase::Cancel {
+                // Restore both the maximized state and the pre-drag restore
+                // point, even if the client has already committed a new size.
+                if !frame.maximized()
+                    && let Some(area) = area
+                {
+                    frame.restore(normal);
+                    frame.maximize_request = Some(true);
+                    if let Some(target) = frame.placement(area) {
+                        client.offer_placement(target);
+                    }
+                }
+                return;
+            }
+            if frame.maximized() {
+                if !self.moved() {
+                    return;
+                }
+                let target = self
+                    .start
+                    .dragged(self.edges, self.delta, frame.limits, self.area);
+                self.last = target;
+                frame.restore(target);
+                client.offer_placement(target);
+                return;
+            }
+        }
         let target = if self.phase == Phase::Cancel {
             self.start
         } else {
@@ -56,7 +89,9 @@ impl Drag {
         self.last = target;
         if self.edges.is_empty() {
             // A late size response must not undo a subsequent move.
-            frame.proposal = None;
+            frame.proposal = frame
+                .proposal
+                .and_then(|(_, edges)| edges.is_empty().then_some((target, edges)));
             if let Some(current) = &mut frame.rect {
                 current.x = target.x;
                 current.y = target.y;
@@ -104,6 +139,10 @@ impl Pointer {
         for key in self.cancel_keys {
             key.destroy();
         }
+    }
+
+    pub fn dragging(&self, window: &Window) -> bool {
+        self.drag.as_ref().is_some_and(|d| &d.window == window)
     }
 
     pub fn busy(&self) -> bool {
@@ -206,13 +245,9 @@ impl State {
             let input = &self.inputs[index];
             let pending = input.pointer.pending.as_ref().map(|(w, _)| w);
             let busy = pending.is_some_and(|window| {
-                self.inputs.iter().any(|other| {
-                    other
-                        .pointer
-                        .drag
-                        .as_ref()
-                        .is_some_and(|d| &d.window == window)
-                })
+                self.inputs
+                    .iter()
+                    .any(|other| other.pointer.dragging(window))
             });
             let input = &mut self.inputs[index];
             let pointer = &mut input.pointer;
@@ -221,13 +256,14 @@ impl State {
                 .enable(!self.locked && pointer.hovered.is_some() && !input.focus.layer_active());
             if let Some(mut drag) = pointer.drag.take() {
                 if let Some(client) = self.clients.iter_mut().find(|c| c.window == drag.window) {
-                    if self.locked
-                        || work.map(|a| client.content_area(a)) != Some(drag.area)
-                        || focus != Some(&drag.window)
-                    {
+                    let area = work.map(|a| client.content_area(a));
+                    if self.locked || area != Some(drag.area) || focus != Some(&drag.window) {
                         drag.phase = Phase::Cancel;
                     }
-                    drag.apply(client);
+                    if drag.moved() || drag.phase == Phase::Cancel {
+                        input.frame_input.forget_title_press();
+                    }
+                    drag.apply(client, area);
                 } else {
                     drag.phase = Phase::Cancel;
                 }
@@ -272,6 +308,18 @@ impl State {
                 Action::Resize(edges) => edges,
                 Action::Corner => start.corner(pointer.position.unwrap_or((i32::MAX, i32::MAX))),
             };
+            let (start, before_pull) = if client.frame.maximized() {
+                if !edges.is_empty() {
+                    continue;
+                }
+                let normal = client.frame.restore_target(area);
+                let grip = pointer
+                    .position
+                    .unwrap_or((start.x.saturating_add(start.width / 2), start.y));
+                (normal.under_pointer(start, grip), client.frame.normal())
+            } else {
+                (start, None)
+            };
             input.seat.op_start_pointer();
             for key in &pointer.cancel_keys {
                 key.enable();
@@ -279,6 +327,7 @@ impl State {
             pointer.drag = Some(Drag {
                 window,
                 start,
+                before_pull,
                 area,
                 edges,
                 delta: (0, 0),

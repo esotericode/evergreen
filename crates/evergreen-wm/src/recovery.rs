@@ -59,10 +59,12 @@ impl State {
         let mut layout = Layout::default();
         for client in &self.clients {
             let id = client.identifier.as_ref()?;
-            let r = client.frame.rect?;
-            layout
-                .windows
-                .push((id.clone(), [r.x, r.y, r.width, r.height]));
+            let r = client.frame.normal()?;
+            layout.windows.push((
+                id.clone(),
+                [r.x, r.y, r.width, r.height],
+                client.frame.maximized(),
+            ));
             ids.insert(client.window.id().protocol_id(), id);
             match client.visibility {
                 Visibility::Visible => {}
@@ -85,7 +87,7 @@ impl State {
             .windows
             .into_iter()
             .enumerate()
-            .map(|(rank, (id, rect))| (id, (rank, rect)))
+            .map(|(rank, (id, rect, maximized))| (id, (rank, rect, maximized)))
             .collect();
         let mut matched = std::collections::BTreeMap::new();
         let minimized: std::collections::HashSet<_> = layout.minimized.into_iter().collect();
@@ -94,7 +96,7 @@ impl State {
                 let Some(id) = &client.identifier else {
                     continue;
                 };
-                let Some((slot, [x, y, width, height])) = saved.remove(id) else {
+                let Some((slot, [x, y, width, height], maximized)) = saved.remove(id) else {
                     continue;
                 };
                 slots.insert(client.handle, slot);
@@ -118,6 +120,7 @@ impl State {
                     width,
                     height,
                 });
+                client.frame.maximize_request = Some(maximized);
                 matched.insert(id.clone(), client.window.clone());
             }
         }

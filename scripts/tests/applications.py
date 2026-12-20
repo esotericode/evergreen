@@ -28,6 +28,8 @@ QUICK = {"quick-dolphin": ("dolphin", "dolphin", None),
          "quick-firefox": ("firefox", "firefox", None),
          "quick-chrome": ("google-chrome-stable", "google-chrome", ":google-chrome.desktop:"),
          "quick-kwrite": ("kwrite", "kwrite", ":org.kde.kwrite.desktop:")}
+MAXIMIZE = {"maximize-kwrite": "documents", "maximize-firefox": "profiles",
+            "maximize-chrome": "chrome"}
 WALKTHROUGH = {"walkthrough-firefox": "profiles", "walkthrough-chrome": "chrome"}
 FAILURES = {"manager": "Manager", "recover": "Manager", "river": "River",
             "bus": "Bus", "panel-limit": "Panel"}
@@ -509,6 +511,69 @@ def resize_title(mouse, scale, x, y, width, pointer_scale=None):
     print(f"Rapid resize {scale}x: {count} samples, {len(widths)} visible widths", flush=True)
 
 
+def maximize_application(case, gpu):
+    log = Path("application.log")
+    app = open_instance(case, Path("one").absolute(), log)
+    wait("focused window", lambda: enters(log) and len(windows(True)) == 1, 22)
+    if case != "documents":
+        wait("local browser page", lambda: "Draft" in (attribute(log, "title") or ""))
+    verify_gpu(gpu)
+    handle, = windows(True)
+    framed = case == "documents"
+
+    def shortcut(key):
+        run("wtype", "-s", "150", "-M", "logo", "-k", key, "-m", "logo")
+
+    def expect(key, method, rect=None):
+        # An ordinary window may already fill the available space. Check
+        # River's state change as well as the frame the client supplied.
+        request = f"{handle}.inform_{method}()"
+        offset = PROTOCOL.stat().st_size
+        shortcut(key)
+
+        def ready():
+            with PROTOCOL.open("rb") as stream:
+                stream.seek(offset)
+                transaction = stream.read().split(request.encode(), 1)
+            if len(transaction) < 2 or f"{handle}.dimensions(".encode() not in transaction[1]:
+                return False
+            return rect is None or windows(True).get(handle) == rect
+
+        try:
+            wait(f"{method} at {scale}x", ready)
+        except AssertionError:
+            print("Expected", rect, "observed", windows(True).get(handle),
+                  "state request sent", request.encode() in PROTOCOL.read_bytes()[offset:],
+                  file=sys.stderr)
+            raise
+
+    # Firefox can request a maximized first map on a small display.
+    scale = 1
+    trace = PROTOCOL.read_text(errors="replace")
+    if trace.rfind(f"{handle}.inform_maximized()") > trace.rfind(f"{handle}.inform_unmaximized()"):
+        print("Application started maximized", flush=True)
+        expect("Down", "unmaximized")
+    for scale in (1, 1.25, 2):
+        scale_output(scale)
+        width, height = round(1280 / scale), round(720 / scale) - 44
+        full = (True, 4, 36, width - 8, height - 40) if framed else (False, 0, 0, width, height)
+
+        def fitted():
+            rect = windows(True)[handle]
+            _, x, y, w, h = rect
+            if x + w <= full[1] + full[3] and y + h <= full[2] + full[4]:
+                return rect
+
+        normal = wait("window fits before maximize", fitted)
+        assert normal[0] == framed
+        expect("Up", "maximized", full)
+        shortcut("Up")
+        expect("Down", "unmaximized", normal)
+        print(f"Restored {case} {scale}x {normal[1:]} after {full[1:]}", flush=True)
+    run("wtype", "-M", "alt", "-k", "F4", "-m", "alt")
+    assert app.wait(timeout=10) == 0
+
+
 def resize_editor(mouse, gpu):
     log = Path("kwrite.log")
     editor = open_instance("documents", Path("one").absolute(), log)
@@ -935,6 +1000,8 @@ def exercise(case, gpu):
         (profile / "First Run").touch()
     if case == "search":
         search(gpu)
+    elif case in MAXIMIZE:
+        maximize_application(MAXIMIZE[case], gpu)
     elif case == "resize-title":
         resize_editor(mouse, gpu)
     elif case in TERMINALS:
@@ -1044,6 +1111,8 @@ def main(case):
     apps = {"profiles": ("firefox",), "documents": ("kwrite",), "chrome": ("google-chrome-stable",)}
     apps["search"] = ()
     apps["tray"] = apps["resize-title"] = apps["documents"]
+    for name, target in MAXIMIZE.items():
+        apps[name] = apps[target]
     for name, browser in WALKTHROUGH.items():
         apps[name] = apps["documents"] + apps[browser]
     apps.update({name: (name,) for name in TERMINALS})

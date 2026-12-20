@@ -34,6 +34,7 @@ struct App {
     mode: Option<Mode>,
     width: i32,
     height: i32,
+    maximized: bool,
     closes: usize,
     presses: usize,
 }
@@ -73,6 +74,15 @@ impl Pair {
     }
 
     fn open(&mut self, qh: &QueueHandle<Self>, mode: Mode) {
+        self.open_with(qh, mode, |_| {});
+    }
+
+    fn open_with(
+        &mut self,
+        qh: &QueueHandle<Self>,
+        mode: Mode,
+        setup: impl FnOnce(&xdg_toplevel::XdgToplevel),
+    ) {
         let index = self.apps.len();
         let surface = self.compositor.create_surface(qh, ());
         let xdg = self.shell.get_xdg_surface(&surface, qh, index);
@@ -80,6 +90,7 @@ impl Pair {
         let decoration = self.manager.get_toplevel_decoration(&toplevel, qh, index);
         decoration.set_mode(mode);
         toplevel.set_title("Two windows".into());
+        setup(&toplevel);
         surface.commit();
         self.apps.push(App {
             surface,
@@ -88,6 +99,7 @@ impl Pair {
             mode: None,
             width: 320,
             height: 200,
+            maximized: false,
             closes: 0,
             presses: 0,
         });
@@ -156,9 +168,19 @@ impl Dispatch<xdg_toplevel::XdgToplevel, usize> for Pair {
         let app = &mut state.apps[*index];
         match event {
             xdg_toplevel::Event::Close => app.closes += 1,
-            xdg_toplevel::Event::Configure { width, height, .. } if width > 0 && height > 0 => {
-                app.width = width;
-                app.height = height;
+            xdg_toplevel::Event::Configure {
+                width,
+                height,
+                states,
+            } => {
+                app.maximized = states
+                    .as_chunks::<4>()
+                    .0
+                    .contains(&(xdg_toplevel::State::Maximized as u32).to_ne_bytes());
+                if width > 0 && height > 0 {
+                    app.width = width;
+                    app.height = height;
+                }
             }
             _ => {}
         }
@@ -280,6 +302,17 @@ impl Driver<'_> {
     fn trace(&mut self, offset: usize, event: &str) {
         let session = self.session;
         self.until(event, |_| session.read("wm")[offset..].contains(event));
+    }
+
+    // A maximized client can have exactly the work area's coordinates.
+    // Wait for the window's render event, not the earlier area report.
+    fn frame(&mut self, offset: usize, rect: &str) {
+        let session = self.session;
+        self.until(rect, |_| {
+            session.read("wm")[offset..]
+                .lines()
+                .any(|line| line.starts_with("frame ") && line.ends_with(rect))
+        });
     }
 
     fn point(&mut self, x: i32, y: i32) {
@@ -593,4 +626,154 @@ fn frame_ownership_and_input() {
     for scale in [1., 1.25] {
         with_river(|session| compare(session, scale));
     }
+}
+
+#[test]
+#[ignore = "requires private River, grim and wtype"]
+fn maximize_restore_and_cancel_a_title_pull() {
+    for mode in [Mode::ServerSide, Mode::ClientSide] {
+        with_river(|session| {
+            let _panel = start_panel(session);
+            let _keyboard = super::keep_keyboard(session);
+            let mouse = Mouse::new(&session.socket);
+            let (pair, queue) = Pair::new(session);
+            let mut d = Driver {
+                pair,
+                queue,
+                mouse,
+                session,
+                scale: 1.,
+            };
+            d.pair.open(&d.queue.handle(), mode);
+            let server = mode == Mode::ServerSide;
+            let (normal, full, y) = if server {
+                (" 529 296 320 200", " 4 36 1272 636", 254)
+            } else {
+                (" 529 280 320 200", " 0 0 1280 676", 238)
+            };
+            d.trace(0, &format!(" 480 {y} 320 200"));
+            d.drag(
+                (640, if server { y - 18 } else { y + 18 }),
+                (49, 42),
+                "move",
+                normal,
+            );
+            let shortcut = |key| {
+                session.run(
+                    "wtype",
+                    &["-s", "150", "-M", "logo", "-k", key, "-m", "logo"],
+                )
+            };
+            let app = d.pair.apps[0].toplevel.clone();
+            let mark = session.read("wm").len();
+            shortcut("Up");
+            d.frame(mark, full);
+            assert!(d.pair.apps[0].maximized);
+            d.pixels(&[
+                (640, 18, if server { [26; 3] } else { HEADER }),
+                (640, 670, CONTENT),
+            ]);
+            shortcut("Up");
+            app.set_maximized();
+            d.queue.roundtrip(&mut d.pair).unwrap();
+
+            // Escape after the restored buffer is visible must keep the
+            // original floating position, even if the title was pulled far.
+            let mark = session.read("wm").len();
+            d.point(640, 18);
+            d.mouse.button(0x110, true);
+            d.trace(mark, "drag begin move");
+            d.mouse.drag_by(0, 96);
+            d.trace(mark, " 320 200");
+            assert!(!d.pair.apps[0].maximized);
+            let cancel = session.read("wm").len();
+            super::press(session, "Escape");
+            d.trace(cancel, "drag cancel");
+            d.mouse.button(0x110, false);
+            d.frame(cancel, full);
+            assert!(d.pair.apps[0].maximized);
+            let mark = session.read("wm").len();
+            shortcut("Down");
+            d.frame(mark, normal);
+            assert!(!d.pair.apps[0].maximized);
+
+            let mark = session.read("wm").len();
+            app.set_maximized();
+            d.frame(mark, full);
+            assert!(d.pair.apps[0].maximized);
+            let mark = session.read("wm").len();
+            app.unset_maximized();
+            d.frame(mark, normal);
+            assert!(!d.pair.apps[0].maximized);
+
+            let mark = session.read("wm").len();
+            if server {
+                d.click(640, 278);
+                d.trace(mark, "drag commit");
+                d.click(640, 278);
+            } else {
+                shortcut("Up");
+            }
+            d.frame(mark, full);
+            let pulled = if server {
+                " 480 132 320 200"
+            } else {
+                " 480 109 320 200"
+            };
+            d.drag((640, 18), (0, 96), "move", pulled);
+            assert!(!d.pair.apps[0].maximized);
+            let mark = session.read("wm").len();
+            shortcut("Up");
+            d.frame(mark, full);
+            let mark = session.read("wm").len();
+            if server {
+                d.click(640, 1);
+                d.trace(mark, "drag commit");
+                d.click(640, 1);
+            } else {
+                shortcut("Down");
+            }
+            d.frame(mark, pulled);
+            assert!(!d.pair.apps[0].maximized);
+        });
+    }
+}
+
+#[test]
+#[ignore = "requires private River and wtype"]
+fn application_can_start_maximized_and_later_require_a_fixed_size() {
+    with_river(|session| {
+        let _panel = start_panel(session);
+        let _keyboard = super::keep_keyboard(session);
+        let mouse = Mouse::new(&session.socket);
+        let (pair, queue) = Pair::new(session);
+        let mut d = Driver {
+            pair,
+            queue,
+            mouse,
+            session,
+            scale: 1.,
+        };
+        d.pair
+            .open_with(&d.queue.handle(), Mode::ClientSide, |app| {
+                app.set_maximized()
+            });
+        d.frame(0, " 0 0 1280 676");
+        assert!(d.pair.apps[0].maximized);
+        let app = d.pair.apps[0].toplevel.clone();
+        let mark = session.read("wm").len();
+        app.unset_maximized();
+        d.frame(mark, " 160 84 960 507");
+        assert!(!d.pair.apps[0].maximized);
+
+        let mark = session.read("wm").len();
+        app.set_maximized();
+        d.frame(mark, " 0 0 1280 676");
+        let mark = session.read("wm").len();
+        app.set_min_size(320, 200);
+        app.set_max_size(320, 200);
+        d.pair.apps[0].surface.commit();
+        d.frame(mark, " 160 84 320 200");
+        assert!(!d.pair.apps[0].maximized);
+    });
 }

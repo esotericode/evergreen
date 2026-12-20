@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! A slow or lost panel cannot hold up River. Publish the most recent complete
 //! view after render_finish. Only the manager thread can act on a live window.
-use crate::{Manager, State, Visibility, desktop, recovery};
+use crate::{Manager, State, desktop, recovery};
 use evergreen_state::{self as wire, Event, TaskAction, TaskRequest, layout::Layout};
 use std::{
     io::{self, Read},
@@ -340,11 +340,7 @@ impl State {
                         input.focus.select(client.window.clone(), true);
                     }
                     TaskAction::Press | TaskAction::Minimize => {
-                        client.window.hide();
-                        client.visibility = Visibility::Minimized;
-                        if input.focus.remove(&client.window) {
-                            input.seat.clear_focus();
-                        }
+                        client.minimize(input);
                     }
                 }
                 allowed = false;

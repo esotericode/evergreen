@@ -2844,6 +2844,54 @@ fi
 
 #[test]
 #[ignore = "requires private River, wev, grim and wtype"]
+fn maximize_follows_work_area_and_survives_manager_replacement() {
+    let mut run = Run::start(
+        &binaries()[0],
+        &[
+            "--recover-manager",
+            "--",
+            "sh",
+            "-ec",
+            "sleep infinity | wtype - & exec stdbuf -oL wev",
+        ],
+    );
+    let up = &["-M", "logo", "-k", "Up", "-m", "logo"];
+    let down = &["-M", "logo", "-k", "Down", "-m", "logo"];
+    run.expect("client", "activated");
+    run.expect("events", "checkpoint count=1 focused=true maximized=0");
+    run.keys(up);
+    run.expect("client", "maximized");
+    run.expect("client", "width: 1280; height: 676");
+    run.expect("events", "checkpoint count=1 focused=true maximized=1");
+    run.display_command(
+        "wlr-randr",
+        &[],
+        &["--output", "HEADLESS-1", "--scale", "1.25"],
+    );
+    run.expect("client", "width: 1024; height: 532");
+    run.stop_component("Manager");
+    run.expect("events", "manager recovery matched=1 live=1 focus=true");
+    run.expect("events", "ready 1024x576 work=1024x532 panel=44");
+    let normal = "width: 640; height: 480";
+    let count = run.read("client").matches(normal).count();
+    run.keys(down);
+    run.expect_count("client", normal, count + 1);
+    run.expect_new_event("panel update count=1 focus=0", |r| r.keys(down));
+    run.display_command(
+        "wlr-randr",
+        &[],
+        &["--output", "HEADLESS-1", "--scale", "1"],
+    );
+    expect_tasks(&run, None, 1, &[0]);
+    let mut mouse = Mouse::new(&run.socket());
+    press_at(&mut mouse, 320, 698, 0x110);
+    expect_buttons(&run, 0, 1);
+    run.keys(&["-M", "alt", "-k", "F4", "-m", "alt"]);
+    run.finish(true);
+}
+
+#[test]
+#[ignore = "requires private River, wev, grim and wtype"]
 fn panel_state_minimize_and_restore_across_restarts() {
     let mut run = two_clients(true);
     let mut mouse = Mouse::new(&run.socket());

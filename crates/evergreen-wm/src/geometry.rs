@@ -46,6 +46,35 @@ impl Rect {
         actual
     }
 
+    fn constrained(self, limits: Limits, area: Rect) -> Self {
+        Self {
+            width: extent(self.width, area.width, limits.min.0, limits.max.0),
+            height: extent(self.height, area.height, limits.min.1, limits.max.1),
+            ..self
+        }
+        .fit(area)
+    }
+
+    // Keep the same horizontal fraction of the title under the pointer. For
+    // Super+drag inside the content, keep the corresponding vertical fraction.
+    pub fn under_pointer(self, from: Rect, (x, y): (i32, i32)) -> Self {
+        let offset = |pos: i32, origin: i32, old: i32, new: i32| {
+            let distance = pos.saturating_sub(origin);
+            if distance <= 0 {
+                origin
+            } else {
+                pos.saturating_sub(
+                    (i64::from(distance.min(old)) * i64::from(new) / i64::from(old)) as i32,
+                )
+            }
+        };
+        Self {
+            x: offset(x, from.x, from.width, self.width),
+            y: offset(y, from.y, from.height, self.height),
+            ..self
+        }
+    }
+
     pub fn corner(self, (x, y): (i32, i32)) -> Edges {
         let horizontal = if x < self.x.saturating_add(self.width / 2) {
             Edges::Left
@@ -109,8 +138,15 @@ impl Rect {
     }
 }
 
+struct Maximized {
+    normal: Rect,
+    area: Rect,
+}
+
 #[derive(Default)]
 pub struct Floating {
+    pub maximize_request: Option<bool>,
+    maximized: Option<Maximized>,
     pub rect: Option<Rect>,
     pub limits: Limits,
     pub dimensions: Option<(i32, i32)>,
@@ -121,6 +157,72 @@ pub struct Floating {
 }
 
 impl Floating {
+    pub fn maximized(&self) -> bool {
+        self.maximized.is_some()
+    }
+
+    // A restore can be followed by another maximize before the client redraws.
+    pub fn normal(&self) -> Option<Rect> {
+        if let Some(saved) = &self.maximized {
+            Some(saved.normal)
+        } else if let Some((target, edges)) = self.proposal
+            && edges.is_empty()
+        {
+            Some(target)
+        } else {
+            self.rect
+        }
+    }
+
+    pub fn restore_target(&self, area: Rect) -> Rect {
+        // Some clients request maximization before supplying their first size.
+        let normal = self.normal().unwrap_or_else(|| {
+            let width = area.width - area.width / 4;
+            let height = area.height - area.height / 4;
+            let (x, y) = area.center(width, height);
+            Rect {
+                x,
+                y,
+                width,
+                height,
+            }
+        });
+        normal.constrained(self.limits, area)
+    }
+
+    fn maximize(&mut self, normal: Rect, area: Rect) {
+        self.maximized = Some(Maximized { normal, area });
+        self.proposal = None;
+    }
+
+    pub fn restore(&mut self, target: Rect) {
+        self.maximized = None;
+        self.proposal = Some((target, Edges::empty()));
+    }
+
+    // Return a size only on a state or work area change. Do not chase a
+    // client's rounded or declined configure with an endless series of offers.
+    pub fn placement(&mut self, area: Rect) -> Option<Rect> {
+        if area.width <= 0 || area.height <= 0 {
+            return None;
+        }
+        let want = self.maximize_request.take().unwrap_or(self.maximized());
+        if want && area.constrained(self.limits, area) == area {
+            if self.maximized.as_ref().is_some_and(|m| m.area == area) {
+                return None;
+            }
+            let normal = self.normal().unwrap_or_else(|| self.restore_target(area));
+            self.maximize(normal, area);
+            Some(area)
+        } else if self.maximized() {
+            let target = self.restore_target(area);
+            self.restore(target);
+            Some(target)
+        } else {
+            None
+        }
+    }
+
     pub fn update_bounds(&mut self, size: (i32, i32)) -> bool {
         if self.bounds == Some(size) {
             return false;
@@ -135,7 +237,7 @@ impl Floating {
     pub fn fit_request(&self) -> Option<(i32, i32)> {
         let r = self.rect?;
         let (w, h) = self.bounds?;
-        if self.tried_fit || self.resizing || w <= 0 || h <= 0 {
+        if self.maximized() || self.tried_fit || self.resizing || w <= 0 || h <= 0 {
             return None;
         }
         let limit = |size, available, min, max| {
@@ -157,8 +259,16 @@ impl Floating {
     }
 
     pub fn place(&mut self, area: Rect) -> Option<Rect> {
-        let rect = match (self.rect, self.dimensions.take()) {
-            (None, Some((width, height))) => {
+        let mut rect = if let Some((width, height)) = self.dimensions.take() {
+            if let Some((anchor, edges)) = self.proposal.take() {
+                anchor.sized((width, height), edges)
+            } else if let Some(current) = self.rect {
+                Rect {
+                    width,
+                    height,
+                    ..current
+                }
+            } else {
                 let (x, y) = area.center(width, height);
                 Rect {
                     x,
@@ -167,13 +277,14 @@ impl Floating {
                     height,
                 }
             }
-            (Some(current), Some(size)) => {
-                let (anchor, edges) = self.proposal.take().unwrap_or((current, Edges::empty()));
-                anchor.sized(size, edges)
-            }
-            (unchanged, None) => unchanged?,
+        } else {
+            self.rect?
         }
         .fit(area);
+        if self.maximized() {
+            rect.x = area.x;
+            rect.y = area.y;
+        }
         if rect.width <= area.width && rect.height <= area.height {
             self.tried_fit = false;
         }
@@ -197,6 +308,134 @@ mod tests {
         width: 300,
         height: 200,
     };
+
+    #[test]
+    fn repeated_maximize_and_late_commits_keep_the_original_rectangle() {
+        let mut f = Floating {
+            rect: Some(START),
+            ..Default::default()
+        };
+        for _ in 0..3 {
+            f.maximize_request = Some(true);
+            assert_eq!(f.placement(AREA), Some(AREA));
+            f.dimensions = Some((798, 554));
+            assert_eq!(
+                f.place(AREA),
+                Some(Rect {
+                    width: 798,
+                    height: 554,
+                    ..AREA
+                })
+            );
+            f.maximize_request = Some(true);
+            assert_eq!(f.placement(AREA), None);
+            assert_eq!(f.normal(), Some(START));
+            f.maximize_request = Some(false);
+            assert_eq!(f.placement(AREA), Some(START));
+            // Maximize again before a response to the restore.
+            assert_eq!(f.normal(), Some(START));
+        }
+        f.dimensions = Some((300, 200));
+        assert_eq!(f.place(AREA), Some(START));
+        f.maximize_request = Some(false);
+        assert_eq!(f.placement(AREA), None);
+    }
+
+    #[test]
+    fn maximize_follows_reservations_then_restores_to_reachable_coordinates() {
+        let mut f = Floating {
+            rect: Some(START),
+            maximize_request: Some(true),
+            ..Default::default()
+        };
+        assert_eq!(f.placement(AREA), Some(AREA));
+        let smaller = Rect {
+            x: 0,
+            y: 0,
+            width: 501,
+            height: 173,
+        };
+        assert_eq!(f.placement(smaller), Some(smaller));
+        assert_eq!(f.normal(), Some(START));
+        f.maximize_request = Some(false);
+        assert_eq!(
+            f.placement(smaller),
+            Some(Rect {
+                width: 300,
+                ..smaller
+            })
+        );
+    }
+
+    #[test]
+    fn respect_fixed_windows_and_new_limits_while_maximized() {
+        let mut f = Floating {
+            rect: Some(START),
+            ..Default::default()
+        };
+        for limits in [
+            Limits {
+                min: (300, 200),
+                max: (300, 200),
+            },
+            Limits {
+                min: (801, 1),
+                max: (0, 0),
+            },
+            Limits {
+                min: (1, 1),
+                max: (0, 555),
+            },
+        ] {
+            f.limits = limits;
+            f.maximize_request = Some(true);
+            assert_eq!(f.placement(AREA), None);
+            assert!(!f.maximized());
+        }
+        f.limits = Limits::default();
+        f.maximize_request = Some(true);
+        assert_eq!(f.placement(AREA), Some(AREA));
+        f.limits = Limits {
+            min: (340, 180),
+            max: (600, 190),
+        };
+        assert_eq!(
+            f.placement(AREA),
+            Some(Rect {
+                width: 340,
+                height: 190,
+                ..START
+            })
+        );
+        assert!(!f.maximized());
+    }
+
+    #[test]
+    fn initially_maximized_window_gets_a_centered_normal_size() {
+        let mut f = Floating {
+            maximize_request: Some(true),
+            ..Default::default()
+        };
+        assert_eq!(f.placement(AREA), Some(AREA));
+        f.maximize_request = Some(false);
+        let normal = Rect {
+            x: -700,
+            y: 99,
+            width: 600,
+            height: 417,
+        };
+        assert_eq!(f.placement(AREA), Some(normal));
+        f.dimensions = Some((600, 417));
+        assert_eq!(f.place(AREA), Some(normal));
+    }
+
+    #[test]
+    fn pull_down_preserves_the_grip_on_the_title() {
+        let restored = START.under_pointer(AREA, (-200, 14));
+        assert_eq!((restored.x, restored.y), (-425, AREA.y));
+        let moved = restored.dragged(Edges::empty(), (0, 100), Limits::default(), AREA);
+        assert_eq!((moved.x, moved.y), (-425, 130));
+    }
 
     #[test]
     fn motion_stays_inside_the_work_area_even_at_extreme_deltas() {

@@ -31,6 +31,8 @@ A1 and A2 are both core release checks. Test the Wayland path first. Record any 
 
 **B19 · [M2 review](research/2026-12-20-m2-review.md).** Both browsers passed the identity, launch, switching and recovery cases on the merged desktop. The [M3 link comparison](research/2026-12-18-permissions.md) and later acceptance cases are still open.
 
+**W01 · [Maximize and restore](research/2026-12-20-maximize.md).** Firefox and Google Chrome each passed the offline placement checks at 100%, 125% and 200%. On the dedicated display a Firefox restore timed out once at 125%. A repeat and ten more cycles passed. Keep the timeout open for investigation if it recurs.
+
 ## What “at home” means
 
 - **One working window, one task.** A browser with many tabs gets one task per top-level window. Prefer a matching desktop entry and application icon when the browser supplies a reliable identity. Fall back to the browser icon if ambiguous. Website titles and favicons are untrusted display data. Never use them to authorize actions or infer a privileged identity.
