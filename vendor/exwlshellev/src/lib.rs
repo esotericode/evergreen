@@ -1693,7 +1693,24 @@ impl<T> ExWlGlobalShellState<T> {
         &self.shells
     }
 
-    fn push_shell(&mut self, shell: ExWlShellState<T>) {
+    fn push_shell(&mut self, mut shell: ExWlShellState<T>) {
+        // Evergreen B18. The compositor may only report the preferred scale
+        // after the first buffer maps. Start at the scale of a live layer on
+        // this exact output. The new surface's own events remain authoritative.
+        if matches!(shell.shell, Shell::LayerShell(_))
+            && shell.fractional_scale.is_some()
+            && shell.window.viewport.is_some()
+            && let [output] = shell.wl_outputs.as_slice()
+            && let Some(layer) = self.shells.iter().find(|other| {
+                matches!(other.shell, Shell::LayerShell(_))
+                    && other.configured
+                    && !other.request_flag.close
+                    && other.wl_outputs == std::slice::from_ref(output)
+            })
+        {
+            shell.scale = layer.scale;
+        }
+
         let surface = shell.window.wl_surface.clone();
         self.shells.push(shell);
         // update newest window output for `OutputOption::LastOutput`

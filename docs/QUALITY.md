@@ -29,7 +29,7 @@ Run the [combined taskbar walkthrough](research/2026-12-20-taskbar-walkthrough.m
 
 ### Q3 · Grove layout and search
 
-Compare the native bar and launcher with the [Grove reference](design/README.md). In M2, inject long and right-to-left labels and exercise mirrored layout without requiring translation catalogs. Capture the open menu at normal and narrow widths and at fractional scale. Check column edges, icon centers, text baselines, search and power control alignment, task button heights, visible focus and unclipped hit targets. Keep the menu anchored as the query changes. Repeat with installed translations when adding a locale.
+Compare the native bar and launcher with the [Grove reference](design/README.md). In M2, inject long and right-to-left labels and exercise mirrored layout without requiring translation catalogs. Capture the open menu at normal and narrow widths and at fractional scale. Compare the [first menu frame](research/2026-12-20-menu-scale.md) with the settled text after reopening and changing scale. Check column edges, icon centers, text baselines, search and power control alignment, task button heights, visible focus and unclipped hit targets. Keep the menu anchored as the query changes. Repeat with installed translations when adding a locale.
 
 Keep the [Hangul input test](research/2026-12-18-composition.md) for composition, cancellation and focus return. Expand coverage to other layouts or input methods for a specific use case or regression.
 

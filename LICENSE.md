@@ -8,7 +8,7 @@ Suggested credit — [Evergreen Desktop documentation](https://github.com/esoter
 
 ## Software
 
-Evergreen Desktop software is licensed under the [GNU General Public License, version 3 or later](COPYING) (`GPL-3.0-or-later`). See the [workspace metadata](Cargo.toml) and [decision 0003](docs/decisions/0003-shell-platform.md). The [River protocol descriptions](docs/DEVELOPMENT.md) retain their upstream MIT notices.
+Evergreen Desktop software is licensed under the [GNU General Public License, version 3 or later](COPYING) (`GPL-3.0-or-later`). See the [workspace metadata](Cargo.toml) and [decision 0003](docs/decisions/0003-shell-platform.md). The [River protocol descriptions](docs/DEVELOPMENT.md) retain their upstream MIT notices. The [local exwlshellev dependency](vendor/README.md) includes its [MIT license](vendor/exwlshellev/LICENSE).
 
 ## Visual references and third-party material
 

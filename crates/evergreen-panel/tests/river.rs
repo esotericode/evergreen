@@ -2,6 +2,8 @@
 //! Live panel checks confined to the disposable compositor in support.
 #[path = "support/frames.rs"]
 mod frames;
+#[path = "support/scale.rs"]
+mod scale;
 #[path = "support/state.rs"]
 mod state;
 mod support;
@@ -96,7 +98,7 @@ enum Input {
     Hangul,
 }
 
-fn start_panel(session: &Session) -> Process {
+fn panel_command(session: &Session) -> std::process::Command {
     let mut panel = session.cmd(env!("CARGO_BIN_EXE_evergreen-panel"));
     if std::env::var_os("EVERGREEN_TEST_RENDER_NODE").is_some() {
         panel
@@ -105,7 +107,12 @@ fn start_panel(session: &Session) -> Process {
     } else {
         panel.env("ICED_BACKEND", "tiny-skia");
     }
-    let panel = session.start(panel.arg("--trace"), "panel");
+    panel.arg("--trace");
+    panel
+}
+
+fn start_panel(session: &Session) -> Process {
+    let panel = session.start(&mut panel_command(session), "panel");
     session.area(1280, 676);
     panel
 }

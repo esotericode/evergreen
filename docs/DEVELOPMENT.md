@@ -10,7 +10,7 @@ Use the [designated test laptop](QUALITY.md) first. Install the development and 
 
 ## Build
 
-Use the latest stable Rust with rustup, rustfmt and Clippy. The initial Arch environment includes `base-devel`, `pkgconf`, `wayland`, `libxkbcommon`, `fontconfig`, a usable font such as `ttf-dejavu`, and the graphics drivers for the host. The desktop sources use a single [Cargo workspace](../Cargo.toml). From the checkout, run
+Use the latest stable Rust with rustup, rustfmt and Clippy. The initial Arch environment includes `base-devel`, `pkgconf`, `wayland`, `libxkbcommon`, `fontconfig`, a usable font such as `ttf-dejavu`, and the graphics drivers for the host. The desktop sources use a single [Cargo workspace](../Cargo.toml). Keep the [vendored Wayland event loop](../vendor/README.md) with the sources when copying a build tree. From the checkout, run
 
 ```sh
 rustc +stable -Vv
@@ -371,9 +371,17 @@ EVERGREEN_TEST_RENDER_NODE=/dev/dri/renderD128 ./scripts/check-f04
 
 Run `./scripts/check-f04` without the variable to compare Pixman and tiny-skia. On the prepared laptop the local wrappers are `../evergreen-dev/test-f04` and `../evergreen-dev/test-f04 --arch` respectively. They supply the tools and caches for this checkout. The [script](../scripts/check-f04) itself has no dependency on those wrappers.
 
-The script checks formatting and Clippy, builds the workspace and runs 85 unit tests. It then runs 16 live tests covering manager replacement, panel state, both frame types, floating windows, a shrinking display, Alt+F4, panel space, composition, outside clicks, focus return, loss of the previous window, panel restart and display removal. Each test starts its own headless River, private runtime directory, temporary home and D-Bus session. It discovers the socket inside that directory and clears inherited display variables before launching clients. The composition test writes a [temporary Fcitx profile](../crates/evergreen-panel/tests/fixtures/fcitx5-profile) and selects Hangul on the private bus.
+The script checks formatting and Clippy, builds the workspace and runs 85 unit tests. It then runs 17 live tests covering manager replacement, panel state, both frame types, floating windows, a shrinking display, Alt+F4, panel space, composition, outside clicks, focus return, loss of the previous window, panel restart and display removal. Each test starts its own headless River, private runtime directory, temporary home and D-Bus session. It discovers the socket inside that directory and clears inherited display variables before launching clients. The composition test writes a [temporary Fcitx profile](../crates/evergreen-panel/tests/fixtures/fcitx5-profile) and selects Hangul on the private bus.
 
-The tests use virtual outputs even when the renderer is hardware accelerated. Child processes are stopped on normal return or test failure. No display manager configuration is needed. River 0.5.2 logs an [inactive text input diagnostic](research/2026-12-18-composition.md) on menu dismissal with Fcitx. Check that all 16 tests pass, including reopening the menu and accepting a task press across a title change.
+The tests use virtual outputs even when the renderer is hardware accelerated. Child processes are stopped on normal return or test failure. No display manager configuration is needed. River 0.5.2 logs an [inactive text input diagnostic](research/2026-12-18-composition.md) on menu dismissal with Fcitx. Check that all 17 tests pass, including reopening the menu and accepting a task press across a title change.
+
+To check [the first menu frame](research/2026-12-20-menu-scale.md) alone, run
+
+```sh
+cargo +stable test --locked -p evergreen-panel --test river -- --ignored scale::menu_first_buffer_tracks_the_bar
+```
+
+The [test](../crates/evergreen-panel/tests/support/scale.rs) records only the private panel’s Wayland traffic in a temporary directory. It checks the first attached menu buffer and a typed key at 100%, 125%, 200%, a second open at 200% and a return to 100%. Use the [laptop checks](QUALITY.md#physical-session-on-a-dedicated-test-machine) to compare visible text separately.
 
 ## Repeat the Arch reference checks
 
