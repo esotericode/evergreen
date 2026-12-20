@@ -2,7 +2,7 @@
 
 **2026-12-20 · M2 · Make the bottom bar useful**
 
-**B18 · [First menu frame](docs/research/2026-12-20-menu-scale.md) verified on `fix/b18-first-menu-frame`.** The first menu buffer matched the target size on all 30 release opens. All 20 sampled headings on the laptop matched the settled text. A [temporary event loop patch](vendor/README.md) uses the live layer scale on the same output. Recheck upstream on adapter updates. Both physical browser walkthroughs passed with injected input. M2 stays open for hands-on checks.
+**B18 · [First menu frame](docs/research/2026-12-20-menu-scale.md) verified on `fix/b18-first-menu-frame`.** The first menu buffer matched the target size on all 30 release opens. All 20 sampled headings on the laptop matched the settled text. A [temporary event loop patch](vendor/README.md) uses the live layer scale on the same output. Recheck upstream on adapter updates. Both physical browser walkthroughs passed with injected input. The [live test helper](crates/evergreen-test-support/src/lib.rs) now follows the checkout running Cargo when target directories are shared. M2 stays open for hands-on checks.
 
 **B17 · [Taskbar walkthrough](docs/research/2026-12-20-taskbar-walkthrough.md) passed with injected input on `test/b17-taskbar-walkthrough`.** Both browsers and two identically named KWrite documents kept the correct keyboard targets across task moves, a stalled tray, Show Desktop and two panel replacements. Single-page lists now show the Enter action and mark minimized tasks. Both walkthroughs passed on the laptop at 125% and 200%. The initial soft frame led to B18.
 

@@ -19,7 +19,7 @@ cargo +stable build --workspace --locked
 cargo +stable test --workspace --locked
 ```
 
-The ordinary test command runs the unit tests and skips the live River sessions. The [live test helper](../crates/evergreen-test-support/src/lib.rs) asks Cargo for locked builds of companion binaries and uses the paths Cargo reports. This also picks up manager edits on a direct test run. The checks below run those sessions explicitly. For smaller local builds, set `CARGO_PROFILE_DEV_DEBUG=0` before building. Keep debug information when investigating crashes.
+The ordinary test command runs the unit tests and skips the live River sessions. The [live test helper](../crates/evergreen-test-support/src/lib.rs) asks Cargo for locked builds of companion binaries and uses the paths Cargo reports. It uses Cargo’s runtime package directory, so a helper built in a second checkout can find the current workspace when the two share a target directory. Use separate target directories when comparing revisions to keep the builds independent. The checks below run those sessions explicitly. For smaller local builds, set `CARGO_PROFILE_DEV_DEBUG=0` before building. Keep debug information when investigating crashes.
 
 ## Start a private session · S01 through S09
 
