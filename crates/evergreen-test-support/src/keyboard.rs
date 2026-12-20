@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! A standard US XKB map for private tests that hold modifiers across assertions.
+//! Standard XKB layouts for private tests that hold modifiers across assertions.
 use std::path::Path;
 use std::{io::Write, os::fd::AsFd, os::unix::net::UnixStream};
 use wayland_client::{
@@ -45,12 +45,23 @@ impl Keys {
         let manager: Manager = globals.bind(&qh, 1..=1, ()).unwrap();
         let keyboard = manager.create_virtual_keyboard(&seat, &qh, ());
 
+        let keys = Self {
+            keyboard,
+            conn,
+            modifiers: 0,
+        };
+        keys.layout("us");
+        keys
+    }
+
+    pub fn layout(&self, layout: &str) {
+        assert_eq!(self.modifiers, 0);
         let context = xkb::Context::new(xkb::CONTEXT_NO_FLAGS);
         let map = xkb::Keymap::new_from_names(
             &context,
             "",
             "",
-            "us",
+            layout,
             "",
             None,
             xkb::KEYMAP_COMPILE_NO_FLAGS,
@@ -60,19 +71,13 @@ impl Keys {
         text.push('\0');
         let mut file = tempfile::tempfile().unwrap();
         file.write_all(text.as_bytes()).unwrap();
-        keyboard.keymap(
+        self.keyboard.keymap(
             KeymapFormat::XkbV1 as u32,
             file.as_fd(),
             text.len().try_into().unwrap(),
         );
-        keyboard.modifiers(0, 0, 0, 0);
-        conn.roundtrip().unwrap();
-
-        Self {
-            keyboard,
-            conn,
-            modifiers: 0,
-        }
+        self.keyboard.modifiers(0, 0, 0, 0);
+        self.conn.roundtrip().unwrap();
     }
 
     fn tap(&self, key: u32) {

@@ -22,6 +22,13 @@ fn main() {
             "restore" => keys.chord(64, 108),   // Super+Down
             "workspace" => keys.chord(64, 109), // Super+Page Down
             "send" => keys.chord(64 | 1, 109),  // Super+Shift+Page Down
+            "f8" => keys.chord(0, 66),
+            "f9" => keys.chord(0, 67),
+            "f10" => keys.chord(0, 68),
+            "fullscreen" => keys.chord(0, 87),
+            "send-key" => keys.chord(0, 88), // F12
+            layout @ ("us" | "de") => keys.layout(layout),
+            "position-z" => keys.chord(0, 44),
             _ => panic!("unknown switch command"),
         }
         println!("sent");

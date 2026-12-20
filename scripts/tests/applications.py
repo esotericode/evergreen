@@ -1537,6 +1537,154 @@ def browser_tabs(case, mouse, gpu):
     assert editor.wait(timeout=10) == 0
 
 
+@contextmanager
+def guest_desktop():
+    # An empty X desktop in the runner's private network and /tmp. Never
+    # attach the event observer to an inherited or guessed display.
+    import socket
+
+    assert {name for _, name in socket.if_nameindex()} == {"lo"}
+    assert "DISPLAY" not in os.environ
+    args = ["Xvnc", "-displayfd", "1", "-localhost", "-nolisten", "tcp", "-rfbport", "5965",
+            "-SecurityTypes", "None", "-geometry", "640x360", "-desktop", "Guest",
+            "-noreset", "-AcceptCutText=0", "-SendCutText=0"]
+    with Path("server.log").open("wb") as log, Path("guest.log").open("wb") as out:
+        server = sp.Popen(args, stdout=sp.PIPE, stderr=log, text=True)
+        try:
+            assert select.select([server.stdout], [], [], 8)[0], "Xvnc startup timed out"
+            number = server.stdout.readline().strip()
+            assert number.isdecimal() and server.poll() is None, "Xvnc did not start"
+            observer = sp.Popen(["stdbuf", "-oL", "xev", "-display", ":" + number,
+                                 "-root", "-event", "keyboard"], stdout=out, stderr=log)
+            try:
+                yield
+                assert observer.poll() is None and server.poll() is None
+            finally:
+                observer.terminate()
+                observer.wait(timeout=5)
+        finally:
+            server.terminate()
+            server.wait(timeout=5)
+            server.stdout.close()
+
+
+def viewer(gpu, key, width=1280, height=720):
+    native = Path("native").absolute()
+    draft = native / "Draft.txt"
+    editor_log = Path("native.log")
+    editor = open_instance("documents", native, editor_log)
+    wait("native editor active", lambda: enters(editor_log) and buttons(1, 0, count=1))
+    viewlog = Path("viewer.log")
+    guest = Path("guest.log")
+
+    def received():
+        # Require a complete event, even if xev is still writing its output.
+        return re.findall(r"Key(Press|Release) event,.*?state (0x\w+), keycode \d+ "
+                          r"\(keysym 0x\w+, ([^)]+)\)", guest.read_text(errors="replace"), re.S)
+
+    def delivered(command, name, state="0x0"):
+        start = len(received())
+        key(command)
+        wait("guest released " + name, lambda: ("Release", state, name) in received()[start:])
+        assert ("Press", state, name) in received()[start:], name
+
+    def resumed(start, letter):
+        # A plain key in the guest is a barrier for earlier input. A bare
+        # modifier can reach the viewer, but the host shortcut must not.
+        delivered(letter, letter)
+        presses = [name for event, _, name in received()[start:] if event == "Press"]
+        assert [k for k in presses if k not in ("Alt_L", "Super_L")] == [letter], presses
+
+    def fullscreen():
+        # On a host-initiated restore Remote Viewer can still think it is
+        # fullscreen. Observe which request it sends before toggling again.
+        start = PROTOCOL.stat().st_size
+        for _ in range(2):
+            offset = viewlog.stat().st_size
+            key("fullscreen")
+            request = wait("viewer fullscreen request", lambda: re.search(
+                rb"xdg_toplevel#\d+\.(set|unset)_fullscreen\(", viewlog.read_bytes()[offset:]))
+            if request[1] == b"set":
+                break
+            print("DEGRADED Viewer requested fullscreen exit on F11 after host restore", flush=True)
+        # Two transient dialogs may have mapped since the viewer. Track
+        # its original handle across both close confirmations.
+        size = f"{handle}.dimensions({width}, {height})".encode()
+        wait("viewer covers output", lambda: size in PROTOCOL.read_bytes()[start:])
+
+    with guest_desktop():
+        start = PROTOCOL.stat().st_size
+        args = ["remote-viewer", "--auto-resize=never",
+                "--hotkeys=toggle-fullscreen=F11,release-cursor=Shift+F12,secure-attention=F12",
+                "--keymap=F8=Alt_L+Tab,F9=Alt_L+F4,F10=Super_L+Page_Down", "vnc://127.0.0.1:5965"]
+        view = open_window(viewlog, args, GDK_BACKEND="wayland")
+        wait("connected viewer", lambda: enters(viewlog)
+             and "Guest" in (attribute(viewlog, "title") or "") and buttons(1, 1))
+        handle, = windows(True, start)
+        verify_gpu(gpu)
+        for full, text in ((False, "y"), (True, "yz")):
+            if full:
+                fullscreen()
+            delivered("f8", "Tab", "0x8")
+            delivered("f9", "F4", "0x8")
+            delivered("f10", "Next", "0x40")
+            delivered("send-key", "Delete", "0xc")
+            delivered("position-z", "z")
+            key("de")
+            delivered("position-z", "y")
+
+            before = len(received())
+            key("workspace")
+            wait("empty second workspace", lambda: buttons(1, None, count=0))
+            key("workspace")
+            wait("viewer after workspace return", lambda: buttons(1, 1))
+            resumed(before, "a")
+            if full:
+                fullscreen()
+
+            before = len(received())
+            key("next", "release")
+            wait("host Alt+Tab reached editor", lambda: buttons(1, 0))
+            if full:
+                key("us")
+            key("position-z", "save")
+            wait("host layout and focus", lambda: draft.read_text() == text + "Original\n")
+            key("us", "next", "release")
+            wait("viewer after Alt+Tab", lambda: buttons(1, 1))
+            resumed(before, "b")
+            if full:
+                fullscreen()
+
+            before = len(received())
+            offset = viewlog.stat().st_size
+            key("close")
+            wait("viewer close confirmation", lambda: buttons(1, 2, count=3))
+            assert re.search(rb"xdg_toplevel#\d+\.close\(\)", viewlog.read_bytes()[offset:])
+            key("cancel")
+            wait("connection kept", lambda: buttons(1, 1))
+            resumed(before, "c")
+            print("Fullscreen" if full else "Windowed",
+                  "host shortcuts, viewer mappings, guest send-key and layout change passed", flush=True)
+
+        # Leave fullscreen without focusing a different application.
+        fullscreen()
+        before = len(received())
+        key("restore")
+        wait("host restored the viewer", lambda: buttons(1, 1))
+        resumed(before, "a")
+
+        # Lose the connection while the guest has focus.
+        fullscreen()
+        delivered("b", "b")
+        assert view.poll() is None
+    assert view.wait(timeout=10) == 0
+    wait("editor after guest disconnect", lambda: buttons(1, 0, count=1))
+    key("c", "save")
+    wait("typing after disconnect", lambda: draft.read_text() == "yzcOriginal\n")
+    key("close")
+    assert editor.wait(timeout=6) == 0
+
+
 def xwayland(mouse, gpu, key, width=1280, height=720):
     # Only the two X clients get a DISPLAY. The compositor reports its
     # socket in this session's runtime directory, never the host's.
@@ -1853,7 +2001,10 @@ def exercise(case, gpu):
         profile = Path(".config/google-chrome")
         profile.mkdir(parents=True, exist_ok=True)
         (profile / "First Run").touch()
-    if case == "xwayland":
+    if case == "viewer":
+        with switch_keyboard() as key:
+            viewer(gpu, key)
+    elif case == "xwayland":
         with switch_keyboard() as key:
             xwayland(mouse, gpu, key)
     elif case == "search":
@@ -1982,6 +2133,7 @@ def recovery(case, gpu, keyboard, mouse):
 def main(case):
     assert os.getpid() <= 3 and Path.cwd() == Path("/home/test")
     apps = {"profiles": ("firefox",), "documents": ("kwrite",), "chrome": ("google-chrome-stable",)}
+    apps["viewer"] = ("kwrite", "Xvnc", "remote-viewer", "xev", "stdbuf")
     apps["xwayland"] = ("kwrite", "Xwayland", "xterm")
     apps["search"] = ()
     apps["tray"] = apps["resize-title"] = apps["drag-preview"] = apps["documents"]
@@ -2043,7 +2195,7 @@ set -- -log-level warning -c 'echo "$DISPLAY" > "$XDG_RUNTIME_DIR/x-display"'
     root = Path(re.search(r"session directory (\S+)", result)[1])
     assert not root.exists()
     assert not set(Path("/proc").glob("[0-9]*")) - baseline
-    if case == "xwayland":
+    if case in ("viewer", "xwayland"):
         assert not list(Path("/tmp/.X11-unix").glob("X*")), "X11 socket survived shutdown"
     print(f"PASS {case} status={status} renderer={gpu or 'software'} frame warnings={warnings()}")
 

@@ -4,7 +4,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 if (( EUID == 0 )); then echo "Run as an ordinary user." >&2; exit 1; fi
-extra=(xwayland tabs-firefox tabs-chrome workspace-firefox workspace-chrome switch-firefox switch-chrome dialog-firefox dialog-chrome fullscreen-firefox fullscreen-chrome drag-preview snap-firefox snap-chrome maximize-kwrite maximize-firefox maximize-chrome resize-title walkthrough-firefox walkthrough-chrome search tray reuse chrome alacritty konsole launch-firefox launch-chrome launch-kwrite quick-firefox quick-chrome quick-kwrite quick-dolphin)
+extra=(viewer xwayland tabs-firefox tabs-chrome workspace-firefox workspace-chrome switch-firefox switch-chrome dialog-firefox dialog-chrome fullscreen-firefox fullscreen-chrome drag-preview snap-firefox snap-chrome maximize-kwrite maximize-firefox maximize-chrome resize-title walkthrough-firefox walkthrough-chrome search tray reuse chrome alacritty konsole launch-firefox launch-chrome launch-kwrite quick-firefox quick-chrome quick-kwrite quick-dolphin)
 cases=(panel panel125 panel-limit manager recover river bus documents profiles)
 if (( $# == 1 )) && [[ $1 =~ ^[a-z0-9-]+$ && " ${cases[*]} ${extra[*]} " == *" $1 "* ]]; then
     cases=("$1")
@@ -19,7 +19,7 @@ done
 args=()
 profile=debug
 build=()
-if [[ ${cases[0]} == switch-* || ${cases[0]} == xwayland ]]; then
+if [[ ${cases[0]} == switch-* || ${cases[0]} == xwayland || ${cases[0]} == viewer ]]; then
     build+=(--example app-switch)
     args+=(--ro-bind "${CARGO_TARGET_DIR:-target}/$profile/examples/app-switch" /check/switch)
 fi
