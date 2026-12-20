@@ -47,6 +47,8 @@ A1 and A2 are both core release checks. Test the Wayland path first. Record any 
 
 **W07 · [Cross-workspace links](research/2026-12-20-workspaces.md).** With two windows in one browser profile, Firefox and Chrome both opened a GIO-dispatched link in the window on workspace 2. KWrite kept typing on workspace 1. No attention indicator appeared there. Switching workspaces and selecting the minimized task by click or Super+T restored the correct page. Closing the browser during task selection cancelled the selection.
 
+**W08 · [Tabs and popups](research/2026-12-20-browser-tabs.md).** Both native browsers detached a tab on release and accepted it back after a workspace and scale change. The context menu stayed with its owner and the separate popup window got a task. Firefox resumed typing directly. Chrome could lose keyboard focus after reattaching a window's last tab. Minimizing and restoring recovered typing.
+
 ## What “at home” means
 
 - **One working window, one task.** A browser with many tabs gets one task per top-level window. Prefer a matching desktop entry and application icon when the browser supplies a reliable identity. Fall back to the browser icon if ambiguous. Website titles and favicons are untrusted display data. Never use them to authorize actions or infer a privileged identity.

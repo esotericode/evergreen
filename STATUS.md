@@ -2,7 +2,9 @@
 
 **2026-12-20 · M3 · Make window management predictable**
 
-**W07 · [Two workspaces](docs/research/2026-12-20-workspaces.md) on `feat/w07-workspaces`.** Super+Page Up or Page Down switches. Add Shift to send a window with its dialogs. The Desktop column in Evergreen shows the current workspace. Verified on the built-in display at 100%, 125% and 200%. Build all three executables together for panel channel 11 and checkpoint 8.
+**W08 · [Browser tabs and popups](docs/research/2026-12-20-browser-tabs.md) on `feat/w08-browser-tabs`.** Firefox and Google Chrome created a separate window on release. Both kept the tabs through a workspace and scale change. Chrome could lose keyboard focus after reattaching its last tab. Minimize and restore the surviving browser to type again. The tests flag this as degraded.
+
+**W07 · Merged via [PR #14](https://github.com/esotericode/evergreen/pull/14) at `bb1a34e`.** Both GitHub checks passed. [Two workspaces](docs/research/2026-12-20-workspaces.md) are available. Super+Page Up or Page Down switches. Add Shift to send a window with its dialogs. The Desktop column in Evergreen shows the current workspace. Verified on the built-in display at 100%, 125% and 200%. Build all three executables together for panel channel 11 and checkpoint 8.
 
 **W06 · Merged via [PR #13](https://github.com/esotericode/evergreen/pull/13) at `a9d203d`.** Both GitHub checks passed. [Alt+Tab](docs/research/2026-12-20-alt-tab.md) commits on Alt release. In windowed Firefox, cancelling can expose the menu bar. Press Escape again before typing.
 
@@ -32,7 +34,8 @@
 | ID | State | Next outcome |
 |---|---|---|
 | H01-F | Verified · Single display | [Launch checks](crates/evergreen-session/tests/private.rs) cover stacking and typing without a click. Watch for interruptions from background apps. |
-| W08 | Next · Browser tabs and popups | Detach a tab in each browser. Check the window, focus, task and keyboard behavior after moving it to the other workspace. |
+| W09 | Next · Two displays | Keep one working bar, windows and focus when a second output comes and goes. Start in a private River session. |
+| W08 | Verified with limits | Repeat [tab and popup checks](docs/research/2026-12-20-browser-tabs.md) on River or browser updates. Check for a window during drag and direct typing after Chrome reattachment. |
 | W07 | Verified · Single display | [Workspace checks](docs/research/2026-12-20-workspaces.md) passed. Confirm the controls by hand. Investigate visible attention without guessing an activation target. |
 | W06 | Implemented · Firefox follow-up | [Switching checks](docs/research/2026-12-20-alt-tab.md) cover release, cancellation, target loss, panel interruption and both browsers. Retest the [Firefox menu](docs/LIMITS.md) with physical keys. Check guest shortcuts separately. |
 | W05 | Verified · Single display | [Dialog checks](docs/research/2026-12-20-dialog-stacking.md) cover task selection, stacking, cancellation and a vanished parent. Automated Escape needs a standard keymap. Try the built-in keyboard during the next hands-on pass. |
@@ -53,7 +56,7 @@
 
 ## Resume here
 
-**W08 · Browser tabs and popups.** Extend the offline [application fixture](scripts/tests/applications.py) for Firefox and Google Chrome separately. Start with two local tabs in one window and a focused editor. Drag one tab out, verify a separate task and check which page receives typing. Send the new window to workspace 2, switch back and forth and reattach it. Inspect River’s drag and popup behavior before changing [focus policy](docs/decisions/0006-new-window-focus.md). Keep silent cross-workspace opens, attention, shortcut conflicts and the [multi-display cases](docs/QUALITY.md) visible before M3 exit.
+**W09 · Two displays.** Read the [display checks](docs/QUALITY.md) and inspect the single-output assumptions in the [launcher](crates/evergreen-session/src/main.rs) and [manager](crates/evergreen-wm/src/main.rs). Start with two private River outputs at different scales. Open an editor and dialog, remove the output with the bar and check that one bar, the prompt and typing remain reachable without restarting the session. Repeat with an external display when available. Keep attention, legacy apps, shortcut conflicts and [browser limitations](docs/LIMITS.md) open before M3 exit.
 
 Read [AGENTS.md](AGENTS.md) and [Build and test](docs/DEVELOPMENT.md). [Prefer real hardware](docs/QUALITY.md) with `EVERGREEN_TEST_RENDER_NODE` set to the intended GPU render node. Use a dedicated account and disposable session for disruptive tests. The primary laptop is also available for development and installing build tools.
 

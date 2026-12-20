@@ -28,6 +28,7 @@ QUICK = {"quick-dolphin": ("dolphin", "dolphin", None),
          "quick-firefox": ("firefox", "firefox", None),
          "quick-chrome": ("google-chrome-stable", "google-chrome", ":google-chrome.desktop:"),
          "quick-kwrite": ("kwrite", "kwrite", ":org.kde.kwrite.desktop:")}
+TABS = {"tabs-firefox": "profiles", "tabs-chrome": "chrome"}
 WORKSPACE = {"workspace-firefox": "profiles", "workspace-chrome": "chrome"}
 SWITCH = {"switch-firefox": "profiles", "switch-chrome": "chrome"}
 DIALOGS = {"dialog-firefox": "profiles", "dialog-chrome": "chrome"}
@@ -321,6 +322,15 @@ def tray_icon(log, scale, attempt, color):
     return wait(f"one status icon at {scale}x", center)
 
 
+def open_browser(case, folder, log, page):
+    if case == "chrome":
+        return open_window(log, ["google-chrome-stable", "--ozone-platform=wayland",
+                                 f"--user-data-dir={folder}", "--no-first-run",
+                                 "--no-default-browser-check", "--disable-background-networking",
+                                 page.as_uri()])
+    return open_firefox(folder, log, page.as_uri())
+
+
 def open_instance(case, folder, log, *, fullscreen=False):
     # Local key and blur handlers let the browser acknowledge focus changes
     # without racing a timer or a network.
@@ -339,12 +349,7 @@ def open_instance(case, folder, log, *, fullscreen=False):
         if fullscreen:
             with page.open("a") as markup:
                 markup.write("<style>html{background:#2878a0}</style>")
-        if case == "chrome":
-            return open_window(log, ["google-chrome-stable", "--ozone-platform=wayland",
-                                     f"--user-data-dir={folder}", "--no-first-run",
-                                     "--no-default-browser-check", "--disable-background-networking",
-                                     page.as_uri()])
-        return open_firefox(folder, log, page.as_uri())
+        return open_browser(case, folder, log, page)
     path = folder / "Draft.txt"
     if not path.exists():
         folder.mkdir()
@@ -1305,6 +1310,211 @@ def search(gpu):
                   flush=True)
 
 
+def browser_tabs(case, mouse, gpu):
+    # A key changes only the page that received it. Check the title on the
+    # specific River window, even when both pages share a browser process.
+    page = Path("tabs.html").absolute()
+    page.write_text("""<!doctype html><title>Loading</title>
+    <body style="color:white;font:20px sans-serif"><script>
+    const label = location.search.slice(1) || 'Alpha';
+    document.title = label;
+    const color = {Alpha:'#286286',Beta:'#2b825e',Gamma:'#a16030'}[label];
+    function paintFocus() {
+      document.body.style.background = '#444';
+      requestAnimationFrame(() => requestAnimationFrame(() => {
+        if (document.hasFocus()) document.body.style.background = color;
+      }));
+    }
+    window.onfocus = window.onblur = paintFocus;
+    paintFocus();
+    document.body.append(label);
+    window.onkeydown = e => {
+      if (e.key === 't') window.open('?Beta', '_blank');
+      if (e.key === 'p') window.open('?Gamma', '_blank', 'popup,width=410,height=280');
+      if (/^[a-z]$/.test(e.key) && !'tp'.includes(e.key)) document.title = label+' '+e.key;
+    };
+    </script></body>""")
+
+    def key(name):
+        run("wtype", "-s", "100", "-k", name)
+
+    def shortcut(name):
+        run("wtype", "-s", "100", "-M", "logo", "-k", name, "-m", "logo")
+
+    def send(name):
+        run("wtype", "-M", "logo", "-M", "shift", "-k", name, "-m", "shift", "-m", "logo")
+
+    def trace(offset, path=PROTOCOL):
+        with path.open("rb") as stream:
+            stream.seek(offset)
+            return stream.read().decode(errors="replace")
+
+    def titled(offset, title):
+        match = wait(f"window titled {title}", lambda: re.search(
+            rf'(river_window_v1#\d+)\.title\("{title} ', trace(offset)))
+        return match[1]
+
+    def visible(label, x):
+        # A detached window can own the keyboard before its web content
+        # is ready. Look for the focused page's fill before the first key.
+        color = {"Alpha": (40, 98, 134), "Beta": (43, 130, 94)}[label]
+        wait(f"focused {label} page", lambda: screenshot(1)(x, 315, color))
+
+    def type_in(window, title, letter):
+        offset = PROTOCOL.stat().st_size
+        key(letter)
+        assert titled(offset, f"{title} {letter}") == window
+
+    def drag(start, end, y):
+        def tell(*args):
+            print(*args, file=mouse.stdin, flush=True)
+            assert mouse.stdout.readline() == "sent\n"
+
+        # Cross the tab tear-off threshold gradually. Wait for a real
+        # Wayland data drag before dropping, even on a loaded machine.
+        offset = PROTOCOL.stat().st_size
+        tell(start, 20, start, 20, "hold")
+        try:
+            time.sleep(.15)
+            for i in range(1, 28):
+                tell("move", round(start + (end - start) * i / 27), round(20 + (y - 20) * i / 27))
+                time.sleep(.027)
+            wait("browser tab drag", lambda: ".start_drag(" in trace(offset))
+            time.sleep(.25)
+            return trace(offset)
+        finally:
+            tell("release")
+
+    editor_log, log = Path("editor.log"), Path("browser.log")
+    editor = open_instance("documents", Path("editor").absolute(), editor_log)
+    wait("editor ready", lambda: enters(editor_log) and buttons(1, 0, count=1))
+    shortcut("Right")
+    wait("editor snapped right", lambda: next(iter(windows(True).values()))[1] > 600)
+
+    browser = open_browser(case, Path("browser").absolute(), log, page)
+    wait("local page ready", lambda: enters(log) and "Alpha" in (attribute(log, "title") or ""), 22)
+    original = titled(0, "Alpha")
+    wait("browser task", lambda: buttons(1, 1))
+    shortcut("Left")
+    wait("browser snapped left", lambda: windows(True).get(original, (None,))[1:4] == (0, 0, 640))
+    offset = PROTOCOL.stat().st_size
+    visible("Alpha", 240)
+    key("t")
+    assert titled(offset, "Beta") == original
+    wait("two tabs, one browser task", lambda: buttons(1, 1))
+    visible("Beta", 240)
+    pointer(mouse, 100, 20, 1)
+    assert titled(offset, "Alpha") == original
+    visible("Alpha", 240)
+    assert ".get_node(new id river_node_v1" not in trace(offset)
+
+    # Allow the tab opening animation and double-click interval to finish.
+    time.sleep(.5)
+    offset = PROTOCOL.stat().st_size
+    before = enters(log)
+    held = drag(100, 930, 210)
+    detached = wait("new top-level window", lambda: re.search(
+        r"(river_window_v1#\d+)\.get_node\(", trace(offset)))[1]
+    wait("detached Alpha", lambda: detached + '.title("Alpha ' in trace(offset))
+    assert detached != original
+    wait("new active task", lambda: buttons(1, 2, count=3))
+    print("Separate window during drag" if detached + ".get_node(" in held
+          else "Separate window on release", flush=True)
+    wait("detached keyboard focus", lambda: enters(log) > before)
+    visible("Alpha", 640)
+    type_in(detached, "Alpha", "z")
+    send("Page_Down")
+    wait("original left on workspace 1", lambda: buttons(1, 1))
+    visible("Beta", 240)
+    type_in(original, "Beta", "x")
+    shortcut("Page_Down")
+    wait("detached alone on workspace 2", lambda: buttons(1, 0, count=1))
+    scale_output(1.25)
+    wait("detached at 125%", lambda: buttons(1.25, 0, count=1))
+    type_in(detached, "Alpha", "y")
+    scale_output(1)
+    wait("scale restored", lambda: buttons(1, 0, count=1))
+    shortcut("Right")
+    wait("detached snapped right", lambda: windows(True).get(detached, (None,))[1:4] == (640, 0, 640))
+    send("Page_Up")
+    wait("empty workspace", lambda: buttons(1, None, count=0))
+    shortcut("Page_Up")
+    wait("detached back on workspace 1", lambda: buttons(1, 2, count=3))
+
+    visible("Alpha", 970)
+    offset = PROTOCOL.stat().st_size
+    before, other = enters(log), enters(editor_log)
+    client_offset = log.stat().st_size
+    held = drag(740, 102, 18)
+    wait("tab dropped", lambda: ".drop()" in trace(offset))
+    wait("detached closed", lambda: detached + ".closed()" in trace(offset))
+    assert titled(offset, "Alpha y") == original
+    wait("one browser task after reattachment", lambda: buttons(1, 1))
+    # Chrome can destroy the last tab's window during the drag. On River
+    # 0.5.2 focus_window can then leave the seat without a keyboard target.
+    if case == "chrome" and detached + ".closed()" in held:
+        deadline = time.monotonic() + 2
+        while enters(log) == before and time.monotonic() < deadline:
+            time.sleep(.05)
+        if enters(log) == before:
+            history = trace(offset)
+            assert f".focus_window({original})" in history
+            assert re.search(r"wl_keyboard#\d+\.leave\(", trace(client_offset, log))
+            assert not re.search(r"wl_keyboard#\d+\.enter\(", history)
+            assert enters(editor_log) == other
+            print("DEGRADED Chrome lost keyboard focus on reattach. Testing task recovery.", flush=True)
+            pointer(mouse, 500, 698, 1)
+            wait("browser minimized", lambda: buttons(1, 0, minimized=1))
+            pointer(mouse, 500, 698, 1)
+            wait("original restored", lambda: buttons(1, 1))
+    wait("browser keyboard focus", lambda: enters(log) > before)
+    visible("Alpha", 240)
+    type_in(original, "Alpha", "r")
+
+    offset = PROTOCOL.stat().st_size
+    client_offset = log.stat().st_size
+    pointer(mouse, 210, 291, 1, button="right")
+    popup = wait("context menu", lambda: re.search(r"(xdg_popup#\d+)\.configure\(",
+                 trace(client_offset, log)))[1]
+    # Check the popup's parent on the browser connection. Clients can
+    # pick the same object IDs, so the combined server trace is ambiguous.
+    client = log.read_text(errors="replace")
+    owner = re.search(r'(xdg_toplevel#\d+)\.set_title\("Alpha r ', client)[1]
+    parent = re.search(rf"(xdg_surface#\d+)\.get_toplevel\(new id {owner}\)", client)[1]
+    assert f".get_popup(new id {popup}, {parent}," in client
+    assert buttons(1, 1)
+    key("Escape")
+    wait("context menu dismissed", lambda: popup + ".destroy()" in trace(client_offset, log))
+    assert ".get_node(new id river_node_v1" not in trace(offset)
+    type_in(original, "Alpha", "s")
+
+    # A script-opened auxiliary window is a real toplevel. River can reuse
+    # the detached window's protocol ID, so only inspect new title events.
+    offset = PROTOCOL.stat().st_size
+    key("p")
+    auxiliary = titled(offset, "Gamma")
+    assert auxiliary != original
+    wait("popup window active", lambda: buttons(1, 2, count=3))
+    type_in(auxiliary, "Gamma", "v")
+    run("wtype", "-M", "alt", "-k", "F4", "-m", "alt")
+    wait("auxiliary closed", lambda: auxiliary + ".closed()" in trace(offset) and buttons(1, 1))
+    visible("Alpha", 240)
+    type_in(original, "Alpha", "u")
+    # Closing just the returned tab must reveal the surviving Beta page.
+    offset = PROTOCOL.stat().st_size
+    run("wtype", "-M", "ctrl", "-k", "w", "-m", "ctrl")
+    assert titled(offset, "Beta x") == original
+    visible("Beta", 240)
+    type_in(original, "Beta", "b")
+    assert buttons(1, 1)
+    verify_gpu(gpu)
+    browser.terminate()
+    browser.wait(timeout=10)
+    wait("editor alone", lambda: buttons(1, 0, count=1))
+    run("wtype", "-M", "alt", "-k", "F4", "-m", "alt")
+    assert editor.wait(timeout=10) == 0
+
+
 def workspace_link(case, mouse, gpu):
     # One browser profile, two windows, an editor and one real GIO dispatch.
     # check-apps provides a disposable home and an isolated loopback device.
@@ -1448,6 +1658,8 @@ def exercise(case, gpu):
         search(gpu)
     elif case in SNAP:
         snap_pair(SNAP[case], gpu)
+    elif case in TABS:
+        browser_tabs(TABS[case], mouse, gpu)
     elif case in WORKSPACE:
         workspace_link(WORKSPACE[case], mouse, gpu)
     elif case in SWITCH:
@@ -1571,7 +1783,7 @@ def main(case):
     apps["tray"] = apps["resize-title"] = apps["drag-preview"] = apps["documents"]
     for name, target in (MAXIMIZE | FULLSCREEN).items():
         apps[name] = apps[target]
-    for name, browser in (WALKTHROUGH | SNAP | DIALOGS | SWITCH | WORKSPACE).items():
+    for name, browser in (WALKTHROUGH | SNAP | DIALOGS | SWITCH | WORKSPACE | TABS).items():
         apps[name] = apps["documents"] + apps[browser]
     if case in WORKSPACE:
         apps[case] += ("gio",)

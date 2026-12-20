@@ -158,6 +158,8 @@ Test alternative layouts, remapping, non-Latin input and shortcut conflicts with
 
 Use one labeled button per working window in [Firefox and Google Chrome](COMPATIBILITY.md). Switching tabs can update the label but must preserve task identity and order. Detaching a tab into a separate top-level window adds a task. Reattaching it removes the task if that window closes. A download prompt or context menu should stay with its browser window.
 
+**[Current browser behavior](research/2026-12-20-browser-tabs.md).** Drag a tab away from its strip and release to open the new window. Snap it with Super+Left or Super+Right. Drag it onto the original strip to reattach. If Chrome looks active but ignores typing, click its task button twice to minimize and restore it.
+
 ## Reference walkthrough
 
 Use two same-application documents, a browser, a blocking dialog and one tray item. Open the menu, launch, reorder tasks, snap, resize, minimize, switch via keyboard, respond to a dialog, then disconnect a display. Repeat with duplicate titles, a narrow display and keyboard only. Finish by restarting the panel. Check that each task still controls exactly one intended window, no dialog is stranded and no launcher is mistaken for a running task.
