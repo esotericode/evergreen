@@ -117,7 +117,11 @@ Pull a snapped title to move the window freely. Press Escape before release to p
 
 Move away from the edge to clear the outline and continue moving freely. Press Escape before release to return to the starting placement. If the window cannot fit, the outline stays hidden and the window moves normally. Resizing and dragging over the taskbar never trigger a snap.
 
-**Planned output behavior.** Keep fullscreen distinct from maximize. At shared edges allow crossing between monitors without an unwanted snap. Test slow docking and fast transit. On monitor removal or a resolution change, keep the title reachable and dialogs with their owners. Leave neighboring outputs alone.
+**[Fullscreen on one display](research/2026-12-20-fullscreen.md).** Use the focused application's fullscreen command, such as F11 in Firefox and Chrome. Its content covers the taskbar. Use the command again or press Super+Down to return to the previous floating, maximized or snapped placement. If the window started fullscreen, a first restore can use the same centered fallback as maximize.
+
+Super+Up and Super+Left or Right leave fullscreen and request the new placement. Opening the launcher or task selector brings the bar back. A new focused window or dialog also ends fullscreen so you can see where typing goes. Background windows cannot take over the display by requesting fullscreen.
+
+**Planned output behavior.** At shared edges allow crossing between monitors without an unwanted snap. Test slow docking and fast transit. On monitor removal or a resolution change, keep the title reachable and dialogs with their owners. Leave neighboring outputs alone.
 
 ## Proposed keyboard map
 
@@ -132,7 +136,7 @@ Move away from the edge to clear the outline and continue moving freely. Press E
 | Super + Page Up / Page Down | Switch to the previous or next workspace. |
 | Super + Shift + Page Up / Page Down | Move the focused window to the previous or next workspace. |
 | Super + Left / Right | Snap to the indicated half. |
-| Super + Up / Down | Maximize / restore, then minimize from normal state. |
+| Super + Up / Down | Maximize / restore, then minimize from normal state. From fullscreen, Down first returns to the previous placement. |
 | Super + D | Toggle Show Desktop. |
 | Alt + F4 | Request normal close of the focused application window. Leave windows behind an active menu alone. An application may ask to save or decline the request. |
 

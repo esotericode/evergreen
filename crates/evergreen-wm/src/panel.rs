@@ -214,7 +214,7 @@ impl State {
             &self.clients[..]
         };
         let mut windows = visible.iter().filter_map(|c| {
-            let rect = c.frame.rect?;
+            let rect = c.fullscreen.or(c.frame.rect)?;
             Some(wire::Window {
                 handle: c.handle,
                 title: c.title.clone(),

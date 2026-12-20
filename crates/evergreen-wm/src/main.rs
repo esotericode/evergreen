@@ -56,6 +56,8 @@ struct Client {
     node: Node,
     proposed: bool,
     frame: Floating,
+    fullscreen: Option<Rect>,
+    fullscreen_request: Option<bool>,
     handle: u64,
     identifier: Option<std::sync::Arc<str>>,
     parent: Option<u64>,
@@ -118,6 +120,94 @@ impl Client {
         self.window.propose_dimensions(target.width, target.height);
     }
 
+    // Fullscreen is temporary. Keep the floating and snapped geometry out
+    // of River's output-sized configure stream, including on a late redraw.
+    fn enter_fullscreen(&mut self, output: &Output, bounds: Rect, work: Rect) {
+        if self.fullscreen.replace(bounds).is_some() {
+            return;
+        }
+        // A client can start fullscreen, even before committing its first
+        // normal size. Use the same fallback as a first-map maximize.
+        if self.frame.rect.is_none() {
+            self.frame.rect = Some(self.frame.restore_target(self.content_area(work)));
+        }
+        self.frame.configure(work, self.chrome.is_some());
+        self.chrome = None;
+        self.join = None;
+        self.window.inform_fullscreen();
+        self.window.fullscreen(output);
+    }
+
+    fn configure(
+        &mut self,
+        resources: &decorations::Resources,
+        area: Option<Rect>,
+        fullscreen: Option<&Screen>,
+    ) {
+        let requested = self
+            .fullscreen_request
+            .take()
+            .unwrap_or(self.fullscreen.is_some());
+        if requested
+            && self.visible()
+            && let Some(screen) = fullscreen
+            && let Some((width, height)) = screen.dimensions
+            && let Some(work) = area
+        {
+            if self.fullscreen.is_none() {
+                self.negotiate(resources);
+            }
+            let (x, y) = screen.origin;
+            self.enter_fullscreen(
+                &screen.output,
+                Rect {
+                    x,
+                    y,
+                    width,
+                    height,
+                },
+                work,
+            );
+            self.proposed = true;
+            return;
+        }
+        let exiting = self.fullscreen.take();
+        if exiting.is_some() {
+            self.window.exit_fullscreen();
+            self.window.inform_not_fullscreen();
+            if !self.wants_frame {
+                self.window.use_csd();
+            }
+        }
+        self.negotiate(resources);
+        let content = area.map(|a| self.content_area(a));
+        let bounds = content.map(|a| (a.width.max(0), a.height.max(0)));
+        if let Some((width, height)) = bounds
+            && self.frame.update_bounds((width, height))
+            && self.window.version() >= 4
+        {
+            self.window.set_dimension_bounds(width, height);
+        }
+        let placement = area.and_then(|work| self.frame.configure(work, self.chrome.is_some()));
+        if let Some(previous) = exiting {
+            // If the last display disappeared, use the last output
+            // until the next work area is available.
+            let target = self
+                .frame
+                .resume(previous, content.unwrap_or(previous), placement);
+            self.node.set_position(target.x, target.y);
+            self.offer_placement(target);
+        } else if let Some(target) = placement {
+            self.offer_placement(target);
+        } else if !self.proposed {
+            let (width, height) = self.frame.rect.map_or((0, 0), |r| (r.width, r.height));
+            self.window.propose_dimensions(width, height);
+        } else if let Some((width, height)) = self.frame.take_fit_request() {
+            self.window.propose_dimensions(width, height);
+        }
+        self.proposed = true;
+    }
+
     fn show(&mut self) {
         self.visibility = Visibility::Visible;
         self.window.show();
@@ -162,27 +252,7 @@ impl State {
         if let Some(screen) = self.screen() {
             screen.layer.set_default();
         }
-        let area = self.screen().and_then(|s| s.area);
-        for client in &mut self.clients {
-            client.negotiate(&self.decorations);
-            let content = area.map(|a| client.content_area(a));
-            let bounds = content.map(|a| (a.width.max(0), a.height.max(0)));
-            if let Some((width, height)) = bounds
-                && client.frame.update_bounds((width, height))
-                && client.window.version() >= 4
-            {
-                client.window.set_dimension_bounds(width, height);
-            }
-            if let Some(target) =
-                area.and_then(|work| client.frame.configure(work, client.chrome.is_some()))
-            {
-                client.offer_placement(target);
-            } else if !client.proposed {
-                let (width, height) = client.frame.rect.map_or((0, 0), |r| (r.width, r.height));
-                client.window.propose_dimensions(width, height);
-            } else if let Some((width, height)) = client.frame.take_fit_request() {
-                client.window.propose_dimensions(width, height);
-            }
+        for client in &self.clients {
             if !client.proposed {
                 if self.private {
                     // Keep the recipient of typing visible. The focused
@@ -193,7 +263,6 @@ impl State {
                     // obscured newcomer. Expose it for an explicit click.
                     client.node.place_top();
                 }
-                client.proposed = true;
             }
         }
         for input in &mut self.inputs {
@@ -203,6 +272,21 @@ impl State {
                     client.node.place_top();
                 }
             }
+        }
+
+        // Resolve focus first. A new task or prompt must never receive
+        // typing behind a different window covering the whole display.
+        let area = self.screen().and_then(|s| s.area);
+        let fullscreen = match (self.screens.as_slice(), self.inputs.as_slice()) {
+            ([screen], [input]) if !self.locked && !input.pointer.busy() => {
+                input.focus.focused_window().map(|window| (window, screen))
+            }
+            _ => None,
+        };
+        for client in &mut self.clients {
+            let screen = fullscreen
+                .and_then(|(window, screen)| (window == &client.window).then_some(screen));
+            client.configure(&self.decorations, area, screen);
         }
         self.manage_frame_clicks();
         self.manage_pointer();
@@ -254,6 +338,9 @@ impl State {
         };
         self.decorations.receive(&mut self.clients);
         for client in &mut self.clients {
+            if client.fullscreen.is_some() {
+                continue;
+            }
             if let Some(rect) = client.frame.place(client.content_area(area)) {
                 if let Some(frame) = &mut client.chrome {
                     let active = self
@@ -353,6 +440,8 @@ impl Dispatch<Manager, ()> for State {
                     window: id,
                     proposed: false,
                     frame: Floating::default(),
+                    fullscreen: None,
+                    fullscreen_request: None,
                     wants_frame: false,
                     visibility: Visibility::Visible,
                     title: "".into(),
@@ -384,7 +473,7 @@ impl Dispatch<Manager, ()> for State {
                 if state
                     .clients
                     .iter()
-                    .any(|c| c.frame.fit_request().is_some())
+                    .any(|c| c.fullscreen.is_none() && c.frame.fit_request().is_some())
                 {
                     manager.manage_dirty();
                 }
@@ -449,8 +538,12 @@ impl Dispatch<Window, ()> for State {
                     .collect::<String>()
                     .into();
             }
-            Event::Dimensions { width, height } => {
+            Event::Dimensions { width, height } if state.clients[i].fullscreen.is_none() => {
                 state.clients[i].frame.dimensions = Some((width, height))
+            }
+            Event::FullscreenRequested { .. } | Event::ExitFullscreenRequested => {
+                state.clients[i].fullscreen_request =
+                    Some(matches!(event, Event::FullscreenRequested { .. }));
             }
             Event::MaximizeRequested | Event::UnmaximizeRequested => {
                 if !state
@@ -479,11 +572,13 @@ impl Dispatch<Window, ()> for State {
                     max: (max_width, max_height),
                 };
             }
-            Event::PointerMoveRequested { seat } => state.request_drag(seat, window, Action::Move),
+            Event::PointerMoveRequested { seat } if state.clients[i].fullscreen.is_none() => {
+                state.request_drag(seat, window, Action::Move)
+            }
             Event::PointerResizeRequested {
                 seat,
                 edges: wayland_client::WEnum::Value(edges),
-            } if !edges.is_empty() => {
+            } if !edges.is_empty() && state.clients[i].fullscreen.is_none() => {
                 state.request_drag(seat, window, Action::Resize(edges));
             }
             Event::Closed => {

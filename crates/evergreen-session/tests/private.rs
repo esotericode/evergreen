@@ -711,6 +711,44 @@ fn gtk_unsaved_prompt_can_veto_close_and_exit() {
 }
 
 #[test]
+#[ignore = "requires private River, GTK 4, PyGObject, grim and wtype"]
+fn gtk_fullscreen_yields_to_launcher_and_recovery_restores_the_snapped_window() {
+    let mut run = Run::start(
+        &binaries()[0],
+        &[
+            "--recover-manager",
+            "--",
+            "python3",
+            "-u",
+            "-c",
+            include_str!("fixtures/drag.py"),
+        ],
+    );
+    run.expect("client", "size 400 260");
+    expect_buttons(&run, 0, 1);
+    run.keys(&["-k", "F11"]);
+    run.expect("client", "size 1280 720");
+    run.keys(&["-M", "alt", "-k", "F1", "-m", "alt"]);
+    expect_launcher(&run, true);
+    run.expect_count("client", "size 400 260", 2);
+    run.keys(&["-k", "Escape"]);
+    expect_buttons(&run, 0, 1);
+    run.keys(&["-M", "logo", "-k", "Right", "-m", "logo"]);
+    run.expect("client", "size 640 676");
+    run.expect("events", "right=1");
+    run.keys(&["-k", "F11"]);
+    run.expect_count("client", "size 1280 720", 2);
+    run.stop_component("Manager");
+    run.expect("events", "manager recovery matched=1 live=1 focus=true");
+    expect_buttons(&run, 0, 1);
+    run.expect_count("client", "size 640 676", 2);
+    run.keys(&["-M", "logo", "-k", "Down", "-m", "logo"]);
+    run.expect_count("client", "size 400 260", 3);
+    run.keys(&["-M", "alt", "-k", "F4", "-m", "alt"]);
+    run.finish(true);
+}
+
+#[test]
 #[ignore = "requires private River, GTK 4, PyGObject and wtype"]
 fn gtk_floating_client_requests_move_and_resize() {
     let mut run = Run::start(

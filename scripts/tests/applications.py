@@ -28,6 +28,7 @@ QUICK = {"quick-dolphin": ("dolphin", "dolphin", None),
          "quick-firefox": ("firefox", "firefox", None),
          "quick-chrome": ("google-chrome-stable", "google-chrome", ":google-chrome.desktop:"),
          "quick-kwrite": ("kwrite", "kwrite", ":org.kde.kwrite.desktop:")}
+FULLSCREEN = {"fullscreen-firefox": "profiles", "fullscreen-chrome": "chrome"}
 SNAP = {"snap-firefox": "profiles", "snap-chrome": "chrome"}
 MAXIMIZE = {"maximize-kwrite": "documents", "maximize-firefox": "profiles",
             "maximize-chrome": "chrome"}
@@ -317,7 +318,7 @@ def tray_icon(log, scale, attempt, color):
     return wait(f"one status icon at {scale}x", center)
 
 
-def open_instance(case, folder, log):
+def open_instance(case, folder, log, *, fullscreen=False):
     # Local key and blur handlers let the browser acknowledge focus changes
     # without racing a timer or a network.
     if case in ("profiles", "chrome"):
@@ -332,6 +333,9 @@ def open_instance(case, folder, log):
             };
         </script>""")
 
+        if fullscreen:
+            with page.open("a") as markup:
+                markup.write("<style>html{background:#2878a0}</style>")
         if case == "chrome":
             return open_window(log, ["google-chrome-stable", "--ozone-platform=wayland",
                                      f"--user-data-dir={folder}", "--no-first-run",
@@ -560,6 +564,83 @@ def snap_pair(case, gpu):
     wait("original editor rectangle", lambda: windows(True)[editor_id] == original)
     run("wtype", "-M", "alt", "-k", "F4", "-m", "alt")
     assert editor.wait(timeout=10) == 0
+
+
+def fullscreen_application(case, gpu):
+    log = Path("browser.log")
+    app = open_instance(case, Path("browser").absolute(), log, fullscreen=True)
+    wait("focused browser", lambda: enters(log) and len(windows(True)) == 1, 22)
+    wait("local page", lambda: "Draft" in (attribute(log, "title") or ""))
+    verify_gpu(gpu)
+    handle, = windows(True)
+
+    def shortcut(key):
+        run("wtype", "-s", "150", "-M", "logo", "-k", key, "-m", "logo")
+
+    def cycle(scale, original, exit_key="F11"):
+        width, height = round(1280 / scale), round(720 / scale)
+        offset = PROTOCOL.stat().st_size
+        run("wtype", "-k", "F11")
+        wait("browser requested fullscreen", lambda:
+             f"{handle}.inform_fullscreen()".encode() in PROTOCOL.read_bytes()[offset:])
+        wait("output size", lambda: windows(True)[handle][-2:] == (width, height))
+
+        # The actual page must cover the taskbar, including at fractional scale.
+        def covered():
+            matches = screenshot(scale)
+            return all(matches(x, 18, (40, 120, 160)) for x in (16, width // 2, width - 16))
+
+        wait("web content over the taskbar", covered)
+        offset = PROTOCOL.stat().st_size
+        if exit_key == "F11":
+            run("wtype", "-k", "F11")
+        else:
+            shortcut("Down")
+        wait("browser left fullscreen", lambda:
+             f"{handle}.inform_not_fullscreen()".encode() in PROTOCOL.read_bytes()[offset:])
+        try:
+            wait(f"restored placement at {scale}x", lambda: windows(True)[handle] == original)
+        except AssertionError:
+            print("Expected", original, "observed", windows(True)[handle], file=sys.stderr)
+            raise
+        wait("active task back", lambda: buttons(scale, 0, count=1))
+        original_title = attribute(log, "title")
+        run("wtype", "z")
+        wait("typing after F11", lambda: "Draft ready" in attribute(log, "title"))
+        run("wtype", "r")
+        wait("page reset", lambda: attribute(log, "title") == original_title)
+        print("Fullscreen restored", case, scale, original, exit_key, flush=True)
+
+    # First get a normal window even if the browser started maximized.
+    trace = PROTOCOL.read_text(errors="replace")
+    if trace.rfind(f"{handle}.inform_maximized()") > trace.rfind(f"{handle}.inform_unmaximized()"):
+        offset = PROTOCOL.stat().st_size
+        shortcut("Down")
+
+        def restored():
+            marker = f"{handle}.inform_unmaximized()".encode()
+            response = PROTOCOL.read_bytes()[offset:].partition(marker)[2]
+            return f"{handle}.dimensions(".encode() in response
+
+        wait("client replied to initial restore", restored)
+    wait("initial fit", lambda: windows(True)[handle][-1] <= 676)
+    normal = windows(True)[handle]
+    cycle(1, normal)
+    shortcut("Right")
+    right = (False, 640, 0, 640, 676)
+    wait("snap before F11", lambda: windows(True)[handle] == right)
+    cycle(1, right, "Super+Down")
+    cycle(1, right)
+    shortcut("Up")
+    for scale in (1, 1.25, 2, 1):
+        scale_output(scale)
+        maximized = (False, 0, 0, round(1280 / scale), round(720 / scale) - 44)
+        wait("maximized before F11", lambda: windows(True)[handle] == maximized)
+        cycle(scale, maximized)
+    shortcut("Down")
+    wait("original floating window", lambda: windows(True)[handle] == normal)
+    run("wtype", "-M", "alt", "-k", "F4", "-m", "alt")
+    assert app.wait(timeout=10) == 0
 
 
 def maximize_application(case, gpu):
@@ -1078,6 +1159,8 @@ def exercise(case, gpu):
         search(gpu)
     elif case in SNAP:
         snap_pair(SNAP[case], gpu)
+    elif case in FULLSCREEN:
+        fullscreen_application(FULLSCREEN[case], gpu)
     elif case in MAXIMIZE:
         maximize_application(MAXIMIZE[case], gpu)
     elif case == "resize-title":
@@ -1191,7 +1274,7 @@ def main(case):
     apps = {"profiles": ("firefox",), "documents": ("kwrite",), "chrome": ("google-chrome-stable",)}
     apps["search"] = ()
     apps["tray"] = apps["resize-title"] = apps["drag-preview"] = apps["documents"]
-    for name, target in MAXIMIZE.items():
+    for name, target in (MAXIMIZE | FULLSCREEN).items():
         apps[name] = apps[target]
     for name, browser in (WALKTHROUGH | SNAP).items():
         apps[name] = apps["documents"] + apps[browser]

@@ -271,6 +271,24 @@ impl Floating {
         }
     }
 
+    // River needs a fresh size on fullscreen exit even when the underlying
+    // placement and work area have not changed.
+    pub fn resume(&mut self, previous: Rect, area: Rect, placement: Option<Rect>) -> Rect {
+        let target = if let Some(placed) = &self.placed {
+            placed.target.content
+        } else {
+            let normal = placement.unwrap_or_else(|| self.restore_target(area));
+            self.restore(normal);
+            normal
+        };
+        // River can repeat the old fullscreen buffer after a redraw timeout.
+        // Let place() recognize its size and retain the pending restore origin.
+        // A fit request for this old buffer would overwrite our size proposal.
+        self.rect = Some(previous);
+        self.tried_fit = true;
+        target
+    }
+
     pub fn update_bounds(&mut self, size: (i32, i32)) -> bool {
         if self.bounds == Some(size) {
             return false;
@@ -463,6 +481,49 @@ mod tests {
         assert_eq!(f.place(AREA).unwrap().x, -392);
         assert_eq!(f.configure(AREA, false), None);
         assert_eq!(f.normal(), Some(START));
+    }
+
+    #[test]
+    fn fullscreen_exit_skips_a_repeated_output_size_and_restores_in_the_new_work_area() {
+        let mut f = Floating {
+            rect: Some(START),
+            ..Default::default()
+        };
+        let full = Rect {
+            y: 0,
+            height: 600,
+            ..AREA
+        };
+        f.update_bounds((AREA.width, AREA.height));
+        assert_eq!(f.resume(full, AREA, None), START);
+        for _ in 0..2 {
+            f.dimensions = Some((full.width, full.height));
+            f.place(AREA);
+            assert_eq!(f.take_fit_request(), None);
+            assert_eq!(f.normal(), Some(START));
+        }
+        f.dimensions = Some((START.width, START.height));
+        assert_eq!(f.place(AREA), Some(START));
+        f.request = Some(Placement::Right);
+        f.configure(AREA, false);
+        let smaller = Rect {
+            width: 610,
+            height: 400,
+            ..AREA
+        };
+        let placement = f.configure(smaller, false);
+        let resume = f.resume(full, smaller, placement);
+        assert_eq!(
+            resume,
+            Rect {
+                x: -495,
+                width: 305,
+                ..smaller
+            }
+        );
+        assert_eq!(f.normal(), Some(START));
+        f.request = Some(Placement::Normal);
+        assert_eq!(f.configure(smaller, false), Some(START));
     }
 
     #[test]
