@@ -48,6 +48,21 @@ impl Rect {
         self
     }
 
+    // A free drop may leave part of a window outside its output. Keep a
+    // useful strip at the top, including space beside the close button.
+    // For Evergreen frames, area already reserves the whole title above y.
+    fn reachable(mut self, area: Rect) -> Self {
+        let grip = self.width.min(area.width).min(160);
+        let strip = self.height.min(area.height).min(48);
+        let left = area.x.saturating_sub(self.width - grip);
+        let right = area.x.saturating_add(area.width - grip);
+        self.x = self.x.clamp(left, right);
+        self.y = self
+            .y
+            .clamp(area.y, area.y.saturating_add(area.height - strip));
+        self
+    }
+
     // The client can round the proposed size (for example to character cells).
     // Preserve the opposite edge using the size it actually supplied.
     fn sized(self, (width, height): (i32, i32), edges: Edges) -> Self {
@@ -65,13 +80,12 @@ impl Rect {
         actual
     }
 
-    fn constrained(self, limits: Limits, area: Rect) -> Self {
+    fn constrained_size(self, limits: Limits, area: Rect) -> Self {
         Self {
             width: extent(self.width, area.width, limits.min.0, limits.max.0),
             height: extent(self.height, area.height, limits.min.1, limits.max.1),
             ..self
         }
-        .fit(area)
     }
 
     // Keep the same horizontal fraction of the title under the pointer. For
@@ -116,20 +130,23 @@ impl Rect {
                 x: self.x.saturating_add(dx),
                 y: self.y.saturating_add(dy),
                 ..self
-            }
-            .fit(area);
+            };
         }
         let width = if edges.contains(Edges::Left) {
             extent(
                 self.width.saturating_sub(dx),
-                self.width.saturating_add(self.x.saturating_sub(area.x)),
+                self.width
+                    .saturating_add(self.x.saturating_sub(area.x))
+                    .min(area.width),
                 limits.min.0,
                 limits.max.0,
             )
         } else if edges.contains(Edges::Right) {
             extent(
                 self.width.saturating_add(dx),
-                area.width.saturating_sub(self.x.saturating_sub(area.x)),
+                area.width
+                    .saturating_sub(self.x.saturating_sub(area.x))
+                    .min(area.width),
                 limits.min.0,
                 limits.max.0,
             )
@@ -139,21 +156,27 @@ impl Rect {
         let height = if edges.contains(Edges::Top) {
             extent(
                 self.height.saturating_sub(dy),
-                self.height.saturating_add(self.y.saturating_sub(area.y)),
+                self.height
+                    .saturating_add(self.y.saturating_sub(area.y))
+                    .min(area.height),
                 limits.min.1,
                 limits.max.1,
             )
         } else if edges.contains(Edges::Bottom) {
             extent(
                 self.height.saturating_add(dy),
-                area.height.saturating_sub(self.y.saturating_sub(area.y)),
+                area.height
+                    .saturating_sub(self.y.saturating_sub(area.y))
+                    .min(area.height),
                 limits.min.1,
                 limits.max.1,
             )
         } else {
             self.height
         };
-        self.sized((width, height), edges).fit(area)
+        // An overhanging window can have more room on the dragged side
+        // than a full output. Keep the opposite edge fixed as it grows.
+        self.sized((width, height), edges)
     }
 }
 
@@ -187,7 +210,7 @@ pub fn target(work: Rect, framed: bool, kind: Placement, limits: Limits) -> Opti
         },
     };
     let content = placement_content(outer, framed)?;
-    (content.constrained(limits, content) == content).then_some(Target {
+    (content.constrained_size(limits, content) == content).then_some(Target {
         kind,
         outer,
         content,
@@ -203,14 +226,47 @@ pub struct Floating {
     pub dimensions: Option<(i32, i32)>,
     pub proposal: Option<(Rect, Edges)>,
     pub resizing: bool,
+    // Only an explicit free move can opt out of full containment, and
+    // only on the output and work area where the window was dropped.
+    partial_area: Option<Rect>,
     bounds: Option<(i32, i32)>,
     tried_fit: bool,
 }
 
 impl Floating {
+    pub fn dropped(&mut self, area: Rect) {
+        self.partial_area = self
+            .normal()
+            .is_some_and(|r| r.reachable(area) != r.fit(area))
+            .then_some(area);
+    }
+
+    // A straddling window can lose its neighbor while its own output
+    // stays exactly the same size and position.
+    pub fn output_removed(&mut self, lost: Rect) {
+        if self.partial_area.is_some()
+            && let Some(r) = self.normal()
+            && r.x < lost.x.saturating_add(lost.width)
+            && r.y < lost.y.saturating_add(lost.height)
+            && r.x.saturating_add(r.width) > lost.x
+            && r.y.saturating_add(r.height) > lost.y
+        {
+            self.partial_area = None;
+        }
+    }
+
+    fn position(&self, rect: Rect, area: Rect) -> Rect {
+        if self.partial_area == Some(area) {
+            rect.reachable(area)
+        } else {
+            rect.fit(area)
+        }
+    }
+
     // Preserve output-relative position across rearrangement and transfers.
     // Rebuild snap targets in configure(), but translate their restore points.
     pub fn translate(&mut self, from: (i32, i32), to: (i32, i32)) {
+        self.partial_area = None;
         if let Some(r) = &mut self.rect {
             r.translate(from, to);
         }
@@ -258,7 +314,7 @@ impl Floating {
                 height,
             }
         });
-        normal.constrained(self.limits, area)
+        self.position(normal.constrained_size(self.limits, area), area)
     }
 
     pub fn restore(&mut self, target: Rect) {
@@ -276,6 +332,9 @@ impl Floating {
     // client's rounded or declined configure with an endless series of offers.
     pub fn configure(&mut self, work: Rect, framed: bool) -> Option<Rect> {
         let area = placement_content(work, framed)?;
+        if self.partial_area != Some(area) {
+            self.partial_area = None;
+        }
         let current = self.placement();
         let requested = self.request.take().unwrap_or(current);
         // Declining an impossible snap should leave an existing valid
@@ -356,7 +415,7 @@ impl Floating {
         Some(size)
     }
 
-    pub fn place(&mut self, area: Rect) -> Option<Rect> {
+    pub fn place(&mut self, area: Rect, moving: bool) -> Option<Rect> {
         let mut rect = if let Some((width, height)) = self.dimensions.take() {
             if let Some((anchor, edges)) = self.proposal {
                 // After a redraw timeout River can repeat the maximized or
@@ -386,8 +445,7 @@ impl Floating {
             }
         } else {
             self.rect?
-        }
-        .fit(area);
+        };
         if let Some(placed) = &self.placed {
             // Keep the outside edge stable if the client rounds its width.
             rect.x = if placed.target.kind == Placement::Right {
@@ -396,6 +454,8 @@ impl Floating {
                 area.x
             };
             rect.y = area.y;
+        } else if !moving {
+            rect = self.position(rect, area);
         }
         if rect.width <= area.width && rect.height <= area.height {
             self.tried_fit = false;
@@ -489,7 +549,7 @@ mod tests {
             f.request = Some(kind);
             let r = f.configure(AREA, false).unwrap();
             f.dimensions = Some((r.width, r.height));
-            assert_eq!(f.place(AREA), Some(r));
+            assert_eq!(f.place(AREA, false), Some(r));
             f.request = Some(kind);
             assert_eq!(f.configure(AREA, false), None);
             assert_eq!(f.normal(), Some(START));
@@ -540,7 +600,7 @@ mod tests {
         };
         assert_eq!(f.configure(AREA, false).unwrap().width, 400);
         f.dimensions = Some((392, 550));
-        assert_eq!(f.place(AREA).unwrap().x, -392);
+        assert_eq!(f.place(AREA, false).unwrap().x, -392);
         assert_eq!(f.configure(AREA, false), None);
         assert_eq!(f.normal(), Some(START));
     }
@@ -560,12 +620,12 @@ mod tests {
         assert_eq!(f.resume(full, AREA, None), START);
         for _ in 0..2 {
             f.dimensions = Some((full.width, full.height));
-            f.place(AREA);
+            f.place(AREA, false);
             assert_eq!(f.take_fit_request(), None);
             assert_eq!(f.normal(), Some(START));
         }
         f.dimensions = Some((START.width, START.height));
-        assert_eq!(f.place(AREA), Some(START));
+        assert_eq!(f.place(AREA, false), Some(START));
         f.request = Some(Placement::Right);
         f.configure(AREA, false);
         let smaller = Rect {
@@ -597,7 +657,7 @@ mod tests {
         f.restore(START);
         for _ in 0..2 {
             f.dimensions = Some((AREA.width, AREA.height));
-            assert_eq!(f.place(AREA), Some(AREA));
+            assert_eq!(f.place(AREA, false), Some(AREA));
             assert_eq!(f.normal(), Some(START));
         }
         // A new size can be rounded. Accept it at the intended position.
@@ -607,7 +667,7 @@ mod tests {
             height: 198,
             ..START
         };
-        assert_eq!(f.place(AREA), Some(actual));
+        assert_eq!(f.place(AREA, false), Some(actual));
         assert_eq!(f.normal(), Some(actual));
         assert!(f.proposal.is_none());
 
@@ -615,7 +675,7 @@ mod tests {
         let moved = Rect { x: -600, ..actual };
         f.restore(moved);
         f.dimensions = Some((298, 198));
-        assert_eq!(f.place(AREA), Some(moved));
+        assert_eq!(f.place(AREA, false), Some(moved));
         assert!(f.proposal.is_none());
     }
 
@@ -630,7 +690,7 @@ mod tests {
             assert_eq!(f.configure(AREA, false), Some(AREA));
             f.dimensions = Some((798, 554));
             assert_eq!(
-                f.place(AREA),
+                f.place(AREA, false),
                 Some(Rect {
                     width: 798,
                     height: 554,
@@ -646,7 +706,7 @@ mod tests {
             assert_eq!(f.normal(), Some(START));
         }
         f.dimensions = Some((300, 200));
-        assert_eq!(f.place(AREA), Some(START));
+        assert_eq!(f.place(AREA, false), Some(START));
         f.request = Some(Placement::Normal);
         assert_eq!(f.configure(AREA, false), None);
     }
@@ -736,7 +796,7 @@ mod tests {
         };
         assert_eq!(f.configure(AREA, false), Some(normal));
         f.dimensions = Some((600, 417));
-        assert_eq!(f.place(AREA), Some(normal));
+        assert_eq!(f.place(AREA, false), Some(normal));
     }
 
     #[test]
@@ -748,24 +808,144 @@ mod tests {
     }
 
     #[test]
-    fn motion_stays_inside_the_work_area_even_at_extreme_deltas() {
+    fn motion_preserves_the_grab_and_release_recovers_even_extreme_deltas() {
         let moved = START.dragged(
             Edges::empty(),
             (i32::MAX, i32::MIN),
             Limits::default(),
             AREA,
         );
-        assert_eq!((moved.x, moved.y), (-300, 30));
+        assert_eq!((moved.x, moved.y), (i32::MAX - 500, i32::MIN + 100));
+        let safe = moved.reachable(AREA);
+        assert_eq!((safe.x, safe.y), (-160, 30));
         let moved = START.dragged(
             Edges::empty(),
             (i32::MIN, i32::MAX),
             Limits::default(),
             AREA,
         );
-        assert_eq!((moved.x, moved.y), (-800, 386));
+        assert_eq!((moved.x, moved.y), (i32::MIN, i32::MAX));
+        let safe = moved.reachable(AREA);
+        assert_eq!((safe.x, safe.y), (-940, 538));
         assert_eq!(
             START.dragged(Edges::empty(), (0, 0), Limits::default(), AREA),
             START
+        );
+    }
+
+    #[test]
+    fn free_drop_survives_redraw_and_restore_only_in_the_original_area() {
+        let outside = Rect {
+            x: -920,
+            y: 490,
+            ..START
+        };
+        let mut frame = Floating {
+            rect: Some(outside),
+            ..Default::default()
+        };
+        assert_eq!(frame.place(AREA, true), Some(outside));
+        frame.dropped(AREA);
+        frame.dimensions = Some((300, 200));
+        assert_eq!(frame.place(AREA, false), Some(outside));
+        frame.request = Some(Placement::Right);
+        frame.configure(AREA, false).unwrap();
+        assert_eq!(frame.restore_target(AREA), outside);
+        frame.configure(
+            Rect {
+                height: 450,
+                ..AREA
+            },
+            false,
+        );
+        assert_eq!(frame.restore_target(AREA), outside.fit(AREA));
+        frame.request = Some(Placement::Normal);
+        frame.configure(AREA, false).unwrap();
+        assert_eq!(frame.place(AREA, false), Some(outside.fit(AREA)));
+    }
+
+    #[test]
+    fn losing_a_neighbor_recovers_only_windows_that_extended_onto_it() {
+        let outside = Rect { x: -220, ..START };
+        let mut frame = Floating {
+            rect: Some(outside),
+            ..Default::default()
+        };
+        frame.dropped(AREA);
+        frame.output_removed(Rect { x: -1600, ..AREA });
+        assert_eq!(frame.place(AREA, false), Some(outside));
+        frame.output_removed(Rect { x: 0, ..AREA });
+        assert_eq!(frame.place(AREA, false), Some(outside.fit(AREA)));
+        frame.rect = Some(outside);
+        frame.dropped(AREA);
+        // A replacement at the same origin must also refit the window.
+        frame.translate((0, 0), (0, 0));
+        assert_eq!(frame.place(AREA, false), Some(outside.fit(AREA)));
+    }
+
+    #[test]
+    fn release_keeps_a_grip_on_tiny_and_offset_outputs_and_oversized_windows() {
+        for width in [1, 88, 160, 801, 3000] {
+            for height in [1, 48, 600] {
+                let area = Rect {
+                    width,
+                    height,
+                    ..AREA
+                };
+                for (w, h) in [(1, 1), (90, 32), (310, 400), (4000, 900)] {
+                    for x in [i32::MIN, -960, -800, -666, 0, i32::MAX] {
+                        for y in [i32::MIN, 30, 65, 585, i32::MAX] {
+                            let r = Rect {
+                                x,
+                                y,
+                                width: w,
+                                height: h,
+                            }
+                            .reachable(area);
+                            let overlap = (r.x + w).min(area.x + width) - r.x.max(area.x);
+                            assert!(overlap >= w.min(width).min(160));
+                            assert!(
+                                r.y >= area.y && r.y + h.min(height).min(48) <= area.y + height
+                            );
+                            assert_eq!(r.reachable(area), r);
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn resizing_a_partial_window_preserves_its_opposite_edge_and_limits_size() {
+        let start = Rect {
+            x: -920,
+            y: 490,
+            ..START
+        };
+        let right = start.dragged(Edges::Right, (80, 0), Limits::default(), AREA);
+        assert_eq!(
+            right,
+            Rect {
+                width: 380,
+                ..start
+            }
+        );
+        let wide = start.dragged(Edges::Right, (2000, 0), Limits::default(), AREA);
+        assert_eq!(
+            wide,
+            Rect {
+                width: AREA.width,
+                ..start
+            }
+        );
+        let top = start.dragged(Edges::Top, (0, -40), Limits::default(), AREA);
+        assert_eq!(
+            top,
+            Rect {
+                y: 450,
+                height: 240,
+                ..start
+            }
         );
     }
 
@@ -839,7 +1019,7 @@ mod tests {
         let edges = START.corner((-480, 105));
         let target = START.dragged(edges, (-42, -39), frame.limits, AREA);
         frame.proposal = Some((target, edges));
-        assert_eq!(frame.place(AREA), Some(START));
+        assert_eq!(frame.place(AREA, false), Some(START));
         frame.dimensions = Some((336, 232));
         let accepted = Rect {
             x: -536,
@@ -847,10 +1027,10 @@ mod tests {
             width: 336,
             height: 232,
         };
-        assert_eq!(frame.place(AREA), Some(accepted));
-        assert_eq!(frame.place(AREA), Some(accepted));
+        assert_eq!(frame.place(AREA, false), Some(accepted));
+        assert_eq!(frame.place(AREA, false), Some(accepted));
         frame.dimensions = Some((200, 150));
-        assert_eq!(frame.place(AREA).unwrap().x, accepted.x);
+        assert_eq!(frame.place(AREA, false).unwrap().x, accepted.x);
     }
 
     #[test]
@@ -860,16 +1040,16 @@ mod tests {
             ..Default::default()
         };
         frame.update_bounds((800, 556));
-        frame.place(AREA);
+        frame.place(AREA, false);
         assert_eq!(frame.take_fit_request(), Some((700, 556)));
         frame.dimensions = Some((700, 600));
         frame.update_bounds((800, 556));
-        frame.place(AREA);
+        frame.place(AREA, false);
         assert_eq!(frame.take_fit_request(), None);
         frame.dimensions = Some((700, 550));
-        frame.place(AREA);
+        frame.place(AREA, false);
         frame.dimensions = Some((700, 610));
-        frame.place(AREA);
+        frame.place(AREA, false);
         assert_eq!(frame.take_fit_request(), Some((700, 556)));
         frame.update_bounds((650, 500));
         frame.limits.min = (700, 520);
@@ -882,9 +1062,9 @@ mod tests {
             dimensions: Some((300, 200)),
             ..Default::default()
         };
-        assert_eq!(frame.place(AREA).unwrap().x, -550);
+        assert_eq!(frame.place(AREA, false).unwrap().x, -550);
         frame.rect = Some(START);
-        assert_eq!(frame.place(AREA), Some(START));
+        assert_eq!(frame.place(AREA, false), Some(START));
         let small = Rect {
             x: 10,
             y: 50,
@@ -892,7 +1072,7 @@ mod tests {
             height: 140,
         };
         assert_eq!(
-            frame.place(small),
+            frame.place(small, false),
             Some(Rect {
                 x: 10,
                 y: 50,

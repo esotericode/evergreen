@@ -360,14 +360,8 @@ impl State {
             };
             let Some(area) = screen.area else { continue };
             let origin = screen.origin;
-            let area = if self.screens.len() > 1
-                && self.inputs.iter().any(|i| i.pointer.moving(&client.window))
-            {
-                Screen::span(&self.screens).unwrap_or(area)
-            } else {
-                area
-            };
-            if let Some(rect) = client.frame.place(client.content_area(area)) {
+            let moving = self.inputs.iter().any(|i| i.pointer.moving(&client.window));
+            if let Some(rect) = client.frame.place(client.content_area(area), moving) {
                 if let Some(frame) = &mut client.chrome {
                     let active = self
                         .inputs
@@ -658,7 +652,13 @@ impl Dispatch<Output, ()> for State {
                 state.screens[i].dimensions = Some((width, height))
             }
             Event::Removed => {
-                state.screens.remove(i).layer.destroy();
+                let removed = state.screens.remove(i);
+                if let Some(area) = removed.area {
+                    for client in &mut state.clients {
+                        client.frame.output_removed(area);
+                    }
+                }
+                removed.layer.destroy();
                 output.destroy();
             }
             _ => {}

@@ -841,6 +841,43 @@ fn gtk_display_drag_crosses_shared_edge_and_fullscreen_uses_destination() {
 
 #[test]
 #[ignore = "requires private River, GTK 4, PyGObject, grim, wtype and wlr-randr"]
+fn gtk_display_drop_across_seam_retains_grip_and_unplug_recovers_whole_window() {
+    let mut run = two_displays(&[
+        "--",
+        "python3",
+        "-u",
+        "-c",
+        include_str!("fixtures/drag.py"),
+    ]);
+    run.expect("client", "size 400 260");
+    let mut mouse = Mouse::new(&run.socket());
+    mouse.move_to(920, 338);
+    run.expect("client", "pointer 192 130");
+    let leaves = run.read("client").matches("pointer left").count();
+    let entries = run.read("client").matches("pointer 192 130").count();
+    mouse.button(0x110, true);
+    run.expect("client", "move requested");
+    run.expect_count("client", "pointer left", leaves + 1);
+    // The pointer is 24 pixels inside the left display. The rightmost
+    // 184 pixels of the window should stay on the neighboring display.
+    mouse.drag_by(-656, 0);
+    mouse.button(0x110, false);
+    run.expect_count("client", "pointer 192 130", entries + 1);
+    mouse.move_to(640, 338);
+    run.expect("client", "pointer 344 130");
+    run.display_command("wlr-randr", &["--output", "HEADLESS-2"], &["--off"]);
+    // With only 1024 pixels left, the rightmost valid origin is now 624.
+    expect_capture(&run, "bar on surviving display", |w, h, p| {
+        (w, h) == (1280, 720) && p[(679 * w + 400) * 3].abs_diff(62) <= 2
+    });
+    mouse.move_to(1000, 422);
+    run.expect("client", "pointer 176 130");
+    run.keys(&["-M", "alt", "-k", "F4", "-m", "alt"]);
+    run.finish(true);
+}
+
+#[test]
+#[ignore = "requires private River, GTK 4, PyGObject, grim, wtype and wlr-randr"]
 fn gtk_display_outer_edge_snaps_but_shared_edge_allows_transit_and_cancel() {
     let mut run = two_displays(&[
         "--",
@@ -866,7 +903,7 @@ fn gtk_display_outer_edge_snaps_but_shared_edge_allows_transit_and_cancel() {
         mouse.button(0x110, true);
         run.expect_count("client", "move requested", attempt);
         run.expect_count("client", "pointer left", leaves + 1);
-        mouse.drag_by(if attempt == 1 { -1654 } else { -1726 }, 0);
+        mouse.drag_by(if attempt == 1 { -1656 } else { -1728 }, 0);
         let accent = |pixels: &[u8], x: usize| {
             let at = (175 * 2880 + x) * 3;
             pixels[at..at + 3] == [136, 202, 255]
@@ -876,7 +913,7 @@ fn gtk_display_outer_edge_snaps_but_shared_edge_allows_transit_and_cancel() {
         });
         if attempt == 1 {
             // Return to the seam. Both halves must lose the outline.
-            mouse.drag_by(1022, 0);
+            mouse.drag_by(1024, 0);
             expect_capture(&run, "no shared edge preview", |w, h, p| {
                 (w, h) == (2880, 900) && !accent(p, 0) && !accent(p, 1279) && !accent(p, 1280)
             });

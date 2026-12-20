@@ -889,10 +889,24 @@ def drag_preview(mouse, scale, x, y, width):
                 and matches(1279 / scale, 120, accent) == right)
 
     grab = x + width // 2
-    pointer(mouse, grab, y - 18, scale, -grab, 300 / scale - (y - 18), "hold")
+    # Approach without touching. Check the original grab offset even when
+    # most of the editor has crossed the screen edge. Allow pixel rounding.
+    def follows(px):
+        _, left, _, w, h = windows()["kwrite"]
+        return (abs(left + width // 2 - px / scale) <= 1
+                and (w, h) == normal[3:] and outline(False, False))
+
+    # River advertises the new dimensions before the pointer uses the new
+    # coordinate space. Wait for the title at its new physical position.
+    wait("scaled title", lambda: screenshot(scale)(grab, 720 / scale - y + 8, 26))
+    pointer(mouse, grab, y - 18, scale, 48 / scale - grab, 300 / scale - (y - 18), "hold")
+    wait("free movement past left edge", lambda: follows(48))
+    move("move 0 300")
     wait("left preview", lambda: outline(True, False))
     move("move 640 300")
     wait("preview withdrawn", lambda: outline(False, False))
+    move("move 1232 300")
+    wait("free movement past right edge", lambda: follows(1232))
     move("move 1279 300")
     wait("right preview", lambda: outline(False, True))
     assert windows()["kwrite"][3:] == normal[3:], "resized before release"

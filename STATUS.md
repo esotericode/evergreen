@@ -2,6 +2,8 @@
 
 **2026-12-20 · M3 · Make window management predictable**
 
+**W09-F · [Free dragging](docs/research/2026-12-20-free-drag.md) on `feat/w09-free-drag` above W09.** Windows follow the grab past the screen edge. Touch an exposed edge with the pointer to preview a snap. A free drop keeps a grip above the bar. Verified on the laptop display with KWrite at 100%, 125% and 200%, Firefox and Chrome at 125%, and a virtual neighbor. Physical touchpad feel and a real external display remain open.
+
 **W09 · [Display changes](docs/research/2026-12-20-display-changes.md) on `feat/w09-display-changes` above W08.** Drag across the seam or press Super+Shift+Left or Right to move a window with linked dialogs. The bar now survives panel restart on the right. Tested with two virtual outputs and the laptop panel alongside a virtual neighbor. Physical dock removal remains open.
 
 **W08 · [Browser tabs and popups](docs/research/2026-12-20-browser-tabs.md) on `feat/w08-browser-tabs`.** Firefox and Google Chrome created a separate window on release. Both kept the tabs through a workspace and scale change. Chrome could lose keyboard focus after reattaching its last tab. Minimize and restore the surviving browser to type again. The tests flag this as degraded.
@@ -63,13 +65,13 @@
 
 Read [AGENTS.md](AGENTS.md) and [Build and test](docs/DEVELOPMENT.md). [Prefer real hardware](docs/QUALITY.md) with `EVERGREEN_TEST_RENDER_NODE` set to the intended GPU render node. Use a dedicated account and disposable session for disruptive tests. The primary laptop is also available for development and installing build tools.
 
-- Run `./scripts/check-session --gtk`, `./scripts/check-f04` and `./scripts/check-f01` as in [CI](.github/workflows/session.yml). Expect 110 unit tests, 77 live session cases (56 without GTK), 28 live panel cases and one permission case. Eighteen panel cases overlap. Add `--sandbox` to the permission check where supported.
-- Run `cargo +stable test --locked -p evergreen-session --test private -- --ignored --nocapture display_reordered gtk_display` for the four two-output cases. Check [tabs and popups](docs/research/2026-12-20-browser-tabs.md) separately with `./scripts/check-apps tabs-firefox` and `./scripts/check-apps tabs-chrome`.
+- Run `./scripts/check-session --gtk`, `./scripts/check-f04` and `./scripts/check-f01` as in [CI](.github/workflows/session.yml). Expect 114 unit tests, 78 live session cases (56 without GTK), 30 live panel cases and one permission case. Twenty panel cases overlap. Add `--sandbox` to the permission check where supported.
+- Run `cargo +stable test --locked -p evergreen-session --test private -- --ignored --nocapture display_reordered gtk_display` for the five two-output cases. Check [tabs and popups](docs/research/2026-12-20-browser-tabs.md) separately with `./scripts/check-apps tabs-firefox` and `./scripts/check-apps tabs-chrome`.
 - Run `./scripts/check-apps workspace-firefox` and `./scripts/check-apps workspace-chrome` with KWrite and GIO. Expect the editor to keep typing and explicit selection to restore the browser page. Record which workspace received the link.
 - Run `./scripts/check-apps switch-firefox` and `./scripts/check-apps switch-chrome` with KWrite. Expect Escape to preserve fullscreen, switching to resume the save prompt and both edits to persist after restoring the minimized editor.
 - Run `./scripts/check-apps dialog-firefox` and `./scripts/check-apps dialog-chrome` with KWrite and the GTK portal backend. Expect the chooser and save prompt to return on owner selection. Verify typing after dismissal.
 - Run `./scripts/check-apps fullscreen-firefox` and `./scripts/check-apps fullscreen-chrome`. Expect seven returns to the previous placement per browser, with a visible active task and typing in the page.
-- Run `./scripts/check-apps drag-preview` with KWrite. The [slow restore case](docs/research/2026-12-20-snap-preview.md) in the frame tests deliberately misses River’s redraw deadline.
+- Run `./scripts/check-apps drag-preview` with KWrite. Verify free movement before contact on both sides. The [slow restore case](docs/research/2026-12-20-snap-preview.md) in the frame tests deliberately misses River’s redraw deadline.
 - Repeat [snapping checks](docs/research/2026-12-20-snapping.md) with `./scripts/check-apps snap-firefox` and `./scripts/check-apps snap-chrome`.
 - Repeat [placement checks](docs/research/2026-12-20-maximize.md) with `./scripts/check-apps maximize-kwrite`, `maximize-firefox` and `maximize-chrome`.
 - Run [`./scripts/check-search`](scripts/check-search) with strace and `./scripts/check-apps search` for the offline timings.

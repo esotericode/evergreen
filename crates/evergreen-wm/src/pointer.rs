@@ -46,8 +46,8 @@ struct Drag {
     phase: Phase,
 }
 
-// Enter in the outer eight logical pixels. Stay armed a little farther
-// inside that same edge to keep minor movements from toggling the preview.
+// Enter on pointer contact. Allow three logical pixels of jitter after
+// contact so releasing a touchpad button doesn't lose the chosen edge.
 fn edge(work: Rect, (x, y): (i32, i32), previous: Option<Placement>) -> Option<Placement> {
     let x = x.saturating_sub(work.x);
     let y = y.saturating_sub(work.y);
@@ -59,19 +59,17 @@ fn edge(work: Rect, (x, y): (i32, i32), previous: Option<Placement>) -> Option<P
         (x, Placement::Left),
         (work.width - 1 - x, Placement::Right),
     ];
-    // Follow the current edge through a corner. On a direct hit, the
-    // nearest edge wins and the top takes precedence for an exact tie.
+    // Follow the current edge through a corner. On a direct corner
+    // hit the top comes first.
     if edges
         .iter()
-        .any(|&(distance, kind)| distance < 16 && previous == Some(kind))
+        .any(|&(distance, kind)| distance < 4 && previous == Some(kind))
     {
         return previous;
     }
     edges
         .into_iter()
-        .min_by_key(|&(distance, _)| distance)
-        .filter(|&(distance, _)| distance < 8)
-        .map(|(_, kind)| kind)
+        .find_map(|(distance, kind)| (distance == 0).then_some(kind))
 }
 
 impl Drag {
@@ -108,7 +106,7 @@ impl Drag {
             && let Some(target) = self.preview
         {
             // A move across the desktop must not replace the restore
-            // point with the final clamped position at the screen edge.
+            // point with the final pointer position at the screen edge.
             let normal = self.before_pull.map_or(self.start, |(_, normal)| normal);
             let content = frame.apply_target(target, normal);
             client.offer_placement(content);
@@ -217,7 +215,7 @@ impl Pointer {
     pub fn moving(&self, window: &Window) -> bool {
         self.drag
             .as_ref()
-            .is_some_and(|d| &d.window == window && d.edges.is_empty() && d.moved())
+            .is_some_and(|d| &d.window == window && d.edges.is_empty())
     }
 
     pub fn busy(&self) -> bool {
@@ -379,19 +377,22 @@ impl State {
                     drag.apply(client, work);
                     if drag.phase == Phase::Release
                         && drag.edges.is_empty()
-                        && drag.moved()
+                        && drag.delta != (0, 0)
+                        && (drag.preview.is_some() || !client.frame.placed())
                         && let Some((_, destination)) = destination
-                        && client
-                            .screen(&self.screens)
-                            .is_some_and(|s| s.output != destination.output)
                     {
+                        let crossing = client
+                            .screen(&self.screens)
+                            .is_some_and(|s| s.output != destination.output);
                         if drag.preview.is_none() {
                             client.dropped_on(destination);
                         }
-                        let handle = client.handle;
-                        crate::outputs::move_family(&mut self.clients, handle, destination);
-                        // Refresh size hints and linked placements on the new output.
-                        manager.manage_dirty();
+                        if crossing {
+                            let handle = client.handle;
+                            crate::outputs::move_family(&mut self.clients, handle, destination);
+                            // Refresh size hints and linked placements on the new output.
+                            manager.manage_dirty();
+                        }
                     }
                 } else {
                     drag.phase = Phase::Cancel;
@@ -512,9 +513,9 @@ mod tests {
 
     #[test]
     fn edge_zones_use_global_work_coordinates_and_exclude_the_panel() {
-        assert_eq!(edge(WORK, (-799, 250), None), Some(Placement::Left));
+        assert_eq!(edge(WORK, (-800, 250), None), Some(Placement::Left));
         assert_eq!(edge(WORK, (0, 585), None), Some(Placement::Right));
-        assert_eq!(edge(WORK, (-400, 31), None), Some(Placement::Maximized));
+        assert_eq!(edge(WORK, (-400, 30), None), Some(Placement::Maximized));
         assert_eq!(edge(WORK, (-400, 585), None), None);
         assert_eq!(edge(WORK, (0, 586), Some(Placement::Right)), None);
         assert_eq!(edge(WORK, (-801, 130), None), None);
@@ -525,12 +526,14 @@ mod tests {
     fn jitter_and_corners_retain_the_selected_edge_until_dragging_away() {
         let left = Some(Placement::Left);
         let top = Some(Placement::Maximized);
-        assert_eq!(edge(WORK, (-792, 200), None), None);
-        assert_eq!(edge(WORK, (-793, 200), None), left);
-        assert_eq!(edge(WORK, (-785, 200), left), left);
-        assert_eq!(edge(WORK, (-784, 200), left), None);
+        assert_eq!(edge(WORK, (-799, 200), None), None);
+        assert_eq!(edge(WORK, (-1, 200), None), None);
+        assert_eq!(edge(WORK, (-400, 31), None), None);
+        assert_eq!(edge(WORK, (-800, 200), None), left);
+        assert_eq!(edge(WORK, (-797, 200), left), left);
+        assert_eq!(edge(WORK, (-796, 200), left), None);
         assert_eq!(edge(WORK, (-800, 30), None), top);
         assert_eq!(edge(WORK, (-800, 30), left), left);
-        assert_eq!(edge(WORK, (-784, 30), left), top);
+        assert_eq!(edge(WORK, (-796, 30), left), top);
     }
 }

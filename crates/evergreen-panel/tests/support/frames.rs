@@ -972,6 +972,90 @@ fn snap_mixed_frames_on_an_odd_output_and_restore_after_cancel() {
 const OUTLINE: [u8; 3] = [136, 202, 255];
 
 #[test]
+#[ignore = "requires private River, grim, wtype and wlr-randr"]
+fn free_drag_keeps_the_grip_then_leaves_a_usable_title_above_the_panel() {
+    with_river(|session| {
+        let _panel = start_panel(session);
+        let _keyboard = super::keep_keyboard(session);
+        let mut d = Driver::new(session);
+        d.pair.open(&d.queue.handle(), Mode::ServerSide);
+        d.frame(0, " 480 254 320 200");
+        d.hold_title(730, 236);
+        let mark = session.read("wm").len();
+        d.point(8, 300);
+        d.frame(mark, " -242 318 320 200");
+        d.pixels(&[(0, 100, [0; 3]), (60, 350, CONTENT), (90, 350, [0; 3])]);
+        d.release_move(" -156 318 320 200");
+        d.pixels(&[(145, 350, CONTENT), (178, 350, [0; 3])]);
+
+        // Resize from the exposed edge and drag back using the remaining title.
+        d.drag((166, 348), (32, 0), "resize", " -156 318 352 200");
+        d.hold_title(32, 300);
+        d.point(668, 236);
+        d.release_move(" 480 254 352 200");
+
+        // Over the panel no outline is offered. Release must lift the title
+        // and bring enough of the right-hand window back to grab it again.
+        d.hold_title(520, 236);
+        let mark = session.read("wm").len();
+        d.point(1279, 719);
+        d.frame(mark, " 1239 737 352 200");
+        d.pixels(&[(1279, 100, [0; 3])]);
+        let partial = " 1116 624 352 200";
+        d.release_move(partial);
+        d.pixels(&[(1240, 606, [26; 3]), (1240, 655, CONTENT)]);
+        d.hold_title(1156, 606);
+        d.point(0, 260);
+        d.pixels(&[(0, 100, OUTLINE)]);
+        let cancel = session.read("wm").len();
+        super::press(session, "Escape");
+        d.trace(cancel, "drag cancel");
+        d.mouse.button(0x110, false);
+        d.frame(cancel, partial);
+
+        for (key, rect) in [("Left", " 4 36 632 636"), ("Down", partial)] {
+            let mark = session.read("wm").len();
+            session.run(
+                "wtype",
+                &["-s", "150", "-M", "logo", "-k", key, "-m", "logo"],
+            );
+            d.frame(mark, rect);
+        }
+        let mark = session.read("wm").len();
+        session.run("wlr-randr", &["--output", "HEADLESS-1", "--scale", "1.25"]);
+        d.frame(mark, " 668 328 352 200");
+    });
+}
+
+#[test]
+#[ignore = "requires private River, grim and wtype"]
+fn free_drag_withdraws_preview_before_drop_and_recovers_a_clipped_client_header() {
+    with_river(|session| {
+        let _panel = start_panel(session);
+        let _keyboard = super::keep_keyboard(session);
+        let mut d = Driver::new(session);
+        d.pair.open(&d.queue.handle(), Mode::ClientSide);
+        d.frame(0, " 480 238 320 200");
+        d.hold_title(640, 256);
+        d.point(0, 300);
+        d.pixels(&[(0, 100, OUTLINE)]);
+        d.point(4, 300);
+        d.pixels(&[(0, 100, [0; 3]), (160, 350, CONTENT)]);
+        d.release_move(" -156 282 320 200");
+        d.hold_title(48, 300);
+        let mark = session.read("wm").len();
+        d.point(580, 1);
+        d.frame(mark, " 376 -17 320 200");
+        d.pixels(&[(450, 2, HEADER), (450, 24, CONTENT), (0, 0, [0; 3])]);
+        d.release_move(" 376 0 320 200");
+        d.pixels(&[(450, 24, HEADER)]);
+        d.hold_title(580, 18);
+        d.point(684, 256);
+        d.release_move(" 480 238 320 200");
+    });
+}
+
+#[test]
 #[ignore = "requires private River, grim and wtype"]
 fn drag_preview_commits_the_indicated_half_or_maximize_and_keeps_restore_point() {
     for mode in [Mode::ServerSide, Mode::ClientSide] {
@@ -999,7 +1083,12 @@ fn drag_preview_commits_the_indicated_half_or_maximize_and_keeps_restore_point()
             };
             d.frame(0, normal);
             d.hold_title(640, title);
+            let mark = session.read("wm").len();
             d.point(1, 300);
+            let y = if mode == Mode::ServerSide { 318 } else { 282 };
+            d.frame(mark, &format!(" -159 {y} 320 200"));
+            d.pixels(&[(0, 100, [0; 3]), (80, 370, CONTENT), (180, 370, [0; 3])]);
+            d.point(0, 300);
             d.pixels(&[
                 (0, 100, OUTLINE),
                 (639, 500, OUTLINE),
@@ -1056,7 +1145,7 @@ fn drag_preview_clears_on_escape_focus_loss_and_scale_change() {
         d.frame(0, normal);
         for reason in ["escape", "focus", "scale"] {
             d.hold_title(640, 236);
-            d.point(1, 270);
+            d.point(0, 270);
             d.pixels(&[(0, 100, OUTLINE)]);
             let mark = session.read("wm").len();
             let mut focus_layer = None;
@@ -1133,9 +1222,9 @@ fn drag_preview_clears_away_from_the_edge_and_rejects_a_fixed_window() {
         d.hold_title(580, 280);
         let mark = session.read("wm").len();
         d.point(0, 300);
-        d.frame(mark, " 0 282 320 200");
-        d.pixels(&[(0, 100, [0; 3]), (160, 352, CONTENT)]);
-        d.release_move(" 0 282 320 200");
+        d.frame(mark, " -160 282 320 200");
+        d.pixels(&[(0, 100, [0; 3]), (80, 352, CONTENT), (170, 352, [0; 3])]);
+        d.release_move(" -160 282 320 200");
         assert!(!d.pair.apps[0].tiled);
     });
 }

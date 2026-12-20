@@ -47,8 +47,7 @@ impl Screen {
             && (0..height).contains(&y.saturating_sub(self.origin.1))
     }
 
-    // Allow a moving window to straddle outputs. Only its final placement
-    // is constrained to a single output, even for nonrectangular layouts.
+    // A change to the desktop bounds during a move cancels the grab.
     pub fn span(screens: &[Self]) -> Option<Rect> {
         screens.iter().filter_map(|s| s.area).reduce(Rect::union)
     }
@@ -70,6 +69,9 @@ impl Client {
     pub fn dropped_on(&mut self, destination: &Screen) {
         // The drag delta already positioned this window in global space.
         self.location = Some(destination.location());
+        if let Some(work) = destination.area {
+            self.frame.dropped(self.content_area(work));
+        }
     }
 
     pub fn relocate(&mut self, next: &Location) {
