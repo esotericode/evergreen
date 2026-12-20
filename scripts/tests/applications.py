@@ -1535,8 +1535,19 @@ def workspace_link(case, mouse, gpu):
     import http.server
     import threading
 
+    rename = threading.Event()
+
     class Page(http.server.BaseHTTPRequestHandler):
         def do_GET(self):
+            # Release the title-only control once this window is hidden.
+            if self.path == "/rename":
+                if not rename.wait(timeout=30):
+                    self.send_error(504)
+                    return
+                self.send_response(200)
+                self.end_headers()
+                self.wfile.write(b"Routine update")
+                return
             title = {"/a": "Alpha draft", "/b": "Beta draft", "/link": "Incoming link"}.get(self.path)
             if not title:
                 self.send_error(404)
@@ -1545,6 +1556,8 @@ def workspace_link(case, mouse, gpu):
             self.send_header("Content-Type", "text/html")
             self.end_headers()
             self.wfile.write((f"<title>{title}</title><script>"
+                              "if(location.pathname==='/b')fetch('/rename')"
+                              ".then(r=>r.text()).then(t=>document.title=t);"
                               "window.onkeydown=e=>{if(e.key==='z')document.title='Click';"
                               "if(e.key==='r')document.title='Keys'}"
                               "</script>").encode())
@@ -1552,10 +1565,55 @@ def workspace_link(case, mouse, gpu):
         def log_message(self, *args):
             pass
 
-    def titled(label):
-        matches = re.findall(r'(river_window_v1#\d+)\.title\("' + label,
-                             PROTOCOL.read_text(errors="replace"))
+    def since(log, offset):
+        with log.open("rb") as stream:
+            stream.seek(offset)
+            return stream.read()
+
+    def titled(label, offset=0):
+        matches = re.findall(rb' -> (river_window_v1#\d+)\.title\("' + label.encode(),
+                             since(PROTOCOL, offset))
         return matches[-1] if matches else None
+
+    def check_focus(offset):
+        assert buttons(1, 1) and enters(editor_log) == before, "editor lost focus"
+        trace = since(PROTOCOL, offset)
+        assert not re.search(rb'river_seat_v1#\d+\.(focus_window|focus_shell_surface|clear_focus)\(', trace)
+        assert second + b".show(" not in trace, "hidden window was revealed"
+        return trace
+
+    def task_strip():
+        # Compare the launcher and tasks. Exclude the tray and ticking clock.
+        shot = sp.check_output(["grim", "-s", "1", "-t", "ppm", "-"], timeout=5)
+        magic, size, depth, pixels = shot.split(b"\n", 3)
+        width, height = map(int, size.split())
+        assert magic == b"P6" and depth == b"255" and len(pixels) == width * height * 3
+        stride = width * 3
+        return b"".join(pixels[row:row + 700 * 3]
+                        for row in range(len(pixels) - 44 * stride, len(pixels), stride))
+
+    def observe(action, send, label):
+        # Compare requests from this browser process with the events River
+        # forwards to the manager. Report method names only, never tokens.
+        offset = PROTOCOL.stat().st_size
+        client = browser_log.stat().st_size
+        send()
+        target = wait(label, lambda: titled(label, offset))
+        assert target in (first, second), "unexpected third browser window"
+        trace = check_focus(offset)
+
+        def methods(log, proxy):
+            names = re.findall(rb' -> ' + proxy + rb'\.(\w+)\(', log)
+            return b",".join(sorted(set(names))).decode() or "none"
+
+        window = methods(trace, target)
+        seat = methods(trace, rb"river_seat_v1#\d+")
+        changed = task_strip() != original
+        activation = methods(since(browser_log, client), rb"xdg_activation_v1#\d+")
+        print(f"{action} workspace={1 if target == first else 2}, window events={window}, "
+              f"seat events={seat}, browser activation requests={activation}, "
+              f"task strip changed={changed}", flush=True)
+        return target, changed
 
     def key(name):
         run("wtype", "-s", "120", "-M", "logo", "-k", name, "-m", "logo")
@@ -1581,7 +1639,8 @@ def workspace_link(case, mouse, gpu):
         "[Desktop Entry]\nType=Application\nName=Link test\n"
         "MimeType=x-scheme-handler/http;\nExec=" + " ".join(args) + " %u\n")
     run("gio", "mime", "x-scheme-handler/http", "link-test.desktop")
-    browser = open_window(Path("browser.log"), [*args, base + "/a"])
+    browser_log = Path("browser.log")
+    browser = open_window(browser_log, [*args, base + "/a"])
     first = wait("first browser page", lambda: titled("Alpha draft"), 22)
     wait("first browser task", lambda: buttons(1, 0, count=1))
     doc = Path("Draft.txt").absolute()
@@ -1599,17 +1658,15 @@ def workspace_link(case, mouse, gpu):
     wait("editor after sending second browser", lambda: enters(editor_log) > before and buttons(1, 1))
     before = enters(editor_log)
     offset = PROTOCOL.stat().st_size
-    run("gio", "open", base + "/link")
-    recipient = wait("incoming link reached a browser", lambda: titled("Incoming link"))
-    assert recipient in (first, second), "link created an unexpected third window"
+    original = task_strip()
+    updated, changed = observe("Title only", rename.set, "Routine update")
+    assert updated == second and not changed, "hidden title update affected visible tasks"
+    recipient, _ = observe("Link recipient", lambda: run("gio", "open", base + "/link"),
+                           "Incoming link")
     # A link is never permission for the manager to guess a focus target.
     run("wtype", "-k", "Home", "-k", "j", "-M", "ctrl", "-k", "s", "-m", "ctrl")
     wait("editor kept typing", lambda: doc.read_text() == "jOriginal\n")
-    assert enters(editor_log) == before and buttons(1, 1)
-    trace = PROTOCOL.read_bytes()[offset:]
-    assert b".focus_window(" not in trace
-    print(f"Link recipient workspace={1 if recipient == first else 2}, editor kept focus, "
-          f"activation token request={b'get_activation_token(' in trace}", flush=True)
+    check_focus(offset)
 
     # Reach the actual recipient without dispatching the URL again.
     if recipient == second:

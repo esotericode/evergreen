@@ -53,6 +53,8 @@ A1 and A2 are both core release checks. Test the Wayland path first. Record any 
 
 **W10 · [Manager replacement](research/2026-12-20-display-recovery.md).** Firefox and Chrome each kept their position opposite KWrite and accepted typing after manager loss. Alt+Tab returned to the editor with its unsaved text intact. A browser on the other workspace stayed there through replacement.
 
+**W11 · [Link attention](research/2026-12-20-workspace-attention.md).** Both browsers requested activation for the incoming link. River sent Evergreen only a title change, just as it did for a routine page update. The launcher and task buttons looked identical in both captures. Manual selection worked at 100%, 125% and 200% on the built-in display.
+
 ## What “at home” means
 
 - **One working window, one task.** A browser with many tabs gets one task per top-level window. Prefer a matching desktop entry and application icon when the browser supplies a reliable identity. Fall back to the browser icon if ambiguous. Website titles and favicons are untrusted display data. Never use them to authorize actions or infer a privileged identity.

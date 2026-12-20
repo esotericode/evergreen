@@ -564,3 +564,17 @@ Use a second entry for additional work on the same ID. Evidence should let anoth
 - Evidence — [W10 methods and results](../research/2026-12-20-display-recovery.md). Both renderers passed formatting, Clippy, locked builds, 115 unit tests, 81 live session cases, 30 live panel cases, the permission check, measurement smoke and 14 application workflows. Ten further rounds of five focused tests passed per renderer. Six release sessions on the laptop exercised KWrite, Firefox and Chrome with a virtual neighbor.
 - Remaining — No physical external monitor was attached. Mixed refresh, docking and lock transitions remain open. The software workspace-menu test needed waits for visible selection. Its earlier intermittent failure remains unexplained.
 - Resume — W11. Trace attention for links opened on another workspace with both browsers. Verify that the sending application keeps typing and ordinary title changes do not trigger an indication.
+
+### 2026-12-20 · W10 · Merge
+
+- State — [PR #16](https://github.com/esotericode/evergreen/pull/16) merged at `9a30f27`. The merged tree matched the tested branch.
+- Evidence — [PR checks](https://github.com/esotericode/evergreen/actions/runs/50670387176) and [main checks](https://github.com/esotericode/evergreen/actions/runs/50670874822) passed.
+- Remaining — [Physical docking](../research/2026-12-20-display-recovery.md) still needs a second physical display.
+- Resume — W11 on the merged tree.
+
+### 2026-12-20 · W11 · Attention on another workspace
+
+- State — On `feat/w11-workspace-attention`, extended the [browser tests](../../scripts/tests/applications.py) and updated the test, compatibility and limitations guides. Compared a routine title change with one link dispatch. Retained [explicit selection](../decisions/0001-compositor.md) for existing windows.
+- Evidence — [W11 method and results](../research/2026-12-20-workspace-attention.md). Software and GPU runs each passed formatting, Clippy, locked builds, 115 unit tests, 81 live session tests, 30 live panel tests, one permission check, measurement smoke and eight browser workflows including recovery paths. Four additional rounds of each browser’s workspace test passed per renderer. Both browsers completed the release check on the built-in display at 100%, 125% and 200%.
+- Remaining — River gave the manager the same title event in both cases. The link opened silently. Input was synthetic. Notification actions need a separate M4 check. The [Chrome reattachment](../research/2026-12-20-browser-tabs.md) and [Firefox Alt-menu](../research/2026-12-20-alt-tab.md) limits recurred on both renderers.
+- Resume — W12. Test a legacy X11 window alongside a native editor using a private XWayland display. Check focus, placement, dialogs and teardown.
