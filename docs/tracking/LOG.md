@@ -578,3 +578,31 @@ Use a second entry for additional work on the same ID. Evidence should let anoth
 - Evidence — [W11 method and results](../research/2026-12-20-workspace-attention.md). Software and GPU runs each passed formatting, Clippy, locked builds, 115 unit tests, 81 live session tests, 30 live panel tests, one permission check, measurement smoke and eight browser workflows including recovery paths. Four additional rounds of each browser’s workspace test passed per renderer. Both browsers completed the release check on the built-in display at 100%, 125% and 200%.
 - Remaining — River gave the manager the same title event in both cases. The link opened silently. Input was synthetic. Notification actions need a separate M4 check. The [Chrome reattachment](../research/2026-12-20-browser-tabs.md) and [Firefox Alt-menu](../research/2026-12-20-alt-tab.md) limits recurred on both renderers.
 - Resume — W12. Test a legacy X11 window alongside a native editor using a private XWayland display. Check focus, placement, dialogs and teardown.
+
+### 2026-12-20 · W11 · Merge
+
+- State — [PR #17](https://github.com/esotericode/evergreen/pull/17) merged at `6a3356b`. The merged tree matched the tested branch.
+- Evidence — [PR checks](https://github.com/esotericode/evergreen/actions/runs/50673852047) and [main checks](https://github.com/esotericode/evergreen/actions/runs/50674355721) passed.
+- Remaining — A [cross-workspace link](../research/2026-12-20-workspace-attention.md) can still open silently. Preserve the [explicit selection policy](../decisions/0001-compositor.md).
+- Resume — W12 on the merged tree.
+
+### 2026-12-20 · W12 · X11 applications in a private session
+
+- State — On `feat/w12-xwayland-apps`, extended [check-apps](../../scripts/check-apps), the [application fixture](../../scripts/tests/applications.py) and the [standard keyboard driver](../../crates/evergreen-test-support/examples/app-switch.rs). Reconciled development, quality, trust and limitation guides. The ordinary launcher remains Wayland-only.
+- Evidence — [W12 results](../research/2026-12-20-xwayland.md). Software and GPU runs each passed formatting, Clippy, locked builds, 115 unit tests, 81 live session tests, 30 live panel tests, the permission check, measurement smoke and 11 application workflows. Eight more X11 runs per renderer passed. A missing xterm produced the expected prerequisite error. The built-in display passed at 100%, 125% and 200%, with two further runs for visual inspection.
+- Remaining — Synthetic input, one physical output and an isolated X server. The initial temporary keymap missed terminal input. The standard keymap passed with all three lines intact. [Firefox’s Alt menu](../research/2026-12-20-alt-tab.md) still needed the second Escape after cancellation. Dock removal needs an external monitor.
+- Resume — W13. Compare host and guest shortcuts with a real viewer in windowed and fullscreen modes. Check host recovery on focus loss and disconnect.
+
+### 2026-12-20 · W13 · Host and guest shortcuts
+
+- State — On `feat/w13-viewer-shortcuts` above W12 at `29b69af`, added a [viewer case](../../scripts/check-apps) to the [application fixture](../../scripts/tests/applications.py) and layout changes to the [test keyboard](../../crates/evergreen-test-support/src/keyboard.rs). Updated interaction, quality, development, trust and limitations guides. Kept host bindings unchanged.
+- Evidence — [Viewer results](../research/2026-12-20-viewer-shortcuts.md). Software and GPU runs each passed formatting, Clippy, locked builds, 115 unit tests, 81 live session tests, 30 live panel tests, the permission check, measurement smoke and 11 application workflows. Four more viewer runs passed per renderer. A missing viewer produced a clear prerequisite error. The built-in display passed at 100%, 125% and 200%. Host typing returned after each fullscreen disconnect.
+- Remaining — After host restore, Remote Viewer needed two F11 presses to re-enter fullscreen. A guest can see a bare Alt or Super. The input was synthetic and the loopback desktop had no guest window manager. Try a booted VM and physical keys. The [windowed Firefox menu](../research/2026-12-20-alt-tab.md) again needed the second Escape on both renderers.
+- Resume — W14. Review snapping, focus, prompts and workspace feedback in one [M3 polish check-in](../QUALITY.md). Physical docking still needs an external display.
+
+### 2026-12-20 · W14 · Menu and window switching polish
+
+- State — On `feat/w14-shell-polish` above W13 at `9ed4e75`, refined [Back and page navigation](../../crates/evergreen-panel/src/launcher.rs), [Alt+Tab](../../crates/evergreen-panel/src/tasks/switcher.rs) and [task labels](../../crates/evergreen-panel/src/tasks.rs) following [Grove](../decisions/0004-grove.md). Added coverage for Back, title handling and prompts. Updated the [live cases](../../crates/evergreen-session/tests/private.rs), [browser fixture](../../scripts/tests/applications.py), interaction guide, development guide and quality checks.
+- Evidence — [W14 walkthrough and results](../research/2026-12-20-shell-polish.md). Release sessions on the built-in display at 100%, 125% and 200% returned to identical menu captures and confirmed typing after prompt dismissal. Software and GPU passed formatting, Clippy, locked builds, 117 unit tests, 82 session cases, 30 panel cases, the permission check, search trace, measurement smoke and 15 application workflows. The GPU also passed XWayland and viewer recovery.
+- Remaining — Input was scripted on a single display. Each release pass logged six River frame deadline warnings. The known Firefox second Escape and viewer fullscreen limits recurred. At 200% the browser minimum width exceeded a half-screen. Long labels can still clip.
+- Resume — W15. Review Q4–Q6 against the M3 exit criteria, repeat the walkthrough by hand and check dock removal with a live prompt on a second display.

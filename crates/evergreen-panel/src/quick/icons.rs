@@ -24,7 +24,7 @@ type Loaded = Vec<(String, Option<Handle>)>;
 // Stale batches may populate only names still requested by the new catalog.
 #[derive(Default)]
 pub struct Cache {
-    apps: HashMap<String, String>,
+    apps: HashMap<String, std::sync::Arc<Application>>,
     wanted: HashSet<String>,
     pending: Vec<String>,
     loaded: HashMap<String, Option<Handle>>,
@@ -60,7 +60,7 @@ impl Cache {
                 let id = app.id.strip_suffix(".desktop")?;
                 self.wanted
                     .contains(icon)
-                    .then(|| (id.to_owned(), icon.clone()))
+                    .then(|| (id.to_owned(), app.clone()))
             })
             .collect();
         self.loaded.retain(|name, _| self.wanted.contains(name));
@@ -112,8 +112,12 @@ impl Cache {
         self.next()
     }
 
+    pub fn window_app(&self, app_id: &str) -> Option<&Application> {
+        self.apps.get(app_id).map(AsRef::as_ref)
+    }
+
     pub fn window_icon(&self, app_id: &str) -> Option<&Option<Handle>> {
-        let name = self.apps.get(app_id)?;
+        let name = self.apps.get(app_id)?.icon.as_ref()?;
         Some(self.loaded.get(name).unwrap_or(&None))
     }
 
@@ -226,6 +230,7 @@ mod tests {
         let _ = cache.receive(vec![("new-icon".into(), Some(icon))]);
         assert!(!cache.busy);
         assert!(cache.get(&catalog.apps[0]).is_some());
+        assert_eq!(cache.window_app("writer"), Some(catalog.apps[0].as_ref()));
         assert!(cache.window_icon("writer").unwrap().is_some());
         assert!(cache.window_icon("../writer").is_none());
     }

@@ -1,10 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! A read-only view of the manager's selection. No layer here takes input.
-use super::{Tasks, badge, key_hint, label, layout};
+use super::{Tasks, badge, caption, key_hint, layout};
 use crate::{Direction, Message, direction::flow, quick::icons::Cache};
+use evergreen_state::Window;
 use iced::{
-    Alignment, Color, Element, Fill, Font, Task,
-    widget::{column, container, image, space, text},
+    Alignment, Color, Element, Fill, Task,
+    widget::{column, container, image, rule, space, text},
     window,
 };
 use iced_exwlshell::reexport::{
@@ -12,9 +13,29 @@ use iced_exwlshell::reexport::{
 };
 
 const ROWS: usize = 5;
-const WIDTH: u32 = 420;
-const ROW: u32 = 44;
-const CHROME: u32 = 88;
+// Five rows and both hints fit on a 640 × 360 logical output.
+const WIDTH: u32 = 464;
+const ROW: u32 = 52;
+const BAND: u32 = 44;
+const MUTED: Color = Color::from_rgb8(187, 197, 209);
+
+// The switcher presents a dialog family as one choice. A generic prompt
+// title is much easier to identify alongside the document that opened it.
+pub(super) fn detail<'a>(
+    window: &Window,
+    windows: &'a [Window],
+    app: Option<&'a str>,
+    width: f32,
+) -> Option<std::borrow::Cow<'a, str>> {
+    if let Some(parent) = window.parent
+        && let Some(owner) = windows.iter().find(|w| w.handle == parent)
+        && !owner.title.trim().is_empty()
+    {
+        let document = layout::compact(owner.title.trim(), width - 70.);
+        return Some(format!("Dialog for {document}").into());
+    }
+    app.map(|name| layout::compact(name, width))
+}
 
 impl Tasks {
     pub fn sync_switcher(
@@ -29,7 +50,7 @@ impl Tasks {
         if surface.is_some() {
             return Task::none();
         }
-        let height = CHROME + ROW * preview.order.len().min(ROWS) as u32;
+        let height = 2 * BAND + ROW * preview.order.len().min(ROWS) as u32;
         let (id, task) = Message::layershell_open(NewLayerShellSettings {
             size: LayerSize::px(WIDTH, height),
             anchor: Anchor::empty(),
@@ -53,19 +74,19 @@ impl Tasks {
             return space::horizontal().into();
         };
         let total = preview.order.len();
-        let header = flow![
-            dir,
-            text("Switch windows").size(14).font(Font {
-                weight: iced::font::Weight::Semibold,
-                ..Font::DEFAULT
-            }),
-            space::horizontal(),
-            text(format!("{} / {total}", preview.selected + 1))
-                .size(13)
-                .color(Color::from_rgb8(187, 193, 201))
-        ]
-        .align_y(Alignment::Center)
-        .height(32);
+        let header = container(
+            flow![
+                dir,
+                text("Switch windows").size(16).font(crate::SEMIBOLD),
+                space::horizontal(),
+                text(format!("{} of {total}", preview.selected + 1))
+                    .size(13)
+                    .color(MUTED)
+            ]
+            .align_y(Alignment::Center),
+        )
+        .padding([0, 10])
+        .center_y(BAND);
         let mut rows = column![header].width(Fill);
         for i in layout::page(total, preview.selected, ROWS) {
             let Some((slot, window)) = state
@@ -79,14 +100,14 @@ impl Tasks {
             let selected = i == preview.selected;
             let number = self.numbers[slot];
             let icon: Element<_> = if let Some(Some(handle)) = icons.window_icon(&window.app_id) {
-                image(handle.clone()).width(22).height(22).into()
+                image(handle.clone()).width(32).height(32).into()
             } else {
                 // A small window outline when no installed icon is available.
                 container(container(space::horizontal()).height(4).style(|_| {
                     container::Style::default().background(Color::from_rgb8(172, 184, 201))
                 }))
-                .width(20)
-                .height(16)
+                .width(26)
+                .height(21)
                 .style(|_| container::Style {
                     border: iced::Border::default()
                         .rounded(3)
@@ -96,17 +117,26 @@ impl Tasks {
                 })
                 .into()
             };
+            let (title, app) = caption(window, &state.windows, icons.window_app(&window.app_id));
             let width = WIDTH as f32
-                - 90.
-                - if number.is_some() { 38. } else { 0. }
-                - if window.minimized { 78. } else { 0. };
-            let title = text(layout::compact(label(&window.title, &window.app_id), width))
-                .size(14)
-                .shaping(text::Shaping::Advanced)
-                .wrapping(text::Wrapping::None);
+                - 92. // margins, padding, icon and gap
+                - if number.is_some() { 44. } else { 0. }
+                - if window.minimized { 92. } else { 0. };
+            let title = layout::title(title, width, 15., crate::SEMIBOLD);
+            let subtitle = detail(window, &state.windows, app, width).map(|name| {
+                text(name)
+                    .size(12)
+                    .color(if selected {
+                        Color::from_rgb8(205, 225, 247)
+                    } else {
+                        MUTED
+                    })
+                    .shaping(text::Shaping::Advanced)
+                    .wrapping(text::Wrapping::None)
+            });
             let mut content = vec![
-                container(icon).center_x(24).into(),
-                container(title)
+                container(icon).center(32).into(),
+                container(column![title, subtitle].align_x(dir.start()).spacing(1))
                     .width(Fill)
                     .align_x(dir.start())
                     .clip(true)
@@ -114,9 +144,15 @@ impl Tasks {
             ];
             if window.minimized {
                 content.push(
-                    text("Minimized")
-                        .size(12)
-                        .color(Color::from_rgb8(191, 201, 213))
+                    container(text("Minimized").size(12).color(MUTED))
+                        .padding([2, 7])
+                        .style(|_| container::Style {
+                            border: iced::Border::default()
+                                .rounded(5)
+                                .width(1)
+                                .color(Color::from_rgb8(88, 100, 112)),
+                            ..Default::default()
+                        })
                         .into(),
                 );
             }
@@ -130,7 +166,7 @@ impl Tasks {
                     .align_y(Alignment::Center),
             )
             .width(Fill)
-            .center_y(40)
+            .center_y(48)
             .padding([0, 12])
             .style(move |_| {
                 if selected {
@@ -149,27 +185,32 @@ impl Tasks {
             });
             rows = rows.push(container(item).center_y(ROW as f32));
         }
-        let footer = flow![
-            dir,
-            text("Release Alt to switch").size(12),
-            space::horizontal(),
-            key_hint("Esc", "Cancel", dir)
-        ]
-        .align_y(Alignment::Center)
-        .height(32);
-        container(rows.push(footer))
-            .padding(12)
-            .width(Fill)
-            .height(Fill)
-            .style(|_| container::Style {
-                text_color: Some(Color::from_rgb8(232, 235, 239)),
-                background: Some(Color::from_rgb8(32, 34, 38).into()),
-                border: iced::Border::default()
-                    .rounded(13)
-                    .width(1)
-                    .color(Color::from_rgb8(77, 81, 89)),
-                ..Default::default()
-            })
-            .into()
+        let footer = container(
+            flow![
+                dir,
+                text("Release Alt to switch").size(13),
+                space::horizontal(),
+                key_hint("Tab", "Next", dir),
+                space::horizontal().width(16),
+                key_hint("Esc", "Cancel", dir)
+            ]
+            .align_y(Alignment::Center),
+        )
+        .padding([0, 10])
+        .center_y(BAND - 5)
+        .style(|_| container::Style {
+            text_color: Some(MUTED),
+            ..Default::default()
+        });
+        container(
+            rows.push(space::vertical().height(4))
+                .push(rule::horizontal(1).style(crate::divider))
+                .push(footer),
+        )
+        .padding([0, 12])
+        .width(Fill)
+        .height(Fill)
+        .style(crate::popup_style)
+        .into()
     }
 }

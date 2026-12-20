@@ -17,7 +17,11 @@ The same investigation observed a PipeWire stream ending when the requester clos
 | Portal-mediated request | Consent, scope, source selection, stop controls, disconnect and revocation | Indicators describe the mediated sessions the service can observe. |
 | Browser session | Test site permission, browser integration and desktop permission independently in [each browser](COMPATIBILITY.md) | A website receiving permission from the browser is distinct from an application having native Wayland access. |
 
-Also test legacy X11, shell and service clients. Distinguish Wayland access from broader isolation among processes running under the same account. Avoid any claim of universal capture prevention or detection. Report unexpected behavior without silently loosening isolation.
+The [X11 application test](research/2026-12-20-xwayland.md) enables XWayland only in a disposable session with separate temporary storage and networking. Only the legacy clients receive the private display number. The ordinary launcher disables XWayland. The compatibility check does not establish isolation between clients sharing an X server.
+
+The [viewer test](research/2026-12-20-viewer-shortcuts.md) uses an unauthenticated VNC server on loopback inside a private network namespace. Keep that server inside the offline runner. Its X event observer uses only the display number returned by the new server.
+
+Also test shell and service clients. Distinguish Wayland access from broader isolation among processes running under the same account. Avoid any claim of universal capture prevention or detection. Report unexpected behavior without silently loosening isolation.
 
 ## Design review checklist
 

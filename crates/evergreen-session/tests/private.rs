@@ -1602,10 +1602,10 @@ fn gtk_workspace_confirmed_exit_exposes_an_unsaved_document_on_the_other_workspa
 
 fn expect_switcher(run: &Run, choice: Option<usize>, total: usize) {
     expect_frame(run, &format!("switcher row {choice:?}"), |pixels| {
-        let top = 360 - (88 + 44 * total) / 2;
+        let top = 360 - (88 + 52 * total) / 2;
         (0..total).all(|i| {
-            let y = top + 44 + 44 * i + 22;
-            let at = (y * 1280 + 443) * 3;
+            let y = top + 44 + 52 * i + 26;
+            let at = (y * 1280 + 421) * 3;
             (pixels[at..at + 3]
                 .iter()
                 .zip([134, 191, 249])
@@ -2242,6 +2242,40 @@ fn expect_no_matches(run: &Run) {
             && bright(504..540, 212..280) > 20
             && bright(450..610, 20..85) == 0
     });
+}
+
+#[test]
+#[ignore = "requires private River, wev, grim and wtype"]
+fn launcher_back_returns_home_and_keeps_search_ready() {
+    let run = application_session();
+    install_app(&run, "inspect", "Inspect W14");
+    let mut mouse = Mouse::new(&run.socket());
+    run.keys(LAUNCHER_KEYS);
+    expect_launcher(&run, true);
+    for x in [30, 70] {
+        run.keys(&["inspect w14"]);
+        expect_app_selection(&run, 0, 1);
+        // Both the arrow and the label return directly to the two columns.
+        mouse.move_to(x, 429);
+        expect_frame(&run, "Back hover", |pixels| {
+            let at = (429 * 1280 + 22) * 3;
+            pixels[at..at + 3] == [57; 3]
+        });
+        mouse.button(0x110, true);
+        mouse.button(0x110, false);
+        expect_frame(&run, "home column divider", |pixels| {
+            (244..=248).any(|x| {
+                let at = (520 * 1280 + x) * 3;
+                pixels[at..at + 3] == [65; 3]
+            })
+        });
+        mouse.move_to(640, 360);
+    }
+    run.keys(&["-k", "Escape"]);
+    expect_launcher(&run, false);
+    assert!(!run.root().join("home/launches").exists());
+    kill_process(Pid::from_child(&run.child), Signal::INT).unwrap();
+    run.finish(true);
 }
 
 #[test]
