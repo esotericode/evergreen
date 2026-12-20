@@ -25,6 +25,8 @@ Keep these IDs stable so tests, regressions and progress entries can refer to th
 | Q9 · Trust | Cancel and grant a share, revoke it, close the source and restart a service. Lock, attach a display, suspend and resume. Test failure of the locker in isolation. | Observations satisfy the [declared trust model](SECURITY.md). No private content appears on lock or resume. A terminated share stops producing frames. |
 | Q10 · Recovery | Restart the panel and manager separately, disconnect a bus service, edit quick launch preferences in TOML while the panel runs, try an invalid edit, interrupt a settings write and simulate a compositor failure in a disposable session. | Record which clients survive. Keep the last valid settings. No restart loop, data loss or misleading success state. A safe return path exists. |
 
+Run the [combined taskbar walkthrough](research/2026-12-20-taskbar-walkthrough.md) with each browser for Q1–Q3. Confirm that a one-page list marks minimized tasks and shows the Enter action. Compare [first and settled menu frames](research/2026-12-20-menu-scale.md) after changing scale.
+
 ### Q3 · Grove layout and search
 
 Compare the native bar and launcher with the [Grove reference](design/README.md). In M2, inject long and right-to-left labels and exercise mirrored layout without requiring translation catalogs. Capture the open menu at normal and narrow widths and at fractional scale. Check column edges, icon centers, text baselines, search and power control alignment, task button heights, visible focus and unclipped hit targets. Keep the menu anchored as the query changes. Repeat with installed translations when adding a locale.

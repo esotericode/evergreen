@@ -27,6 +27,8 @@ A1 and A2 are both core release checks. Test the Wayland path first. Record any 
 
 **B16 · [Application reuse](research/2026-12-19-application-reuse.md).** The browser launch cases created new windows again. As a separate check, KDE System Monitor acknowledged eight launches through its original instance while KWrite retained typing. Both the task button and Super+T reached the reused window, including after panel replacement. Keep browser link reuse in the M3 matrix.
 
+**B17 · [Combined taskbar walkthrough](research/2026-12-20-taskbar-walkthrough.md).** Firefox and Google Chrome each received typing through Super+T alongside two matching KWrite tasks and a stalled tray service. Both sessions kept working after two panel replacements at normal and compact widths. Repeat with `./scripts/check-apps walkthrough-firefox` and `./scripts/check-apps walkthrough-chrome`.
+
 ## What “at home” means
 
 - **One working window, one task.** A browser with many tabs gets one task per top-level window. Prefer a matching desktop entry and application icon when the browser supplies a reliable identity. Fall back to the browser icon if ambiguous. Website titles and favicons are untrusted display data. Never use them to authorize actions or infer a privileged identity.

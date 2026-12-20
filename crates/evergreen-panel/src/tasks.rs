@@ -657,27 +657,40 @@ impl Tasks {
                 .style(button::secondary)
                 .on_press_maybe(enabled.then_some(Message::MenuKey(id, key)))
         };
-        let header = flow![
-            dir,
-            control("Prev", Named::PageUp, page.start > 0),
-            space::horizontal(),
-            text(format!("{} of {count}", menu.index + 1)).size(13),
-            space::horizontal(),
-            control("Next", Named::PageDown, page.end < count),
-        ]
+        let position = text(format!("{} of {count}", menu.index + 1)).size(13);
+        let selected = &windows[menu.index];
+        let header = if count <= ROWS {
+            flow![
+                dir,
+                position,
+                space::horizontal(),
+                enter_hint(selected.minimized, dir),
+            ]
+        } else {
+            flow![
+                dir,
+                control("Prev", Named::PageUp, page.start > 0),
+                space::horizontal(),
+                position,
+                space::horizontal(),
+                control("Next", Named::PageDown, page.end < count),
+            ]
+        }
         .align_y(alignment::Vertical::Center);
         let mut rows = column![container(header).center_y(32)];
         for i in page {
             let w = &windows[i];
             let selected = i == menu.index;
             let number = self.numbers[i];
-            let width = if number.is_some() { 178. } else { 212. };
+            let width =
+                if number.is_some() { 178. } else { 212. } - if w.minimized { 16. } else { 0. };
             let label = text(layout::compact(label(&w.title, &w.app_id), width))
                 .size(13)
                 .shaping(text::Shaping::Advanced)
                 .wrapping(text::Wrapping::None);
             let content = flow![
                 dir,
+                w.minimized.then(minimized_mark),
                 container(label).width(Fill).align_x(dir.start()).clip(true),
                 number.map(badge),
             ]
@@ -713,7 +726,6 @@ impl Tasks {
                 .on_release(event(Pointer::Release));
             rows = rows.push(item);
         }
-        let selected = &windows[menu.index];
         let detail = text(layout::readable(
             label(&selected.title, &selected.app_id).into(),
         ))
@@ -786,11 +798,10 @@ impl Tasks {
             .align_y(alignment::Vertical::Center);
         let mut items = column![container(heading).padding([0, 10]).center_y(height)];
         if !menu.commands {
-            let hint = if w.minimized { "Restore" } else { "Activate" };
             items = items.push(
                 container(flow![
                     dir,
-                    key_hint("Enter", hint, dir),
+                    enter_hint(w.minimized, dir),
                     space::horizontal(),
                     key_hint("Shift+F10", "Menu", dir),
                 ])
@@ -949,13 +960,7 @@ impl Tasks {
             // text direction. The entire row remains one activation target.
             let mut content = Vec::with_capacity(4);
             if minimized {
-                let dash = container(space::horizontal())
-                    .width(10)
-                    .height(2)
-                    .style(|_| {
-                        container::Style::default().background(Color::from_rgb8(190, 190, 190))
-                    });
-                content.push(dash.into());
+                content.push(minimized_mark());
             }
             if let Some(icon) = icon {
                 content.push(
@@ -1114,6 +1119,18 @@ fn popup(items: Element<'_, Message>) -> Element<'_, Message> {
         .width(Fill)
         .style(crate::popup_style)
         .into()
+}
+
+fn minimized_mark() -> Element<'static, Message> {
+    container(space::horizontal())
+        .width(10)
+        .height(2)
+        .style(|_| container::Style::default().background(Color::from_rgb8(190, 190, 190)))
+        .into()
+}
+
+fn enter_hint(minimized: bool, dir: Direction) -> Element<'static, Message> {
+    key_hint("Enter", if minimized { "Restore" } else { "Activate" }, dir)
 }
 
 fn key_hint(key: &'static str, action: &'static str, dir: Direction) -> Element<'static, Message> {
