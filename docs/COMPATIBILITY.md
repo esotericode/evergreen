@@ -23,7 +23,11 @@ A1 and A2 are both core release checks. Test the Wayland path first. Record any 
 
 **B14 · [Launch and recovery](research/2026-12-19-task-recovery.md).** At 125% the installed menu entries also opened three windows in each browser. New windows left focus with the current task. Separate profiles changed their titles while a task menu was open and accepted typing in the correct window after Escape.
 
-**B15 · [Reordering](research/2026-12-19-task-order.md).** Both browsers kept the same keyboard recipient during a drag. Moving back with the keyboard restored the same button order at 125% and 200%. After each pair of moves, clicking each duplicate reached its own profile. Single-window reuse, default browser handling, links and downloads remain open.
+**B15 · [Reordering](research/2026-12-19-task-order.md).** Both browsers kept the same keyboard recipient during a drag. Moving back with the keyboard restored the same button order at 125% and 200%. After each pair of moves, clicking each duplicate reached its own profile. Default browser handling, links and downloads remain open.
+
+**B16 · [Application reuse](research/2026-12-19-application-reuse.md).** The browser launch cases created new windows again. As a separate check, KDE System Monitor acknowledged eight launches through its original instance while KWrite retained typing. Both the task button and Super+T reached the reused window, including after panel replacement. Keep browser link reuse in the M3 matrix.
+
+**B17 · [Combined taskbar walkthrough](research/2026-12-20-taskbar-walkthrough.md).** Firefox and Google Chrome each received typing through Super+T alongside two matching KWrite tasks and a stalled tray service. Both sessions kept working after two panel replacements at normal and compact widths. Repeat with `./scripts/check-apps walkthrough-firefox` and `./scripts/check-apps walkthrough-chrome`.
 
 ## What “at home” means
 

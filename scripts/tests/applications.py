@@ -19,19 +19,22 @@ DONE = Path("/tmp/completed")
 LAUNCHER = Path("/check/evergreen-session")
 READY = "panel=44 restart="
 TERMINALS = {"alacritty": "Alacritty.desktop", "konsole": "org.kde.konsole.desktop"}
-LAUNCH = {"launch-firefox": ("firefox", "firefox", "firefox"),
+LAUNCH = {"reuse": ("system monitor", "plasma-systemmonitor", "plasma-systemmonitor"),
+          "launch-firefox": ("firefox", "firefox", "firefox"),
           "launch-kwrite": ("kwrite", "kwrite", "kwrite"),
           "launch-chrome": ("google chrome", "google-chrome-stable", "google-chrome")}
 QUICK = {"quick-dolphin": ("dolphin", "dolphin", None),
          "quick-firefox": ("firefox", "firefox", None),
          "quick-chrome": ("google-chrome-stable", "google-chrome", ":google-chrome.desktop:"),
          "quick-kwrite": ("kwrite", "kwrite", ":org.kde.kwrite.desktop:")}
+WALKTHROUGH = {"walkthrough-firefox": "profiles", "walkthrough-chrome": "chrome"}
 FAILURES = {"manager": "Manager", "recover": "Manager", "river": "River",
             "bus": "Bus", "panel-limit": "Panel"}
 RESTARTS = {"panel": 1, "panel125": 1, "panel-limit": 2, "recover": 1,
-            "documents": 1, "profiles": 1, "chrome": 1, "tray": 2,
+            "documents": 1, "profiles": 1, "chrome": 1, "tray": 2, "reuse": 2,
             "launch-chrome": 1, "launch-firefox": 1}
 RESTARTS.update({case: 1 for case in QUICK})
+RESTARTS.update(dict.fromkeys(WALKTHROUGH, 2))
 
 
 def wait(label, test, timeout=10):
@@ -313,9 +316,9 @@ def tray_icon(log, scale, attempt, color):
     return wait(f"one status icon at {scale}x", center)
 
 
-def matching_windows(case, mouse, gpu, tray_log=None):
-    # Give both browsers a local page that changes its title specifically
-    # when the task menu takes focus, without racing a timer or a network.
+def open_instance(case, folder, log):
+    # Local key and blur handlers let the browser acknowledge focus changes
+    # without racing a timer or a network.
     if case in ("profiles", "chrome"):
         page = Path("draft.html").absolute()
         page.write_text("""<title>Draft</title><script>
@@ -328,35 +331,147 @@ def matching_windows(case, mouse, gpu, tray_log=None):
             };
         </script>""")
 
-    # Use each client's own trace. An app ID cannot identify these windows.
-    def open_instance(folder, log):
         if case == "chrome":
             return open_window(log, ["google-chrome-stable", "--ozone-platform=wayland",
                                      f"--user-data-dir={folder}", "--no-first-run",
                                      "--no-default-browser-check", "--disable-background-networking",
                                      page.as_uri()])
-        if case == "profiles":
-            return open_firefox(folder, log, page.as_uri())
-        path = folder / "Draft.txt"
-        if not path.exists():
-            folder.mkdir()
-            path.write_text("Original\n")
-        return open_window(log, ["kwrite", path], QT_QPA_PLATFORM="wayland")
+        return open_firefox(folder, log, page.as_uri())
+    path = folder / "Draft.txt"
+    if not path.exists():
+        folder.mkdir()
+        path.write_text("Original\n")
+    return open_window(log, ["kwrite", path], QT_QPA_PLATFORM="wayland")
 
-    def attribute(log, name):
-        values = re.findall(rf'xdg_toplevel#\d+\.set_{name}\("([^"]+)"\)',
-                            log.read_text(errors="replace"))
-        return values[-1] if values else None
 
+def attribute(log, name):
+    values = re.findall(rf'xdg_toplevel#\d+\.set_{name}\("([^"]+)"\)',
+                        log.read_text(errors="replace"))
+    return values[-1] if values else None
+
+
+def walkthrough(case, mouse, gpu, tray_log):
+    # The two KWrite tasks look identical. Check the actual files and the
+    # local browser page independently of the panel's idea of focus.
+    first, second = Path("one").absolute(), Path("two").absolute()
+    logs = {folder: folder.with_suffix(".log") for folder in (first, second)}
+    editors = []
+    for folder, log in logs.items():
+        editors.append(open_instance("documents", folder, log))
+        wait("editor task", lambda: buttons(1, 0, count=len(editors)))
+    title = wait("first editor title", lambda: attribute(logs[first], "title"))
+    wait("duplicate titles", lambda: attribute(logs[second], "title") == title)
+    browser_log = Path("browser.log")
+    browser = open_instance(case, Path("profile").absolute(), browser_log)
+    wait("local browser page", lambda: "Draft" in (attribute(browser_log, "title") or ""), 22)
+    original_title = attribute(browser_log, "title")
+    wait("three tasks", lambda: buttons(1, 0, count=3))
+    expected = {folder: "Original\n" for folder in logs}
+
+    def save(folder, key):
+        expected[folder] = key + expected[folder]
+        run("wtype", "-k", "Home", "-k", key, "-M", "ctrl", "-k", "s", "-m", "ctrl")
+        wait("edit saved in the intended document", lambda: all(
+            (f / "Draft.txt").read_text() == content for f, content in expected.items()))
+        wait("matching titles after save", lambda: attribute(logs[folder], "title") == title)
+
+    def task(key, recipient, restore=False):
+        before = enters(recipient)
+        run("wtype", "-M", "logo", "-k", "t", "-m", "logo")
+        wait("visible keyboard selection", lambda: selected_task(scale))
+        run("wtype", "-k", key)
+        if restore and scale == 2:
+            wait("minimized task in overflow list", lambda: minimized_row(scale))
+        run("wtype", "-k", "Return")
+        wait(f"keyboard focus in {recipient.name}", lambda: enters(recipient) > before)
+
+    green, blue = (20, 190, 90), (35, 125, 235)
+    for restart, scale in enumerate((1.25, 2), 1):
+        scale_output(scale)
+        color = green if restart == 1 else blue
+        tray_icon(tray_log, scale, restart, color)
+        left, right = (320, 500) if scale == 1.25 else (240, 380)
+        y = 720 / scale - 22
+
+        def pair(a, b):
+            def visible():
+                match = screenshot(scale)
+                return match(left, 33, a) and match(right, 33, b)
+            wait(f"document fills {a} and {b} at {scale}x", visible)
+
+        pair(62, 43)
+        before = enters(logs[first])
+        run("wtype", "-M", "alt", "-k", "F1", "-m", "alt")
+        wait("launcher with stalled tray", lambda: screenshot(scale)(13, 70, 35))
+        run("wtype", "kwrite")
+        wait("selected menu result", lambda: screenshot(scale)(21, 254, (45, 58, 72)))
+        run("wtype", "-k", "Escape", "-k", "Escape")
+        wait("focus after search", lambda: enters(logs[first]) > before)
+        save(first, "a")
+        task("End", browser_log)
+        run("wtype", "-k", "z")
+        wait("key reached browser", lambda: "Draft ready" in attribute(browser_log, "title"))
+        run("wtype", "-k", "r")
+        wait("browser title reset", lambda: attribute(browser_log, "title") == original_title)
+        task("Home", logs[first])
+        pair(62, 43)
+        pointer(mouse, right, y, scale)
+        pair(43, 62)
+        pointer(mouse, right, y, scale)
+        pair(62, 34)
+        pointer(mouse, right, y, scale, dx=left - right)
+        pair(34, 62)
+        first, second = second, first
+        crash("Panel")
+        wait("panel replacement", lambda: f"panel=44 restart={restart}" in events())
+        x = tray_icon(tray_log, scale, restart + 1, color)
+        pair(34, 62)
+        verify_gpu(gpu)
+        pointer(mouse, x, y, scale)
+        wait("one tray activation", lambda: tray_log.read_text().count("activated ") == restart)
+        run("wtype", "-M", "logo", "-k", "d", "-m", "logo")
+        pair(34, 34)
+        run("wtype", "-M", "logo", "-k", "d", "-m", "logo")
+        pair(34, 62)
+        task("Home", logs[first], restore=True)
+        pair(62, 43)
+        save(first, "b")
+        assert "count=4" not in events() and browser.poll() is None
+        print(f"Walkthrough {case} scale={scale} restored={first.name} restart={restart}", flush=True)
+    assert all(editor.poll() is None for editor in editors)
+    assert tray_log.read_text().count("activated ") == 2
+
+
+def selected_task(scale):
+    match = screenshot(scale)
+    return any(match(x, 37, (136, 202, 255)) for x in (240, 320, 380, 500, 685)
+               if x < 1280 / scale)
+
+
+def minimized_row(scale):
+    # Three rows fit on a single page. Look for the short dash at the
+    # leading edge of the first selected row, independent of the clock width.
+    match = screenshot(scale)
+    start = next((x for x in range(160, 420) if match(x, 194, (55, 83, 111))), None)
+    # The Enter key hint replaces the page buttons on a one-page list.
+    if start is None or not any(match(x, 226, 62) for x in range(start + 148, start + 196)):
+        return False
+    # The dash is centered on the text line, just above the row midpoint.
+    return any(
+        all(match(x, y, 190) for x in range(start + 10, start + 16))
+        for y in range(193, 197))
+
+
+def matching_windows(case, mouse, gpu, tray_log=None):
     def close(app):
         run("wtype", "-s", "100", "-M", "alt", "-k", "F4", "-m", "alt")
         assert app.wait(timeout=10) == 0
 
     folders = [Path(folder).absolute() for folder in ("one", "two")]
     logs = [Path("first.log"), Path("second.log")]
-    first = open_instance(folders[0], logs[0])
+    first = open_instance(case, folders[0], logs[0])
     wait("first window focus", lambda: enters(logs[0]), 22)
-    second = open_instance(folders[1], logs[1])
+    second = open_instance(case, folders[1], logs[1])
     select_new_window(mouse, logs[1], 1)
     if case in ("profiles", "chrome"):
         wait("first local page", lambda: "Draft" in (attribute(logs[0], "title") or ""))
@@ -432,7 +547,7 @@ def matching_windows(case, mouse, gpu, tray_log=None):
     wait("single unnumbered task", lambda: buttons(1.25, 0, False, count=1))
     scale_output(2)
     reopened = Path("reopened.log")
-    third = open_instance(folders[0], reopened)
+    third = open_instance(case, folders[0], reopened)
     select_new_window(mouse, reopened, 2)
     wait("matching title after reopen", lambda: attribute(reopened, "title") == title)
     pair = [logs[1], reopened]
@@ -542,6 +657,122 @@ def launch_application(case, mouse, gpu):
         wait(f"{remaining} tasks left", lambda: buttons(scale, active, count=remaining))
 
 
+@contextmanager
+def activation_replies():
+    # Observe only message headers on this disposable bus. An unchanged task
+    # count also happens if launch failed, so require the original owner's
+    # reply to each distinct invocation before checking focus.
+    name = "org.kde.plasma-systemmonitor"
+    owner = sp.check_output([
+        "dbus-send", "--session", "--print-reply=literal", "--dest=org.freedesktop.DBus",
+        "/org/freedesktop/DBus", "org.freedesktop.DBus.GetNameOwner", f"string:{name}",
+    ], text=True, timeout=5).strip()
+    assert owner.startswith(":")
+    trace = Path("activations.log")
+
+    def replies():
+        calls = []
+        returned = set()
+        for line in trace.read_text().splitlines():
+            fields = line.split()
+            if len(fields) == 8 and fields[0] == "mc" and fields[-1] == "CommandLine":
+                calls.append((fields[3], fields[2]))  # caller and serial
+            elif len(fields) == 6 and fields[0] == "mr" and fields[3] == owner:
+                returned.add((fields[4], fields[5]))  # recipient and reply serial
+        return len(calls) if all(call in returned for call in calls) else None
+
+    with trace.open("w") as output:
+        monitor = sp.Popen([
+            "stdbuf", "-oL", "dbus-monitor", "--session", "--profile",
+            f"type=method_call,destination={name},interface=org.kde.KDBusService,member=CommandLine",
+            f"type=method_return,sender={owner}",
+        ], stdout=output)
+    try:
+        # The monitor gives up its own bus name when monitoring starts.
+        wait("private bus monitor", lambda: "NameLost" in trace.read_text())
+        yield replies
+    finally:
+        monitor.terminate()
+        monitor.wait(timeout=5)
+
+
+def reuse(mouse, gpu):
+    scale_output(1.25)
+    wait("empty bar", lambda: buttons(1.25, None, count=0))
+    launch_from_menu("reuse", mouse, 1.25)
+    wait("first System Monitor task", lambda: set(windows()) == {"plasma-systemmonitor"}
+         and buttons(1.25, 0, count=1), 22)
+
+    doc = Path("Draft.txt").absolute()
+    doc.write_text("Draft\n")
+    log = Path("document.log")
+    editor = open_window(log, ["kwrite", doc], QT_QPA_PLATFORM="wayland")
+    select_new_window(mouse, log, 1.25)
+    original = tuple(windows(by_handle=True))
+    assert len(original) == 2 and set(windows()) == {"plasma-systemmonitor", "kwrite"}
+    offset = PROTOCOL.stat().st_size
+    requests = 0
+    minimized = None
+
+    def editor_active():
+        return buttons(scale, 1, minimized=minimized)
+
+    with activation_replies() as replies:
+        for restart, scale in enumerate((1.25, 2), 1):
+            if scale == 2:
+                scale_output(scale)
+            wait("focused document", editor_active)
+            for replaced in (False, True):
+                if replaced:
+                    crash("Panel")
+                    wait("replacement panel", lambda: f"panel=44 restart={restart}" in events())
+                    wait("restored document focus", editor_active)
+                for path in ("menu", "quick"):
+                    start = len(events())
+                    before = PROTOCOL.stat().st_size
+                    if path == "menu":
+                        launch_from_menu("reuse", mouse, scale)
+                    else:
+                        run("wtype", "-M", "logo", "-k", "2", "-m", "logo")
+                    requests += 1
+                    wait(f"System Monitor reply {requests} via {path}", lambda: replies() == requests)
+                    wait("document still active", editor_active)
+                    run("wtype", "-k", "z", "-M", "ctrl", "-k", "s", "-m", "ctrl")
+                    wait("key reached editor", lambda: doc.read_text().count("z") == requests)
+                    assert "count=2 focus=1 " not in events()[start:], "implicit activation"
+                    assert tuple(windows(by_handle=True)) == original
+                    show = f"{original[0]}.show()".encode()
+                    if minimized == 0:
+                        assert show not in PROTOCOL.read_bytes()[before:], "implicit restore"
+
+                    # Explicit selection must still reach that window.
+                    if path == "menu":
+                        pointer(mouse, 320, 720 / scale - 22, scale)
+                    else:
+                        run("wtype", "-M", "logo", "-k", "t", "-m", "logo")
+                        wait("document selected", lambda: screenshot(scale)(500, 37, (136, 202, 255)))
+                        run("wtype", "-k", "Home", "-k", "Return")
+                    wait("original task active", lambda: buttons(scale, 0))
+                    if minimized == 0:
+                        wait("explicit restore", lambda: show in PROTOCOL.read_bytes()[before:])
+
+                    # Minimize on the original panel, switch back normally on
+                    # its replacement. Each launch path sees both states.
+                    previous = enters(log)
+                    minimized = None if replaced else 0
+                    pointer(mouse, 500 if replaced else 320, 720 / scale - 22, scale)
+                    wait("editor regained focus", lambda: enters(log) > previous and editor_active())
+                verify_gpu(gpu)
+                print(f"System Monitor scale={scale} replaced={replaced} replies={requests}", flush=True)
+        assert replies() == 8 and "count=3" not in events()
+        assert not re.search(rb"river_window_v1#\d+\.get_node\(", PROTOCOL.read_bytes()[offset:])
+    run("wtype", "-M", "alt", "-k", "F4", "-m", "alt")
+    assert editor.wait(timeout=10) == 0
+    wait("original task alone", lambda: buttons(2, 0, count=1))
+    run("wtype", "-M", "alt", "-k", "F4", "-m", "alt")
+    wait("empty bar after closing original", lambda: buttons(2, None, count=0))
+
+
 def search_frame():
     # Top result, its icon and the empty-state magnifier on HEADLESS-1.
     header = b"P6\n256 64\n255\n"
@@ -640,8 +871,14 @@ def exercise(case, gpu):
         search(gpu)
     elif case in TERMINALS:
         terminal(case, mouse, gpu)
+    elif case == "reuse":
+        reuse(mouse, gpu)
     elif case in QUICK or case in LAUNCH:
         launch_application(case, mouse, gpu)
+    elif case in WALKTHROUGH:
+        with tray_fixture() as (tray, log):
+            walkthrough(WALKTHROUGH[case], mouse, gpu, log)
+            assert tray.poll() is None
     elif case == "tray":
         with tray_fixture() as (tray, log):
             matching_windows("documents", mouse, gpu, log)
@@ -739,9 +976,12 @@ def main(case):
     apps = {"profiles": ("firefox",), "documents": ("kwrite",), "chrome": ("google-chrome-stable",)}
     apps["search"] = ()
     apps["tray"] = apps["documents"]
+    for name, browser in WALKTHROUGH.items():
+        apps[name] = apps["documents"] + apps[browser]
     apps.update({name: (name,) for name in TERMINALS})
     apps.update({name: (tool,) for name, (_, tool, _) in LAUNCH.items()})
     apps.update({name: (tool,) for name, (tool, _, _) in QUICK.items()})
+    apps["reuse"] += ("kwrite", "dbus-send", "dbus-monitor", "stdbuf")
     for tool in ("river", "wtype", "grim", "wlr-randr", "dbus-daemon",
                  *apps.get(case, ("firefox", "kwrite"))):
         if not shutil.which(tool):
@@ -759,6 +999,8 @@ def main(case):
     env = dict(os.environ, PATH="/tmp:" + os.environ["PATH"], EVERGREEN_TEST_TRACE_STATE="1")
     if case in TERMINALS:
         env["EVERGREEN_TERMINAL_DESKTOP"] = TERMINALS[case]
+    if case == "reuse":
+        env["EVERGREEN_QUICK_LAUNCH"] = ":org.kde.plasma-systemmonitor.desktop:"
     if case in QUICK and QUICK[case][2]:
         env["EVERGREEN_QUICK_LAUNCH"] = QUICK[case][2]
     baseline = set(Path("/proc").glob("[0-9]*"))

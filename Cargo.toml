@@ -1,6 +1,7 @@
 [workspace]
 members = ["crates/evergreen-state", "crates/evergreen-wm", "crates/evergreen-panel", "crates/evergreen-session", "crates/evergreen-test-support"]
 resolver = "3"
+exclude = ["vendor/exwlshellev"]
 
 [workspace.package]
 version = "0.1.0"
@@ -8,3 +9,7 @@ edition = "2024"
 license = "GPL-3.0-or-later"
 repository = "https://github.com/esotericode/evergreen"
 publish = false
+
+# B18. Remove once new layers can start at the current output scale upstream.
+[patch.crates-io]
+exwlshellev = { path = "vendor/exwlshellev" }

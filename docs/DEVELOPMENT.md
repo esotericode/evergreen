@@ -10,7 +10,7 @@ Use the [designated test laptop](QUALITY.md) first. Install the development and 
 
 ## Build
 
-Use the latest stable Rust with rustup, rustfmt and Clippy. The initial Arch environment includes `base-devel`, `pkgconf`, `wayland`, `libxkbcommon`, `fontconfig`, a usable font such as `ttf-dejavu`, and the graphics drivers for the host. The desktop sources use a single [Cargo workspace](../Cargo.toml). From the checkout, run
+Use the latest stable Rust with rustup, rustfmt and Clippy. The initial Arch environment includes `base-devel`, `pkgconf`, `wayland`, `libxkbcommon`, `fontconfig`, a usable font such as `ttf-dejavu`, and the graphics drivers for the host. The desktop sources use a single [Cargo workspace](../Cargo.toml). Keep the [vendored Wayland event loop](../vendor/README.md) with the sources when copying a build tree. From the checkout, run
 
 ```sh
 rustc +stable -Vv
@@ -19,7 +19,7 @@ cargo +stable build --workspace --locked
 cargo +stable test --workspace --locked
 ```
 
-The ordinary test command runs the unit tests and skips the live River sessions. The [live test helper](../crates/evergreen-test-support/src/lib.rs) asks Cargo for locked builds of companion binaries and uses the paths Cargo reports. This also picks up manager edits on a direct test run. The checks below run those sessions explicitly. For smaller local builds, set `CARGO_PROFILE_DEV_DEBUG=0` before building. Keep debug information when investigating crashes.
+The ordinary test command runs the unit tests and skips the live River sessions. The [live test helper](../crates/evergreen-test-support/src/lib.rs) asks Cargo for locked builds of companion binaries and uses the paths Cargo reports. It uses Cargo’s runtime package directory, so a helper built in a second checkout can find the current workspace when the two share a target directory. Use separate target directories when comparing revisions to keep the builds independent. The checks below run those sessions explicitly. For smaller local builds, set `CARGO_PROFILE_DEV_DEBUG=0` before building. Keep debug information when investigating crashes.
 
 ## Start a private session · S01 through S09
 
@@ -52,7 +52,7 @@ Use a disposable session only. The replacement needs a valid checkpoint. [An emp
 
 ### Test a dedicated local console · H01
 
-Follow the [console procedure](research/2026-12-19-session-review.md) on dedicated hardware. The [test wrapper](../scripts/test-console) requires a separate local text login, a second way to stop the test and synthetic files. It never switches seats or changes the display manager. See the [first physical runs](research/2026-12-19-physical-console.md) for Firefox, recovery and input limitations.
+Follow the [console procedure](research/2026-12-19-session-review.md) on dedicated hardware. The [test wrapper](../scripts/test-console) requires a separate local text login, a second way to stop the test and synthetic files. It never switches seats or changes the display manager. Use the [laptop test scales](QUALITY.md#physical-session-on-a-dedicated-test-machine). See the [first physical runs](research/2026-12-19-physical-console.md) for Firefox, recovery and input limitations.
 
 ### Control windows or end a private session
 
@@ -176,7 +176,7 @@ In a [dedicated session](research/2026-12-19-session-review.md), open the menu w
 EVERGREEN_TEST_RENDER_NODE=/dev/dri/renderD128 cargo +stable test --locked -p evergreen-session --test private -- --ignored launcher_desktop_actions
 ```
 
-Repeat with a [crowded bar](research/2026-12-19-first-polish.md). Select the last task and compare the visible buttons before opening the launcher, while it has focus and after dismissal. Repeat with Super+B. Check the compact bar at 640 logical pixels and the normal bar at 125% scale.
+Repeat with a [crowded bar](research/2026-12-19-first-polish.md). Select the last task and compare the visible buttons before opening the launcher, while it has focus and after dismissal. Repeat with Super+B. Check the normal bar on the laptop at 125% and 200%. Check the compact bar on a virtual output at 640 logical pixels.
 
 ### Exercise mirrored layout · B13
 
@@ -188,7 +188,7 @@ cargo +stable test --locked -p evergreen-session --test private -- --ignored mir
 
 For visual checks, prefix the usual private session or [dedicated console](research/2026-12-19-physical-console.md) command with `EVERGREEN_TEST_RTL=1`. The session passes `--rtl` only to its own panel, including on replacement. Omit the variable to use the default layout. Labels, input language and application windows keep their current language and layout.
 
-At normal width, 125% and 640 logical pixels, open Evergreen at the right edge. Type, clear, then open All applications. Compare the right edge of both pages and the search field. Use Super+T and Left to select the second task from the first. Right-click a task, check its title and press Escape. Use Super+B to open the hidden icons and try a partially filled row. Verify the left corner hides and restores the same windows. See the [observations and remaining checks](research/2026-12-19-mirrored-layout.md).
+Open Evergreen at the right edge. Repeat at each [laptop test scale](QUALITY.md#physical-session-on-a-dedicated-test-machine) and on a virtual output at 640 logical pixels. Type, clear, then open All applications. Compare the right edge of both pages and the search field. Use Super+T and Left to select the second task from the first. Right-click a task, check its title and press Escape. Use Super+B to open the hidden icons and try a partially filled row. Verify the left corner hides and restores the same windows. See the [observations and remaining checks](research/2026-12-19-mirrored-layout.md).
 
 ### Test the applications menu · B06
 
@@ -220,7 +220,7 @@ EVERGREEN_TERMINAL_DESKTOP=org.kde.konsole.desktop "$session" --private
 
 The three automated `launcher_terminal` cases create disposable desktop entries. They need no installed terminal. To check a real installation, run `./scripts/check-apps alacritty` or `./scripts/check-apps konsole` with the isolation tools below. Set `EVERGREEN_TEST_RENDER_NODE` for GPU rendering. Each test expects the chosen terminal to open from the menu and again with Super+3. It must receive typing, exit and leave an empty bar after each launch. See [results and limits](research/2026-12-19-terminal.md).
 
-### Check real applications and session cleanup · S09, B01–B07 and B14–B15
+### Check real applications and session cleanup · S09, B01–B07 and B14–B17
 
 On an Arch host, install Firefox, KWrite (provided by `kate`), Python 3 and Bubblewrap alongside the launcher tools above. Use an ordinary account with unprivileged user namespaces and Linux PID descriptors. The [script](../scripts/check-apps) builds the locked debug binaries. It expects the usual Cargo output layout under `target` or `CARGO_TARGET_DIR`.
 
@@ -236,6 +236,8 @@ Expect nine `PASS` lines. The [test](../scripts/tests/applications.py) checks re
 - `documents` opens matching KWrite documents. `profiles` opens two independent offline Firefox profiles. Both check [numbered buttons](research/2026-12-19-buttons.md), switching, minimize and restore, panel restart with one window hidden, task menu close at 125% and reopening a window on a narrow display. Both test Super+T, Escape and Enter at 125% and 200%. Each needs only the named application.
 - `tray` adds a [Gio fixture](../crates/evergreen-session/tests/fixtures/tray.py) to the KWrite case. Install PyGObject. Expect the same owner to register its healthy and stalled items on the original panel and two replacements. Check one activation at 640 logical pixels.
 - `launch-firefox`, `launch-kwrite` and `launch-chrome` each use the installed desktop entry from the [menu](research/2026-12-19-applications.md) at 125%. Open KWrite once. Launch each browser with zero, one and two windows already open, restarting the panel after the second window appears. Only the first launch takes focus automatically. Close each window with Alt+F4 and check that the bar is empty. Each case needs the named program and its normal desktop entry. All Chrome cases require the installation below.
+- `walkthrough-firefox` and `walkthrough-chrome` each need KWrite, PyGObject and the named browser. Run both [B17 walkthroughs](research/2026-12-20-taskbar-walkthrough.md) separately. Each exercises menu search, a stalled tray item, two identically named documents, a local browser page, task reordering, Show Desktop and two panel replacements. Expect the browser to acknowledge typing and each edit to reach exactly one file at 125% and 200%.
+- `reuse` requires KDE System Monitor (`plasma-systemmonitor`), KWrite, `dbus-send`, `dbus-monitor` and `stdbuf`. Run `./scripts/check-apps reuse` to exercise both launch paths at 125% and 200%. Expect [eight replies from the original process](research/2026-12-19-application-reuse.md), eight edits saved in the other window and two panel replacements. The monitor checks message headers on the disposable bus. Keep it inside that session.
 - `quick-dolphin`, `quick-firefox`, `quick-chrome` and `quick-kwrite` each require the named application. The [quick launch cases](research/2026-12-19-quick-launch.md) start three windows at 125% using a click, the number shortcut and a click after panel replacement. Check that a new window leaves the previous task active until selected. Verify surviving handles and normal close.
 - Run `./scripts/check-apps chrome` separately for [Google Chrome stable](research/2026-12-19-minimize.md). Set the same render variable to use the GPU. This optional case expects `google-chrome-stable` in `/usr/bin` and mounts `/opt/google/chrome` read-only. It runs the same checks with two temporary profiles, no network and the browser sandbox enabled.
 
@@ -369,9 +371,17 @@ EVERGREEN_TEST_RENDER_NODE=/dev/dri/renderD128 ./scripts/check-f04
 
 Run `./scripts/check-f04` without the variable to compare Pixman and tiny-skia. On the prepared laptop the local wrappers are `../evergreen-dev/test-f04` and `../evergreen-dev/test-f04 --arch` respectively. They supply the tools and caches for this checkout. The [script](../scripts/check-f04) itself has no dependency on those wrappers.
 
-The script checks formatting and Clippy, builds the workspace and runs 85 unit tests. It then runs 16 live tests covering manager replacement, panel state, both frame types, floating windows, a shrinking display, Alt+F4, panel space, composition, outside clicks, focus return, loss of the previous window, panel restart and display removal. Each test starts its own headless River, private runtime directory, temporary home and D-Bus session. It discovers the socket inside that directory and clears inherited display variables before launching clients. The composition test writes a [temporary Fcitx profile](../crates/evergreen-panel/tests/fixtures/fcitx5-profile) and selects Hangul on the private bus.
+The script checks formatting and Clippy, builds the workspace and runs 85 unit tests. It then runs 17 live tests covering manager replacement, panel state, both frame types, floating windows, a shrinking display, Alt+F4, panel space, composition, outside clicks, focus return, loss of the previous window, panel restart and display removal. Each test starts its own headless River, private runtime directory, temporary home and D-Bus session. It discovers the socket inside that directory and clears inherited display variables before launching clients. The composition test writes a [temporary Fcitx profile](../crates/evergreen-panel/tests/fixtures/fcitx5-profile) and selects Hangul on the private bus.
 
-The tests use virtual outputs even when the renderer is hardware accelerated. Child processes are stopped on normal return or test failure. No display manager configuration is needed. River 0.5.2 logs an [inactive text input diagnostic](research/2026-12-18-composition.md) on menu dismissal with Fcitx. Check that all 16 tests pass, including reopening the menu and accepting a task press across a title change.
+The tests use virtual outputs even when the renderer is hardware accelerated. Child processes are stopped on normal return or test failure. No display manager configuration is needed. River 0.5.2 logs an [inactive text input diagnostic](research/2026-12-18-composition.md) on menu dismissal with Fcitx. Check that all 17 tests pass, including reopening the menu and accepting a task press across a title change.
+
+To check [the first menu frame](research/2026-12-20-menu-scale.md) alone, run
+
+```sh
+cargo +stable test --locked -p evergreen-panel --test river -- --ignored scale::menu_first_buffer_tracks_the_bar
+```
+
+The [test](../crates/evergreen-panel/tests/support/scale.rs) records only the private panel’s Wayland traffic in a temporary directory. It checks the first attached menu buffer and a typed key at 100%, 125%, 200%, a second open at 200% and a return to 100%. Use the [laptop checks](QUALITY.md#physical-session-on-a-dedicated-test-machine) to compare visible text separately.
 
 ## Repeat the Arch reference checks
 

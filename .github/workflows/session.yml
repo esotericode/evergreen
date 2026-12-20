@@ -27,7 +27,7 @@ jobs:
           runuser -u builder -- env -i HOME=/home/builder USER=builder PATH=/usr/bin LANG=C.UTF-8 \
             CARGO_PROFILE_DEV_DEBUG=0 bash -euc '
               mkdir "$HOME/source"
-              cp -R Cargo.toml Cargo.lock crates scripts "$HOME/source/"
+              cp -R Cargo.toml Cargo.lock crates scripts vendor "$HOME/source/"
               cd "$HOME/source"
               rustup toolchain install stable --profile minimal --component rustfmt,clippy
               ./scripts/check-session --gtk

@@ -11,9 +11,14 @@ use std::{
 // CARGO_BIN_EXE only covers the current package. Ask Cargo to check every
 // needed binary, including on direct test runs, and use its actual paths.
 pub fn build<const N: usize>(names: [&str; N]) -> [PathBuf; N] {
+    // A shared target directory can reuse a helper compiled in a different
+    // checkout. Cargo sets the calling test package's directory at runtime.
+    // Keep the compiled path for a standalone invocation without Cargo.
+    let package =
+        std::env::var_os("CARGO_MANIFEST_DIR").unwrap_or_else(|| env!("CARGO_MANIFEST_DIR").into());
     let mut build = Command::new(env!("CARGO"));
     build
-        .current_dir(env!("CARGO_MANIFEST_DIR"))
+        .current_dir(package)
         .args([
             "build",
             "--locked",
