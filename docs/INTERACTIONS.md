@@ -45,7 +45,7 @@ The center belongs to running windows. It gets the remaining width. Align the ou
 | Reorder a task by dragging | Keep the new order as focus changes. Provide equivalent move commands in the menu. |
 | A task closes while its menu is open | Dismiss the menu. Never retarget its action to another window with the same title or application ID. |
 
-**Dialogs in the private session.** [Linked dialogs](research/2026-12-20-dialog-stacking.md) stay above their owner. Selecting the owner from the taskbar or with Super+T resumes a visible dialog if you used it more recently than the owner. Dismiss it to return to the owner. Clicking exposed document content still selects the document so you can work alongside a nonblocking window. River does not tell us which dialogs block input. Each toplevel keeps its own button for now, including a dialog whose owner disappeared. Close and Minimize still affect the selected window.
+**Dialogs in the private session.** [Linked dialogs](research/2026-12-20-dialog-stacking.md) stay above their owner. Selecting the owner from the taskbar or with Super+T resumes a visible dialog if you used it more recently than the owner. Dismiss it to return to the owner. In [KWrite Save As](research/2026-12-20-save-as.md), Escape dismisses the overwrite warning and returns to the filename field. Clicking exposed document content still selects the document so you can work alongside a nonblocking window. River does not tell us which dialogs block input. Each toplevel keeps its own button for now, including a dialog whose owner disappeared. Close and Minimize still affect the selected window.
 
 **Target identity.** A task represents an eligible top-level window. Popups, tooltips, panels and child dialogs do not each consume a task slot. Associate dialogs with their owner when reliable information exists. Keep an orphan dialog reachable. Never match by title alone.
 
@@ -163,7 +163,7 @@ If a display disappears, its windows move to a surviving display. The bar moves 
 
 In the [private development session](DEVELOPMENT.md), press Ctrl + Super + Escape twice within three seconds to request session exit. A newly opened prompt cancels the request. When a focused prompt closes with no other focus history or selection, return to its still-visible parent. The first press alone closes nothing. The [S02 checks](research/2026-12-18-shortcuts.md) cover the development shortcut. The everyday logout interaction is still open.
 
-In the [Remote Viewer check](research/2026-12-20-viewer-shortcuts.md), Alt+Tab switches host applications, Alt+F4 asks the viewer to close and Super+Page Down switches host workspaces. Super+Down exits fullscreen without changing focus. Use the viewer’s own send-key controls or mappings for guest shortcuts. If F11 leaves the viewer windowed after switching away and back, press it again.
+In the Remote Viewer checks over [VNC](research/2026-12-20-viewer-shortcuts.md) and [SPICE](research/2026-12-20-m3-review.md), Alt+Tab switches host applications, Alt+F4 asks the viewer to close and Super+Page Down switches host workspaces. Super+Down exits fullscreen without changing focus. Use the viewer’s own send-key controls or mappings for guest shortcuts. If F11 leaves the viewer windowed after switching away and back, press it again.
 
 Test alternative layouts, remapping, non-Latin input and shortcut conflicts with remote viewers and virtual machines. Make keyboard focus visible. Provide menu equivalents for drag-only actions.
 

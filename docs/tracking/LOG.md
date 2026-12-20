@@ -606,3 +606,24 @@ Use a second entry for additional work on the same ID. Evidence should let anoth
 - Evidence — [W14 walkthrough and results](../research/2026-12-20-shell-polish.md). Release sessions on the built-in display at 100%, 125% and 200% returned to identical menu captures and confirmed typing after prompt dismissal. Software and GPU passed formatting, Clippy, locked builds, 117 unit tests, 82 session cases, 30 panel cases, the permission check, search trace, measurement smoke and 15 application workflows. The GPU also passed XWayland and viewer recovery.
 - Remaining — Input was scripted on a single display. Each release pass logged six River frame deadline warnings. The known Firefox second Escape and viewer fullscreen limits recurred. At 200% the browser minimum width exceeded a half-screen. Long labels can still clip.
 - Resume — W15. Review Q4–Q6 against the M3 exit criteria, repeat the walkthrough by hand and check dock removal with a live prompt on a second display.
+
+### 2026-12-20 · W12–W14 · Merge
+
+- State — [PR #18](https://github.com/esotericode/evergreen/pull/18) merged at `fdb6027`. The tree matched `31a3939` on both laptops.
+- Evidence — [PR checks](https://github.com/esotericode/evergreen/actions/runs/50680205494) and [main checks](https://github.com/esotericode/evergreen/actions/runs/50680745479) passed.
+- Remaining — W12–W14 limitations apply. Keep the release checks for physical input, dock removal and a booted guest open.
+- Resume — W15 on the merged tree.
+
+### 2026-12-20 · W15 · M3 review and booted guest
+
+- State — On `test/w15-m3-review` from `fdb6027`, added a [diskless Linux console](../../scripts/tests/vm.py) to the [offline runner](../../scripts/check-apps). Shared the [viewer workflow](../../scripts/tests/applications.py) between VNC and SPICE. Updated the handoff, development, quality, interaction, security and limits guides. Kept the [River baseline](../decisions/0001-compositor.md) unchanged.
+- Evidence — [Q4–Q6 review and repeat steps](../research/2026-12-20-m3-review.md). Both renderers passed formatting, Clippy, locked builds, 117 unit tests, 82 live session cases, 30 panel cases, permissions, measurement smoke and 19 application workflows including documented recovery. An early VM run missed a shortcut. After requiring the guest name and a plain-key acknowledgement, five Intel and four software runs passed. Release sessions on the built-in display at 100%, 125% and 200% saved the host edit after disconnect. Each logged two River frame deadline warnings.
+- Remaining — M3 stays open. The VM uses a console with synthetic input. Guest menu behavior, physical input and a real mixed-refresh dock remain unverified. Only the built-in display was connected. Chrome reattachment, Firefox cancellation, silent links and the second F11 in Remote Viewer still need their documented workarounds.
+- Resume — W16. Test KWrite Save As after switching away from the chooser. Verify cancellation, the original file and new edits in the copy. Repeat the hands-on walkthrough and physical hotplug when available.
+
+### 2026-12-20 · W16 · KWrite Save As and display removal
+
+- State — On `test/w16-save-as` above W15 at `ab91164`, added `save-as` and `save-as-unplug` to the [offline runner](../../scripts/check-apps), [application checks](../../scripts/tests/applications.py) and [keyboard helper](../../crates/evergreen-test-support/examples/app-switch.rs). Updated the handoff, development, interactions, quality and limits guides. Kept the [focus policy](../decisions/0006-new-window-focus.md) unchanged.
+- Evidence — [Workflow, files and hardware](../research/2026-12-20-save-as.md). Both cases passed five consecutive times per renderer and on the physical display at 100%, 125% and 200%. A deliberately omitted key failed the file check. Both renderers passed formatting, Clippy, locked builds, 117 unit tests, 82 session tests, 30 panel tests, permissions, measurement smoke, matching documents, Firefox and Chrome chooser and switching checks and XWayland. Intel also passed the VNC and SPICE recovery cases. The known Firefox second Escape and Remote Viewer second F11 recurred.
+- Remaining — The secondary was virtual and the input scripted. Only the built-in display was connected. Physical hotplug, mixed-refresh presentation, hands-on input and other dialog implementations still need checking.
+- Resume — W17. Extend the [isolated XWayland workflow](../research/2026-12-20-xwayland.md) to remove a second output with a save prompt open. Verify placement, decorations and typing in both editors.
