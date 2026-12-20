@@ -107,7 +107,7 @@ A user clicks the second of two editor tasks. The shell asks to activate that sp
 - Start from a complete snapshot. Apply ordered changes. When an update is lost or a producer restarts, refresh the snapshot before accepting stale actions. If state crosses a process boundary, carry a generation and revision or demonstrate an equivalent guarantee.
 - Keep the path from compositor event to transaction completion bounded. Never wait there for a synchronous bus round trip, disk, icon decoding, network, another process or an animation. Bound queues and coalesce superseded visual updates. Preserve ordered lifetime and input events.
 - Validate incoming requests, handle missing capabilities and provide a useful fallback. Prefer in-process calls when safe. If a private protocol is needed, document permissions, version negotiation, timeouts and reconnection before adding consumers.
-- Persist preferences and intentional layout choices separately from transient IDs. Write TOML settings atomically with a schema version, safe defaults and migration tests. Validate external edits and GUI changes through one path, apply changes live and avoid file watcher feedback loops. Preserve unrelated keys, comments and formatting on GUI edits. Preserve user data on parse failure. Avoid storing sensitive window titles.
+- Persist preferences and intentional layout choices separately from transient IDs. Write TOML settings atomically with a schema version, safe defaults and migration tests. Validate external edits and graphical changes through one path. Apply graphical changes live. Follow [0003](decisions/0003-shell-platform.md) for manual edits and avoid file watcher feedback loops. Preserve unrelated keys, comments and formatting on GUI edits. Preserve user data on parse failure. Avoid storing sensitive window titles.
 - Rebuild panel state from live windows on restart. After a manager restart, reattach only identities the compositor can still confirm. Restore additional policy state where valid. Treat compositor loss as a distinct failure with a tested path to session recovery.
 
 ## Menu data and input
@@ -149,7 +149,7 @@ The [focus policy](../crates/evergreen-wm/src/policy.rs) can accept the first ne
 | File dialogs, screen sharing and screenshots | [XDG Desktop Portal](https://flatpak.github.io/xdg-desktop-portal/docs/) and PipeWire-compatible services | Real sandboxed client, cancellation, permission denial, revocation and disconnect |
 | Connectivity, sound and power | Evaluate existing network, Bluetooth, audio, power and login services in the chosen distribution | No adapter, unplug, provider restart, suspend and session switch |
 | Files on the desktop and default applications | Evaluate existing file managers, MIME associations and trash support | Rename, drag, open with, removable media and recovery from accidental deletion |
-| Language and input | Input methods, translation and bidirectional layout | Composition, alternate keyboard layouts, mirrored navigation and long labels |
+| Language and input | Input methods, Unicode and bidirectional layout | Composition, mirrored navigation and long labels |
 
 Integrate what is already available before writing another daemon. Keep the desktop usable if optional services fail. Document which provider is required and which can be absent.
 
@@ -165,5 +165,5 @@ See [build instructions](DEVELOPMENT.md), the [first panel results](research/202
 
 ## Subsequent integration
 
-- Share a small set of Evergreen controls, spacing, type and focus treatments in the Cargo workspace. Grow them with the first actual consumers in [M1 and M2](../ROADMAP.md). Keep the control center, manual TOML edits and live state consistent even when a provider refuses a change.
+- Share a small set of Evergreen controls, spacing, type and focus treatments in the Cargo workspace. Grow them with the first actual consumers in [M1 and M2](../ROADMAP.md). Keep the control center, saved preferences and live state consistent even when a provider refuses a change.
 - Check existing terminal and file manager integration before considering new applications. Verify default browser selection and multiple window handling through the [browser plan](COMPATIBILITY.md).

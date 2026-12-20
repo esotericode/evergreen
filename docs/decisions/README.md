@@ -25,9 +25,9 @@ The precise shortcuts, widget dimensions, test thresholds and engineering propos
 
 | Record | State | Scope or next action |
 |---|---|---|
-| [0001 · Compositor](0001-compositor.md) | Accepted · maintainer | Upstream River with an independent Evergreen window manager. Never raise a guessed activation target. The recovery UI is a working proposal. |
+| [0001 · Compositor](0001-compositor.md) | Accepted · maintainer | Upstream River with an independent Evergreen window manager. Never raise a guessed activation target. Use the taskbar and Super+T for explicit selection. |
 | [0002 · Language and release policy](0002-rust-and-updates.md) | Accepted · maintainer | Rust throughout Evergreen. Track latest stable Rust and prefer current stable dependencies with verified upgrades. |
-| [0003 · Shell, platform and application scope](0003-shell-platform.md) | Accepted · maintainer | Upstream Iced, one Cargo workspace, live TOML settings, Arch Linux first, optional systemd integration, River’s native trust model with sandbox and portal support, GPL-3.0-or-later for software and a core desktop first. |
+| [0003 · Shell, platform and application scope](0003-shell-platform.md) | Accepted · maintainer | Upstream Iced, one Cargo workspace, live graphical settings backed by TOML, Arch Linux first, optional systemd integration, River’s native trust model with sandbox and portal support, GPL-3.0-or-later for software and a core desktop first. |
 | [0004 · Grove, Daybreak and menu-only search](0004-grove.md) | Accepted · maintainer | Use Grove’s two-column launcher and untinted dark shell. Daybreak is the default wallpaper. Search only menu entries. |
 | [0005 · Manager, panel and title bars](0005-window-manager-and-shell.md) | Proposed · engineering | F04 tests the panel. M1 tests the process boundary, private state channel and title bars. M3 exercises window interactions. |
 | Application behavior and permissions | Limits recorded, application checks partial | [F01 observations](../research/2026-12-18-permissions.md) and [F02 limits](../LIMITS.md) separate live results from proposed fallbacks and later tests. |

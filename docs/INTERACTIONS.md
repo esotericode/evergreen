@@ -91,11 +91,10 @@ Typing filters only entries available through this menu, including applications 
 
 ### Finding a window after a launch
 
-**Proposed control.** Keep **Evergreen → System → Choose window…** available even when a link came from another application and the shell never saw it. Only the command label participates in menu search. Open a separate list on activation.
+If a launch, link or notification action has no clear destination, preserve focus. Never guess which window received it, claim delivery or repeat the action. Click the window’s task button or press Super+T to open the task list, which includes minimized windows.
 
-- If a launch or notification action could reuse a running window and no destination comes forward, briefly show **Choose window…** near the bar without taking focus. Never resend the action, open the list automatically or claim that delivery succeeded.
-- List live tasks, including minimized windows, by application and title. In M3 group them by workspace. Distinguish duplicate labels with output and position in the list. Keep the selection tied to a live handle as the list changes.
-- Click a row or use the arrow keys and Enter. Switch workspaces if needed, restore the selected window and focus it or its blocking dialog. Escape returns to the previous focus without switching. If the target closes, clear its selection and require a fresh choice.
+- Select a row with the arrow keys and press Enter, or click it. Track the selected window by its live handle even if its label changes. Restore the chosen window and focus it or its blocking dialog. Escape cancels selection and returns focus. If the target closes, require a fresh choice.
+- In M3, use the workspace switcher to reach another workspace and choose from its tasks. Test duplicate titles and minimized windows in [both browsers](COMPATIBILITY.md). Revisit a separate **Choose window…** command only if people still cannot find the destination.
 
 ## Windows and snapping
 
