@@ -655,3 +655,17 @@ Use a second entry for additional work on the same ID. Evidence should let anoth
 - Evidence — [Method, versions and repeat steps](../research/2026-12-20-browser-prompts.md). Each browser kept the challenge in its existing task and accepted the first key after Escape. Four private runs per renderer per browser and all six built-in display runs passed. Two negative controls failed as expected. Both laptops passed formatting, Clippy, locked builds, 120 unit tests, 82 session tests, 30 panel tests, the permission case and measurement smoke. All twelve application checks completed with the existing Firefox menu and Chrome tab recovery steps.
 - Remaining — Input was scripted. Only the built-in display was connected. The cancellation test used no credentials. System authentication remains in M4. The graphical guest check is still open.
 - Resume — W19. Compare [guest console shortcuts](../research/2026-12-20-m3-review.md) with guest menu activation and typing under a window manager.
+
+### 2026-12-20 · W18 · Merge
+
+- State — Merged [PR #21](https://github.com/esotericode/evergreen/pull/21) at `d5a742c`. Both laptops advanced to the merged base. Its tree matched `3d99f02`.
+- Evidence — [PR checks](https://github.com/esotericode/evergreen/actions/runs/50691827207) and [main checks](https://github.com/esotericode/evergreen/actions/runs/50692501733) passed. The [browser challenge tests](../research/2026-12-20-browser-prompts.md) run separately.
+- Remaining — Physical input and system authentication are separate checks.
+- Resume — W19 on the merged base.
+
+### 2026-12-20 · W19 · Guest Start menu during host shortcuts
+
+- State — On `test/w19-guest-desktop` above `d5a742c`, extended [check-apps](../../scripts/check-apps), the [viewer workflow](../../scripts/tests/applications.py) and the [VM image builder](../../scripts/tests/vm.py) with a [graphical guest](../../scripts/tests/guest.py). Updated the handoff, development, interaction, quality, limits and security guides. Kept the existing [host shortcut policy](../INTERACTIONS.md) and [compositor](../decisions/0001-compositor.md).
+- Evidence — [Method, versions and results](../research/2026-12-20-guest-desktop.md). The guest Start menu opened on all nine host workspace returns and restores without filtering and on none with left Super filtered. F10 deliberately opened it in both cases. All six release runs used the built-in display at 100%, 125% or 200%. A negative control failed as expected. Private Intel and software runs on the test laptop passed VNC, console and both graphical cases. Both laptops passed formatting, Clippy, locked builds, 120 unit tests, 82 session cases, 30 panel cases, the permission case, measurement smoke, browser switching and sign-in prompt checks.
+- Remaining — Filtering left Super also removes ordinary guest combinations with that key. The existing extra F11 after restore and Firefox menu after Alt+Tab cancellation were still observed. Input was scripted. Only IceWM and the built-in display were available for the graphical guest comparison.
+- Resume — W20. Review Q4–Q6 after W16–W19. Verify physical input with the maintainer when available. Keep physical dock removal separate from virtual output changes.

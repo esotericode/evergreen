@@ -1829,7 +1829,9 @@ def guest_desktop():
             server.stdout.close()
 
 
-def viewer(gpu, key, width=1280, height=720, *, vm=False):
+def viewer(gpu, key, width=1280, height=720, *, case="viewer"):
+    vm = case != "viewer"
+    desktop = None
     native = Path("native").absolute()
     draft = native / "Draft.txt"
     editor_log = Path("native.log")
@@ -1845,8 +1847,12 @@ def viewer(gpu, key, width=1280, height=720, *, vm=False):
 
     if vm:
         fixture = runpy.run_path(str(Path(__file__).with_name("vm.py")))
-        connection = fixture["boot"](wait)
-        received = fixture["received"]
+        graphics = None
+        if case in ("vm-desktop", "vm-filter"):
+            graphics = runpy.run_path(str(Path(__file__).with_name("guest.py")))
+            desktop = graphics["Desktop"](guest, key, wait, case == "vm-filter")
+        connection = fixture["boot"](wait, graphics)
+        received = desktop.received if desktop else fixture["received"]
     else:
         connection = guest_desktop()
         received = vnc_received
@@ -1860,7 +1866,10 @@ def viewer(gpu, key, width=1280, height=720, *, vm=False):
             raise AssertionError(f"{command} expected {name} with {state}, got {received()[start:]}") from error
         assert ("Press", state, name) in received()[start:], name
 
-    def resumed(start, letter):
+    def resumed(start, letter, action):
+        if desktop:
+            desktop.resumed(letter, action)
+            return
         # A plain key in the guest is a barrier for earlier input. A bare
         # modifier can reach the viewer, but the host shortcut must not.
         delivered(letter, letter)
@@ -1889,37 +1898,47 @@ def viewer(gpu, key, width=1280, height=720, *, vm=False):
         hotkeys = "toggle-fullscreen=F11,release-cursor=Shift+F12"
         if not vm:
             hotkeys += ",secure-attention=F12"
+        mapping = "F8=Alt_L+Tab,F9=Alt_L+F4,F10=" + ("Super_L" if desktop else "Super_L+Page_Down")
+        if case == "vm-filter":
+            mapping += ",Super_L="
         args = ["remote-viewer", "--auto-resize=never", "--hotkeys=" + hotkeys,
-                "--keymap=F8=Alt_L+Tab,F9=Alt_L+F4,F10=Super_L+Page_Down", uri]
+                "--keymap=" + mapping, uri]
         view = open_window(viewlog, args, GDK_BACKEND="wayland")
         title = "EvergreenTest" if vm else "Guest"
         wait("connected viewer", lambda: enters(viewlog)
              and title in (attribute(viewlog, "title") or "") and buttons(1, 1))
         handle, = windows(True, start)
         verify_gpu(gpu)
-        if vm:
+        if desktop:
+            desktop.state("closed")
+            desktop.type_key("b")
+        elif vm:
             # Wait for an end-to-end acknowledgement from the booted guest.
             delivered("b", "b")
         for full, text in ((False, "y"), (True, "yz")):
             if full:
                 fullscreen()
-            delivered("f8", "Tab", "0x8")
-            delivered("f9", "F4", "0x8")
-            delivered("f10", "Next", "0x40")
-            if not vm:
-                delivered("send-key", "Delete", "0xc")
-            delivered("position-z", "z")
-            key("de")
-            # SPICE sends the physical key position. The VNC guest reports
-            # a keysym, which follows the host layout.
-            delivered("position-z", "z" if vm else "y")
+            if desktop:
+                desktop.mappings()
+                key("de")
+            else:
+                delivered("f8", "Tab", "0x8")
+                delivered("f9", "F4", "0x8")
+                delivered("f10", "Next", "0x40")
+                if not vm:
+                    delivered("send-key", "Delete", "0xc")
+                delivered("position-z", "z")
+                key("de")
+                # SPICE sends the physical key position. The VNC guest reports
+                # a keysym, which follows the host layout.
+                delivered("position-z", "z" if vm else "y")
 
             before = len(received())
             key("workspace")
             wait("empty second workspace", lambda: buttons(1, None, count=0))
             key("workspace")
             wait("viewer after workspace return", lambda: buttons(1, 1))
-            resumed(before, "a")
+            resumed(before, "a", "workspace")
             if full:
                 fullscreen()
 
@@ -1932,7 +1951,7 @@ def viewer(gpu, key, width=1280, height=720, *, vm=False):
             wait("host layout and focus", lambda: draft.read_text() == text + "Original\n")
             key("us", "next", "release")
             wait("viewer after Alt+Tab", lambda: buttons(1, 1))
-            resumed(before, "b")
+            resumed(before, "b", "Alt+Tab")
             if full:
                 fullscreen()
 
@@ -1943,7 +1962,7 @@ def viewer(gpu, key, width=1280, height=720, *, vm=False):
             assert re.search(rb"xdg_toplevel#\d+\.close\(\)", viewlog.read_bytes()[offset:])
             key("cancel")
             wait("connection kept", lambda: buttons(1, 1))
-            resumed(before, "c")
+            resumed(before, "c", "close")
             print("Fullscreen" if full else "Windowed",
                   "host shortcuts, viewer mappings and layout change passed", flush=True)
 
@@ -1952,11 +1971,14 @@ def viewer(gpu, key, width=1280, height=720, *, vm=False):
         before = len(received())
         key("restore")
         wait("host restored the viewer", lambda: buttons(1, 1))
-        resumed(before, "a")
+        resumed(before, "a", "restore")
 
         # Lose the connection while the guest has focus.
         fullscreen()
-        delivered("b", "b")
+        if desktop:
+            desktop.close_active()
+        else:
+            delivered("b", "b")
         assert view.poll() is None
     assert view.wait(timeout=10) == 0
     wait("editor after guest disconnect", lambda: buttons(1, 0, count=1))
@@ -2306,9 +2328,9 @@ def exercise(case, gpu):
     if case in ("save-as", "save-as-unplug"):
         with switch_keyboard() as key:
             save_as(mouse, gpu, key, secondary=secondary)
-    elif case in ("viewer", "vm"):
+    elif case in ("viewer", "vm", "vm-desktop", "vm-filter"):
         with switch_keyboard() as key:
-            viewer(gpu, key, vm=case == "vm")
+            viewer(gpu, key, case=case)
     elif case in XWAYLAND:
         with switch_keyboard() as key:
             xwayland(mouse, gpu, key, secondary=secondary, shrink=secondary is not None)
@@ -2443,6 +2465,8 @@ def main(case):
     apps = {"profiles": ("firefox",), "documents": ("kwrite",), "chrome": ("google-chrome-stable",)}
     apps["save-as"] = apps["save-as-unplug"] = apps["documents"]
     apps["vm"] = ("kwrite", "remote-viewer", "qemu-system-x86_64", "busybox", "cpio")
+    apps["vm-desktop"] = apps["vm-filter"] = apps["vm"] + (
+        "icewm", "xterm", "xprop", "xwininfo", "xkbcomp", "ldd", "zstd")
     apps["viewer"] = ("kwrite", "Xvnc", "remote-viewer", "xev", "stdbuf")
     for name in XWAYLAND:
         apps[name] = ("kwrite", "Xwayland", "xterm")
