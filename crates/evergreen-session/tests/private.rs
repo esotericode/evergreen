@@ -2903,6 +2903,9 @@ fn snap_survives_minimize_manager_replacement_and_rescaling() {
 #[ignore = "requires private River, wev, grim and wtype"]
 fn maximize_follows_work_area_and_survives_manager_replacement() {
     let mut run = placement_session();
+    // Give the replacement panel a pointer from startup. Hotplugging one
+    // just before the click races its wl_seat.get_pointer request.
+    let mut mouse = Mouse::new(&run.socket());
     let up = &["-M", "logo", "-k", "Up", "-m", "logo"];
     let down = &["-M", "logo", "-k", "Down", "-m", "logo"];
     run.keys(up);
@@ -2929,7 +2932,6 @@ fn maximize_follows_work_area_and_survives_manager_replacement() {
         &["--output", "HEADLESS-1", "--scale", "1"],
     );
     expect_tasks(&run, None, 1, &[0]);
-    let mut mouse = Mouse::new(&run.socket());
     press_at(&mut mouse, 320, 698, 0x110);
     expect_buttons(&run, 0, 1);
     run.keys(&["-M", "alt", "-k", "F4", "-m", "alt"]);
