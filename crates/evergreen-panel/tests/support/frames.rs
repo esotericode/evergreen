@@ -1306,3 +1306,54 @@ fn fullscreen_tracks_scale_and_returns_to_the_new_half() {
         d.frame(mark, " 480 254 320 200");
     });
 }
+
+#[test]
+#[ignore = "requires private River and wtype"]
+fn selecting_a_document_keeps_its_child_above_it_and_unrelated_windows_in_order() {
+    with_river(|session| {
+        let _panel = start_panel(session);
+        let _keyboard = super::keep_keyboard(session);
+        let mut d = Driver::new(session);
+        let qh = d.queue.handle();
+        d.pair.open(&qh, Mode::ClientSide);
+        d.frame(0, " 480 238 320 200");
+        d.drag((640, 256), (-160, 0), "move", " 320 238 320 200");
+        let owner = d.pair.apps[0].toplevel.clone();
+        d.pair.open_with(&qh, Mode::ClientSide, |child| {
+            child.set_parent(Some(&owner))
+        });
+        d.until("active child", |p| p.apps[1].active);
+        for index in 2..=3 {
+            d.pair.open(&qh, Mode::ClientSide);
+            d.until("unrelated task", |p| p.apps[index].active);
+            d.drag((640, 256), (120, 0), "move", " 600 238 320 200");
+        }
+        // Direct clicks still work on nonmodal owners. Hit-test without
+        // clicking again, both over the owner and over the unrelated tasks.
+        d.click(400, 340);
+        d.until("owner focused", |p| p.apps[0].active);
+        for (x, index) in [(550, 1), (700, 1), (860, 3)] {
+            d.point(x, 340);
+            d.until(&format!("top window at {x} is {index}"), |p| {
+                p.over == Some(index)
+            });
+        }
+        d.click(700, 340);
+        d.until("child still usable", |p| p.apps[1].active);
+        d.point(620, 340);
+        d.until("child above owner", |p| p.over == Some(1));
+
+        // Unmapping the owner must leave the surviving child selectable.
+        let old = session.read("wm").len();
+        let parent = &d.pair.apps[0].surface;
+        parent.attach(None, 0, 0);
+        parent.commit();
+        d.trace(old, "window closed");
+        d.click(860, 340);
+        d.until("switched away", |p| p.apps[3].active);
+        d.click(530, 340);
+        d.until("orphan still usable", |p| p.apps[1].active);
+        d.point(700, 340);
+        d.until("orphan raised", |p| p.over == Some(1));
+    });
+}

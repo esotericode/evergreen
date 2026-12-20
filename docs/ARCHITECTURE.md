@@ -150,6 +150,10 @@ On activation from the menu the supervised panel dismisses the menu and waits fo
 
 A focused layer, active drag, pending selection or manager recovery takes precedence. A pending return to a surviving window also takes precedence over an ordinary launch. Existing tasks still require a live handle for explicit selection. The manager never guesses a target from an app ID, process ID or elapsed time.
 
+[Dialog stacking](../crates/evergreen-wm/src/stacking.rs) uses River parent links between live, visible handles. On a focus change the manager raises the root, then places descendants above their owners with the most recently used branch last. On a link change it also puts background children above their owners at the owners’ existing depth. These operations leave task order alone.
+
+Selecting an inactive task follows the most recently focused branch below that handle, stopping at the selected window if it was used more recently. The manager puts the selected owner and any intermediate dialogs immediately behind the resumed child in focus history. A hidden or vanished window breaks the path. Direct pointer focus, Close and Minimize still use the exact window. See [W05 checks and limits](research/2026-12-20-dialog-stacking.md).
+
 The [focus policy](../crates/evergreen-wm/src/policy.rs) can accept a new window in the same River batch as the last focused window closing when no fallback remains. After task-menu Close or confirmed session exit, the seat remembers the exact windows asked to close for up to three seconds. The first direct child of a still-visible target takes priority over other new windows in that batch, even if another window is finishing its close. Prompt eligibility is separate from the exit deadline because window creation cancels exit before parent information arrives. See [cases and limits](research/2026-12-19-close-focus.md).
 
 ## Reuse Linux infrastructure

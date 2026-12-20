@@ -28,6 +28,7 @@ QUICK = {"quick-dolphin": ("dolphin", "dolphin", None),
          "quick-firefox": ("firefox", "firefox", None),
          "quick-chrome": ("google-chrome-stable", "google-chrome", ":google-chrome.desktop:"),
          "quick-kwrite": ("kwrite", "kwrite", ":org.kde.kwrite.desktop:")}
+DIALOGS = {"dialog-firefox": "profiles", "dialog-chrome": "chrome"}
 FULLSCREEN = {"fullscreen-firefox": "profiles", "fullscreen-chrome": "chrome"}
 SNAP = {"snap-firefox": "profiles", "snap-chrome": "chrome"}
 MAXIMIZE = {"maximize-kwrite": "documents", "maximize-firefox": "profiles",
@@ -564,6 +565,69 @@ def snap_pair(case, gpu):
     wait("original editor rectangle", lambda: windows(True)[editor_id] == original)
     run("wtype", "-M", "alt", "-k", "F4", "-m", "alt")
     assert editor.wait(timeout=10) == 0
+
+
+def dialogs(case, mouse, gpu):
+    doc = Path("editor").absolute()
+    editor_log, browser_log = Path("editor.log"), Path("browser.log")
+    editor = open_instance("documents", doc, editor_log)
+    wait("editor ready", lambda: enters(editor_log) and buttons(1, 0, count=1))
+    browser = open_instance(case, Path("profile").absolute(), browser_log)
+    wait("local browser page", lambda: "Draft" in (attribute(browser_log, "title") or ""), 22)
+    wait("browser ready", lambda: enters(browser_log) and buttons(1, 1))
+    verify_gpu(gpu)
+    editor_id, browser_id = windows(True)
+
+    def task(x):
+        pointer(mouse, x, 698, 1)
+
+    def close():
+        run("wtype", "-M", "alt", "-k", "F4", "-m", "alt")
+
+    def prompt(label, owner, action):
+        start = PROTOCOL.stat().st_size
+        action()
+        wait(label, lambda: buttons(1, 2, count=3), 12)
+        assert f".parent({owner})".encode() in PROTOCOL.read_bytes()[start:], label
+
+    for dismiss in ("Escape", "Alt+F4"):
+        prompt("file chooser", browser_id,
+               lambda: run("wtype", "-M", "ctrl", "-k", "o", "-m", "ctrl"))
+        task(320)
+        wait("editor above chooser", lambda: buttons(1, 0, count=3))
+        task(500)
+        wait("browser task resumed chooser", lambda: buttons(1, 2, count=3))
+        before = enters(browser_log)
+        if dismiss == "Escape":
+            run("/check/escape")
+        else:
+            close()
+        wait(f"browser after {dismiss}", lambda: enters(browser_log) > before and buttons(1, 1))
+        run("wtype", "-k", "z")
+        wait("browser after chooser", lambda: "Draft ready" in attribute(browser_log, "title"))
+        run("wtype", "-k", "r")
+        wait("page reset", lambda: "Draft ready" not in attribute(browser_log, "title"))
+
+    task(320)
+    wait("editor focus", lambda: buttons(1, 0))
+    run("wtype", "-k", "Home", "-k", "a")
+    prompt("unsaved document", editor_id, close)
+    task(500)
+    wait("browser above prompt", lambda: buttons(1, 1, count=3))
+    run("wtype", "-k", "z")
+    wait("browser received key", lambda: "Draft ready" in attribute(browser_log, "title"))
+    task(320)
+    wait("editor task resumed save prompt", lambda: buttons(1, 2, count=3))
+    before = enters(editor_log)
+    run("wtype", "-k", "Escape")
+    wait("editor back", lambda: enters(editor_log) > before and buttons(1, 0))
+    run("wtype", "-k", "b", "-M", "ctrl", "-k", "s", "-m", "ctrl")
+    wait("both edits", lambda: (doc / "Draft.txt").read_text() == "abOriginal\n")
+    close()
+    assert editor.wait(timeout=10) == 0
+    wait("browser after editor closes", lambda: buttons(1, 0, count=1))
+    close()
+    assert browser.wait(timeout=10) == 0
 
 
 def fullscreen_application(case, gpu):
@@ -1159,6 +1223,8 @@ def exercise(case, gpu):
         search(gpu)
     elif case in SNAP:
         snap_pair(SNAP[case], gpu)
+    elif case in DIALOGS:
+        dialogs(DIALOGS[case], mouse, gpu)
     elif case in FULLSCREEN:
         fullscreen_application(FULLSCREEN[case], gpu)
     elif case in MAXIMIZE:
@@ -1276,7 +1342,7 @@ def main(case):
     apps["tray"] = apps["resize-title"] = apps["drag-preview"] = apps["documents"]
     for name, target in (MAXIMIZE | FULLSCREEN).items():
         apps[name] = apps[target]
-    for name, browser in (WALKTHROUGH | SNAP).items():
+    for name, browser in (WALKTHROUGH | SNAP | DIALOGS).items():
         apps[name] = apps["documents"] + apps[browser]
     apps.update({name: (name,) for name in TERMINALS})
     apps.update({name: (tool,) for name, (_, tool, _) in LAUNCH.items()})
