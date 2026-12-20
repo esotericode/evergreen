@@ -36,7 +36,7 @@ fn main() -> Result<(), iced_exwlshell::Error> {
     daemon(
         move || {
             (
-                Panel::new(events.clone()),
+                Panel::new(events.clone(), endpoint.is_none()),
                 Task::batch([
                     tasks::start(endpoint.as_ref()),
                     tray::start(endpoint.is_some()),
@@ -81,7 +81,7 @@ enum Message {
     Activate(window::Id, Entry),
     Catalog(Arc<Catalog>),
     QuickHint(window::Id),
-    QuickIcon(usize, String, Option<iced::widget::image::Handle>),
+    Icons(Vec<(String, Option<iced::widget::image::Handle>)>),
     QuickPointer(window::Id, usize, quick::Pointer),
     Home(window::Id),
     Scroll(window::Id, iced::widget::Id, f32),
@@ -115,6 +115,7 @@ struct Menu {
     backgrounds: Vec<window::Id>,
     task: Option<tasks::Menu>,
     tray: Option<tray::Menu>,
+    desktop: Option<evergreen_state::View>,
 }
 
 impl Menu {
@@ -143,12 +144,13 @@ struct Panel {
     tasks: tasks::Tasks,
     tray: tray::Tray,
     launcher: Launcher,
+    standalone: bool,
     quick: quick::Shortcuts,
     launch: Launch,
 }
 
 impl Panel {
-    fn new(events: ShellReceiver) -> Self {
+    fn new(events: ShellReceiver, standalone: bool) -> Self {
         Self {
             events,
             outputs: Vec::new(),
@@ -159,6 +161,7 @@ impl Panel {
             tasks: tasks::Tasks::default(),
             tray: tray::Tray::default(),
             launcher: Launcher::default(),
+            standalone,
             quick: quick::Shortcuts::new(),
             launch: Launch::Idle,
             trace: std::env::args().any(|arg| arg == "--trace"),
@@ -332,7 +335,12 @@ impl Panel {
                 "evergreen-task-menu",
             )
         } else {
-            (LayerSize::px(432, 264), 6, "evergreen-menu")
+            self.menu.desktop = self.tasks.desktop_target();
+            self.launcher.open(
+                self.standalone,
+                self.menu.desktop.as_ref().map(|v| v.state.showing_desktop),
+            );
+            (LayerSize::px(480, 264), 6, "evergreen-menu")
         };
         let (id, task) = Message::layershell_open(NewLayerShellSettings {
             size,
@@ -439,7 +447,8 @@ impl Panel {
     fn update(&mut self, message: Message) -> Task<Message> {
         match message {
             Message::Catalog(catalog) => {
-                return Task::batch([self.quick.refresh(&catalog), self.launcher.refresh(catalog)]);
+                self.quick.refresh(&catalog);
+                return self.launcher.refresh(catalog);
             }
             Message::TrayMore
                 if self.menu.popup.is_none()
@@ -466,7 +475,7 @@ impl Panel {
                     return self.quick.show_hint(token, *output, self.compact());
                 }
             }
-            Message::QuickIcon(index, name, icon) => self.quick.loaded(index, &name, icon),
+            Message::Icons(batch) => return self.launcher.icons.receive(batch),
             Message::QuickPointer(id, index, event) if self.bar == Some(id) => {
                 if self.menu.popup.is_some() {
                     if matches!(event, quick::Pointer::Press(_)) {
@@ -693,8 +702,14 @@ impl Panel {
                         );
                         return Task::batch([close, expiry]);
                     }
-                    Entry::About => {
-                        self.launcher.toggle_about();
+                    Entry::Desktop(_) => {
+                        if let Some(origin) = self.menu.desktop.take() {
+                            self.tasks.choose_desktop(origin);
+                        }
+                        return self.dismiss();
+                    }
+                    Entry::Shortcuts | Entry::About => {
+                        self.launcher.show_info(entry);
                         return self.focus_search();
                     }
                 }
@@ -710,7 +725,7 @@ impl Panel {
                 }
                 return scroll;
             }
-            Message::Escape(_) if self.launcher.all => {
+            Message::Escape(_) if self.launcher.in_subpage() => {
                 self.launcher.home();
                 return self.focus_search();
             }
@@ -828,8 +843,9 @@ impl Panel {
         let bar = container(
             row![
                 launcher,
-                self.quick.view(id),
-                self.tasks.buttons(self.menu.task.as_ref()),
+                self.quick.view(id, &self.launcher.icons),
+                self.tasks
+                    .buttons(self.menu.task.as_ref(), &self.launcher.icons),
                 matches!(self.launch, Launch::Failed(_)).then(|| {
                     text("Could not open application")
                         .size(13)
@@ -870,6 +886,18 @@ impl Panel {
     }
 }
 
+// One outline and radius for every transient shell surface.
+fn popup_style(_: &Theme) -> container::Style {
+    container::Style {
+        border: Border::default()
+            .color(Color::from_rgb8(83, 83, 83))
+            .width(1)
+            .rounded(9),
+        ..Default::default()
+    }
+    .background(Color::from_rgb8(35, 35, 35))
+}
+
 fn stripe(width: u32) -> Element<'static, Message> {
     container(space::horizontal())
         .width(width)
@@ -883,7 +911,7 @@ mod tests {
     use super::*;
     #[test]
     fn output_changes_keep_one_bar_and_discard_a_lost_menu() {
-        let mut panel = Panel::new(shell::channel().1);
+        let mut panel = Panel::new(shell::channel().1, true);
         let _ = panel.update(Message::OutputAdded(7));
         let _ = panel.update(Message::Toggle);
         let _ = panel.update(Message::Search(panel.menu.popup.unwrap(), "close".into()));
@@ -905,7 +933,7 @@ mod tests {
 
     #[test]
     fn escape_clears_before_closing() {
-        let mut panel = Panel::new(shell::channel().1);
+        let mut panel = Panel::new(shell::channel().1, true);
         let _ = panel.update(Message::OutputAdded(1));
         let _ = panel.update(Message::Toggle);
         let _ = panel.update(Message::Search(panel.menu.popup.unwrap(), "close".into()));

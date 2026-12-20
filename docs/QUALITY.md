@@ -6,7 +6,7 @@ Evergreen's main performance question is how long a person waits between an acti
 
 ## Periodic polish check-ins
 
-After a group of related features is working, take a short pass through the whole workflow on a physical display when available. Compare it with [Grove](design/README.md) and watch for awkward spacing, unclear focus and visual jumps during use. Record what stood out and which refinements can wait. Fix defects that interfere with use as they arise.
+After a group of related features is working, take a short pass through the whole workflow on a physical display when available. Compare it with [Grove](design/README.md) and watch for awkward spacing, unclear focus and visual jumps during use. Record what stood out and which refinements can wait. Fix defects that interfere with use as they arise. The [first check-in](research/2026-12-19-first-polish.md) covers the launcher, crowded bar and tray together. Q3 still needs mirrored layout, search isolation and timing checks.
 
 ## Acceptance cases
 

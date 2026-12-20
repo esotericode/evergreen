@@ -23,14 +23,18 @@ pub enum Pointer {
     Release,
 }
 
-#[derive(Default)]
-struct Slot {
-    app: Option<Arc<Application>>,
-    icon: Option<image::Handle>,
+// An explicit list fixes each position to one desktop ID. Neither a
+// missing entry nor an empty position promotes a neighbour.
+pub fn targets(catalog: &Catalog) -> [Option<Arc<Application>>; COUNT] {
+    let find = |id: &str| catalog.apps.iter().find(|app| app.id == id).cloned();
+    std::array::from_fn(|i| match catalog.quick_launch.get(i)?.as_str() {
+        "@terminal" => catalog.terminal.clone(),
+        id => find(id),
+    })
 }
 
 pub struct Shortcuts {
-    slots: [Slot; COUNT],
+    slots: [Option<Arc<Application>>; COUNT],
     hover: Option<usize>,
     pressed: Option<usize>,
     pending: Option<window::Id>,
@@ -48,53 +52,17 @@ impl Shortcuts {
         }
     }
 
-    // An explicit list fixes each position to one desktop ID. Neither a
-    // missing entry nor an empty position promotes a neighbour.
-    fn targets(&self, catalog: &Catalog) -> [Option<Arc<Application>>; COUNT] {
-        let find = |id: &str| catalog.apps.iter().find(|app| app.id == id).cloned();
-        std::array::from_fn(|i| match catalog.quick_launch.get(i)?.as_str() {
-            "@terminal" => catalog.terminal.clone(),
-            id => find(id),
-        })
-    }
-
-    pub fn refresh(&mut self, catalog: &Catalog) -> Task<Message> {
-        let mut loads = Vec::new();
-        for (index, app) in self.targets(catalog).into_iter().enumerate() {
-            let slot = &mut self.slots[index];
-            if slot.app == app {
-                continue;
-            }
-            if self.pressed == Some(index) {
+    pub fn refresh(&mut self, catalog: &Catalog) {
+        for (index, app) in targets(catalog).into_iter().enumerate() {
+            if self.slots[index] != app && self.pressed == Some(index) {
                 self.pressed = None;
             }
-            slot.app = app;
-            slot.icon = None;
-            if let Some(name) = slot.app.as_ref().and_then(|app| app.icon.clone()) {
-                let source = name.clone();
-                loads.push(Task::perform(
-                    async move {
-                        tokio::task::spawn_blocking(move || icons::load(&source))
-                            .await
-                            .ok()
-                            .flatten()
-                    },
-                    move |icon| Message::QuickIcon(index, name.clone(), icon),
-                ));
-            }
-        }
-        Task::batch(loads)
-    }
-
-    pub fn loaded(&mut self, index: usize, name: &str, icon: Option<image::Handle>) {
-        let slot = &mut self.slots[index];
-        if slot.app.as_ref().and_then(|app| app.icon.as_deref()) == Some(name) {
-            slot.icon = icon;
+            self.slots[index] = app;
         }
     }
 
     pub fn target(&self, index: usize) -> Option<Arc<Application>> {
-        self.slots.get(index)?.app.clone()
+        self.slots.get(index)?.clone()
     }
 
     fn hide(&mut self) -> Task<Message> {
@@ -186,7 +154,6 @@ impl Shortcuts {
         }
         let index = self.hover?;
         let name = self.slots[index]
-            .app
             .as_ref()
             .map_or("Unavailable", |app| app.name.as_str());
         let label = container(text(name).size(13).wrapping(text::Wrapping::None))
@@ -213,24 +180,25 @@ impl Shortcuts {
         )
     }
 
-    pub fn view(&self, id: window::Id) -> Element<'_, Message> {
+    pub fn view(&self, id: window::Id, icons: &icons::Cache) -> Element<'_, Message> {
         let mut buttons = row![].spacing(2).align_y(Center);
         for (index, slot) in self.slots.iter().enumerate() {
             let number = index + 1;
-            let icon: Element<'_, Message> = match (&slot.app, &slot.icon) {
-                (Some(_), Some(handle)) => image(handle.clone()).width(22).height(22).into(),
-                (Some(app), None) => {
-                    text(app.name.trim().chars().next().unwrap_or('?').to_string())
-                        .size(16)
-                        .color(Color::WHITE)
-                        .into()
-                }
-                (None, _) => text(number.to_string())
-                    .size(13)
-                    .color(Color::from_rgb8(135, 135, 135))
-                    .into(),
-            };
-            let enabled = slot.app.is_some();
+            let icon: Element<'_, Message> =
+                match (slot, slot.as_ref().and_then(|app| icons.get(app))) {
+                    (Some(_), Some(handle)) => image(handle.clone()).width(22).height(22).into(),
+                    (Some(app), None) => {
+                        text(app.name.trim().chars().next().unwrap_or('?').to_string())
+                            .size(16)
+                            .color(Color::WHITE)
+                            .into()
+                    }
+                    (None, _) => text(number.to_string())
+                        .size(13)
+                        .color(Color::from_rgb8(135, 135, 135))
+                        .into(),
+                };
+            let enabled = slot.is_some();
             let active = self.pressed == Some(index);
             let hover = self.hover == Some(index);
             let surface = container(icon).center_x(34).center_y(34).style(move |_| {
@@ -256,7 +224,7 @@ impl Shortcuts {
                 })
                 .on_enter(event(Pointer::Enter))
                 .on_exit(event(Pointer::Leave))
-                .on_press(event(Pointer::Press(slot.app.clone())))
+                .on_press(event(Pointer::Press(slot.clone())))
                 .on_release(event(Pointer::Release));
             buttons = buttons.push(item);
         }
@@ -295,12 +263,12 @@ mod tests {
         };
         write("/bin/true");
         let mut bar = Shortcuts::new();
-        let _ = bar.refresh(&read());
+        bar.refresh(&read());
         assert!(bar.target(0).is_none() && bar.target(2).is_none() && bar.target(255).is_none());
         let old = bar.target(1);
         assert!(old.is_some());
         write("/bin/false");
-        let _ = bar.refresh(&read());
+        bar.refresh(&read());
         let _ = bar.pointer(1, Pointer::Press(old));
         assert!(!bar.pointer(1, Pointer::Release).0);
         let _ = bar.pointer(1, Pointer::Press(bar.target(1)));

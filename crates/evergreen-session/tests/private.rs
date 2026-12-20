@@ -1080,7 +1080,9 @@ fn hover_app(run: &Run, mouse: &mut Mouse, y: usize, scale: usize) {
     mouse.move_to(72 * scale as u32, y as u32);
     expect_frame(run, "application row hover", |pixels| {
         let at = (y * 1280 + 21 * scale) * 3;
-        pixels[at..at + 3] == [57; 3]
+        let rim = (y * 1280 + 18 * scale) * 3;
+        // Hover over a keyboard selection brightens only the outline.
+        pixels[at..at + 3] == [57; 3] || pixels[rim..rim + 3] == [179, 220, 255]
     });
 }
 
@@ -1184,7 +1186,7 @@ fn launcher_applications_narrow_scroll_back_and_open() {
     expect_launcher(&run, true);
     let mut mouse = Mouse::new(&run.socket());
     // Open the list by pointer, then travel past the first two pages.
-    click_app(&run, &mut mouse, 312);
+    click_app(&run, &mut mouse, 460);
     run.keys(&["-k", "Home", "-k", "Page_Down", "-k", "Page_Down"]);
     expect_app_selection(&run, 4, 2);
     run.keys(&["-k", "Escape", "-k", "Escape"]);
@@ -1193,7 +1195,7 @@ fn launcher_applications_narrow_scroll_back_and_open() {
 
     run.keys(LAUNCHER_KEYS);
     expect_launcher(&run, true);
-    click_app(&run, &mut mouse, 312);
+    click_app(&run, &mut mouse, 460);
     run.keys(&[
         "000 b06",
         "-k",
@@ -2275,6 +2277,30 @@ fn show_desktop_at_the_narrow_corner_respects_keyboard_selection() {
     run.display_command("wlr-randr", &["--output", "HEADLESS-1"], &["--scale", "1"]);
     expect_buttons(&run, 0, 1);
     run.keys(&["-M", "alt", "-k", "F4", "-m", "alt"]);
+    run.finish(true);
+}
+
+#[test]
+#[ignore = "requires private River, wev, grim and wtype"]
+fn launcher_desktop_actions_restore_the_previous_task() {
+    let mut run = two_clients(false);
+    run.keys(LAUNCHER_KEYS);
+    expect_launcher(&run, true);
+    run.keys(&["exit panel", "-k", "Return"]);
+    expect_launcher(&run, true);
+    run.keys(&["-k", "Escape", "keyboard shortcuts", "-k", "Return"]);
+    expect_launcher(&run, true);
+    run.keys(&["-k", "Escape", "show desktop", "-k", "Return"]);
+    expect_launcher(&run, false);
+    expect_tasks(&run, None, 2, &[0, 1]);
+    run.keys(LAUNCHER_KEYS);
+    expect_launcher(&run, true);
+    run.keys(&["restore windows", "-k", "Return"]);
+    expect_launcher(&run, false);
+    expect_tasks(&run, Some(1), 2, &[]);
+    run.type_in("z", "second", "first");
+    assert_eq!(run.read("events").matches("started Panel ").count(), 1);
+    kill_process(Pid::from_child(&run.child), Signal::INT).unwrap();
     run.finish(true);
 }
 

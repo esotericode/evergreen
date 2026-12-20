@@ -14,7 +14,7 @@
 
 **[Quick launch](research/2026-12-19-quick-launch.md).** The three positions after Evergreen start Dolphin, Firefox and the selected terminal by default. Hover for the name and shortcut. Click or press Super+1, Super+2 or Super+3. A muted number marks an unavailable entry. Its neighbours keep their positions. [Edit the live settings](DEVELOPMENT.md) to change the shortcuts or terminal. Below 760 logical pixels, Evergreen keeps its mark and drops its text so two labeled windows still fit at 640 pixels.
 
-**Current private panel.** The [panel](research/2026-12-18-panel-state.md) shows a button for each window in creation order. The outline follows manager focus. Click an inactive button to raise and focus its window. [Click the active button](research/2026-12-19-minimize.md) to minimize it and return to the most recently focused visible window. When none remains, keyboard focus clears. A darker button with a short dash marks a minimized window. Click it to restore the window in place and give it focus. The table below includes planned behavior for dialogs, snapping and other task commands.
+**Current private panel.** The [panel](research/2026-12-18-panel-state.md) shows a button for each window in creation order. The active indication follows manager focus. Wider buttons can show an installed application icon. On a crowded bar the visible group stays in place when the launcher or tray takes keyboard focus. Click an inactive button to raise and focus its window. [Click the active button](research/2026-12-19-minimize.md) to minimize it and return to the most recently focused visible window. When none remains, keyboard focus clears. A darker button with a short dash marks a minimized window. Click it to restore the window in place and give it focus. The table below includes planned behavior for dialogs, snapping and other task commands.
 
 **[Task menu](research/2026-12-19-task-menu.md).** Right-click a task to open its menu above the button. Activate brings an inactive window forward. Minimize hides a visible window. Restore brings a minimized window back. Close requests normal application close and leaves the application free to ask about unsaved work. A minimized window is shown first. Up and Down select an action, Enter runs the selection and Escape or a click outside dismisses the menu. Nothing is selected at first. If the target disappears, the menu closes.
 
@@ -53,11 +53,13 @@ For M4, support icons on the desktop surface. Home and Trash in [Grove](design/R
 
 ## Grove menu
 
-**Current private session.** Click Evergreen or press [Alt+F1](research/2026-12-19-terminal.md). Choose [All applications](research/2026-12-19-applications.md) or start typing from either page. Matching names appear in a scrollable list. Duplicate names show their desktop IDs. The Terminal shortcut shows which application will open. Typing `term` still selects the configured terminal when available.
+**Current private session.** Click Evergreen or press [Alt+F1](research/2026-12-19-terminal.md). The [home page](research/2026-12-19-first-polish.md) puts the configured Terminal first when available, then fills up to three slots in total from quick launch, skipping missing entries and repeats. The terminal row names the application. [All applications](research/2026-12-19-applications.md) stays at the foot of the column and shows the installed entry count.
+
+The Desktop column offers Show desktop or Restore windows when available, Keyboard shortcuts, About Evergreen and Close menu. The standalone test panel keeps Exit panel. Type on any page to search the menu. Matching names appear in a scrollable list. Duplicate names in the list show their desktop IDs. Typing `term` selects the configured terminal when available.
 
 Up and Down cycle through entries. Page Up and Page Down move by five rows. In the unfiltered application list, Home and End jump to the first and last rows. Press Enter on the highlighted row or click it. Typing a unique match selects it. If the selected app disappears or its launch command changes, select again before pressing Enter. A launch failure appears on the bar for five seconds.
 
-Escape clears a filter, backs out of All applications, then closes the menu. Back returns directly to the two columns. A click outside dismisses the menu from any page.
+Escape clears a filter first. With an empty field it returns from All applications, Keyboard shortcuts or About to the home page. On the home page it closes the menu. Back returns directly to the two columns. A click outside dismisses the menu from any page.
 
 **Full menu target.** Open a compact menu directly above the Evergreen button. Keep the account and lock control at the top. In left-to-right layouts, show Favorites and All applications on the left, Places and System on the right. Align **Search menu** and the power controls along the bottom. Mirror the layout for right-to-left text.
 

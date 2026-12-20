@@ -27,7 +27,7 @@ This is a visual reference. The user, windows, files and system controls are sim
 ## Using the reference
 
 - Keep the launcher and menu aligned. Compare icon centers, label baselines, column starts, row spacing and the search and power control heights. Check narrow widths, long translations and fractional scale before settling exact measurements.
-- Keep the same neutral surfaces and visible focus over every wallpaper. Let applications keep their recognizable colors. The example mark, icon drawings, pixel sizes and content can be refined.
+- Keep the same neutral surfaces and visible focus over every wallpaper. Let applications keep their recognizable colors. Refine the mark, icons, measurements and content where the native result works better. Judge changes by the full interaction, including [focus transitions on a crowded bar](../research/2026-12-19-first-polish.md).
 - Use the [quality checks](../QUALITY.md) on the native shell. A matching screenshot alone cannot establish performance, keyboard access or application compatibility.
 
 ## Provenance
