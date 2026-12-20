@@ -29,6 +29,7 @@
 
 | ID | State | Next outcome |
 |---|---|---|
+| H01-F | Launch focus under review | On the physical display, new programs opened behind the active one. [Current policy](docs/research/2026-12-19-session-review.md) preserves typing there. Decide the default for newly created independent windows separately from activation of existing ones. |
 | W04 | Next · Fullscreen on one display | Cover the taskbar only while fullscreen. Restore the previous state and focus on exit. |
 | W03 | Verified · Single display | [Preview and release](docs/research/2026-12-20-snap-preview.md) with KWrite and both browsers. Try the edge thresholds by hand. |
 | W02 | Verified · Single display | [Mixed frames](docs/research/2026-12-20-snapping.md) meet on an odd width. At 200% on the test laptop each browser needs more than a half. |
