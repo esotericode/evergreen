@@ -2,7 +2,9 @@
 
 **2026-12-19 · M2 · Make the bottom bar useful**
 
-**Q3 · [First polish check-in](docs/research/2026-12-19-first-polish.md) verified locally on `feat/q3-shell-polish`.** Alt+F1 opens the revised menu. Try the shortcuts guide and Show desktop or Restore windows. The launcher and tray now keep the same group of tasks in view. Tested on the physical display at 100%, 125% and 300% using virtual input. M2 and [Q3](docs/QUALITY.md) remain open.
+**Q3-R · [Close prompts and keyboard return](docs/research/2026-12-19-close-focus.md) on `fix/close-prompt-focus`.** The manager can focus a save prompt before another application finishes closing. Tested both exit and closing an inactive task on the physical display with injected input. The tests now wait for keyboard focus to return before sending a key. Typing during that transition under load remains a manual check.
+
+**Q3 · [First polish check-in](docs/research/2026-12-19-first-polish.md) merged via [PR #6](https://github.com/esotericode/evergreen/pull/6) at `dc407e3`.** Alt+F1 opens the revised menu. Try the shortcuts guide and Show desktop or Restore windows. The launcher and tray now keep the same group of tasks in view. Tested on the physical display at 100%, 125% and 300% using virtual input. M2 and [Q3](docs/QUALITY.md) remain open.
 
 **B11 · [Crowded taskbars](docs/research/2026-12-19-task-overflow.md) merged via [PR #5](https://github.com/esotericode/evergreen/pull/5) at `1d7fd86`.** Click the count or press Super+T to reach every task. PR and post-merge checks passed. Very long titles can still clip.
 
@@ -30,7 +32,7 @@
 | ID | State | Next outcome |
 |---|---|---|
 | H01 | Physical baseline recorded | Repeat [touchpad gestures and rapid resizing](docs/research/2026-12-19-physical-console.md) by hand. Watch for busy DRM commits and visible stalls. |
-| Q3 | [First polish pass](docs/research/2026-12-19-first-polish.md) local · review and CI pending | Test search under load and fully mirrored layout. Repeat the physical run with manual input. |
+| Q3 | [First polish pass](docs/research/2026-12-19-first-polish.md) merged · [focus fixes](docs/research/2026-12-19-close-focus.md) awaiting merge | Test search under load and fully mirrored layout. Repeat the physical run with manual input. |
 | B12 | Next · Menu search | Check isolation and visible results during icon loading, catalog changes and stalled tray reads. |
 | S08 | Baseline recorded | Use the [GPU measurements](docs/research/2026-12-19-measurements.md) before effects. Verify the delay between focus and the active indication on a dedicated display. Check the two panel commits per press. |
 | S04-F1 | Low severity · Monitor | [Startup](docs/research/2026-12-19-firefox-startup.md) and [early focus changes](docs/research/2026-12-19-m1-exit.md) can miss River’s deadline. Check on a dedicated display, investigate sustained delays and revisit initial sizing with M3 maximize support. |
@@ -46,7 +48,7 @@
 
 Read [AGENTS.md](AGENTS.md) and [Build and test](docs/DEVELOPMENT.md). [Prefer real hardware](docs/QUALITY.md) with `EVERGREEN_TEST_RENDER_NODE` set to the intended GPU render node. Use a dedicated account and disposable session for disruptive tests. The primary laptop is also available for development and installing build tools.
 
-- Run `./scripts/check-session --gtk`, `./scripts/check-f04` and `./scripts/check-f01` as in [CI](.github/workflows/session.yml). Expect 77 unit tests, 51 live session cases (42 without GTK), 16 live panel cases and one permission case. Seven panel cases overlap. Add `--sandbox` to the permission check where supported.
+- Run `./scripts/check-session --gtk`, `./scripts/check-f04` and `./scripts/check-f01` as in [CI](.github/workflows/session.yml). Expect 80 unit tests, 53 live session cases (42 without GTK), 16 live panel cases and one permission case. Seven panel cases overlap. Add `--sandbox` to the permission check where supported.
 - Run `./scripts/measure-session smoke` for two short sessions and four switches. Use [`./scripts/check-apps`](scripts/check-apps) for nine offline cases, including `documents` and `profiles`. Run `./scripts/check-apps chrome` separately with Google Chrome stable. Add `./scripts/check-apps alacritty` and `./scripts/check-apps konsole` where installed. Test the menu separately with `launch-firefox`, `launch-chrome` and `launch-kwrite`. Check quick launch with `quick-dolphin`, `quick-firefox`, `quick-chrome` and `quick-kwrite`.
 - Run [`./scripts/check-systemd`](scripts/check-systemd) separately with a [delegated cgroup](docs/research/2026-12-18-systemd.md). Expect one session after repeated starts, deliberate failures, recovery, separate app scopes and clean shutdown.
 

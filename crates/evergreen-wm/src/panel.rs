@@ -315,6 +315,10 @@ impl State {
                         if shown.minimized {
                             input.focus.select(client.window.clone(), true);
                         }
+                        input.focus.expect_close_prompt(
+                            vec![client.window.clone()],
+                            std::time::Instant::now() + crate::policy::CLOSE_GRACE,
+                        );
                         client.window.close();
                     }
                     TaskAction::Press if !shown.focused => {

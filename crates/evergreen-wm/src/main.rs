@@ -312,6 +312,7 @@ impl Dispatch<Manager, ()> for State {
             Event::SessionLocked | Event::SessionUnlocked => {
                 for input in &mut state.inputs {
                     input.frame_input.reset();
+                    input.focus.cancel_close_request();
                 }
                 state.locked = matches!(event, Event::SessionLocked);
                 state.reset_shortcuts();

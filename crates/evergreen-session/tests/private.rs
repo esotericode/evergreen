@@ -78,6 +78,13 @@ impl Run {
         }
     }
 
+    // An earlier visit to the same window must not satisfy this wait.
+    fn expect_new_event(&mut self, event: &str, action: impl FnOnce(&Self)) {
+        let count = self.read("events").matches(event).count();
+        action(self);
+        self.expect_count("events", event, count + 1);
+    }
+
     fn root(&self) -> PathBuf {
         let log = self.read("events");
         let path = log
@@ -148,19 +155,25 @@ impl Run {
     }
 
     // wtype can exit before the receiving client has logged its key.
-    // Send once and check both clients, including a wrong-focus failure.
-    fn type_in(&mut self, key: &str, target: &str, other: &str) {
+    // Send once, then wait for the target and reject wrong-focus delivery.
+    fn type_in(&mut self, key: &str, target: &str, others: &[&str]) {
+        self.keys(&["-k", key]);
+        self.expect_key(key, target, others);
+    }
+
+    fn expect_key(&mut self, key: &str, target: &str, others: &[&str]) {
         let home = self.root().join("home");
         let typed = |name| {
             fs::read_to_string(home.join(name))
                 .unwrap()
                 .contains(&format!("utf8: '{key}'"))
         };
-        self.keys(&["-k", key]);
         let until = Instant::now() + Duration::from_secs(3);
         loop {
             let received = typed(target);
-            assert!(!typed(other), "key {key} reached {other}");
+            for other in others {
+                assert!(!typed(other), "key {key} reached {other}");
+            }
             if received {
                 return;
             }
@@ -540,9 +553,9 @@ fn gtk_task_menu_close_allows_save_cancellation() {
     run.finish(true);
 }
 
-#[test]
-#[ignore = "requires private River, GTK 4, PyGObject, wev, grim and wtype"]
-fn gtk_cancel_returns_to_restored_document_after_other_task_exits() {
+// Start the other task only after the document has been minimized. Keep
+// both orders of the close and the dialog mapping under test.
+fn exit_with_minimized_document(slow: bool) -> Run {
     let mut run = Run::start(
         &binaries()[0],
         &[
@@ -551,11 +564,20 @@ fn gtk_cancel_returns_to_restored_document_after_other_task_exits() {
             "-ec",
             r#"
                 sleep infinity | wtype - &
-                (while [ ! -f open ]; do sleep 0.05; done; exec stdbuf -oL wev) &
+                (
+                    while [ ! -f open ]; do sleep 0.05; done
+                    if [ -n "$2" ]; then exec python3 -u -c "$2"; fi
+                    exec stdbuf -oL wev
+                ) &
                 exec python3 -u -c "$1"
             "#,
             "gtk",
             include_str!("fixtures/document.py"),
+            if slow {
+                include_str!("fixtures/slow-close.py")
+            } else {
+                ""
+            },
         ],
     );
     run.expect("client", "owner focused 0");
@@ -570,12 +592,75 @@ fn gtk_cancel_returns_to_restored_document_after_other_task_exits() {
     run.expect("events", "Press Ctrl+Super+Escape again");
     run.keys(EXIT_KEYS);
     run.expect("events", "Private session exit cancelled.");
+    run
+}
+
+fn cancel_save_and_type(mut run: Run) {
     run.expect("client", "dialog focused 1");
     run.keys(&["-k", "Escape"]);
     run.expect("client", "cancelled 1");
     expect_buttons(&run, 0, 1);
     run.keys(&["-k", "z"]);
     run.expect("client", "owner received key 1");
+    kill_process(Pid::from_child(&run.child), Signal::INT).unwrap();
+    run.finish(true);
+}
+
+#[test]
+#[ignore = "requires private River, GTK 4, PyGObject, wev, grim and wtype"]
+fn gtk_cancel_returns_to_restored_document_after_other_task_exits() {
+    cancel_save_and_type(exit_with_minimized_document(false));
+}
+
+#[test]
+#[ignore = "requires private River, GTK 4, PyGObject, grim and wtype"]
+fn gtk_exit_prompt_takes_focus_while_other_task_is_still_closing() {
+    let mut run = exit_with_minimized_document(true);
+    run.expect("client", "slow close request");
+    run.expect("client", "dialog focused 1");
+    run.expect("events", "count=3 focus=3");
+    run.expect_new_event("count=2 focus=2", |run| {
+        File::create(run.root().join("home/finish-close")).unwrap();
+    });
+    run.expect("client", "slow closed");
+    cancel_save_and_type(run);
+}
+
+#[test]
+#[ignore = "requires private River, GTK 4, PyGObject, wev, grim and wtype"]
+fn gtk_task_menu_close_of_inactive_document_focuses_its_prompt() {
+    let mut run = Run::start(
+        &binaries()[0],
+        &[
+            "--",
+            "sh",
+            "-ec",
+            r#"
+                sleep infinity | wtype - &
+                stdbuf -oL wev >first &
+                while ! grep -q activated first; do sleep .02; done
+                exec python3 -u -c "$1"
+            "#,
+            "gtk",
+            include_str!("fixtures/document.py"),
+        ],
+    );
+    run.expect("events", "count=2 focus=1");
+    let mut mouse = Mouse::new(&run.socket());
+    expect_frame(&run, "inactive document button", |pixels| {
+        let at = (687 * 1280 + 500) * 3;
+        pixels[at..at + 3] == [43; 3]
+    });
+    mouse.move_to(52, 698);
+    expect_launcher_hover(&run);
+    press_at(&mut mouse, 500, 698, 0x111);
+    expect_task_menu(&run, 500, true);
+    press_at(&mut mouse, 540, 654, 0x110);
+    run.expect("client", "dialog focused 1");
+    run.expect("events", "count=3 focus=3");
+    run.expect_new_event("count=2 focus=1", |run| run.keys(&["-k", "Escape"]));
+    run.expect("client", "cancelled 1");
+    run.type_in("z", "first", &[]);
     kill_process(Pid::from_child(&run.child), Signal::INT).unwrap();
     run.finish(true);
 }
@@ -790,18 +875,7 @@ fn two_clients(recover: bool) -> Run {
     expect_buttons(&run, 0, 2);
     // A late second client has the same identity as the first. It must
     // not receive a single key until the user selects it.
-    run.keys(&["-k", "u"]);
-    let home = run.root().join("home");
-    assert!(
-        fs::read_to_string(home.join("first"))
-            .unwrap()
-            .contains("utf8: 'u'")
-    );
-    assert!(
-        !fs::read_to_string(home.join("second"))
-            .unwrap()
-            .contains("utf8: 'u'")
-    );
+    run.type_in("u", "first", &["second"]);
     select_second(&run);
     run
 }
@@ -1625,11 +1699,7 @@ fn panel_state_keyboard_tasks_overflow_and_target_loss() {
     fs::write(home.join("remove"), "").unwrap();
     run.expect("events", "count=4 focus=4");
     run.keys(&["-k", "Return", "-k", "z"]);
-    assert!(
-        fs::read_to_string(home.join("window5"))
-            .unwrap()
-            .contains("utf8: 'z'")
-    );
+    run.expect_key("z", "window5", &["window2", "window3", "window4"]);
     assert_eq!(run.read("events").matches("panel action").count(), 3);
     assert_eq!(run.read("events").matches("started Panel ").count(), 1);
     kill_process(Pid::from_child(&run.child), Signal::INT).unwrap();
@@ -1659,12 +1729,7 @@ fn panel_state_keyboard_tasks_expire_and_reset_on_restart() {
     run.expect("events", "panel=44 restart=1");
     expect_buttons(&run, 0, 2);
     expect_selection(&run, None);
-    run.keys(&["-k", "z"]);
-    assert!(
-        fs::read_to_string(run.root().join("home/first"))
-            .unwrap()
-            .contains("utf8: 'z'")
-    );
+    run.type_in("z", "first", &["second"]);
     run.keys(TASK_KEYS);
     expect_selection(&run, Some(320));
     run.keys(&["-k", "Right", "-k", "Return"]);
@@ -1691,7 +1756,7 @@ fn panel_state_keyboard_tasks_activate_and_cancel() {
     run.keys(&["-k", "Escape"]);
     expect_selection(&run, None);
     expect_buttons(&run, 1, 2);
-    run.type_in("z", "second", "first");
+    run.type_in("z", "second", &["first"]);
 
     run.keys(TASK_KEYS);
     expect_selection(&run, Some(500));
@@ -1700,7 +1765,7 @@ fn panel_state_keyboard_tasks_activate_and_cancel() {
     run.keys(&["-k", "Return"]);
     expect_selection(&run, None);
     expect_buttons(&run, 0, 2);
-    run.type_in("y", "first", "second");
+    run.type_in("y", "first", &["second"]);
     run.keys(TASK_KEYS);
     expect_selection(&run, Some(320));
     run.keys(&["-k", "Menu", "-k", "Down", "-k", "Return"]);
@@ -2180,11 +2245,7 @@ fn gtk_tray_keyboard_attention_and_lost_selection() {
     run.expect("events", "tray items=9 unavailable=1");
     expect_buttons(&run, 0, 1);
     run.keys(&["-k", "Return", "-k", "z"]);
-    assert!(
-        fs::read_to_string(home.join("first"))
-            .unwrap()
-            .contains("utf8: 'z'")
-    );
+    run.expect_key("z", "first", &[]);
     assert_eq!(run.read("client").matches("activated /").count(), 2);
     kill_process(Pid::from_child(&run.child), Signal::INT).unwrap();
     run.finish(true);
@@ -2219,13 +2280,8 @@ fn gtk_tray_narrow_pointer_escape_and_restart() {
     find_status(&run, 7, 2, false);
     run.keys(&["-k", "Escape"]);
     expect_tray_focus(&run, x - 56, 2);
-    run.keys(&["-k", "Escape"]);
-    run.keys(&["-k", "w"]);
-    assert!(
-        fs::read_to_string(run.root().join("home/first"))
-            .unwrap()
-            .contains("utf8: 'w'")
-    );
+    run.expect_new_event("count=1 focus=1", |run| run.keys(&["-k", "Escape"]));
+    run.type_in("w", "first", &[]);
     run.stop_component("Panel");
     run.expect("events", "panel=44 restart=1");
     run.expect_count("client", "registered many", 2);
@@ -2298,7 +2354,7 @@ fn launcher_desktop_actions_restore_the_previous_task() {
     run.keys(&["restore windows", "-k", "Return"]);
     expect_launcher(&run, false);
     expect_tasks(&run, Some(1), 2, &[]);
-    run.type_in("z", "second", "first");
+    run.type_in("z", "second", &["first"]);
     assert_eq!(run.read("events").matches("started Panel ").count(), 1);
     kill_process(Pid::from_child(&run.child), Signal::INT).unwrap();
     run.finish(true);
@@ -2355,9 +2411,11 @@ fn show_desktop_keeps_minimized_tasks_and_survives_restarts() {
     expect_launcher_hover(&run);
     press_at(&mut mouse, 1279, 698, 0x110);
     expect_tasks(&run, Some(0), 2, &[1]);
-    run.keys(&["-k", "k"]);
-    let first = fs::read_to_string(run.root().join("home/first")).unwrap();
-    assert!(first.contains("utf8: 'k'") && !first.contains("utf8: 'z'"));
+    run.type_in("k", "first", &["second"]);
+    for name in ["first", "second"] {
+        let client = fs::read_to_string(run.root().join("home").join(name)).unwrap();
+        assert!(!client.contains("utf8: 'z'"));
+    }
     run.keys(&["-M", "alt", "-k", "F4", "-m", "alt"]);
     run.finish(true);
 }
@@ -2402,9 +2460,7 @@ fi
     expect_tasks(&run, Some(1), 2, &[0]);
     run.keys(SHOW_DESKTOP);
     expect_buttons(&run, 1, 2);
-    run.keys(&["-k", "y"]);
-    let log = |name| fs::read_to_string(home.join(name)).unwrap();
-    assert!(log("third").contains("utf8: 'y'") && !log("first").contains("utf8: 'y'"));
+    run.type_in("y", "third", &["first"]);
     run.keys(&["-M", "alt", "-k", "F4", "-m", "alt"]);
     expect_buttons(&run, 0, 1);
     kill_process(Pid::from_child(&run.child), Signal::INT).unwrap();
