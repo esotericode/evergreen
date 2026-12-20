@@ -2,7 +2,9 @@
 
 **2026-12-20 · M3 · Make window management predictable**
 
-**W11 · [Link attention](docs/research/2026-12-20-workspace-attention.md) on `feat/w11-workspace-attention`.** Firefox and Chrome each requested activation on workspace 2. River 0.5.2 gave Evergreen the same title event as an ordinary update. KWrite kept focus. Switch with Super+Page Down and choose the browser by task button or Super+T. Verified on the built-in display at 100%, 125% and 200%.
+**W12 · [Legacy application checks](docs/research/2026-12-20-xwayland.md) on `feat/w12-xwayland-apps`.** xterm and an X11 KWrite save prompt worked alongside native KWrite. Tested on the built-in display at 100%, 125% and 200%. Only the isolated test enables XWayland.
+
+**W11 · Merged via [PR #17](https://github.com/esotericode/evergreen/pull/17) at `6a3356b`.** Both GitHub checks passed. [Links](docs/research/2026-12-20-workspace-attention.md) can open silently in either browser. River 0.5.2 reported only a title change. Switch with Super+Page Down and choose the browser by task button or Super+T.
 
 **W10 · Merged via [PR #16](https://github.com/esotericode/evergreen/pull/16) at `9a30f27`.** Both GitHub checks passed. [Manager recovery on two displays](docs/research/2026-12-20-display-recovery.md) restored save prompts, workspace focus and window placement with an unchanged, rearranged or missing output. Verified on virtual displays and with the built-in panel plus one virtual neighbor. Rebuild all three executables together for panel channel 11 and checkpoint 9.
 
@@ -38,7 +40,8 @@
 | ID | State | Next outcome |
 |---|---|---|
 | H01-F | Verified · Single display | [Launch checks](crates/evergreen-session/tests/private.rs) cover stacking and typing without a click. Watch for interruptions from background apps. |
-| W12 | Next · Legacy clients | Exercise a real X11 application in an isolated XWayland test with a native editor alongside. |
+| W13 | Next · Guest shortcuts | Compare host and guest input with a real viewer. Preserve a reliable route back to the host. |
+| W12 | Verified · Isolated session | Repeat [X11 switching and placement](docs/research/2026-12-20-xwayland.md) with physical input and mixed displays. |
 | W11 | Limited · Silent links | Retest [attention](docs/research/2026-12-20-workspace-attention.md) when River changes. Keep explicit selection. |
 | W10 | Verified with limits | Repeat [manager replacement](docs/research/2026-12-20-display-recovery.md) with a physical dock. Keep compositor loss separate. |
 | W09 | Verified with limits | Repeat [display checks](docs/research/2026-12-20-display-changes.md) with a physical external monitor, mixed refresh rates and hands-on input. |
@@ -63,12 +66,13 @@
 
 ## Resume here
 
-**W12 · Legacy applications.** Start with the [launcher](crates/evergreen-session/src/main.rs) and [application checks](scripts/check-apps). River currently starts with `-no-xwayland`. Test a real X11 client in a disposable session with its own display. Keep the ordinary Wayland checks isolated. Verify one frame and task per window, typing after Alt+Tab and workspace changes, snap and restore, a reachable dialog and clean shutdown. Physical docking and guest shortcut conflicts also remain open.
+**W13 · [VM and remote-viewer shortcuts](docs/LIMITS.md).** Run a real viewer against a disposable local guest or loopback desktop. In a window and fullscreen, record where Alt+Tab, Alt+F4 and workspace shortcuts land. Test the viewer’s send-key controls, keyboard layout changes, focus loss and disconnect. Verify a reliable host escape before considering any pass-through. [Physical docking](docs/research/2026-12-20-display-changes.md) still needs an external display.
 
 Read [AGENTS.md](AGENTS.md) and [Build and test](docs/DEVELOPMENT.md). [Prefer real hardware](docs/QUALITY.md) with `EVERGREEN_TEST_RENDER_NODE` set to the intended GPU render node. Use a dedicated account and disposable session for disruptive tests. The primary laptop is also available for development and installing build tools.
 
 - Run `./scripts/check-session --gtk`, `./scripts/check-f04` and `./scripts/check-f01` as in [CI](.github/workflows/session.yml). Expect 115 unit tests, 81 live session cases (56 without GTK), 30 live panel cases and one permission case. Twenty panel cases overlap. Add `--sandbox` to the permission check where supported.
 - Run `cargo +stable test --locked -p evergreen-session --test private -- --ignored --nocapture display_reordered gtk_display` for the eight two-output cases, including three manager replacements. Check [tabs and popups](docs/research/2026-12-20-browser-tabs.md) separately with `./scripts/check-apps tabs-firefox` and `./scripts/check-apps tabs-chrome`.
+- Run `./scripts/check-apps xwayland` with xterm, XWayland and KWrite. Expect [both editors](docs/research/2026-12-20-xwayland.md) to save the intended text and the X11 socket to disappear at shutdown.
 - Run `./scripts/check-apps workspace-firefox` and `./scripts/check-apps workspace-chrome` with KWrite and GIO. Compare [a routine title change and an incoming link](docs/research/2026-12-20-workspace-attention.md). Expect the editor to keep typing and explicit selection to restore the receiving page.
 - Run `./scripts/check-apps switch-firefox` and `./scripts/check-apps switch-chrome` with KWrite. Expect Escape to preserve fullscreen, switching to resume the save prompt and both edits to persist after restoring the minimized editor.
 - Run `./scripts/check-apps dialog-firefox` and `./scripts/check-apps dialog-chrome` with KWrite and the GTK portal backend. Expect the chooser and save prompt to return on owner selection. Verify typing after dismissal.

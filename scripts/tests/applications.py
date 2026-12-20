@@ -117,10 +117,12 @@ def expect_new_window(log, scale):
     wait("new task active without a click", lambda: buttons(scale, 1))
 
 
-def windows(by_handle=False):
-    # A replacement manager can reuse protocol IDs. Read only its own binding.
-    text = re.split(r'wl_registry#\d+\.bind\(\d+, "river_window_manager_v1"',
-                    PROTOCOL.read_text(errors="replace"))[-1]
+def windows(by_handle=False, start=0):
+    # Manager replacements and new windows can reuse protocol IDs.
+    with PROTOCOL.open("rb") as stream:
+        stream.seek(start)
+        text = re.split(r'wl_registry#\d+\.bind\(\d+, "river_window_manager_v1"',
+                        stream.read().decode(errors="replace"))[-1]
     nodes = re.findall(r"(river_window_v1#\d+)\.get_node\(new id (river_node_v1#\d+)\)", text)
     result = {}
     for window, node in nodes[-2:]:
@@ -586,14 +588,22 @@ def document_and_browser(case, gpu, fullscreen=False):
     return doc, editor, browser, editor_log, browser_log
 
 
-def switch_windows(case, mouse, gpu):
+@contextmanager
+def switch_keyboard(program="/check/switch"):
+    with sp.Popen([program], stdin=sp.PIPE, stdout=sp.PIPE, text=True) as keyboard:
+        def key(*names):
+            for name in names:
+                print(name, file=keyboard.stdin, flush=True)
+                assert keyboard.stdout.readline() == "sent\n", name
+
+        yield key
+        keyboard.stdin.close()
+        assert keyboard.wait(timeout=5) == 0
+
+
+def switch_windows(case, mouse, gpu, key):
     doc, editor, browser, editor_log, browser_log = document_and_browser(case, gpu, True)
     _, browser_id = windows(True)
-    keyboard = sp.Popen(["/check/switch"], stdin=sp.PIPE, stdout=sp.PIPE, text=True)
-
-    def key(name):
-        print(name, file=keyboard.stdin, flush=True)
-        assert keyboard.stdout.readline() == "sent\n"
 
     def overlay(visible):
         # Two rows even with the document's save dialog open.
@@ -670,8 +680,6 @@ def switch_windows(case, mouse, gpu):
     wait("editor restored", lambda: buttons(1, 0))
     run("wtype", "-k", "b", "-M", "ctrl", "-k", "s", "-m", "ctrl")
     wait("edits before and after switching", lambda: (doc / "Draft.txt").read_text() == "abOriginal\n")
-    keyboard.stdin.close()
-    assert keyboard.wait(timeout=5) == 0
     run("wtype", "-M", "alt", "-k", "F4", "-m", "alt")
     assert editor.wait(timeout=10) == 0
     wait("browser after editor closes", lambda: buttons(1, 0, count=1))
@@ -1529,6 +1537,126 @@ def browser_tabs(case, mouse, gpu):
     assert editor.wait(timeout=10) == 0
 
 
+def xwayland(mouse, gpu, key, width=1280, height=720):
+    # Only the two X clients get a DISPLAY. The compositor reports its
+    # socket in this session's runtime directory, never the host's.
+    path = Path(os.environ["XDG_RUNTIME_DIR"]) / "x-display"
+    display = wait("River's private X display", lambda: path.exists() and path.read_text().strip())
+    assert re.fullmatch(r":\d+", display)
+    assert Path(f"/tmp/.X11-unix/X{display[1:]}").is_socket()
+    env = dict(os.environ, DISPLAY=display, SHELL="/bin/sh")
+    del env["WAYLAND_DISPLAY"]
+
+    def tasks(active, count=2, workspace="One"):
+        # Sending a window and following it can leave both bars looking
+        # identical. Check which workspace the panel actually received.
+        def ready():
+            states = re.findall(r"panel (?:update|snapshot) count=(\d+) focus=(\d+) "
+                                r"revision=\d+ workspace=(\w+)", events())
+            focus = 0 if active is None else active + 1
+            return (states and states[-1] == (str(count), str(focus), workspace)
+                    and buttons(1, active, count=count))
+
+        wait(f"workspace {workspace}, task {active} active among {count}", ready)
+
+    def framed(start):
+        # River can reuse an ID after a close. Match only this map.
+        rects = wait("new frame", lambda: windows(True, start))
+        (handle, rect), = rects.items()
+        trace = PROTOCOL.read_bytes()[start:]
+        assert trace.count(b".get_node(new id river_node_v1#") == 1
+        assert trace.count(f"{handle}.use_ssd()".encode()) == 1
+        ssd, x, y, w, h = rect
+        assert ssd and 4 <= x and 36 <= y and x + w + 4 <= width and y + h + 4 <= height - 44
+        wait("active title bar", lambda: screenshot(1)(x + w - 43, height - y + 18, 26))
+        return handle, rect
+
+    def terminal_line(letter, expected):
+        key(letter, "enter")
+        wait("terminal received " + letter, lambda: output.read_text() == expected)
+
+    native = Path("native").absolute()
+    log = Path("native.log")
+    start = PROTOCOL.stat().st_size
+    editor = open_instance("documents", native, log)
+    wait("Wayland editor has focus", lambda: enters(log))
+    tasks(0, 1)
+    framed(start)
+    verify_gpu(gpu)
+
+    # Use an X11-only application and verify input at the receiving end.
+    output = Path("terminal.txt")
+    start = PROTOCOL.stat().st_size
+    term = sp.Popen(["xterm", "-fa", "monospace", "-fs", "10", "-geometry", "64x16",
+                     "-e", "/bin/sh", "-c", "cat > terminal.txt"], env=env)
+    tasks(1)
+    handle, original = framed(start)
+    wait("terminal ready", output.exists)
+    terminal_line("a", "a\n")
+    key("right")
+    middle = width // 2
+    snapped = (True, middle + 4, 36, width - middle - 8, height - 84)
+    wait("X11 right snap", lambda: windows(True, start).get(handle) == snapped)
+    key("restore")
+    wait("X11 restored", lambda: windows(True, start).get(handle) == original)
+    key("next", "release")
+    tasks(0)
+    key("a", "save")
+    draft = native / "Draft.txt"
+    wait("native typing", lambda: draft.read_text() == "aOriginal\n")
+    key("next", "release")
+    tasks(1)
+    terminal_line("b", "a\nb\n")
+    key("send")
+    tasks(0, 1)
+    key("workspace")
+    tasks(0, 1, "Two")
+    terminal_line("c", "a\nb\nc\n")
+    key("close")
+    assert term.wait(timeout=6) == 0
+    tasks(None, 0, "Two")
+    key("workspace")
+    tasks(0, 1)
+    print("xterm received all three lines, snapped and restored", original, flush=True)
+
+    # Repeat with a Qt X11 window and a real transient save prompt.
+    doc = Path("Legacy.txt").absolute()
+    doc.write_text("Original\n")
+    start = PROTOCOL.stat().st_size
+    legacy = sp.Popen(["kwrite", doc], env=dict(env, QT_QPA_PLATFORM="xcb"))
+    tasks(1)
+    owner, _ = framed(start)
+    key("a")
+    start = PROTOCOL.stat().st_size
+    key("close")
+    tasks(2, 3)
+    prompt, _ = framed(start)
+    assert f"{prompt}.parent({owner})".encode() in PROTOCOL.read_bytes()[start:]
+    pointer(mouse, 320, 698, 1)
+    tasks(0, 3)
+    pointer(mouse, 500, 698, 1)
+    tasks(2, 3)
+    key("send")
+    tasks(0, 1)
+    key("workspace")
+    tasks(1, 2, "Two")
+    key("cancel")
+    tasks(0, 1, "Two")
+    key("b", "save")
+    wait("both X11 edits survived", lambda: doc.read_text() == "abOriginal\n")
+    key("close")
+    assert legacy.wait(timeout=6) == 0
+    tasks(None, 0, "Two")
+    key("workspace")
+    tasks(0, 1)
+    key("c", "save")
+    wait("native editor resumed", lambda: draft.read_text() == "acOriginal\n")
+    key("close")
+    assert editor.wait(timeout=6) == 0
+    tasks(None, 0)
+    print("X11 save prompt followed its owner, both editors saved their own text", flush=True)
+
+
 def workspace_link(case, mouse, gpu):
     # One browser profile, two windows, an editor and one real GIO dispatch.
     # check-apps provides a disposable home and an isolated loopback device.
@@ -1725,7 +1853,10 @@ def exercise(case, gpu):
         profile = Path(".config/google-chrome")
         profile.mkdir(parents=True, exist_ok=True)
         (profile / "First Run").touch()
-    if case == "search":
+    if case == "xwayland":
+        with switch_keyboard() as key:
+            xwayland(mouse, gpu, key)
+    elif case == "search":
         search(gpu)
     elif case in SNAP:
         snap_pair(SNAP[case], gpu)
@@ -1734,7 +1865,8 @@ def exercise(case, gpu):
     elif case in WORKSPACE:
         workspace_link(WORKSPACE[case], mouse, gpu)
     elif case in SWITCH:
-        switch_windows(SWITCH[case], mouse, gpu)
+        with switch_keyboard() as key:
+            switch_windows(SWITCH[case], mouse, gpu, key)
     elif case in DIALOGS:
         dialogs(DIALOGS[case], mouse, gpu)
     elif case in FULLSCREEN:
@@ -1850,6 +1982,7 @@ def recovery(case, gpu, keyboard, mouse):
 def main(case):
     assert os.getpid() <= 3 and Path.cwd() == Path("/home/test")
     apps = {"profiles": ("firefox",), "documents": ("kwrite",), "chrome": ("google-chrome-stable",)}
+    apps["xwayland"] = ("kwrite", "Xwayland", "xterm")
     apps["search"] = ()
     apps["tray"] = apps["resize-title"] = apps["drag-preview"] = apps["documents"]
     for name, target in (MAXIMIZE | FULLSCREEN).items():
@@ -1868,7 +2001,14 @@ def main(case):
             raise SystemExit(f"Missing {tool} inside test environment")
     wrapper = Path("/tmp/river")
     trace = "" if case == "search" else "env WAYLAND_DEBUG=server "
-    wrapper.write_text('#!/bin/sh\nexec ' + trace + shutil.which("river")
+    args = ""
+    if case == "xwayland":
+        # Accept only the private launcher invocation. Ask River for its
+        # display inside this case's private /tmp and network namespace.
+        args = """[ "$*" = '-no-xwayland -log-level warning -c true' ] || exit 2
+set -- -log-level warning -c 'echo "$DISPLAY" > "$XDG_RUNTIME_DIR/x-display"'
+"""
+    wrapper.write_text('#!/bin/sh\n' + args + 'exec ' + trace + shutil.which("river")
                        + ' "$@" 2>/tmp/river.log\n')
     wrapper.chmod(0o700)
     cmd = [LAUNCHER, "--private"]
@@ -1903,6 +2043,8 @@ def main(case):
     root = Path(re.search(r"session directory (\S+)", result)[1])
     assert not root.exists()
     assert not set(Path("/proc").glob("[0-9]*")) - baseline
+    if case == "xwayland":
+        assert not list(Path("/tmp/.X11-unix").glob("X*")), "X11 socket survived shutdown"
     print(f"PASS {case} status={status} renderer={gpu or 'software'} frame warnings={warnings()}")
 
 

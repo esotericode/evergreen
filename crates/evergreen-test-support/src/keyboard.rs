@@ -87,7 +87,7 @@ impl Keys {
     fn modifiers(&mut self, mask: u32) {
         // Include physical modifier transitions as well as the resulting
         // XKB mask, especially Shift presses during an active switch.
-        for (bit, key) in [(8, 56), (1, 42)] {
+        for (bit, key) in [(8, 56), (1, 42), (4, 29), (64, 125)] {
             if (self.modifiers ^ mask) & bit != 0 {
                 self.keyboard.key(0, key, u32::from(mask & bit != 0));
             }
@@ -95,6 +95,13 @@ impl Keys {
         self.modifiers = mask;
         self.keyboard.modifiers(mask, 0, 0, 0);
         self.conn.roundtrip().unwrap();
+    }
+
+    /// Standard XKB modifier mask and Linux input keycode.
+    pub fn chord(&mut self, mask: u32, key: u32) {
+        self.modifiers(mask);
+        self.tap(key);
+        self.release();
     }
 
     pub fn tab(&mut self, reverse: bool) {

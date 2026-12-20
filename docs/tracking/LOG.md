@@ -578,3 +578,17 @@ Use a second entry for additional work on the same ID. Evidence should let anoth
 - Evidence — [W11 method and results](../research/2026-12-20-workspace-attention.md). Software and GPU runs each passed formatting, Clippy, locked builds, 115 unit tests, 81 live session tests, 30 live panel tests, one permission check, measurement smoke and eight browser workflows including recovery paths. Four additional rounds of each browser’s workspace test passed per renderer. Both browsers completed the release check on the built-in display at 100%, 125% and 200%.
 - Remaining — River gave the manager the same title event in both cases. The link opened silently. Input was synthetic. Notification actions need a separate M4 check. The [Chrome reattachment](../research/2026-12-20-browser-tabs.md) and [Firefox Alt-menu](../research/2026-12-20-alt-tab.md) limits recurred on both renderers.
 - Resume — W12. Test a legacy X11 window alongside a native editor using a private XWayland display. Check focus, placement, dialogs and teardown.
+
+### 2026-12-20 · W11 · Merge
+
+- State — [PR #17](https://github.com/esotericode/evergreen/pull/17) merged at `6a3356b`. The merged tree matched the tested branch.
+- Evidence — [PR checks](https://github.com/esotericode/evergreen/actions/runs/50673852047) and [main checks](https://github.com/esotericode/evergreen/actions/runs/50674355721) passed.
+- Remaining — A [cross-workspace link](../research/2026-12-20-workspace-attention.md) can still open silently. Preserve the [explicit selection policy](../decisions/0001-compositor.md).
+- Resume — W12 on the merged tree.
+
+### 2026-12-20 · W12 · X11 applications in a private session
+
+- State — On `feat/w12-xwayland-apps`, extended [check-apps](../../scripts/check-apps), the [application fixture](../../scripts/tests/applications.py) and the [standard keyboard driver](../../crates/evergreen-test-support/examples/app-switch.rs). Reconciled development, quality, trust and limitation guides. The ordinary launcher remains Wayland-only.
+- Evidence — [W12 results](../research/2026-12-20-xwayland.md). Software and GPU runs each passed formatting, Clippy, locked builds, 115 unit tests, 81 live session tests, 30 live panel tests, the permission check, measurement smoke and 11 application workflows. Eight more X11 runs per renderer passed. A missing xterm produced the expected prerequisite error. The built-in display passed at 100%, 125% and 200%, with two further runs for visual inspection.
+- Remaining — Synthetic input, one physical output and an isolated X server. The initial temporary keymap missed terminal input. The standard keymap passed with all three lines intact. [Firefox’s Alt menu](../research/2026-12-20-alt-tab.md) still needed the second Escape after cancellation. Dock removal needs an external monitor.
+- Resume — W13. Compare host and guest shortcuts with a real viewer in windowed and fullscreen modes. Check host recovery on focus loss and disconnect.
