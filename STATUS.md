@@ -2,6 +2,8 @@
 
 **2026-12-20 · M3 · Make window management predictable**
 
+**H01-F · [New window focus](docs/research/2026-12-20-new-window-focus.md) on `fix/new-window-focus` above W03 at `31f87a8`.** New independent windows come forward and receive typing, including windows opened by a background app. [Decision 0006](docs/decisions/0006-new-window-focus.md) keeps explicit selection for existing windows. The scripted console check passed at 125% with KWrite, Firefox and Chrome.
+
 **W03 · [Drag to snap](docs/research/2026-12-20-snap-preview.md) on `feat/w03-snap-preview`.** Built on W02 at `5711d72`. Drag a title or Super+left drag to the sides or top. Release to place, pull away to continue moving or press Escape to cancel. A delayed restore now keeps the saved position when River repeats the old size.
 
 **W02 · [Keyboard snapping](docs/research/2026-12-20-snapping.md) on `feat/w02-snapping`.** Built on W01 at `4fca9aa`. Super+Left and Super+Right select a half. Super+Down returns to the original floating rectangle. Build the manager and session together for [checkpoint version 7](docs/ARCHITECTURE.md). The panel channel stays at version 9.
@@ -12,7 +14,7 @@
 
 **B16–B18 · Merged via [PR #9](https://github.com/esotericode/evergreen/pull/9) at `5022f28`.** [Application reuse](docs/research/2026-12-19-application-reuse.md), [minimized tasks and recovery](docs/research/2026-12-20-taskbar-walkthrough.md) and [sharp first menu frames](docs/research/2026-12-20-menu-scale.md) are on main. Both GitHub checks passed. Retest without the [temporary Wayland override](vendor/README.md) on adapter upgrades. The [live test helper](crates/evergreen-test-support/src/lib.rs) follows the active Cargo checkout.
 
-[Task order](docs/research/2026-12-19-task-order.md) survives panel and manager replacement. Use Super+T for [crowded taskbars](docs/research/2026-12-19-task-overflow.md), Super+B for [hidden tray items](docs/research/2026-12-19-tray-expander.md) and Super+D for [Show Desktop](docs/research/2026-12-19-show-desktop.md). Left-to-right remains the default. Set `EVERGREEN_TEST_RTL=1` for the [mirrored preview](docs/research/2026-12-19-mirrored-layout.md). The [session review](docs/research/2026-12-19-session-review.md) covers live preferences and launch focus. See the [log](docs/tracking/LOG.md) for earlier merges.
+[Task order](docs/research/2026-12-19-task-order.md) survives panel and manager replacement. Use Super+T for [crowded taskbars](docs/research/2026-12-19-task-overflow.md), Super+B for [hidden tray items](docs/research/2026-12-19-tray-expander.md) and Super+D for [Show Desktop](docs/research/2026-12-19-show-desktop.md). Left-to-right remains the default. Set `EVERGREEN_TEST_RTL=1` for the [mirrored preview](docs/research/2026-12-19-mirrored-layout.md). The [session review](docs/research/2026-12-19-session-review.md) covers live preferences and the earlier launch behavior. See the [log](docs/tracking/LOG.md) for earlier merges.
 
 [M1](docs/research/2026-12-19-m1-exit.md) covered private development sessions. [Manager recovery](docs/research/2026-12-18-manager-recovery.md) remains opt-in and limited to one replacement after startup with a valid checkpoint. An empty desktop qualifies. The last layout can lag an in-flight change. River or private bus loss still ends the session.
 
@@ -29,7 +31,7 @@
 
 | ID | State | Next outcome |
 |---|---|---|
-| H01-F | Launch focus under review | On the physical display, new programs opened behind the active one. [Current policy](docs/research/2026-12-19-session-review.md) preserves typing there. Decide the default for newly created independent windows separately from activation of existing ones. |
+| H01-F | Verified · Single display | [Launch checks](crates/evergreen-session/tests/private.rs) cover stacking and typing without a click. Watch for interruptions from background apps. |
 | W04 | Next · Fullscreen on one display | Cover the taskbar only while fullscreen. Restore the previous state and focus on exit. |
 | W03 | Verified · Single display | [Preview and release](docs/research/2026-12-20-snap-preview.md) with KWrite and both browsers. Try the edge thresholds by hand. |
 | W02 | Verified · Single display | [Mixed frames](docs/research/2026-12-20-snapping.md) meet on an odd width. At 200% on the test laptop each browser needs more than a half. |
@@ -51,7 +53,7 @@
 
 Read [AGENTS.md](AGENTS.md) and [Build and test](docs/DEVELOPMENT.md). [Prefer real hardware](docs/QUALITY.md) with `EVERGREEN_TEST_RENDER_NODE` set to the intended GPU render node. Use a dedicated account and disposable session for disruptive tests. The primary laptop is also available for development and installing build tools.
 
-- Run `./scripts/check-session --gtk`, `./scripts/check-f04` and `./scripts/check-f01` as in [CI](.github/workflows/session.yml). Expect 98 unit tests, 60 live session cases (46 without GTK), 23 live panel cases and one permission case. Thirteen panel cases overlap. Add `--sandbox` to the permission check where supported.
+- Run `./scripts/check-session --gtk`, `./scripts/check-f04` and `./scripts/check-f01` as in [CI](.github/workflows/session.yml). Expect 100 unit tests, 61 live session cases (47 without GTK), 24 live panel cases and one permission case. Fourteen panel cases overlap. Add `--sandbox` to the permission check where supported.
 - Run `./scripts/check-apps drag-preview` with KWrite. The [slow restore case](docs/research/2026-12-20-snap-preview.md) in the frame tests deliberately misses River’s redraw deadline.
 - Repeat [snapping checks](docs/research/2026-12-20-snapping.md) with `./scripts/check-apps snap-firefox` and `./scripts/check-apps snap-chrome`.
 - Repeat [placement checks](docs/research/2026-12-20-maximize.md) with `./scripts/check-apps maximize-kwrite`, `maximize-firefox` and `maximize-chrome`.

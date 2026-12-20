@@ -716,6 +716,47 @@ fn frame_ownership_and_input() {
 }
 
 #[test]
+#[ignore = "requires private River and wtype"]
+fn dialogs_follow_the_active_parent_and_a_new_window_cannot_interrupt_a_drag() {
+    with_river(|session| {
+        let _panel = start_panel(session);
+        let _keyboard = super::keep_keyboard(session);
+        let mut d = Driver::new(session);
+        let qh = d.queue.handle();
+        d.pair.open(&qh, Mode::ServerSide);
+        d.until("first active", |p| p.apps[0].active);
+        d.pair.open(&qh, Mode::ServerSide);
+        d.until("second active", |p| p.apps[1].active && !p.apps[0].active);
+
+        let first = d.pair.apps[0].toplevel.clone();
+        let second = d.pair.apps[1].toplevel.clone();
+        let mark = session.read("wm").len();
+        d.pair.open_with(&qh, Mode::ClientSide, |child| {
+            child.set_parent(Some(&first))
+        });
+        d.frame(mark, " 480 238 320 200");
+        assert!(d.pair.apps[1].active && !d.pair.apps[2].active);
+
+        d.pair.open_with(&qh, Mode::ClientSide, |child| {
+            child.set_parent(Some(&second))
+        });
+        d.until("active parent's dialog", |p| {
+            p.apps[3].active && !p.apps[1].active
+        });
+        d.hold_title(640, 256);
+        let mark = session.read("wm").len();
+        d.pair.open(&qh, Mode::ClientSide);
+        d.until("new window configured during drag", |p| {
+            p.apps[4].mode.is_some()
+        });
+        d.point(710, 286);
+        d.frame(mark, " 550 268 320 200");
+        d.release_move(" 550 268 320 200");
+        assert!(d.pair.apps[3].active && !d.pair.apps[4].active);
+    });
+}
+
+#[test]
 #[ignore = "requires private River, grim and wtype"]
 fn maximize_restore_and_cancel_a_title_pull() {
     for mode in [Mode::ServerSide, Mode::ClientSide] {
@@ -876,8 +917,9 @@ fn snap_mixed_frames_on_an_odd_output_and_restore_after_cancel() {
 
         d.pair.open(&d.queue.handle(), Mode::ClientSide);
         d.frame(0, " 479 238 320 200");
-        d.click(728, 320);
-        d.until("second client selected", |p| p.apps[1].active);
+        d.until("new client focused", |p| {
+            p.apps[1].active && !p.apps[0].active
+        });
         shortcut(&mut d, "Right", " 639 0 640 676");
         assert!(d.pair.apps[1].tiled && !d.pair.apps[1].maximized);
         // The border ends at x=638. The next pixel belongs to the other

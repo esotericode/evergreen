@@ -36,7 +36,7 @@ FAILURES = {"manager": "Manager", "recover": "Manager", "river": "River",
             "bus": "Bus", "panel-limit": "Panel"}
 RESTARTS = {"panel": 1, "panel125": 1, "panel-limit": 2, "recover": 1,
             "documents": 1, "profiles": 1, "chrome": 1, "tray": 2, "reuse": 2,
-            "launch-chrome": 1, "launch-firefox": 1}
+            "launch-chrome": 1, "launch-firefox": 1, "launch-kwrite": 1}
 RESTARTS.update({case: 1 for case in QUICK})
 RESTARTS.update(dict.fromkeys(WALKTHROUGH, 2))
 
@@ -107,12 +107,9 @@ def open_window(log, args, **extra):
     return app
 
 
-def select_new_window(mouse, log, scale):
-    wait("new task leaves previous focus intact", lambda: buttons(scale, 0), 22)
-    assert not enters(log), "new window received keyboard focus before selection"
-    pointer(mouse, 500, 720 / scale - 22, scale)
-    wait("keyboard focus after task press", lambda: enters(log))
-    wait("active second task", lambda: buttons(scale, 1))
+def expect_new_window(log, scale):
+    wait("new window received keyboard focus", lambda: enters(log), 22)
+    wait("new task active without a click", lambda: buttons(scale, 1))
 
 
 def windows(by_handle=False):
@@ -362,14 +359,17 @@ def walkthrough(case, mouse, gpu, tray_log):
     editors = []
     for folder, log in logs.items():
         editors.append(open_instance("documents", folder, log))
-        wait("editor task", lambda: buttons(1, 0, count=len(editors)))
+        wait("new editor active", lambda: enters(log)
+             and buttons(1, len(editors) - 1, count=len(editors)))
     title = wait("first editor title", lambda: attribute(logs[first], "title"))
     wait("duplicate titles", lambda: attribute(logs[second], "title") == title)
     browser_log = Path("browser.log")
     browser = open_instance(case, Path("profile").absolute(), browser_log)
     wait("local browser page", lambda: "Draft" in (attribute(browser_log, "title") or ""), 22)
     original_title = attribute(browser_log, "title")
-    wait("three tasks", lambda: buttons(1, 0, count=3))
+    wait("browser active", lambda: enters(browser_log) and buttons(1, 2, count=3))
+    pointer(mouse, 320, 698, 1)
+    wait("first document selected", lambda: buttons(1, 0, count=3))
     expected = {folder: "Original\n" for folder in logs}
 
     def save(folder, key):
@@ -512,7 +512,7 @@ def resize_title(mouse, scale, x, y, width, pointer_scale=None):
     print(f"Rapid resize {scale}x: {count} samples, {len(widths)} visible widths", flush=True)
 
 
-def snap_pair(case, mouse, gpu):
+def snap_pair(case, gpu):
     log = Path("editor.log")
     editor = open_instance("documents", Path("editor").absolute(), log)
     wait("editor focus", lambda: enters(log) and len(windows(True)) == 1)
@@ -526,7 +526,7 @@ def snap_pair(case, mouse, gpu):
     wait("editor on left", lambda: windows(True)[editor_id] == (True, 4, 36, 632, 636))
     page = Path("browser.log")
     browser = open_instance(case, Path("browser").absolute(), page)
-    select_new_window(mouse, page, 1)
+    expect_new_window(page, 1)
     wait("browser page", lambda: "Draft" in (attribute(page, "title") or ""))
     browser_id, = set(windows(True)) - {editor_id}
     verify_gpu(gpu)
@@ -684,7 +684,7 @@ def matching_windows(case, mouse, gpu, tray_log=None):
     first = open_instance(case, folders[0], logs[0])
     wait("first window focus", lambda: enters(logs[0]), 22)
     second = open_instance(case, folders[1], logs[1])
-    select_new_window(mouse, logs[1], 1)
+    expect_new_window(logs[1], 1)
     if case in ("profiles", "chrome"):
         wait("first local page", lambda: "Draft" in (attribute(logs[0], "title") or ""))
     for name in ("app_id", "title"):
@@ -760,7 +760,7 @@ def matching_windows(case, mouse, gpu, tray_log=None):
     scale_output(2)
     reopened = Path("reopened.log")
     third = open_instance(case, folders[0], reopened)
-    select_new_window(mouse, reopened, 2)
+    expect_new_window(reopened, 2)
     wait("matching title after reopen", lambda: attribute(reopened, "title") == title)
     pair = [logs[1], reopened]
     if tray_log:
@@ -831,13 +831,13 @@ def launch_from_menu(case, mouse, scale):
 
 def launch_application(case, mouse, gpu):
     # Use the same task and focus assertions for both launch paths. These
-    # installed browser entries create new windows in the disposable profile.
+    # installed entries create new windows in the disposable profile.
     app_id = LAUNCH[case][2] if case in LAUNCH else QUICK[case][1]
     scale = 1.25
     scale_output(scale)
     wait("empty bar", lambda: buttons(scale, None, count=0))
     slot = 1 if case == "quick-dolphin" else 2
-    total = 1 if case == "launch-kwrite" else 3
+    total = 3
     for count in range(1, total + 1):
         if case in LAUNCH:
             launch_from_menu(case, mouse, scale)
@@ -845,11 +845,6 @@ def launch_application(case, mouse, gpu):
             run("wtype", "-M", "logo", "-k", str(slot), "-m", "logo")
         else:
             pointer(mouse, 150 + 36 * (slot - 1), 576 - 22, scale)
-        if count > 1:
-            wait("new task keeps previous focus",
-                 lambda: buttons(scale, count - 2, count=count), 22)
-            assert f"count={count} focus={count}" not in events()
-            pointer(mouse, 500 if count == 2 else 685, 576 - 22, scale)
         wait(f"focused {app_id} window {count}",
              lambda: f"count={count} focus={count}" in events() and set(windows()) == {app_id}, 22)
         wait(f"{count} visible tasks", lambda: buttons(scale, count - 1, count=count))
@@ -862,7 +857,7 @@ def launch_application(case, mouse, gpu):
             assert windows(by_handle=True).keys() == original.keys()
     verify_gpu(gpu)
     assert f"count={total + 1}" not in events()
-    assert events().count("panel action accepted=true") == total - 1
+    assert "panel action" not in events(), "new windows required a task action"
     for remaining in reversed(range(total)):
         run("wtype", "-M", "alt", "-k", "F4", "-m", "alt")
         active = remaining - 1 if remaining else None
@@ -919,7 +914,7 @@ def reuse(mouse, gpu):
     doc.write_text("Draft\n")
     log = Path("document.log")
     editor = open_window(log, ["kwrite", doc], QT_QPA_PLATFORM="wayland")
-    select_new_window(mouse, log, 1.25)
+    expect_new_window(log, 1.25)
     original = tuple(windows(by_handle=True))
     assert len(original) == 2 and set(windows()) == {"plasma-systemmonitor", "kwrite"}
     offset = PROTOCOL.stat().st_size
@@ -1082,7 +1077,7 @@ def exercise(case, gpu):
     if case == "search":
         search(gpu)
     elif case in SNAP:
-        snap_pair(SNAP[case], mouse, gpu)
+        snap_pair(SNAP[case], gpu)
     elif case in MAXIMIZE:
         maximize_application(MAXIMIZE[case], gpu)
     elif case == "resize-title":
@@ -1121,7 +1116,7 @@ def recovery(case, gpu, keyboard, mouse):
     document = Path("sample.txt").absolute()
     document.write_text("Evergreen recovery test\n")
     editor = open_window(logs[1], ["kwrite", document], QT_QPA_PLATFORM="wayland")
-    select_new_window(mouse, logs[1], 1)
+    expect_new_window(logs[1], 1)
     wait("two visible clients", lambda: len(windows()) == 2 and "count=2 focus=2" in events())
     original = frames()
     print(f"Frame warnings at second window={warnings()}", flush=True)

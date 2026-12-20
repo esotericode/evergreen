@@ -147,10 +147,15 @@ impl State {
         {
             // Parent events follow window creation. Decide only when River
             // has delivered the whole batch, before processing shortcuts.
-            for client in self.clients.iter().filter(|c| !c.proposed) {
-                let parent = client.visible_parent(&self.clients);
-                input.focus.mapped(client.window.clone(), parent);
-            }
+            let new_windows = self.clients.iter().filter(|c| !c.proposed).filter_map(|c| {
+                // A dialog of a minimized parent is still a dialog.
+                let parent = match c.parent {
+                    Some(_) => Some(c.visible_parent(&self.clients)?),
+                    None => None,
+                };
+                Some((c.window.clone(), parent))
+            });
+            input.focus.mapped(new_windows);
         }
         self.manage_shortcuts();
         self.manage_panel();

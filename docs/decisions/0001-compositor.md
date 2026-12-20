@@ -24,6 +24,8 @@ The [source check](../research/2026-12-17-integration.md) found that both inspec
 
 **Maintainer policy confirmed in D05.** Dispatch a launcher or notification action once. Never raise a guessed window, even if only one window advertises the app ID. When the destination is uncertain, preserve focus and keep a visible way to choose the window. Honor explicit selection by live handle, respecting dialogs and focus restrictions.
 
+**[0006 · New window focus](0006-new-window-focus.md) · 2026-12-20.** D05 still applies to existing windows. The manager can raise a newly created window directly, regardless of what triggered its creation.
+
 **D06 · 2026-12-19.** Test recovery through the [taskbar and Super+T](../INTERACTIONS.md) in both priority browsers before considering a separate chooser. Record silent background opens as limitations even if manual recovery succeeds.
 
 ## F01 · Verify application and permission behavior

@@ -41,6 +41,8 @@ Use the [login and locking proposal](research/2026-12-19-login-and-lock.md) to e
 
 The [private launcher](DEVELOPMENT.md) receives exit requests over the manager’s stdout pipe. Clients have no write endpoint. The manager requires two separate presses on the same seat and disables its bindings when River reports a lock. These checks reduce accidental exit. An ordinary trusted Wayland client can still inject virtual keyboard input, as the [S02 tests](research/2026-12-18-shortcuts.md) demonstrate. Neither the chord nor its confirmation proves physical presence or authorizes privileged actions. Keep it out of general login and lock handling. No physical lock test was performed.
 
+A background application can [open an independent window](decisions/0006-new-window-focus.md) and receive subsequent keystrokes. Focus alone proves neither identity nor user intent. Keep privileged actions separate from focus and never infer which existing window should receive an activation request.
+
 A [close prompt](research/2026-12-19-close-focus.md) is identified by its live parent relationship. This does not authenticate its contents. Only one new child of a requested window can use the focus exception within three seconds. Explicit selection, layer focus, a lock transition or replacement of the focus history clears the exception. Removing or minimizing a parent removes its eligibility. No pending exception survives manager replacement.
 
 The guarded [console test](research/2026-12-19-session-review.md) checks the calling process’s active local login and terminal. It relies on the operator to use a dedicated test account and a separate recovery path. It provides no screen lock. Do not use it for personal work.

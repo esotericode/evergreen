@@ -258,17 +258,6 @@ fn check_edits(trace: &str, input: &Input) {
     }
 }
 
-// These bare manager probes have no task list. Select the exposed
-// window explicitly instead of relying on mapping to take focus.
-fn select_client(session: &Session, name: &str) {
-    let mut mouse = Mouse::new(&session.socket);
-    mouse.move_to(640, 338);
-    session.expect(name, "wl_pointer] enter:");
-    mouse.button(0x110, true);
-    mouse.button(0x110, false);
-    session.expect(name, "activated");
-}
-
 fn open_client(session: &Session, name: &str) -> Process {
     let client = session.start(session.cmd("stdbuf").args(["-oL", "wev"]), name);
     session.expect(name, "configure:");
@@ -306,7 +295,7 @@ fn focus_recovery_when_menu_target_closes() {
         session.expect("first", "utf8: 'a'");
 
         let original = open_client(session, "original");
-        select_client(session, "original");
+        session.expect("original", "activated");
         press(session, "b");
         session.expect("original", "utf8: 'b'");
 
@@ -548,7 +537,7 @@ fn alt_f4_respects_menu_focus_and_closes_only_the_active_window() {
         let _first = open_client(session, "first");
         session.expect("first", "activated");
         let _second = open_client(session, "second");
-        select_client(session, "second");
+        session.expect("second", "activated");
         // A standalone manager must not reserve the private launcher chord.
         session.run(
             "wtype",
@@ -612,7 +601,7 @@ fn floating_move_resize_and_cancel() {
         let _first = open_client(session, "first");
         session.expect("first", "activated");
         let _second = open_client(session, "second");
-        select_client(session, "second");
+        session.expect("second", "activated");
         mouse.move_to(640, 338);
         session.expect("second", "wl_pointer] enter:");
         let frames = session.read("wm");
@@ -683,7 +672,7 @@ fn floating_resize_stops_at_the_panel_and_close_during_move_releases_the_seat() 
         let _first = open_client(session, "first");
         session.expect("first", "activated");
         let _second = open_client(session, "second");
-        select_client(session, "second");
+        session.expect("second", "activated");
         mouse.move_to(800, 430);
         session.expect("second", "wl_pointer] enter:");
         begin_drag(session, &mut mouse, "second", 0x111);

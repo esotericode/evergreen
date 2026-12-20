@@ -125,15 +125,15 @@ fn main() {
         let title = if mode == "duplicates" { 0 } else { target };
         probe.open(&qh, format!("Window {title}"));
         if target == 1 {
-            probe.observe(0, &qh);
+            probe.observe(target, &qh);
         }
-        // The first window retains focus until the first measured click.
-        probe.wait(&mut queue, 0, target == 1);
+        // Each new window comes forward. Start switching from the second.
+        probe.wait(&mut queue, target, target == 1);
     }
 
     let origin = Instant::now();
     for i in 0..WARMUP + count {
-        let target = 1 - i % 2;
+        let target = i % 2;
         let time = || origin.elapsed().as_millis() as u32;
         pointer.motion_absolute(time(), X[target], 698, 1280, 720);
         pointer.frame();

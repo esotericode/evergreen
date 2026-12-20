@@ -645,14 +645,16 @@ fn gtk_task_menu_close_of_inactive_document_focuses_its_prompt() {
             include_str!("fixtures/document.py"),
         ],
     );
-    run.expect("events", "count=2 focus=1");
+    run.expect("events", "count=2 focus=2");
     let mut mouse = Mouse::new(&run.socket());
+    mouse.move_to(52, 698);
+    expect_launcher_hover(&run);
+    press_at(&mut mouse, 320, 698, 0x110);
+    run.expect("events", "count=2 focus=1");
     expect_frame(&run, "inactive document button", |pixels| {
         let at = (687 * 1280 + 500) * 3;
         pixels[at..at + 3] == [43; 3]
     });
-    mouse.move_to(52, 698);
-    expect_launcher_hover(&run);
     press_at(&mut mouse, 500, 698, 0x111);
     expect_task_menu(&run, 500, true);
     press_at(&mut mouse, 540, 654, 0x110);
@@ -871,23 +873,42 @@ fn two_clients(recover: bool) -> Run {
     ]);
     let mut run = Run::start(&binaries()[0], &args);
     run.expect("client", "no inherited sockets");
-    run.expect("events", "count=2 focus=1");
-    expect_buttons(&run, 0, 2);
-    // A late second client has the same identity as the first. It must
-    // not receive a single key until the user selects it.
-    run.type_in("u", "first", &["second"]);
-    select_second(&run);
+    // Same app ID, two independent windows. A new window must receive
+    // typing immediately, without a taskbar click to bring it forward.
+    run.expect("events", "count=2 focus=2");
+    expect_buttons(&run, 1, 2);
+    run.type_in("u", "second", &["first"]);
     run
 }
 
-fn select_second(run: &Run) {
-    expect_buttons(run, 0, 2);
+#[test]
+#[ignore = "requires private River, wev, grim and wtype"]
+fn new_window_is_on_top_and_closing_it_returns_typing_to_the_first() {
+    let mut run = two_clients(false);
     let mut mouse = Mouse::new(&run.socket());
-    // Wait until the panel has bound the new pointer before its first press.
     mouse.move_to(52, 698);
-    expect_launcher_hover(run);
-    press_at(&mut mouse, 500, 698, 0x110);
-    expect_buttons(run, 1, 2);
+    expect_launcher_hover(&run);
+    // Both windows cover the center. Pointer entry without a click tests
+    // stacking independently of the keyboard focus and the panel's view.
+    let second = run.root().join("home/second");
+    let entries = || {
+        fs::read_to_string(&second)
+            .unwrap()
+            .matches("wl_pointer] enter:")
+            .count()
+    };
+    let before = entries();
+    mouse.move_to(640, 338);
+    let until = Instant::now() + Duration::from_secs(3);
+    while entries() == before {
+        assert!(Instant::now() < until, "new window did not cover the first");
+        sleep(Duration::from_millis(20));
+    }
+    run.keys(&["-M", "alt", "-k", "F4", "-m", "alt"]);
+    expect_buttons(&run, 0, 1);
+    run.type_in("v", "first", &["second"]);
+    run.keys(&["-M", "alt", "-k", "F4", "-m", "alt"]);
+    run.finish(true);
 }
 
 fn press_at(mouse: &mut Mouse, x: u32, y: u32, button: u32) {
@@ -928,7 +949,7 @@ fn application_session_with_layout(rtl: bool) -> Run {
         r#"set -eu
 test "$#" = 1 && test -S "$WAYLAND_DISPLAY" && test -z "${EVERGREEN_QUICK_LAUNCH-}" || exit 1
 echo "$1" >> launches
-exec wev >/dev/null
+exec stdbuf -oL wev >"launch-$(wc -l < launches)"
 "#,
     )
     .unwrap();
@@ -1052,9 +1073,9 @@ fn quick_launch_twice_keeps_one_shortcut_and_two_independent_tasks() {
     expect_buttons(&run, 0, 1);
     assert!(!run.read("events").contains("count=1 focus=0"));
     run.keys(QUICK_ONE);
-    run.expect("events", "count=2 focus=1");
-    select_second(&run);
+    run.expect("events", "count=2 focus=2");
     expect_buttons(&run, 1, 2);
+    run.type_in("f", "launch-2", &["launch-1"]);
     press_at(&mut mouse, 320, 698, 0x110);
     expect_buttons(&run, 0, 2);
     assert_eq!(
@@ -1137,9 +1158,9 @@ fn quick_launch_narrow_recovers_without_moving_the_second_slot() {
     expect_quick(&run, 108, 2, 57);
     mouse.button(0x110, true);
     mouse.button(0x110, false);
-    run.expect("events", "count=2 focus=1");
+    run.expect("events", "count=2 focus=2");
     expect_frame(&run, "two complete tasks beside the shortcuts", |pixels| {
-        [(200, 62), (350, 62), (392, 43), (543, 43)]
+        [(200, 43), (350, 43), (392, 62), (543, 62)]
             .into_iter()
             .all(|(x, tone): (usize, u8)| {
                 let at = ((720 - 66) * 1280 + 2 * x) * 3;
@@ -1244,7 +1265,7 @@ fn mirrored_launcher_stays_at_the_start_edge_and_keeps_shortcut_ids() {
     press_at(&mut mouse, 1140, 676, 0x110);
     run.expect("events", "count=1 focus=1");
     run.keys(QUICK_TWO);
-    run.expect("events", "count=2 focus=1");
+    run.expect("events", "count=2 focus=2");
     assert_eq!(
         fs::read_to_string(run.root().join("home/launches")).unwrap(),
         "quick\nsecond\n"
@@ -1661,8 +1682,7 @@ fn launcher_terminal_by_keyboard_and_pointer() {
     });
     mouse.button(0x110, true);
     mouse.button(0x110, false);
-    run.expect("events", "count=2 focus=1");
-    select_second(&run);
+    run.expect("events", "count=2 focus=2");
     let both = fs::read_to_string(&launches).unwrap();
     assert!(both.starts_with(&first));
     assert_eq!(both.lines().count(), 2);
@@ -1768,7 +1788,7 @@ fn panel_state_keyboard_tasks_scale_and_menu() {
         run.keys(&["-k", "Escape"]);
         run.expect_count("events", "count=2 focus=2", i + 2);
     }
-    assert_eq!(run.read("events").matches("panel action").count(), 1);
+    assert!(!run.read("events").contains("panel action"));
     assert_eq!(run.read("events").matches("started Panel ").count(), 1);
     kill_process(Pid::from_child(&run.child), Signal::INT).unwrap();
     run.finish(true);
@@ -1822,24 +1842,27 @@ fn panel_state_keyboard_tasks_overflow_and_target_loss() {
     "#,
         ],
     );
+    run.expect("events", "count=5 focus=5");
+    run.keys(TASK_KEYS);
+    expect_keyboard_popup(&run, 1., false);
+    run.keys(&["-k", "Home", "-k", "Return"]);
     run.expect("events", "count=5 focus=1");
     run.keys(TASK_KEYS);
     expect_keyboard_popup(&run, 1., false);
-    run.keys(&["-k", "End", "-k", "Return"]);
-    run.expect("events", "count=5 focus=5");
+    run.expect_new_event("count=5 focus=5", |run| {
+        run.keys(&["-k", "End", "-k", "Return"])
+    });
     run.display_command("wlr-randr", &["--output", "HEADLESS-1"], &["--scale", "2"]);
     run.keys(TASK_KEYS);
     expect_task_list(&run, 4);
     run.keys(&["-k", "Home"]);
     expect_task_list(&run, 0);
-    run.keys(&["-k", "Return"]);
-    run.expect_count("events", "count=5 focus=1", 2);
+    run.expect_new_event("count=5 focus=1", |run| run.keys(&["-k", "Return"]));
     run.keys(TASK_KEYS);
     expect_task_list(&run, 0);
     run.keys(&["-k", "End"]);
     expect_task_list(&run, 4);
-    run.keys(&["-k", "Return"]);
-    run.expect_count("events", "count=5 focus=5", 2);
+    run.expect_new_event("count=5 focus=5", |run| run.keys(&["-k", "Return"]));
 
     run.keys(TASK_KEYS);
     expect_task_list(&run, 4);
@@ -1889,7 +1912,7 @@ fn panel_state_keyboard_tasks_overflow_and_target_loss() {
     run.expect("events", "count=4 focus=4");
     run.keys(&["-k", "Return", "-k", "z"]);
     run.expect_key("z", "window5", &["window2", "window3", "window4"]);
-    assert_eq!(run.read("events").matches("panel action").count(), 5);
+    assert_eq!(run.read("events").matches("panel action").count(), 6);
     assert_eq!(run.read("events").matches("started Panel ").count(), 1);
     kill_process(Pid::from_child(&run.child), Signal::INT).unwrap();
     run.finish(true);
@@ -1937,7 +1960,7 @@ fn panel_state_keyboard_tasks_activate_and_cancel() {
     expect_selection(&run, Some(500));
     run.keys(&["-k", "Return"]);
     expect_buttons(&run, 1, 2);
-    assert_eq!(run.read("events").matches("panel action").count(), 1);
+    assert!(!run.read("events").contains("panel action"));
     run.keys(TASK_KEYS);
     expect_selection(&run, Some(500));
     run.keys(&["-k", "Left"]);
@@ -2012,8 +2035,7 @@ fn panel_state_task_menu_tracks_one_window() {
     "#,
         ],
     );
-    run.expect("events", "count=2 focus=1");
-    select_second(&run);
+    run.expect("events", "count=2 focus=2");
     let mut mouse = Mouse::new(&run.socket());
     expect_buttons(&run, 1, 2);
     press_at(&mut mouse, 500, 698, 0x111);
@@ -2038,9 +2060,8 @@ fn panel_state_task_menu_tracks_one_window() {
     expect_buttons(&run, 0, 1);
     expect_task_menu(&run, 500, false);
     fs::write(home.join("reopen"), "").unwrap();
-    select_second(&run);
     expect_buttons(&run, 1, 2);
-    assert_eq!(run.read("events").matches("panel action").count(), 2);
+    assert!(!run.read("events").contains("panel action"));
     press_at(&mut mouse, 320, 698, 0x111);
     expect_task_menu(&run, 320, true);
     run.keys(&["-k", "Down"]);
@@ -2082,7 +2103,7 @@ fn gtk_duplicate_menu_rename_and_replacement_during_close() {
                 include_str!("fixtures/tasks.py"),
             ],
         );
-        run.expect("events", "count=2 focus=1");
+        run.expect("events", "count=2 focus=2");
         let home = run.root().join("home");
         if scale == 2 {
             run.display_command(
@@ -2093,6 +2114,7 @@ fn gtk_duplicate_menu_rename_and_replacement_during_close() {
         }
         #[derive(Debug)]
         enum Frame {
+            NewPair,
             Pair,
             CloseHeld,
             Renamed,
@@ -2110,28 +2132,27 @@ fn gtk_duplicate_menu_rename_and_replacement_during_close() {
                 // rename must remove both badges before we release Close.
                 let badge =
                     |xs: std::ops::Range<usize>| xs.filter(|&x| rgb(x, 29) == [83; 3]).count() >= 8;
-                let numbered = matches!(frame, Pair | CloseHeld);
-                let second = if matches!(frame, Survivor) { 26 } else { 43 };
+                let numbered = matches!(frame, NewPair | Pair | CloseHeld);
+                let second = match frame {
+                    Survivor => 26,
+                    NewPair => 62,
+                    _ => 43,
+                };
                 badge(320..470) == numbered
                     && badge(500..640) == numbered
                     && rgb(500, 33) == [second; 3]
                     && match frame {
                         CloseHeld | Renamed => rgb(320, 70) == [65, 76, 90],
+                        NewPair => rgb(320, 33) == [43; 3],
                         Pair | Survivor => rgb(320, 33) == [62; 3],
                     }
             });
         };
         let mut mouse = Mouse::new(&run.socket());
-        check(Pair);
+        check(NewPair);
         let x = 320 * scale as u32;
         let hold_close = |mouse: &mut Mouse| {
-            // Only previously focused windows can receive fallback focus.
             let bar = 720 - 22 * scale as u32;
-            press_at(mouse, 500 * scale as u32, bar, 0x110);
-            expect_frame(&run, "second document active", |pixels| {
-                let pos = ((720 - 33 * scale) * 1280 + 500 * scale) * 3;
-                pixels[pos..pos + 3] == [62; 3]
-            });
             press_at(mouse, x, bar, 0x110);
             check(Pair);
             press_at(mouse, x, bar, 0x111);
@@ -2150,7 +2171,7 @@ fn gtk_duplicate_menu_rename_and_replacement_during_close() {
         check(Survivor);
         assert!(run.read("client").contains("close request 1"));
         fs::write(home.join("reopen"), "").unwrap();
-        check(Pair);
+        check(NewPair);
 
         // Document two now occupies the first slot. Remove it while
         // Close is held, then reuse the title and slot before releasing.
@@ -2159,10 +2180,10 @@ fn gtk_duplicate_menu_rename_and_replacement_during_close() {
         fs::write(home.join("remove"), "").unwrap();
         check(Survivor);
         fs::write(home.join("reopen"), "").unwrap();
-        check(Pair);
+        check(NewPair);
         mouse.button(0x110, false);
         run.keys(&["-k", "z"]);
-        run.expect("client", "typed in document 3");
+        run.expect("client", "typed in document 4");
         assert_eq!(run.read("client").matches("close request").count(), 1);
         assert_eq!(run.read("events").matches("panel action").count(), actions);
         kill_process(Pid::from_child(&run.child), Signal::INT).unwrap();
@@ -2190,13 +2211,13 @@ fn panel_state_recovers_current_windows_and_clicks_by_handle() {
     };
     expect_buttons(&run, 1, 2);
     click(320);
-    run.expect_count("events", "panel action accepted=true", 2);
+    run.expect_count("events", "panel action accepted=true", 1);
     run.expect("events", "count=2 focus=1");
     run.keys(&["-k", "a"]);
     expect("first", "utf8: 'a'");
     expect_buttons(&run, 0, 2);
     click(500);
-    run.expect_count("events", "panel action accepted=true", 3);
+    run.expect_count("events", "panel action accepted=true", 2);
     run.keys(&["-k", "z"]);
     expect("second", "utf8: 'z'");
 
@@ -2221,7 +2242,7 @@ fn panel_state_recovers_current_windows_and_clicks_by_handle() {
     run.expect("events", "panel snapshot count=1 focus=1");
     expect_buttons(&run, 0, 1);
     click(320);
-    run.expect_count("events", "panel action accepted=true", 4);
+    run.expect_count("events", "panel action accepted=true", 3);
     expect_tasks(&run, None, 1, &[0]);
     click(320);
     expect_buttons(&run, 0, 1);
@@ -2284,7 +2305,10 @@ fn gtk_tray_registration_timeout_owner_loss_and_panel_restart() {
         expect_launcher(&run, true);
         run.keys(&["evergreen fixture", "-k", "Return"]);
         expect_launcher(&run, false);
-        run.expect("events", &format!("panel update count={attempt} focus=1"));
+        run.expect(
+            "events",
+            &format!("panel update count={attempt} focus={attempt}"),
+        );
         run.expect_count("events", "tray items=2 unavailable=1", attempt);
         if attempt == 1 {
             mouse.move_to(52, 698);
@@ -2321,7 +2345,7 @@ fn gtk_tray_registration_timeout_owner_loss_and_panel_restart() {
     run.expect("client", "owner gone");
     run.expect("events", "tray items=0 unavailable=0");
     assert_eq!(run.read("client").matches("activated").count(), 1);
-    expect_buttons(&run, 0, 2);
+    expect_buttons(&run, 1, 2);
     kill_process(Pid::from_child(&run.child), Signal::INT).unwrap();
     run.finish(true);
 }
@@ -2349,9 +2373,14 @@ fn crowded_session(rtl: bool) -> Run {
         ],
         None,
     );
-    run.expect("events", "count=8 focus=1");
+    run.expect("events", "count=8 focus=8");
     run.expect("events", "tray items=10 unavailable=1");
     run.display_command("wlr-randr", &["--output", "HEADLESS-1"], &["--scale", "2"]);
+    expect_compact_tray(&run);
+    run.keys(TASK_KEYS);
+    expect_task_list(&run, 4);
+    run.keys(&["-k", "Home", "-k", "Return"]);
+    run.expect("events", "count=8 focus=1");
     run
 }
 
@@ -2497,7 +2526,7 @@ fn gtk_task_overflow_with_tray_and_mixed_titles() {
     let (x, y) = find_status(&run, 0, 2, true);
     press_at(&mut mouse, x, y, 0x110);
     run.expect("client", "activated /Icon0");
-    assert_eq!(run.read("events").matches("panel action").count(), 2);
+    assert_eq!(run.read("events").matches("panel action").count(), 3);
     kill_process(Pid::from_child(&run.child), Signal::INT).unwrap();
     run.finish(true);
 }
@@ -2824,8 +2853,6 @@ fi
     run.keys(QUICK_ONE);
     expect_buttons(&run, 0, 1);
     run.keys(QUICK_ONE);
-    expect_buttons(&run, 0, 2);
-    press_at(&mut mouse, 500, 698, 0x110);
     expect_buttons(&run, 1, 2);
     press_at(&mut mouse, 1279, 698, 0x110);
     expect_tasks(&run, None, 2, &[0, 1]);
@@ -3080,7 +3107,7 @@ fn manager_recovery_keeps_clients_and_focus_and_stops_after_one_attempt() {
     run.expect("events", "checkpoint count=2 focused=true");
     click_task(320);
     expect_buttons(&run, 0, 2);
-    run.expect_count("events", "checkpoint count=2 focused=true", 3);
+    run.expect_count("events", "checkpoint count=2 focused=true", 2);
     run.keys(EXIT_KEYS);
     run.expect("events", "Press Ctrl+Super+Escape again");
 
@@ -3108,7 +3135,7 @@ fn manager_recovery_keeps_clients_and_focus_and_stops_after_one_attempt() {
     expect_buttons(&run, 0, 2);
     run.keys(&["-k", "x"]);
     click_task(500);
-    run.expect_count("events", "panel action accepted=true", 3);
+    run.expect_count("events", "panel action accepted=true", 2);
     expect_buttons(&run, 1, 2);
     run.keys(&["-k", "y"]);
     let home = run.root().join("home");
