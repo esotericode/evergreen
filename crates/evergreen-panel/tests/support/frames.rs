@@ -41,6 +41,7 @@ struct App {
     width: i32,
     height: i32,
     maximized: bool,
+    fullscreen: bool,
     tiled: bool,
     active: bool,
     closes: usize,
@@ -110,6 +111,7 @@ impl Pair {
             width: 320,
             height: 200,
             maximized: false,
+            fullscreen: false,
             tiled: false,
             active: false,
             closes: 0,
@@ -219,6 +221,7 @@ impl Dispatch<xdg_toplevel::XdgToplevel, usize> for Pair {
                         .contains(&(state as u32).to_ne_bytes())
                 };
                 app.maximized = has(State::Maximized);
+                app.fullscreen = has(State::Fullscreen);
                 app.active = has(State::Activated);
                 app.tiled = [
                     State::TiledLeft,
@@ -258,7 +261,7 @@ impl Dispatch<xdg_surface::XdgSurface, usize> for Pair {
         let (w, h) = (app.width, app.height);
         let pixel = |[r, g, b]: [u8; 3]| [b, g, r, 255];
         let mut pixels = pixel(CONTENT).repeat((w * h) as usize);
-        if app.mode == Some(Mode::ClientSide) {
+        if !app.fullscreen && app.mode == Some(Mode::ClientSide) {
             for row in pixels.chunks_exact_mut(w as usize * 4).take(36) {
                 for (x, p) in row.as_chunks_mut::<4>().0.iter_mut().enumerate() {
                     p.copy_from_slice(&pixel(if (x as i32) < w - 36 {
@@ -269,7 +272,7 @@ impl Dispatch<xdg_surface::XdgSurface, usize> for Pair {
                 }
             }
         }
-        if app.mode == Some(Mode::ClientSide) && app.tiled {
+        if !app.fullscreen && app.mode == Some(Mode::ClientSide) && app.tiled {
             // Reproduce a transparent column at a fractional client edge.
             for row in pixels.chunks_exact_mut(w as usize * 4).skip(120).take(24) {
                 row[..4].fill(0);
@@ -1134,5 +1137,172 @@ fn drag_preview_clears_away_from_the_edge_and_rejects_a_fixed_window() {
         d.pixels(&[(0, 100, [0; 3]), (160, 352, CONTENT)]);
         d.release_move(" 0 282 320 200");
         assert!(!d.pair.apps[0].tiled);
+    });
+}
+
+#[test]
+#[ignore = "requires private River, grim and wtype"]
+fn fullscreen_covers_the_bar_then_restores_the_frame_and_placement() {
+    for mode in [Mode::ServerSide, Mode::ClientSide] {
+        with_river(|session| {
+            let _panel = start_panel(session);
+            let _keyboard = super::keep_keyboard(session);
+            let mut d = Driver::new(session);
+            d.pair.open(&d.queue.handle(), mode);
+            let server = mode == Mode::ServerSide;
+            let (y, normal, max, right) = if server {
+                (254, " 529 296 320 200", " 4 36 1272 636", " 644 36 632 636")
+            } else {
+                (238, " 529 280 320 200", " 0 0 1280 676", " 640 0 640 676")
+            };
+            d.frame(0, &format!(" 480 {y} 320 200"));
+            d.drag(
+                (640, if server { y - 18 } else { y + 18 }),
+                (49, 42),
+                "move",
+                normal,
+            );
+            let app = d.pair.apps[0].toplevel.clone();
+            let shortcut = |key| {
+                session.run(
+                    "wtype",
+                    &["-s", "150", "-M", "logo", "-k", key, "-m", "logo"],
+                )
+            };
+            for (key, before) in [("", normal), ("Up", max), ("Right", right)] {
+                if !key.is_empty() {
+                    let mark = session.read("wm").len();
+                    shortcut(key);
+                    d.frame(mark, before);
+                }
+                app.set_fullscreen(None);
+                d.until("fullscreen and focused", |p| {
+                    let a = &p.apps[0];
+                    a.fullscreen && a.active && (a.width, a.height) == (1280, 720)
+                });
+                d.pixels(&[
+                    (0, 0, CONTENT),
+                    (640, 18, CONTENT),
+                    (500, 687, CONTENT),
+                    (1279, 719, CONTENT),
+                ]);
+                app.set_fullscreen(None);
+                d.queue.roundtrip(&mut d.pair).unwrap();
+                let mark = session.read("wm").len();
+                app.unset_fullscreen();
+                if key.is_empty() && !server {
+                    d.queue.flush().unwrap();
+                    std::thread::sleep(std::time::Duration::from_millis(250));
+                }
+                d.frame(mark, before);
+                let a = &d.pair.apps[0];
+                assert!(a.active && !a.fullscreen);
+                assert_eq!(a.maximized, key == "Up");
+                assert_eq!(a.tiled, key == "Right");
+                let title_y = if key.is_empty() {
+                    if server { 278 } else { 298 }
+                } else {
+                    18
+                };
+                d.pixels(&[
+                    (
+                        if key.is_empty() { 640 } else { 750 },
+                        title_y,
+                        if server { [26; 3] } else { HEADER },
+                    ),
+                    (500, 687, [26; 3]),
+                ]);
+                if !key.is_empty() {
+                    let mark = session.read("wm").len();
+                    shortcut("Down");
+                    d.frame(mark, normal);
+                }
+            }
+        });
+    }
+}
+
+#[test]
+#[ignore = "requires private River, grim and wtype"]
+fn fullscreen_at_start_can_be_escaped_and_cannot_hide_a_dialog() {
+    with_river(|session| {
+        let _panel = start_panel(session);
+        let _keyboard = super::keep_keyboard(session);
+        let mut d = Driver::new(session);
+        let qh = d.queue.handle();
+        d.pair
+            .open_with(&qh, Mode::ClientSide, |app| app.set_fullscreen(None));
+        d.until("started fullscreen", |p| {
+            p.apps[0].fullscreen && p.apps[0].active
+        });
+        d.pixels(&[(640, 698, CONTENT)]);
+        let app = d.pair.apps[0].toplevel.clone();
+        let mark = session.read("wm").len();
+        session.run(
+            "wtype",
+            &["-s", "150", "-M", "logo", "-k", "Down", "-m", "logo"],
+        );
+        d.frame(mark, " 160 84 960 507");
+        assert!(!d.pair.apps[0].fullscreen && d.pair.apps[0].active);
+        app.set_fullscreen(None);
+        d.until("fullscreen again", |p| p.apps[0].fullscreen);
+        d.pair
+            .open_with(&qh, Mode::ServerSide, |child| child.set_parent(Some(&app)));
+        d.until("focused dialog", |p| {
+            p.apps[1].active && !p.apps[0].fullscreen
+        });
+        d.pixels(&[(640, 236, [26; 3]), (500, 687, [26; 3])]);
+        // Force a second manage sequence after the background request.
+        let mark = session.read("wm").len();
+        app.set_fullscreen(None);
+        d.pair.apps[1].toplevel.set_maximized();
+        d.frame(mark, " 4 36 1272 636");
+        assert!(!d.pair.apps[0].fullscreen && d.pair.apps[1].active);
+        d.pixels(&[(640, 18, [26; 3]), (500, 687, [26; 3])]);
+    });
+}
+
+#[test]
+#[ignore = "requires private River, wlr-randr, grim and wtype"]
+fn fullscreen_tracks_scale_and_returns_to_the_new_half() {
+    with_river(|session| {
+        let _panel = start_panel(session);
+        let _keyboard = super::keep_keyboard(session);
+        let mut d = Driver::new(session);
+        d.pair.open(&d.queue.handle(), Mode::ServerSide);
+        d.frame(0, " 480 254 320 200");
+        let shortcut = |key| {
+            session.run(
+                "wtype",
+                &["-s", "150", "-M", "logo", "-k", key, "-m", "logo"],
+            )
+        };
+        shortcut("Right");
+        d.frame(0, " 644 36 632 636");
+        let app = d.pair.apps[0].toplevel.clone();
+        app.set_fullscreen(None);
+        d.until("fullscreen", |p| p.apps[0].fullscreen);
+        let mut change = session.start(
+            session
+                .cmd("wlr-randr")
+                .args(["--output", "HEADLESS-1", "--scale", "1.25"]),
+            "scale",
+        );
+        d.until("scale applied", |_| {
+            change.0.try_wait().unwrap().is_some_and(|s| s.success())
+        });
+        d.until("fullscreen resized", |p| {
+            let a = &p.apps[0];
+            a.active && a.fullscreen && (a.width, a.height) == (1024, 576)
+        });
+        d.scale = 1.25;
+        d.pixels(&[(8, 8, CONTENT), (500, 555, CONTENT)]);
+        let mark = session.read("wm").len();
+        app.unset_fullscreen();
+        d.frame(mark, " 516 36 504 492");
+        assert!(d.pair.apps[0].tiled);
+        d.pixels(&[(640, 18, [26; 3]), (500, 543, [26; 3])]);
+        shortcut("Down");
+        d.frame(mark, " 480 254 320 200");
     });
 }

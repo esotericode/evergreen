@@ -221,7 +221,12 @@ impl State {
                     .iter_mut()
                     .find(|c| c.visible() && c.window == target)
             {
-                if placement != Placement::Normal || client.frame.placed() {
+                if client.fullscreen.is_some() {
+                    client.fullscreen_request = Some(false);
+                    if placement != Placement::Normal {
+                        client.frame.request = Some(placement);
+                    }
+                } else if placement != Placement::Normal || client.frame.placed() {
                     client.frame.request = Some(placement);
                 } else if self.panel.is_some() {
                     client.minimize(input);
@@ -245,6 +250,13 @@ impl State {
             && !confirmed
             && self.exit_deadline.is_none()
         {
+            // River hides the top layer under fullscreen. Expose it before
+            // handing the keyboard to a menu or task selection.
+            if !matches!(target, PanelTarget::QuickLaunch(_)) {
+                for client in &mut self.clients {
+                    client.fullscreen_request = Some(false);
+                }
+            }
             self.focus_panel(target);
         }
 

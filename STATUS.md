@@ -2,15 +2,9 @@
 
 **2026-12-20 · M3 · Make window management predictable**
 
-**H01-F · [New window focus](docs/research/2026-12-20-new-window-focus.md) on `fix/new-window-focus` above W03 at `31f87a8`.** New independent windows come forward and receive typing, including windows opened by a background app. [Decision 0006](docs/decisions/0006-new-window-focus.md) keeps explicit selection for existing windows. The scripted console check passed at 125% with KWrite, Firefox and Chrome.
+**W04 · [Fullscreen on one display](docs/research/2026-12-20-fullscreen.md) on `feat/w04-fullscreen`.** F11 in Firefox and Chrome covers the bar and restores the previous placement. Super+Down can also leave fullscreen. On the built-in display both browsers returned to their floating, snapped and maximized sizes and received typing after all six exits at 125%.
 
-**W03 · [Drag to snap](docs/research/2026-12-20-snap-preview.md) on `feat/w03-snap-preview`.** Built on W02 at `5711d72`. Drag a title or Super+left drag to the sides or top. Release to place, pull away to continue moving or press Escape to cancel. A delayed restore now keeps the saved position when River repeats the old size.
-
-**W02 · [Keyboard snapping](docs/research/2026-12-20-snapping.md) on `feat/w02-snapping`.** Built on W01 at `4fca9aa`. Super+Left and Super+Right select a half. Super+Down returns to the original floating rectangle. Build the manager and session together for [checkpoint version 7](docs/ARCHITECTURE.md). The panel channel stays at version 9.
-
-**W01 · [Maximize and restore](docs/research/2026-12-20-maximize.md) on `feat/w01-maximize`.** Built on B19 at `723ccb3`. Super+Up maximizes, Super+Down restores and a further press minimizes. Double-click an Evergreen title or pull it down. Escape cancels the pull.
-
-**B19 · [M2 exit review](docs/research/2026-12-20-m2-review.md) passed on `test/b19-m2-exit`.** The taskbar and menu passed on normal and compact outputs. The maintainer tried rapid resizing, moving a minimized task and typing immediately after dismissal on the laptop at 125%. All three worked smoothly. The separate automated check delivered all 40 test keys, half under load. The [rapid resize case](scripts/tests/applications.py) caught the original title stretch and passed on both laptops.
+**B19, W01–W03 and H01-F · Merged via [PR #10](https://github.com/esotericode/evergreen/pull/10) at `7d03531`.** Both GitHub checks passed. Main includes the [M2 review](docs/research/2026-12-20-m2-review.md), [maximize](docs/research/2026-12-20-maximize.md), [keyboard snapping](docs/research/2026-12-20-snapping.md), [edge previews](docs/research/2026-12-20-snap-preview.md) and [new window focus](docs/research/2026-12-20-new-window-focus.md). Background apps can interrupt typing by opening a new independent window. [Decision 0006](docs/decisions/0006-new-window-focus.md) keeps explicit selection for existing windows. Keep the manager and session together for checkpoint version 7. The panel channel stays at version 9.
 
 **B16–B18 · Merged via [PR #9](https://github.com/esotericode/evergreen/pull/9) at `5022f28`.** [Application reuse](docs/research/2026-12-19-application-reuse.md), [minimized tasks and recovery](docs/research/2026-12-20-taskbar-walkthrough.md) and [sharp first menu frames](docs/research/2026-12-20-menu-scale.md) are on main. Both GitHub checks passed. Retest without the [temporary Wayland override](vendor/README.md) on adapter upgrades. The [live test helper](crates/evergreen-test-support/src/lib.rs) follows the active Cargo checkout.
 
@@ -32,7 +26,8 @@
 | ID | State | Next outcome |
 |---|---|---|
 | H01-F | Verified · Single display | [Launch checks](crates/evergreen-session/tests/private.rs) cover stacking and typing without a click. Watch for interruptions from background apps. |
-| W04 | Next · Fullscreen on one display | Cover the taskbar only while fullscreen. Restore the previous state and focus on exit. |
+| W05 | Next · Stacking and dialogs | Check selecting an owner with a live dialog, unrelated windows and focus return on close. |
+| W04 | Verified · Single display | [Fullscreen checks](docs/research/2026-12-20-fullscreen.md) cover scale, delayed redraw, launcher access and manager replacement. Multi-output placement remains open. |
 | W03 | Verified · Single display | [Preview and release](docs/research/2026-12-20-snap-preview.md) with KWrite and both browsers. Try the edge thresholds by hand. |
 | W02 | Verified · Single display | [Mixed frames](docs/research/2026-12-20-snapping.md) meet on an odd width. At 200% on the test laptop each browser needs more than a half. |
 | W01 | Verified · Single display | [Placement checks](docs/research/2026-12-20-maximize.md) passed with both kinds of frame. Monitor one unexplained Firefox restore timeout at 125%. |
@@ -44,16 +39,17 @@
 | F01 | Partial | Run [browser activation](docs/COMPATIBILITY.md) with two workspaces and explicit selection in M3. Repeat consent, sharing and revocation with a supported application sandbox and interactive provider in M4. |
 | F02 | Limits recorded | The [complete bar](docs/research/2026-12-19-task-recovery.md) recovered on one display. Keep [recovery limits](docs/LIMITS.md) visible. Test explicit task selection with both browsers across workspaces in M3. |
 | F03 | Decided | Maintain the settled foundation. No alternative port. |
-| F04 | Intermittent input failures | Investigate [an extra key during composition and a menu timeout under load](docs/research/2026-12-18-floating.md) alongside River’s inactive input diagnostic on dismissal. Keep the one-key assertion. Repeat on a dedicated seat when available. The [process split](docs/decisions/0005-window-manager-and-shell.md) remains proposed. |
+| F04 | Intermittent input failures | Track [tray and dismissal timeouts](docs/research/2026-12-20-fullscreen.md) and investigate [an extra key during composition and a menu timeout under load](docs/research/2026-12-18-floating.md) alongside River’s inactive input diagnostic on dismissal. Keep the one-key assertion. Repeat on a dedicated seat when available. The [process split](docs/decisions/0005-window-manager-and-shell.md) remains proposed. |
 | F05 | Software license and metadata present | Review dependency and artwork terms, third-party marks, resolutions and package names before packaging. |
 
 ## Resume here
 
-**W04 · Fullscreen on one display.** Read [M3](ROADMAP.md), the [River fullscreen requests](crates/evergreen-wm/protocols/river-window-management-v1.xml), [window events](crates/evergreen-wm/src/main.rs) and [placement](crates/evergreen-wm/src/geometry.rs). Start with a client fullscreen request and exit in the [live frame tests](crates/evergreen-panel/tests/support/frames.rs). Cover the entire output, then restore the taskbar, correct frame, focus and prior floating, maximized or snapped state. Check F11 and exit in Firefox and Google Chrome. Preserve the floating restore point through both transitions. Keep shared monitor edges for multi-output work.
+**W05 · Stacking and dialog focus.** Read [M3](ROADMAP.md), [task identity and blocking dialogs](docs/INTERACTIONS.md), [focus policy](crates/evergreen-wm/src/policy.rs) and the [manager's task actions](crates/evergreen-wm/src/panel.rs). Start with two overlapping windows and a child dialog in the [live frame tests](crates/evergreen-panel/tests/support/frames.rs). Select the parent while another task has focus. Check stacking and typing separately. Keep blocking dialogs reachable, preserve the order of unrelated windows and restore focus on close. Verify the available River parent and modality information before changing policy. Repeat with a real save prompt and with both browsers. Continue to Alt+Tab and workspaces after stacking.
 
 Read [AGENTS.md](AGENTS.md) and [Build and test](docs/DEVELOPMENT.md). [Prefer real hardware](docs/QUALITY.md) with `EVERGREEN_TEST_RENDER_NODE` set to the intended GPU render node. Use a dedicated account and disposable session for disruptive tests. The primary laptop is also available for development and installing build tools.
 
-- Run `./scripts/check-session --gtk`, `./scripts/check-f04` and `./scripts/check-f01` as in [CI](.github/workflows/session.yml). Expect 100 unit tests, 61 live session cases (47 without GTK), 24 live panel cases and one permission case. Fourteen panel cases overlap. Add `--sandbox` to the permission check where supported.
+- Run `./scripts/check-session --gtk`, `./scripts/check-f04` and `./scripts/check-f01` as in [CI](.github/workflows/session.yml). Expect 101 unit tests, 62 live session cases (47 without GTK), 27 live panel cases and one permission case. Seventeen panel cases overlap. Add `--sandbox` to the permission check where supported.
+- Run `./scripts/check-apps fullscreen-firefox` and `./scripts/check-apps fullscreen-chrome`. Expect seven returns to the previous placement per browser, with a visible active task and typing in the page.
 - Run `./scripts/check-apps drag-preview` with KWrite. The [slow restore case](docs/research/2026-12-20-snap-preview.md) in the frame tests deliberately misses River’s redraw deadline.
 - Repeat [snapping checks](docs/research/2026-12-20-snapping.md) with `./scripts/check-apps snap-firefox` and `./scripts/check-apps snap-chrome`.
 - Repeat [placement checks](docs/research/2026-12-20-maximize.md) with `./scripts/check-apps maximize-kwrite`, `maximize-firefox` and `maximize-chrome`.

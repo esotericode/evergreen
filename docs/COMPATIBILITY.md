@@ -39,6 +39,8 @@ A1 and A2 are both core release checks. Test the Wayland path first. Record any 
 
 **H01-F · [New window focus](research/2026-12-20-new-window-focus.md).** This replaces the B07-R and B14 launch behavior above. Each new Firefox and Google Chrome window opened in front from both the menu and quick launch at 125%. Reusing an existing window remains a separate activation case.
 
+**W04 · [Fullscreen and return](research/2026-12-20-fullscreen.md).** Firefox and Google Chrome filled the display on F11 and returned to their previous placement. Both accepted typing after exit. Private outputs covered 100%, 125% and 200%. The built-in display covered floating, snapped and maximized windows at 125%.
+
 ## What “at home” means
 
 - **One working window, one task.** A browser with many tabs gets one task per top-level window. Prefer a matching desktop entry and application icon when the browser supplies a reliable identity. Fall back to the browser icon if ambiguous. Website titles and favicons are untrusted display data. Never use them to authorize actions or infer a privileged identity.

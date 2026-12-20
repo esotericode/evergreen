@@ -711,6 +711,44 @@ fn gtk_unsaved_prompt_can_veto_close_and_exit() {
 }
 
 #[test]
+#[ignore = "requires private River, GTK 4, PyGObject, grim and wtype"]
+fn gtk_fullscreen_yields_to_launcher_and_recovery_restores_the_snapped_window() {
+    let mut run = Run::start(
+        &binaries()[0],
+        &[
+            "--recover-manager",
+            "--",
+            "python3",
+            "-u",
+            "-c",
+            include_str!("fixtures/drag.py"),
+        ],
+    );
+    run.expect("client", "size 400 260");
+    expect_buttons(&run, 0, 1);
+    run.keys(&["-k", "F11"]);
+    run.expect("client", "size 1280 720");
+    run.keys(&["-M", "alt", "-k", "F1", "-m", "alt"]);
+    expect_launcher(&run, true);
+    run.expect_count("client", "size 400 260", 2);
+    run.keys(&["-k", "Escape"]);
+    expect_buttons(&run, 0, 1);
+    run.keys(&["-M", "logo", "-k", "Right", "-m", "logo"]);
+    run.expect("client", "size 640 676");
+    run.expect("events", "right=1");
+    run.keys(&["-k", "F11"]);
+    run.expect_count("client", "size 1280 720", 2);
+    run.stop_component("Manager");
+    run.expect("events", "manager recovery matched=1 live=1 focus=true");
+    expect_buttons(&run, 0, 1);
+    run.expect_count("client", "size 640 676", 2);
+    run.keys(&["-M", "logo", "-k", "Down", "-m", "logo"]);
+    run.expect_count("client", "size 400 260", 3);
+    run.keys(&["-M", "alt", "-k", "F4", "-m", "alt"]);
+    run.finish(true);
+}
+
+#[test]
 #[ignore = "requires private River, GTK 4, PyGObject and wtype"]
 fn gtk_floating_client_requests_move_and_resize() {
     let mut run = Run::start(
@@ -2392,7 +2430,7 @@ fn gtk_mirrored_tasks_tray_and_desktop_follow_the_visible_controls() {
     expect_compact_tray(&run);
     let (x, _) = find_status(&run, 0, 2, true);
     assert!(x < 320);
-    run.keys(TRAY_KEYS);
+    open_tray_by_keyboard(&mut run, 8);
     expect_tray_focus(&run, x + 56, 2);
     run.keys(&["-k", "Up"]);
     let (first, _) = find_status(&run, 1, 2, false);
@@ -2605,8 +2643,16 @@ fn find_status(run: &Run, index: u8, scale: usize, in_bar: bool) -> (u32, u32) {
     center.get()
 }
 
+fn open_tray_by_keyboard(run: &mut Run, tasks: usize) {
+    // The bar can highlight its chevron before the new keyboard layer
+    // receives focus. Wait for River's handoff before sending another key.
+    run.expect_new_event(&format!("panel update count={tasks} focus=0"), |r| {
+        r.keys(TRAY_KEYS)
+    });
+}
+
 fn expect_tray_focus(run: &Run, x: u32, scale: usize) {
-    expect_frame(run, "keyboard focus on tray", |pixels| {
+    expect_frame(run, &format!("keyboard focus on tray at x={x}"), |pixels| {
         (720 - 39 * scale..720 - 35 * scale).any(|y| {
             let at = (y * 1280 + x as usize) * 3;
             pixels[at..at + 3] == [136, 202, 255]
@@ -2618,9 +2664,17 @@ fn expect_tray_focus(run: &Run, x: u32, scale: usize) {
 #[ignore = "requires private River, Gio, wev, wtype and grim"]
 fn gtk_tray_keyboard_attention_and_lost_selection() {
     let mut run = many_items(1);
+    // Registration can finish before the five-slot bar has painted. A
+    // position measured while icons are arriving can move by a whole slot.
+    expect_frame(&run, "five inline tray icons", |pixels| {
+        let row = &pixels[698 * 1280 * 3..699 * 1280 * 3].as_chunks::<3>().0;
+        [0, 2, 3, 4, 5]
+            .iter()
+            .all(|index| row.contains(&[32 + 24 * index, 155, 213]))
+    });
     let home = run.root().join("home");
     let (x, _) = find_status(&run, 0, 1, true);
-    run.keys(TRAY_KEYS);
+    open_tray_by_keyboard(&mut run, 1);
     expect_tray_focus(&run, x - 28, 1);
     run.keys(&["-k", "Right"]);
     expect_tray_focus(&run, x, 1);
@@ -2628,7 +2682,7 @@ fn gtk_tray_keyboard_attention_and_lost_selection() {
     run.expect("client", "activated /Icon0");
     expect_buttons(&run, 0, 1);
 
-    run.keys(TRAY_KEYS);
+    open_tray_by_keyboard(&mut run, 1);
     expect_tray_focus(&run, x - 28, 1);
     run.keys(&["-k", "Return"]);
     find_status(&run, 1, 1, false);
@@ -2646,7 +2700,7 @@ fn gtk_tray_keyboard_attention_and_lost_selection() {
     run.expect("client", "activated /Icon6");
     expect_buttons(&run, 0, 1);
 
-    run.keys(TRAY_KEYS);
+    open_tray_by_keyboard(&mut run, 1);
     expect_tray_focus(&run, x - 28, 1);
     run.keys(&["-k", "Return"]);
     find_status(&run, 7, 1, false);
@@ -2678,7 +2732,7 @@ fn gtk_tray_narrow_pointer_escape_and_restart() {
     let (left, top) = find_status(&run, 1, 2, false);
     press_at(&mut mouse, left, top, 0x110);
     run.expect("client", "activated /Icon1");
-    run.keys(TRAY_KEYS);
+    open_tray_by_keyboard(&mut run, 1);
     expect_tray_focus(&run, x - 56, 2);
     run.keys(&["-k", "Up"]);
     find_status(&run, 7, 2, false);
@@ -2690,7 +2744,7 @@ fn gtk_tray_narrow_pointer_escape_and_restart() {
     run.expect("events", "panel=44 restart=1");
     run.expect_count("client", "registered many", 2);
     run.expect_count("events", "tray items=10 unavailable=1", 2);
-    run.keys(TRAY_KEYS);
+    open_tray_by_keyboard(&mut run, 1);
     expect_tray_focus(&run, x - 56, 2);
     run.keys(&["-k", "Return"]);
     find_status(&run, 1, 2, false);

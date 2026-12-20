@@ -277,7 +277,7 @@ impl Dispatch<Button, ()> for State {
                 && state
                     .clients
                     .iter()
-                    .any(|c| c.visible() && c.window == window)
+                    .any(|c| c.visible() && c.fullscreen.is_none() && c.window == window)
             {
                 input.focus.select(window.clone(), true);
                 pointer.request(window, action);

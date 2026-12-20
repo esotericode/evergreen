@@ -35,6 +35,19 @@ def position(_, x, y):
     print("pointer", round(x), round(y))
 
 
+def key_pressed(_, key, code, modifiers):
+    if key == Gdk.KEY_F11:
+        if window.is_fullscreen():
+            window.unfullscreen()
+        else:
+            window.fullscreen()
+        return True
+    return False
+
+
+keys = Gtk.EventControllerKey.new()
+keys.connect("key-pressed", key_pressed)
+window.add_controller(keys)
 motion = Gtk.EventControllerMotion.new()
 motion.connect("enter", position)
 motion.connect("motion", position)
