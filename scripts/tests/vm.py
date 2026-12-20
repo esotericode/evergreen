@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""A diskless Linux console for the private Remote Viewer check."""
+"""Diskless Linux guests for the private Remote Viewer checks."""
 from contextlib import contextmanager
 import os
 from pathlib import Path
@@ -9,31 +9,36 @@ import subprocess as sp
 import tempfile
 
 
-# Run only as init inside the test VM. Its console reports key positions
-# over the virtual serial port. No host input devices are passed through.
+# Run only as init inside this VM. Console key positions or graphical
+# application events return over the virtual serial port.
 INIT = """#!/busybox sh
 set -eu
 test "$$" = 1
 /busybox mount -t devtmpfs devtmpfs /dev
 /busybox mount -t sysfs sysfs /sys
 test "$(/busybox cat /sys/class/dmi/id/product_name)" = EvergreenTest
-echo "Evergreen VM shortcut test" >/dev/tty1
+"""
+
+CONSOLE = """echo "Evergreen VM shortcut test" >/dev/tty1
 /busybox showkey -k </dev/tty1
 /busybox poweroff -f
 """
 
 
-def initramfs(image):
+def initramfs(image, graphics):
     with tempfile.TemporaryDirectory() as tmp:
         root = Path(tmp)
         for name in ("dev", "sys"):
             (root / name).mkdir()
         shutil.copy("/usr/bin/busybox", root / "busybox")
-        (root / "init").write_text(INIT)
+        if graphics:
+            graphics["populate"](root)
+        (root / "init").write_text(INIT + (graphics["START"] if graphics else CONSOLE))
         (root / "init").chmod(0o755)
+        files = [os.fsencode(p.relative_to(root)) for p in sorted(root.rglob("*"))]
         with image.open("xb") as out:
-            sp.run(["cpio", "-o", "-H", "newc", "--owner=0:0", "--quiet"], cwd=root,
-                   input=b"dev\nsys\ninit\nbusybox\n", stdout=out, check=True)
+            sp.run(["cpio", "-0", "-o", "-H", "newc", "--owner=0:0", "--quiet"], cwd=root,
+                   input=b"\0".join(files) + b"\0", stdout=out, check=True)
 
 
 def received():
@@ -53,12 +58,13 @@ def received():
 
 
 @contextmanager
-def boot(wait):
+def boot(wait, graphics=None):
     kernel = Path("/usr/lib/modules") / os.uname().release / "vmlinuz"
     if not kernel.is_file():
         raise SystemExit("Missing running kernel image at " + str(kernel))
     image = Path("guest.cpio")
-    initramfs(image)
+    initramfs(image, graphics)
+    marker = b"Desktop ready" if graphics else b"Press any keys"
     sock = Path("spice.sock").absolute()
     serial = Path("guest.log")
     args = ["qemu-system-x86_64", "-name", "EvergreenTest", "-accel", "kvm", "-cpu", "host",
@@ -71,10 +77,10 @@ def boot(wait):
     try:
         def ready():
             if guest.poll() is not None:
-                raise AssertionError("VM exited before console startup. Check KVM and static BusyBox.")
-            return sock.is_socket() and serial.exists() and b"Press any keys" in serial.read_bytes()
+                raise AssertionError("VM exited before startup. Check guest packages, KVM and static BusyBox.")
+            return sock.is_socket() and serial.exists() and marker in serial.read_bytes()
 
-        wait("VM keyboard", ready, 15)
+        wait("VM desktop" if graphics else "VM keyboard", ready, 15)
         yield "spice+unix://" + str(sock)
         assert guest.poll() is None, "guest exited before the disconnect check"
     finally:

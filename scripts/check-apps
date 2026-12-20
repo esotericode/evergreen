@@ -4,7 +4,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 if (( EUID == 0 )); then echo "Run as an ordinary user." >&2; exit 1; fi
-extra=(auth-firefox auth-chrome save-as save-as-unplug vm viewer xwayland xwayland-unplug tabs-firefox tabs-chrome workspace-firefox workspace-chrome switch-firefox switch-chrome dialog-firefox dialog-chrome fullscreen-firefox fullscreen-chrome drag-preview snap-firefox snap-chrome maximize-kwrite maximize-firefox maximize-chrome resize-title walkthrough-firefox walkthrough-chrome search tray reuse chrome alacritty konsole launch-firefox launch-chrome launch-kwrite quick-firefox quick-chrome quick-kwrite quick-dolphin)
+extra=(auth-firefox auth-chrome save-as save-as-unplug vm vm-desktop vm-filter viewer xwayland xwayland-unplug tabs-firefox tabs-chrome workspace-firefox workspace-chrome switch-firefox switch-chrome dialog-firefox dialog-chrome fullscreen-firefox fullscreen-chrome drag-preview snap-firefox snap-chrome maximize-kwrite maximize-firefox maximize-chrome resize-title walkthrough-firefox walkthrough-chrome search tray reuse chrome alacritty konsole launch-firefox launch-chrome launch-kwrite quick-firefox quick-chrome quick-kwrite quick-dolphin)
 cases=(panel panel125 panel-limit manager recover river bus documents profiles)
 if (( $# == 1 )) && [[ $1 =~ ^[a-z0-9-]+$ && " ${cases[*]} ${extra[*]} " == *" $1 "* ]]; then
     cases=("$1")
@@ -20,16 +20,19 @@ args=()
 profile=debug
 build=()
 case "${cases[0]}" in
-    auth-*|switch-*|save-as|save-as-unplug|xwayland|xwayland-unplug|viewer|vm)
+    auth-*|switch-*|save-as|save-as-unplug|xwayland|xwayland-unplug|viewer|vm|vm-desktop|vm-filter)
         build+=(--example app-switch)
         args+=(--ro-bind "${CARGO_TARGET_DIR:-target}/$profile/examples/app-switch" /check/switch)
         ;;
 esac
-if [[ ${cases[0]} == vm ]]; then
+if [[ ${cases[0]} == vm || ${cases[0]} == vm-* ]]; then
     if [[ ! -c /dev/kvm || ! -r /dev/kvm || ! -w /dev/kvm ]]; then
         echo "The vm test requires access to /dev/kvm." >&2; exit 1
     fi
     args+=(--dev-bind /dev/kvm /dev/kvm --ro-bind scripts/tests/vm.py /check/vm.py)
+fi
+if [[ ${cases[0]} == vm-desktop || ${cases[0]} == vm-filter ]]; then
+    args+=(--ro-bind scripts/tests/guest.py /check/guest.py)
 fi
 if [[ ${cases[0]} == dialog-* ]]; then
     build+=(--example app-escape)

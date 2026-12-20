@@ -165,6 +165,8 @@ In the [private development session](DEVELOPMENT.md), press Ctrl + Super + Escap
 
 In the Remote Viewer checks over [VNC](research/2026-12-20-viewer-shortcuts.md) and [SPICE](research/2026-12-20-m3-review.md), Alt+Tab switches host applications, Alt+F4 asks the viewer to close and Super+Page Down switches host workspaces. Super+Down exits fullscreen without changing focus. Use the viewer’s own send-key controls or mappings for guest shortcuts. If F11 leaves the viewer windowed after switching away and back, press it again.
 
+If a host workspace switch or restore leaves the [guest Start menu](research/2026-12-20-guest-desktop.md) open, press Escape before typing. Remote Viewer can filter left Super for that connection and use F10 to open the guest menu. This also takes away the guest’s usual left-Super combinations and the ordinary use of F10. Keep the choice local to the viewer.
+
 Test alternative layouts, remapping, non-Latin input and shortcut conflicts with remote viewers and virtual machines. Make keyboard focus visible. Provide menu equivalents for drag-only actions.
 
 ## Browser windows

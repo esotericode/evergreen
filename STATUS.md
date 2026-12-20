@@ -2,7 +2,9 @@
 
 **2026-12-20 · M3 · Make window management predictable**
 
-**W18 · [Browser sign-in prompts](docs/research/2026-12-20-browser-prompts.md) verified on `test/w18-browser-prompts`.** Firefox and Google Chrome kept the prompt in the existing task. KWrite saved an edit while it was pending. One Escape restored typing in the page. Both passed on the built-in display at 100%, 125% and 200% with scripted input and empty fields.
+**W19 · [Graphical guest shortcuts](docs/research/2026-12-20-guest-desktop.md) on `test/w19-guest-desktop`.** Host workspace switches and Super+Down can open IceWM’s Start menu inside Remote Viewer. Escape dismisses it. Filtering left Super in the viewer kept the menu closed at 100%, 125% and 200%. F10 still opened it deliberately. KWrite received the next key after disconnect.
+
+**W18 · Merged via [PR #21](https://github.com/esotericode/evergreen/pull/21) at `d5a742c`.** Both GitHub checks passed. Firefox and Google Chrome kept [sign-in prompts](docs/research/2026-12-20-browser-prompts.md) in the existing task. KWrite saved an edit while it was pending. One Escape restored typing in the page. Both passed on the built-in display at 100%, 125% and 200% with scripted input and empty fields.
 
 **W17 · Merged via [PR #20](https://github.com/esotericode/evergreen/pull/20) at `2a196c6`.** Both GitHub checks passed. Keyboard transfers and output removal keep [floating dialogs with their owner](docs/research/2026-12-20-xwayland-displays.md) when the group fits. Verified with an X11 save prompt at 100%, 125% and 200% on the built-in screen plus a virtual neighbor.
 
@@ -46,13 +48,14 @@
 | ID | State | Next outcome |
 |---|---|---|
 | H01-F | Verified · Single display | [Launch checks](crates/evergreen-session/tests/private.rs) cover stacking and typing without a click. Watch for interruptions from background apps. |
-| W19 | Next · Guest shortcuts | Check bare modifiers, menu activation and text entry inside a graphical guest. |
+| W20 | Next · M3 review | Recheck Q4–Q6 on the merged desktop. Separate hands-on and physical dock checks from automated coverage. |
+| W19 | Verified with limits | Repeat [guest shortcuts](docs/research/2026-12-20-guest-desktop.md) with physical keys and a different guest desktop. Keep filtering opt-in. |
 | W18 | Verified · Single display | Repeat the [browser challenge](docs/research/2026-12-20-browser-prompts.md) with physical keys. System authentication remains in M4. |
 | W17 | Verified with limits | Repeat [X11 display removal](docs/research/2026-12-20-xwayland-displays.md) on a physical dock. Check placement, typing and scaled text. |
 | W16 | Verified with limits | [Save As](docs/research/2026-12-20-save-as.md) passed with 60 and 75 Hz modes. Repeat with two physical displays and a real cable pull. |
 | W15 | Reviewed · Q5 and Q6 partial | [Evidence and gaps](docs/research/2026-12-20-m3-review.md) include physical input, mixed refresh and dock removal. |
 | W14 | Built-in display | Repeat the [menu and switcher walkthrough](docs/research/2026-12-20-shell-polish.md) by hand and on a mixed-scale dock. |
-| W13 | Verified with limits | [VNC](docs/research/2026-12-20-viewer-shortcuts.md) and [SPICE](docs/research/2026-12-20-m3-review.md) passed with a second F11 after restore. Check guest menus and text with a window manager and physical keys. |
+| W13 | Verified with limits | [VNC](docs/research/2026-12-20-viewer-shortcuts.md) and [SPICE](docs/research/2026-12-20-m3-review.md) passed with a second F11 after restore. Repeat with physical keys. See W19 for guest menu behavior. |
 | W12 | Verified · Isolated session | Repeat [X11 switching and placement](docs/research/2026-12-20-xwayland.md) with physical input and mixed displays. |
 | W11 | Limited · Silent links | Retest [attention](docs/research/2026-12-20-workspace-attention.md) when River changes. Keep explicit selection. |
 | W10 | Verified with limits | Repeat [manager replacement](docs/research/2026-12-20-display-recovery.md) with a physical dock. Keep compositor loss separate. |
@@ -78,7 +81,7 @@
 
 ## Resume here
 
-**W19 · Guest shortcuts.** Start with `./scripts/check-apps vm` on a KVM-capable test laptop. Compare the [console results](docs/research/2026-12-20-m3-review.md) with a disposable guest running a graphical window manager. Extend the [guest fixture](scripts/tests/vm.py) and [viewer checks](scripts/tests/applications.py) as needed. Check whether a modifier opens a guest menu during host switching, which window receives the next key and whether KWrite gets focus after disconnect. Keep the existing host escape route.
+**W20 · M3 review.** Reconcile the [earlier review](docs/research/2026-12-20-m3-review.md) with W16–W19 against [Q4–Q6](docs/QUALITY.md). Start with `./scripts/check-session --gtk` and the browser and display checks below. Record direct success separately from recovery. On the test laptop, repeat pulling a maximized window free, snapping at pointer contact and returning to typing after Alt+Tab by hand when someone is present. Identify remaining blockers and exceptions before moving to M4.
 
 When a second display is available, repeat the [shell walkthrough](docs/research/2026-12-20-shell-polish.md) by hand on a mixed-scale [physical dock](docs/research/2026-12-20-display-changes.md). Unplug with a prompt on the secondary. Verify the prompt, document, taskbar and typing stay reachable.
 
@@ -86,6 +89,7 @@ Read [AGENTS.md](AGENTS.md) and [Build and test](docs/DEVELOPMENT.md). [Prefer r
 
 - Run `./scripts/check-session --gtk`, `./scripts/check-f04` and `./scripts/check-f01` as in [CI](.github/workflows/session.yml). Expect 120 unit tests, 82 live session cases (57 without GTK), 30 live panel cases and one permission case. Twenty panel cases overlap. Add `--sandbox` to the permission check where supported.
 - Run `cargo +stable test --locked -p evergreen-session --test private -- --ignored --nocapture display_reordered gtk_display` for the eight two-output cases, including three manager replacements. Check [tabs and popups](docs/research/2026-12-20-browser-tabs.md) separately with `./scripts/check-apps tabs-firefox` and `./scripts/check-apps tabs-chrome`.
+- Compare `./scripts/check-apps vm-desktop` and `./scripts/check-apps vm-filter` with [IceWM](docs/research/2026-12-20-guest-desktop.md). Only the first case allows an unexpected guest menu after host workspace switching or restore.
 - Run `./scripts/check-apps viewer` for [VNC](docs/research/2026-12-20-viewer-shortcuts.md) and `./scripts/check-apps vm` for [Linux over SPICE](docs/research/2026-12-20-m3-review.md). Expect keyboard input to return to KWrite after a fullscreen disconnect.
 - Run `./scripts/check-apps xwayland` and `./scripts/check-apps xwayland-unplug` with xterm, XWayland and KWrite. Expect [both editors](docs/research/2026-12-20-xwayland.md) to save the intended text and the X11 socket to disappear at shutdown.
 - Run `./scripts/check-apps workspace-firefox` and `./scripts/check-apps workspace-chrome` with KWrite and GIO. Compare [a routine title change and an incoming link](docs/research/2026-12-20-workspace-attention.md). Expect the editor to keep typing and explicit selection to restore the receiving page.
