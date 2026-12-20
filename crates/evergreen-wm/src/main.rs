@@ -8,6 +8,7 @@ mod policy;
 mod protocol;
 mod recovery;
 mod shortcuts;
+mod stacking;
 
 use desktop::Visibility;
 use evergreen_state::layout::Placement;
@@ -80,6 +81,7 @@ struct State {
     screens: Vec<Screen>,
     inputs: Vec<Input>,
     clients: Vec<Client>,
+    links_changed: bool,
     panel: Option<panel::Panel>,
     next_handle: u64,
     press_since: u64,
@@ -265,13 +267,14 @@ impl State {
                 }
             }
         }
+        let links_changed = std::mem::take(&mut self.links_changed);
         for input in &mut self.inputs {
             if let Some(target) = input.focus.take_request() {
                 input.seat.focus_window(target);
-                if let Some(client) = self.clients.iter().find(|c| c.window == *target) {
-                    client.node.place_top();
-                }
+            } else if !links_changed {
+                continue;
             }
+            stacking::arrange(&self.clients, &input.focus, links_changed);
         }
 
         // Resolve focus first. A new task or prompt must never receive
@@ -514,6 +517,7 @@ impl Dispatch<Window, ()> for State {
                 state.clients[i].identifier = Some(identifier.into());
             }
             Event::Parent { parent } => {
+                state.links_changed = true;
                 state.clients[i].parent = state
                     .clients
                     .iter()
@@ -779,6 +783,7 @@ fn main() -> Result<(), Box<dyn Error>> {
         panel,
         next_handle: 0,
         press_since: 0,
+        links_changed: false,
         preview: decorations::Preview::new(&decorations)?,
         decorations,
         layers,

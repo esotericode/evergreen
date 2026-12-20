@@ -626,9 +626,7 @@ fn gtk_exit_prompt_takes_focus_while_other_task_is_still_closing() {
     cancel_save_and_type(run);
 }
 
-#[test]
-#[ignore = "requires private River, GTK 4, PyGObject, wev, grim and wtype"]
-fn gtk_task_menu_close_of_inactive_document_focuses_its_prompt() {
+fn document_and_other_task() -> Run {
     let mut run = Run::start(
         &binaries()[0],
         &[
@@ -646,6 +644,57 @@ fn gtk_task_menu_close_of_inactive_document_focuses_its_prompt() {
         ],
     );
     run.expect("events", "count=2 focus=2");
+    run
+}
+
+#[test]
+#[ignore = "requires private River, GTK 4, PyGObject, wev, grim and wtype"]
+fn gtk_selecting_an_owner_task_resumes_the_save_prompt_then_returns_to_the_document() {
+    let mut run = document_and_other_task();
+    let mut mouse = Mouse::new(&run.socket());
+    mouse.move_to(52, 698);
+    expect_launcher_hover(&run);
+    for attempt in 1..=2 {
+        run.expect_new_event("count=3 focus=3", |r| {
+            r.keys(&["-M", "alt", "-k", "F4", "-m", "alt"])
+        });
+        run.expect("client", &format!("dialog focused {attempt}"));
+        // The new window can take focus before the taskbar has repainted.
+        expect_frame(&run, "active save prompt", |pixels| {
+            let at = (687 * 1280 + 685) * 3;
+            pixels[at..at + 3].iter().all(|v| v.abs_diff(62) <= 2)
+        });
+        run.expect_new_event("count=3 focus=1", |_| press_at(&mut mouse, 320, 698, 0x110));
+        run.type_in(if attempt == 1 { "j" } else { "k" }, "first", &[]);
+        if attempt == 1 {
+            run.expect_new_event("count=3 focus=3", |_| press_at(&mut mouse, 500, 698, 0x110));
+        } else {
+            run.keys(TASK_KEYS);
+            expect_selection(&run, Some(320));
+            run.keys(&["-k", "Right"]);
+            expect_selection(&run, Some(500));
+            run.expect_new_event("count=3 focus=3", |r| r.keys(&["-k", "Return"]));
+        }
+        run.expect_count("client", &format!("dialog focused {attempt}"), 2);
+        run.expect_new_event("count=2 focus=2", |r| r.keys(&["-k", "Escape"]));
+        run.expect("client", &format!("cancelled {attempt}"));
+        run.expect("client", &format!("owner focused {attempt}"));
+        run.keys(&["-k", "z"]);
+        run.expect("client", &format!("owner received key {attempt}"));
+    }
+    assert!(
+        !fs::read_to_string(run.root().join("home/first"))
+            .unwrap()
+            .contains("utf8: 'z'")
+    );
+    kill_process(Pid::from_child(&run.child), Signal::INT).unwrap();
+    run.finish(true);
+}
+
+#[test]
+#[ignore = "requires private River, GTK 4, PyGObject, wev, grim and wtype"]
+fn gtk_task_menu_close_of_inactive_document_focuses_its_prompt() {
+    let mut run = document_and_other_task();
     let mut mouse = Mouse::new(&run.socket());
     mouse.move_to(52, 698);
     expect_launcher_hover(&run);

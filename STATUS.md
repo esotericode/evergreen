@@ -2,7 +2,9 @@
 
 **2026-12-20 · M3 · Make window management predictable**
 
-**W04 · [Fullscreen on one display](docs/research/2026-12-20-fullscreen.md) on `feat/w04-fullscreen`.** F11 in Firefox and Chrome covers the bar and restores the previous placement. Super+Down can also leave fullscreen. On the built-in display both browsers returned to their floating, snapped and maximized sizes and received typing after all six exits at 125%.
+**W05 · [Dialog focus and stacking](docs/research/2026-12-20-dialog-stacking.md) on `feat/w05-dialog-stacking`.** Select a document or browser to resume its last-used visible dialog. On the built-in display at 125%, KWrite kept both edits across save cancellation and Firefox and Chrome received typing after closing their choosers. Dialogs retain separate buttons because River lacks a reliable blocking hint.
+
+**W04 · Merged via [PR #11](https://github.com/esotericode/evergreen/pull/11) at `5c48a44`.** Both GitHub checks passed. [Fullscreen](docs/research/2026-12-20-fullscreen.md) covers one display. F11 and Super+Down restore the previous placement.
 
 **B19, W01–W03 and H01-F · Merged via [PR #10](https://github.com/esotericode/evergreen/pull/10) at `7d03531`.** Both GitHub checks passed. Main includes the [M2 review](docs/research/2026-12-20-m2-review.md), [maximize](docs/research/2026-12-20-maximize.md), [keyboard snapping](docs/research/2026-12-20-snapping.md), [edge previews](docs/research/2026-12-20-snap-preview.md) and [new window focus](docs/research/2026-12-20-new-window-focus.md). Background apps can interrupt typing by opening a new independent window. [Decision 0006](docs/decisions/0006-new-window-focus.md) keeps explicit selection for existing windows. Keep the manager and session together for checkpoint version 7. The panel channel stays at version 9.
 
@@ -26,7 +28,8 @@
 | ID | State | Next outcome |
 |---|---|---|
 | H01-F | Verified · Single display | [Launch checks](crates/evergreen-session/tests/private.rs) cover stacking and typing without a click. Watch for interruptions from background apps. |
-| W05 | Next · Stacking and dialogs | Check selecting an owner with a live dialog, unrelated windows and focus return on close. |
+| W06 | Next · Alt+Tab | Cycle in either direction. Confirm on Alt release and cancel with Escape. Keep focus on the original window until commitment. |
+| W05 | Verified · Single display | [Dialog checks](docs/research/2026-12-20-dialog-stacking.md) cover task selection, stacking, cancellation and a vanished parent. Automated Escape needs a standard keymap. Try the built-in keyboard during the next hands-on pass. |
 | W04 | Verified · Single display | [Fullscreen checks](docs/research/2026-12-20-fullscreen.md) cover scale, delayed redraw, launcher access and manager replacement. Multi-output placement remains open. |
 | W03 | Verified · Single display | [Preview and release](docs/research/2026-12-20-snap-preview.md) with KWrite and both browsers. Try the edge thresholds by hand. |
 | W02 | Verified · Single display | [Mixed frames](docs/research/2026-12-20-snapping.md) meet on an odd width. At 200% on the test laptop each browser needs more than a half. |
@@ -44,11 +47,12 @@
 
 ## Resume here
 
-**W05 · Stacking and dialog focus.** Read [M3](ROADMAP.md), [task identity and blocking dialogs](docs/INTERACTIONS.md), [focus policy](crates/evergreen-wm/src/policy.rs) and the [manager's task actions](crates/evergreen-wm/src/panel.rs). Start with two overlapping windows and a child dialog in the [live frame tests](crates/evergreen-panel/tests/support/frames.rs). Select the parent while another task has focus. Check stacking and typing separately. Keep blocking dialogs reachable, preserve the order of unrelated windows and restore focus on close. Verify the available River parent and modality information before changing policy. Repeat with a real save prompt and with both browsers. Continue to Alt+Tab and workspaces after stacking.
+**W06 · Alt+Tab.** Start with [shortcut handling](crates/evergreen-wm/src/shortcuts.rs), [focus history](crates/evergreen-wm/src/policy.rs), [dialog order](crates/evergreen-wm/src/stacking.rs) and the [interaction rules](docs/INTERACTIONS.md). Add a three-window case to the [private session tests](crates/evergreen-session/tests/private.rs). Make recent use differ from task order. Check forward and reverse selection, Escape with no focus change, Alt release followed by typing, a selected window closing mid-cycle and a live dialog. Verify the River key release path first. Workspaces follow switching.
 
 Read [AGENTS.md](AGENTS.md) and [Build and test](docs/DEVELOPMENT.md). [Prefer real hardware](docs/QUALITY.md) with `EVERGREEN_TEST_RENDER_NODE` set to the intended GPU render node. Use a dedicated account and disposable session for disruptive tests. The primary laptop is also available for development and installing build tools.
 
-- Run `./scripts/check-session --gtk`, `./scripts/check-f04` and `./scripts/check-f01` as in [CI](.github/workflows/session.yml). Expect 101 unit tests, 62 live session cases (47 without GTK), 27 live panel cases and one permission case. Seventeen panel cases overlap. Add `--sandbox` to the permission check where supported.
+- Run `./scripts/check-session --gtk`, `./scripts/check-f04` and `./scripts/check-f01` as in [CI](.github/workflows/session.yml). Expect 104 unit tests, 63 live session cases (47 without GTK), 28 live panel cases and one permission case. Eighteen panel cases overlap. Add `--sandbox` to the permission check where supported.
+- Run `./scripts/check-apps dialog-firefox` and `./scripts/check-apps dialog-chrome` with KWrite and the GTK portal backend. Expect the chooser and save prompt to return on owner selection. Verify typing after dismissal.
 - Run `./scripts/check-apps fullscreen-firefox` and `./scripts/check-apps fullscreen-chrome`. Expect seven returns to the previous placement per browser, with a visible active task and typing in the page.
 - Run `./scripts/check-apps drag-preview` with KWrite. The [slow restore case](docs/research/2026-12-20-snap-preview.md) in the frame tests deliberately misses River’s redraw deadline.
 - Repeat [snapping checks](docs/research/2026-12-20-snapping.md) with `./scripts/check-apps snap-firefox` and `./scripts/check-apps snap-chrome`.

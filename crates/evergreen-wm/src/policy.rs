@@ -122,6 +122,23 @@ impl<T: PartialEq> Focus<T> {
         }
     }
 
+    // An explicit task activation resumes its previously focused child.
+    // Keep the selected owner directly behind it for focus return, even
+    // when the user switched through an unrelated application in between.
+    pub fn select_path(&mut self, mut path: Vec<T>)
+    where
+        T: Eq + std::hash::Hash,
+    {
+        if self.available()
+            && let Some(target) = path.pop()
+        {
+            let owners: std::collections::HashSet<_> = path.iter().collect();
+            self.recent.retain(|w| !owners.contains(w));
+            self.recent.extend(path);
+            self.select(target, true);
+        }
+    }
+
     // Both closing and minimizing remove a window from focus fallback.
     // Return true if the seat has no previous window to focus.
     pub fn remove(&mut self, target: &T) -> bool {
@@ -237,6 +254,20 @@ impl ExitGuard {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn resuming_a_nested_dialog_returns_through_its_owners_before_other_tasks() {
+        let mut focus = Focus::new(None);
+        focus.recover(vec![1, 2, 3, 4]);
+        focus.take_request();
+        focus.select_path(vec![1, 2, 3]);
+        assert_eq!(focus.take_request(), Some(&3));
+        assert_eq!(focus.history(), &[4, 1, 2, 3]);
+        for (closed, next) in [(3, 2), (2, 1), (1, 4)] {
+            focus.closed(&closed, None);
+            assert_eq!(focus.take_request(), Some(&next));
+        }
+    }
 
     #[test]
     fn independent_windows_come_forward_and_close_in_focus_order() {

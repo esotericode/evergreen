@@ -43,6 +43,8 @@ The [private launcher](DEVELOPMENT.md) receives exit requests over the managerâ€
 
 A background application can [open an independent window](decisions/0006-new-window-focus.md) and receive subsequent keystrokes. Focus alone proves neither identity nor user intent. Keep privileged actions separate from focus and never infer which existing window should receive an activation request.
 
+A [dialog link](research/2026-12-20-dialog-stacking.md) can cross process boundaries, as with a portal file chooser. It gives a stacking relationship. It proves neither trust nor modality. An inactive task press can resume only a visible descendant that previously held focus and was used more recently than its owner. A newly linked background window gets no typing privilege from that link alone.
+
 A [close prompt](research/2026-12-19-close-focus.md) is identified by its live parent relationship. This does not authenticate its contents. Only one new child of a requested window can use the focus exception within three seconds. Explicit selection, layer focus, a lock transition or replacement of the focus history clears the exception. Removing or minimizing a parent removes its eligibility. No pending exception survives manager replacement.
 
 The guarded [console test](research/2026-12-19-session-review.md) checks the calling processâ€™s active local login and terminal. It relies on the operator to use a dedicated test account and a separate recovery path. It provides no screen lock. Do not use it for personal work.

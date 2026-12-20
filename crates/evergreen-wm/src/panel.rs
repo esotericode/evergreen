@@ -314,6 +314,9 @@ impl State {
             let accepted = if valid
                 && let Some(shown) = state.windows.iter().find(|w| w.handle == command.handle)
                 && !(shown.minimized && command.action == TaskAction::Minimize)
+                // A link change can redirect activation before the new
+                // parent information reaches the published view.
+                && !(self.links_changed && command.action == TaskAction::Press)
                 && let Some(client) = self.clients.iter_mut().find(|c| c.handle == command.handle)
                 && client.visible() != shown.minimized
                 && shown.focused == (self.inputs[0].focus.focused_window() == Some(&client.window))
@@ -337,7 +340,11 @@ impl State {
                         client.window.close();
                     }
                     TaskAction::Press if !shown.focused => {
-                        input.focus.select(client.window.clone(), true);
+                        crate::stacking::select_task(
+                            &self.clients,
+                            command.handle,
+                            &mut input.focus,
+                        );
                     }
                     TaskAction::Press | TaskAction::Minimize => {
                         client.minimize(input);

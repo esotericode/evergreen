@@ -41,6 +41,8 @@ A1 and A2 are both core release checks. Test the Wayland path first. Record any 
 
 **W04 · [Fullscreen and return](research/2026-12-20-fullscreen.md).** Firefox and Google Chrome filled the display on F11 and returned to their previous placement. Both accepted typing after exit. Private outputs covered 100%, 125% and 200%. The built-in display covered floating, snapped and maximized windows at 125%.
 
+**W05 · [Dialog focus](research/2026-12-20-dialog-stacking.md).** Selecting Firefox or Google Chrome brought back its open file chooser. Escape and Alt+F4 each dismissed just the chooser and the next key reached the page. Selecting KWrite returned to its save prompt. Escape cancelled the prompt and the saved document contained both edits. Covered private outputs and the built-in display at 125%.
+
 ## What “at home” means
 
 - **One working window, one task.** A browser with many tabs gets one task per top-level window. Prefer a matching desktop entry and application icon when the browser supplies a reliable identity. Fall back to the browser icon if ambiguous. Website titles and favicons are untrusted display data. Never use them to authorize actions or infer a privileged identity.
