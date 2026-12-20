@@ -13,9 +13,10 @@ fn main() {
         let mut coords = line.split_whitespace();
         let [x, y, end_x, end_y]: [u32; 4] =
             std::array::from_fn(|_| coords.next().unwrap().parse().unwrap());
-        let button = match coords.next() {
+        let action = coords.next();
+        let button = match action {
             Some("right") => 0x111,
-            None | Some("left") => 0x110,
+            None | Some("left" | "sweep") => 0x110,
             _ => panic!("unexpected pointer button"),
         };
         assert!(coords.next().is_none());
@@ -24,7 +25,20 @@ fn main() {
         mouse.move_to(x, y);
         sleep(pause);
         mouse.button(button, true);
-        if (x, y) != (end_x, end_y) {
+        if action == Some("sweep") {
+            // Hold one edge throughout. The caller samples while we are moving.
+            assert_eq!(y, end_y);
+            sleep(pause);
+            println!("held");
+            for _ in 0..4 {
+                for (from, to) in [(x, end_x), (end_x, x)] {
+                    for step in 1..=32 {
+                        mouse.move_to((from * (32 - step) + to * step) / 32, y);
+                        sleep(Duration::from_millis(10));
+                    }
+                }
+            }
+        } else if (x, y) != (end_x, end_y) {
             sleep(pause);
             mouse.move_to(end_x, end_y);
             sleep(pause);

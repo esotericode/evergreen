@@ -5,6 +5,7 @@ import math
 import os
 from pathlib import Path
 import re
+import select
 import shutil
 import signal
 import statistics
@@ -462,6 +463,71 @@ def minimized_row(scale):
         for y in range(193, 197))
 
 
+def resize_title(mouse, scale, x, y, width, pointer_scale=None):
+    # Capture the title while the pointer is still down. The right side of the
+    # crop exposes the black desktop as the window shrinks, proving it moved.
+    region = f"{x},{y - 34} {width}x32"
+
+    def sample():
+        data = sp.check_output(["grim", "-g", region, "-s", str(scale), "-t", "ppm", "-"],
+                               timeout=5)
+        magic, size, depth, pixels = data.split(b"\n", 3)
+        w, h = map(int, size.split())
+        assert magic == b"P6" and depth == b"255" and len(pixels) == w * h * 3
+        stride = w * 3
+        ink = b"".join(pixels[row:row + round(200 * scale) * 3]
+                       for row in range(0, len(pixels), stride))
+        span = len(pixels[stride:2 * stride].rstrip(b"\0")) // 3
+        return ink, span
+
+    # Output geometry can change one frame before the new text raster arrives.
+    # Establish the resting image before pressing, then compare every sample.
+    def ready():
+        ink, span = sample()
+        if (max(ink) > 150 and span == round(width * scale)
+                and sample() == (ink, span)):
+            return ink, span
+
+    original, full = wait("stable painted title", ready)
+    assert width > 400, f"expected room to resize the editor, got {width}"
+    factor = pointer_scale or scale
+    right = x + width + 2
+    start, end, row = (round(v * factor) for v in
+                       (right, right - min(320, width - 280), y + 40))
+    print(start, row, end, row, "sweep", file=mouse.stdin, flush=True)
+    assert mouse.stdout.readline() == "held\n"
+    widths = set()
+    count = 0
+    while not select.select([mouse.stdout], [], [], 0)[0]:
+        ink, span = sample()
+        assert ink == original, f"title changed during drag at {scale}x, span {span}"
+        widths.add(span)
+        count += 1
+    assert mouse.stdout.readline() == "sent\n"
+    assert len(widths) >= 5 and full - min(widths) > 80 * scale, (full, widths)
+    wait("restored title and width", lambda: sample() == (original, full))
+    print(f"Rapid resize {scale}x: {count} samples, {len(widths)} visible widths", flush=True)
+
+
+def resize_editor(mouse, gpu):
+    log = Path("kwrite.log")
+    editor = open_instance("documents", Path("one").absolute(), log)
+    wait("focused editor", lambda: enters(log) and "kwrite" in windows())
+    verify_gpu(gpu)
+    for scale in (1, 1.25, 2):
+        scale_output(scale)
+
+        def fitted():
+            decorated, x, y, w, h = windows()["kwrite"]
+            if decorated and (x + w + 4) * scale <= 1280 and (y + h + 48) * scale <= 720:
+                return x, y, w
+
+        x, y, width = wait("fitted editor", fitted)
+        resize_title(mouse, scale, x, y, width)
+    run("wtype", "-M", "alt", "-k", "F4", "-m", "alt")
+    assert editor.wait(timeout=10) == 0
+
+
 def matching_windows(case, mouse, gpu, tray_log=None):
     def close(app):
         run("wtype", "-s", "100", "-M", "alt", "-k", "F4", "-m", "alt")
@@ -869,6 +935,8 @@ def exercise(case, gpu):
         (profile / "First Run").touch()
     if case == "search":
         search(gpu)
+    elif case == "resize-title":
+        resize_editor(mouse, gpu)
     elif case in TERMINALS:
         terminal(case, mouse, gpu)
     elif case == "reuse":
@@ -975,7 +1043,7 @@ def main(case):
     assert os.getpid() <= 3 and Path.cwd() == Path("/home/test")
     apps = {"profiles": ("firefox",), "documents": ("kwrite",), "chrome": ("google-chrome-stable",)}
     apps["search"] = ()
-    apps["tray"] = apps["documents"]
+    apps["tray"] = apps["resize-title"] = apps["documents"]
     for name, browser in WALKTHROUGH.items():
         apps[name] = apps["documents"] + apps[browser]
     apps.update({name: (name,) for name in TERMINALS})

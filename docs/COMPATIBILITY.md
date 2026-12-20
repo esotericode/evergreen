@@ -29,6 +29,8 @@ A1 and A2 are both core release checks. Test the Wayland path first. Record any 
 
 **B17 · [Combined taskbar walkthrough](research/2026-12-20-taskbar-walkthrough.md).** Firefox and Google Chrome each received typing through Super+T alongside two matching KWrite tasks and a stalled tray service. Both sessions kept working after two panel replacements at normal and compact widths. Repeat with `./scripts/check-apps walkthrough-firefox` and `./scripts/check-apps walkthrough-chrome`.
 
+**B19 · [M2 review](research/2026-12-20-m2-review.md).** Both browsers passed the identity, launch, switching and recovery cases on the merged desktop. The [M3 link comparison](research/2026-12-18-permissions.md) and later acceptance cases are still open.
+
 ## What “at home” means
 
 - **One working window, one task.** A browser with many tabs gets one task per top-level window. Prefer a matching desktop entry and application icon when the browser supplies a reliable identity. Fall back to the browser icon if ambiguous. Website titles and favicons are untrusted display data. Never use them to authorize actions or infer a privileged identity.
