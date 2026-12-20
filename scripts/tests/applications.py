@@ -30,6 +30,8 @@ QUICK = {"quick-dolphin": ("dolphin", "dolphin", None),
          "quick-firefox": ("firefox", "firefox", None),
          "quick-chrome": ("google-chrome-stable", "google-chrome", ":google-chrome.desktop:"),
          "quick-kwrite": ("kwrite", "kwrite", ":org.kde.kwrite.desktop:")}
+XWAYLAND = ("xwayland", "xwayland-unplug")
+UNPLUG = ("save-as-unplug", "xwayland-unplug")
 TABS = {"tabs-firefox": "profiles", "tabs-chrome": "chrome"}
 WORKSPACE = {"workspace-firefox": "profiles", "workspace-chrome": "chrome"}
 SWITCH = {"switch-firefox": "profiles", "switch-chrome": "chrome"}
@@ -708,7 +710,17 @@ def fits_frame(rect, left, right, bottom):
             and x + w + 4 <= right and y + h + 4 <= bottom)
 
 
-def unplug_confirmation(secondary, family, width, height):
+def active_title(rect):
+    # Use global logical coordinates even when the displays have different scales.
+    _, x, y, w, _ = rect
+    region = f"{x + w - 44},{y - 19} 3x3"
+    data = sp.check_output(["grim", "-g", region, "-s", "1", "-t", "ppm", "-"], timeout=5)
+    assert data.startswith(b"P6\n3 3\n255\n")
+    # Center pixel of the RGB crop, just to the left of the close button.
+    return all(abs(channel - 26) <= 2 for channel in data[-15:-12])
+
+
+def unplug_dialogs(secondary, family, width, height, *, count, workspace, shrink=False):
     run("wlr-randr", "--output", secondary, "--on", "--custom-mode", "1280x720@75Hz",
         "--scale", "1.25", "--pos", f"{width},0")
     outputs = json.loads(sp.check_output(["wlr-randr", "--json"], timeout=5))
@@ -717,17 +729,31 @@ def unplug_confirmation(secondary, family, width, height):
     assert modes.get(secondary) == (1.25, 75), modes
     (scale, rate), = [mode for name, mode in modes.items() if name != secondary]
     assert round(rate) == 60, modes
-    print(f"Moving Save As from {scale:g}x at {rate:g} Hz to 1.25x at 75 Hz", flush=True)
+    print(f"Moving dialog from {scale:g}x at {rate:g} Hz to 1.25x at 75 Hz", flush=True)
 
     def together(left, right, bottom):
         frames = windows(True, handles=family)
-        return (frames.keys() == family and panel_state(3, 4)
-                and all(fits_frame(rect, left, right, bottom) for rect in frames.values()))
+        # The last member of this family is the focused prompt. Wait for
+        # a painted title on the destination before removing that output.
+        if (frames.keys() == set(family) and panel_state(count - 1, count, workspace)
+                and all(fits_frame(rect, left, right, bottom) for rect in frames.values())
+                and active_title(frames[family[-1]])):
+            return frames
 
     run("wtype", "-M", "logo", "-M", "shift", "-k", "Right", "-m", "shift", "-m", "logo")
-    wait("all three frames on secondary", lambda: together(width, width + 1024, 576))
-    run("wlr-randr", "--output", secondary, "--off")
-    wait("all three frames above surviving taskbar", lambda: together(0, width, height - 44))
+    moved = wait("family on secondary", lambda: together(width, width + 1024, 576))
+    remove = ["wlr-randr", "--output", secondary, "--off"]
+    if shrink:
+        # Force a second correction on unplug. Only change the other
+        # headless output in the private runner, never a physical panel.
+        assert modes.get("HEADLESS-1") == (1, 60) and secondary == "HEADLESS-2"
+        remove.extend(["--output", "HEADLESS-1", "--scale", "1.25"])
+        width, height = 1024, 576
+    run(*remove)
+    restored = wait("family above surviving taskbar", lambda: together(0, width, height - 44))
+    if shrink:
+        scale_output(1)
+    return moved, restored
 
 
 def save_as(mouse, gpu, key, width=1280, height=720, *, secondary=None):
@@ -778,7 +804,8 @@ def save_as(mouse, gpu, key, width=1280, height=720, *, secondary=None):
             focus("away from overwrite", 0, 4, switch)
             focus("overwrite resumed", 3, 4, switch)
             if secondary:
-                unplug_confirmation(secondary, {owner, chooser, confirmation}, width, height)
+                unplug_dialogs(secondary, (owner, chooser, confirmation), width, height,
+                               count=4, workspace="One")
             focus("overwrite declined", 2, 3, lambda: key("cancel"))
             assert existing.read_text() == "Keep\n"
 
@@ -1826,7 +1853,7 @@ def viewer(gpu, key, width=1280, height=720, *, vm=False):
     assert editor.wait(timeout=6) == 0
 
 
-def xwayland(mouse, gpu, key, width=1280, height=720):
+def xwayland(mouse, gpu, key, width=1280, height=720, *, secondary=None, shrink=False):
     # Only the two X clients get a DISPLAY. The compositor reports its
     # socket in this session's runtime directory, never the host's.
     path = Path(os.environ["XDG_RUNTIME_DIR"]) / "x-display"
@@ -1908,12 +1935,12 @@ def xwayland(mouse, gpu, key, width=1280, height=720):
     start = PROTOCOL.stat().st_size
     legacy = sp.Popen(["kwrite", doc], env=dict(env, QT_QPA_PLATFORM="xcb"))
     tasks(1)
-    owner, _ = framed(start)
+    owner, document_rect = framed(start)
     key("a")
     start = PROTOCOL.stat().st_size
     key("close")
     tasks(2, 3)
-    prompt, _ = framed(start)
+    prompt, prompt_rect = framed(start)
     assert f"{prompt}.parent({owner})".encode() in PROTOCOL.read_bytes()[start:]
     pointer(mouse, 320, 698, 1)
     tasks(0, 3)
@@ -1923,8 +1950,31 @@ def xwayland(mouse, gpu, key, width=1280, height=720):
     tasks(0, 1)
     key("workspace")
     tasks(1, 2, "Two")
+    if secondary:
+        offset = PROTOCOL.stat().st_size
+        moved, restored = unplug_dialogs(secondary, (owner, prompt), width, height,
+                                         count=2, workspace="Two", shrink=shrink)
+        tasks(1, 2, "Two")
+
+        # The floating pair fits on both outputs. Its relative position must
+        # survive the transfer even when the document hits the far edge.
+        def offset_from_editor(document, dialog):
+            return dialog[1] - document[1], dialog[2] - document[2]
+
+        expected = offset_from_editor(document_rect, prompt_rect)
+        for frames in (moved, restored):
+            assert frames[owner][-2:] == document_rect[-2:]
+            assert frames[prompt][-2:] == prompt_rect[-2:]
+            actual = offset_from_editor(frames[owner], frames[prompt])
+            assert actual == expected, (expected, actual)
+        trace = PROTOCOL.read_bytes()[offset:]
+        for handle in (owner, prompt):
+            assert f"{handle}.use_ssd()".encode() not in trace
+            assert f"{handle}.get_node(".encode() not in trace
     key("cancel")
     tasks(0, 1, "Two")
+    if secondary:
+        wait("active X11 document after Escape", lambda: active_title(restored[owner]))
     key("b", "save")
     wait("both X11 edits survived", lambda: doc.read_text() == "abOriginal\n")
     key("close")
@@ -2136,19 +2186,19 @@ def exercise(case, gpu):
         profile = Path(".config/google-chrome")
         profile.mkdir(parents=True, exist_ok=True)
         (profile / "First Run").touch()
+    secondary = "HEADLESS-2" if case in UNPLUG else None
+    if secondary:
+        run("wlr-randr", "--output", secondary, "--off",
+            "--output", "HEADLESS-1", "--pos", "0,0", "--custom-mode", "1280x720@60Hz")
     if case in ("save-as", "save-as-unplug"):
-        secondary = "HEADLESS-2" if case == "save-as-unplug" else None
-        if secondary:
-            run("wlr-randr", "--output", secondary, "--off",
-                "--output", "HEADLESS-1", "--pos", "0,0", "--custom-mode", "1280x720@60Hz")
         with switch_keyboard() as key:
             save_as(mouse, gpu, key, secondary=secondary)
     elif case in ("viewer", "vm"):
         with switch_keyboard() as key:
             viewer(gpu, key, vm=case == "vm")
-    elif case == "xwayland":
+    elif case in XWAYLAND:
         with switch_keyboard() as key:
-            xwayland(mouse, gpu, key)
+            xwayland(mouse, gpu, key, secondary=secondary, shrink=secondary is not None)
     elif case == "search":
         search(gpu)
     elif case in SNAP:
@@ -2278,7 +2328,8 @@ def main(case):
     apps["save-as"] = apps["save-as-unplug"] = apps["documents"]
     apps["vm"] = ("kwrite", "remote-viewer", "qemu-system-x86_64", "busybox", "cpio")
     apps["viewer"] = ("kwrite", "Xvnc", "remote-viewer", "xev", "stdbuf")
-    apps["xwayland"] = ("kwrite", "Xwayland", "xterm")
+    for name in XWAYLAND:
+        apps[name] = ("kwrite", "Xwayland", "xterm")
     apps["search"] = ()
     apps["tray"] = apps["resize-title"] = apps["drag-preview"] = apps["documents"]
     for name, target in (MAXIMIZE | FULLSCREEN).items():
@@ -2298,7 +2349,7 @@ def main(case):
     wrapper = Path("/tmp/river")
     trace = "" if case == "search" else "env WAYLAND_DEBUG=server "
     args = ""
-    if case == "xwayland":
+    if case in XWAYLAND:
         # Accept only the private launcher invocation. Ask River for its
         # display inside this case's private /tmp and network namespace.
         args = """[ "$*" = '-no-xwayland -log-level warning -c true' ] || exit 2
@@ -2313,7 +2364,7 @@ set -- -log-level warning -c 'echo "$DISPLAY" > "$XDG_RUNTIME_DIR/x-display"'
     gpu = os.environ.get("EVERGREEN_TEST_RENDER_NODE", "")
     cmd.extend(["--", sys.executable, "-I", __file__, case, "client", gpu])
     env = dict(os.environ, PATH="/tmp:" + os.environ["PATH"], EVERGREEN_TEST_TRACE_STATE="1")
-    if case == "save-as-unplug":
+    if case in UNPLUG:
         env["EVERGREEN_TEST_OUTPUTS"] = "2"
     if case in TERMINALS:
         env["EVERGREEN_TERMINAL_DESKTOP"] = TERMINALS[case]
@@ -2341,7 +2392,7 @@ set -- -log-level warning -c 'echo "$DISPLAY" > "$XDG_RUNTIME_DIR/x-display"'
     root = Path(re.search(r"session directory (\S+)", result)[1])
     assert not root.exists()
     assert not set(Path("/proc").glob("[0-9]*")) - baseline
-    if case in ("viewer", "xwayland"):
+    if case == "viewer" or case in XWAYLAND:
         assert not list(Path("/tmp/.X11-unix").glob("X*")), "X11 socket survived shutdown"
     print(f"PASS {case} status={status} renderer={gpu or 'software'} frame warnings={warnings()}")
 

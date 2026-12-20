@@ -389,7 +389,12 @@ impl State {
                         }
                         if crossing {
                             let handle = client.handle;
-                            crate::outputs::move_family(&mut self.clients, handle, destination);
+                            crate::outputs::move_family(
+                                &mut self.clients,
+                                handle,
+                                destination,
+                                crate::outputs::Transfer::Drag,
+                            );
                             // Refresh size hints and linked placements on the new output.
                             manager.manage_dirty();
                         }
