@@ -3,6 +3,7 @@
 //! window management state are issued during manage_start.
 use crate::{
     Client, Seat, State, Window,
+    geometry::{Target, target},
     policy::Rect,
     protocol::{
         keys::{
@@ -40,7 +41,36 @@ struct Drag {
     edges: Edges,
     delta: (i32, i32),
     last: Rect,
+    preview: Option<Target>,
     phase: Phase,
+}
+
+// Enter in the outer eight logical pixels. Stay armed a little farther
+// inside that same edge to keep minor movements from toggling the preview.
+fn edge(work: Rect, (x, y): (i32, i32), previous: Option<Placement>) -> Option<Placement> {
+    let x = x.saturating_sub(work.x);
+    let y = y.saturating_sub(work.y);
+    if !(0..work.width).contains(&x) || !(0..work.height).contains(&y) {
+        return None;
+    }
+    let edges = [
+        (y, Placement::Maximized),
+        (x, Placement::Left),
+        (work.width - 1 - x, Placement::Right),
+    ];
+    // Follow the current edge through a corner. On a direct hit, the
+    // nearest edge wins and the top takes precedence for an exact tie.
+    if edges
+        .iter()
+        .any(|&(distance, kind)| distance < 16 && previous == Some(kind))
+    {
+        return previous;
+    }
+    edges
+        .into_iter()
+        .min_by_key(|&(distance, _)| distance)
+        .filter(|&(distance, _)| distance < 8)
+        .map(|(_, kind)| kind)
 }
 
 impl Drag {
@@ -48,8 +78,28 @@ impl Drag {
         self.delta.0.unsigned_abs().max(self.delta.1.unsigned_abs()) >= 4
     }
 
-    fn apply(&mut self, client: &mut Client, work: Option<Rect>) {
+    fn apply(&mut self, client: &mut Client, work: Option<Rect>, position: Option<(i32, i32)>) {
         let frame = &mut client.frame;
+        if self.edges.is_empty() && self.phase != Phase::Cancel {
+            self.preview = if self.moved()
+                && let (Some(work), Some(pos)) = (work, position)
+            {
+                edge(work, pos, self.preview.map(|p| p.kind))
+                    .and_then(|kind| target(work, client.chrome.is_some(), kind, frame.limits))
+            } else {
+                None
+            };
+            if self.phase == Phase::Release
+                && let Some(target) = self.preview
+            {
+                // A move across the desktop must not replace the restore
+                // point with the final clamped position at the screen edge.
+                let normal = self.before_pull.map_or(self.start, |(_, normal)| normal);
+                let content = frame.apply_target(target, normal);
+                client.offer_placement(content);
+                return;
+            }
+        }
         if let Some((kind, normal)) = self.before_pull {
             if self.phase == Phase::Cancel {
                 // Restore both the starting placement and the pre-drag restore
@@ -140,6 +190,10 @@ impl Pointer {
         for key in self.cancel_keys {
             key.destroy();
         }
+    }
+
+    pub fn preview(&self) -> Option<Rect> {
+        self.drag.as_ref()?.preview.map(|p| p.outer)
     }
 
     pub fn dragging(&self, window: &Window) -> bool {
@@ -242,6 +296,9 @@ impl State {
 
     pub fn manage_pointer(&mut self) {
         let work = self.screen().and_then(|screen| screen.area);
+        // Shared monitor edges need a crossing policy. Never trap the
+        // pointer on the boundary of a second output.
+        let preview = self.screens.len() == 1 && self.inputs.len() == 1 && self.preview.is_some();
         for index in 0..self.inputs.len() {
             let input = &self.inputs[index];
             let pending = input.pointer.pending.as_ref().map(|(w, _)| w);
@@ -264,7 +321,7 @@ impl State {
                     if drag.moved() || drag.phase == Phase::Cancel {
                         input.frame_input.forget_title_press();
                     }
-                    drag.apply(client, work);
+                    drag.apply(client, work, pointer.position.filter(|_| preview));
                 } else {
                     drag.phase = Phase::Cancel;
                 }
@@ -336,6 +393,7 @@ impl State {
                 edges,
                 delta: (0, 0),
                 last: start,
+                preview: None,
                 phase: Phase::Active,
             });
             if let Some(trace) = &self.trace {
@@ -361,5 +419,41 @@ impl State {
                 client.frame.resizing = resizing;
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const WORK: Rect = Rect {
+        x: -800,
+        y: 30,
+        width: 801,
+        height: 556,
+    };
+
+    #[test]
+    fn edge_zones_use_global_work_coordinates_and_exclude_the_panel() {
+        assert_eq!(edge(WORK, (-799, 250), None), Some(Placement::Left));
+        assert_eq!(edge(WORK, (0, 585), None), Some(Placement::Right));
+        assert_eq!(edge(WORK, (-400, 31), None), Some(Placement::Maximized));
+        assert_eq!(edge(WORK, (-400, 585), None), None);
+        assert_eq!(edge(WORK, (0, 586), Some(Placement::Right)), None);
+        assert_eq!(edge(WORK, (-801, 130), None), None);
+        assert_eq!(edge(WORK, (1, 130), None), None);
+    }
+
+    #[test]
+    fn jitter_and_corners_retain_the_selected_edge_until_dragging_away() {
+        let left = Some(Placement::Left);
+        let top = Some(Placement::Maximized);
+        assert_eq!(edge(WORK, (-792, 200), None), None);
+        assert_eq!(edge(WORK, (-793, 200), None), left);
+        assert_eq!(edge(WORK, (-785, 200), left), left);
+        assert_eq!(edge(WORK, (-784, 200), left), None);
+        assert_eq!(edge(WORK, (-800, 30), None), top);
+        assert_eq!(edge(WORK, (-800, 30), left), left);
+        assert_eq!(edge(WORK, (-784, 30), left), top);
     }
 }

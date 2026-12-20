@@ -70,6 +70,7 @@ struct Client {
 struct State {
     layers: LayerShell,
     decorations: decorations::Resources,
+    preview: Option<decorations::Preview>,
     keys: Bindings,
     private: bool,
     locked: bool,
@@ -239,6 +240,10 @@ impl State {
     }
 
     fn render(&mut self) {
+        if let Some(preview) = &mut self.preview {
+            let rect = self.inputs.iter().find_map(|i| i.pointer.preview());
+            preview.render(&self.decorations, rect);
+        }
         let Some((area, origin)) = self.screen().and_then(|s| Some((s.area?, s.origin))) else {
             return;
         };
@@ -668,12 +673,14 @@ fn main() -> Result<(), Box<dyn Error>> {
         .any(|arg| arg == "--panel-state")
         .then(|| panel::Panel::start(manager.clone(), connection.clone(), &mut restore))
         .transpose()?;
+    let decorations = decorations::Resources::new(&globals, &qh, manager, &connection)?;
     let mut state = State {
         restore,
         panel,
         next_handle: 0,
         press_since: 0,
-        decorations: decorations::Resources::new(&globals, &qh, manager, &connection)?,
+        preview: decorations::Preview::new(&decorations)?,
+        decorations,
         layers,
         keys,
         private,

@@ -35,6 +35,8 @@ A1 and A2 are both core release checks. Test the Wayland path first. Record any 
 
 **W02 · [Side by side](research/2026-12-20-snapping.md).** Both browsers snapped alongside KWrite on the dedicated display through 175% scale. At 200% the 480-pixel half was narrower than either browser's 500-pixel minimum. Both returned to floating sizes. Repeat with `./scripts/check-apps snap-firefox` and `./scripts/check-apps snap-chrome` on private outputs.
 
+**W03 · [Drag previews](research/2026-12-20-snap-preview.md).** Super and a left drag placed both browsers on either side at 125% and 175%. At 200% the top preview remained available and neither side offered an undersized window. A slow Firefox restore exposed a lost horizontal position. The manager now retains the restore point when River repeats the old size.
+
 ## What “at home” means
 
 - **One working window, one task.** A browser with many tabs gets one task per top-level window. Prefer a matching desktop entry and application icon when the browser supplies a reliable identity. Fall back to the browser icon if ambiguous. Website titles and favicons are untrusted display data. Never use them to authorize actions or infer a privileged identity.

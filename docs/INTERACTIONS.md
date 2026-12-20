@@ -112,14 +112,11 @@ Drag a maximized title away to restore the window under the pointer. Release to 
 
 Pull a snapped title to move the window freely. Press Escape before release to put it back on its side. Restore before resizing. If the application cannot fit a half, leave it where it is. If the display shrinks and the current half no longer fits, return the window to a reachable floating size.
 
-**Planned drag-to-edge and output behavior**
+**[Drag to an edge](research/2026-12-20-snap-preview.md) on one display.** Drag the title or use Super and the left button. At the left or right edge, a blue outline shows the matching half. At the top it shows the whole area above the taskbar. Release to apply the outlined placement. Super+Down brings back the floating rectangle from before the drag, even after changing sides.
 
-1. Drag a title bar to a left or right edge. Show a lightweight outline for the proposed half of the usable area. Release to commit. Drag away or press Escape to cancel.
-2. Drag to the top edge to maximize. Respect work area reservations. Fullscreen and maximized have distinct semantics. Leave neighboring outputs alone.
-3. Use the keyboard placement rules for preview and release. Preserve the same floating rectangle throughout.
-4. At a shared monitor edge, allow crossing without an unwanted snap. Test both slow docking and fast transit. Recompute the preview after scale or output changes.
-5. Respect client size limits and resize capability. If a half would hide controls or violate constraints, show the actual possible result or decline the snap. Keep a way to move and restore.
-6. On monitor removal or resolution change, relocate work to a reachable area, retain a usable title bar and keep dialogs with their owners. Handle client-side decorations without drawing duplicate frames.
+Move away from the edge to clear the outline and continue moving freely. Press Escape before release to return to the starting placement. If the window cannot fit, the outline stays hidden and the window moves normally. Resizing and dragging over the taskbar never trigger a snap.
+
+**Planned output behavior.** Keep fullscreen distinct from maximize. At shared edges allow crossing between monitors without an unwanted snap. Test slow docking and fast transit. On monitor removal or a resolution change, keep the title reachable and dialogs with their owners. Leave neighboring outputs alone.
 
 ## Proposed keyboard map
 

@@ -625,7 +625,37 @@ def maximize_application(case, gpu):
     assert app.wait(timeout=10) == 0
 
 
-def resize_editor(mouse, gpu):
+def drag_preview(mouse, scale, x, y, width):
+    normal = windows()["kwrite"]
+    accent = (136, 202, 255)
+
+    def move(command):
+        print(command, file=mouse.stdin, flush=True)
+        assert mouse.stdout.readline() == "sent\n"
+
+    def outline(left, right):
+        matches = screenshot(scale)
+        return (matches(0, 120, accent) == left
+                and matches(1279 / scale, 120, accent) == right)
+
+    grab = x + width // 2
+    pointer(mouse, grab, y - 18, scale, -grab, 300 / scale - (y - 18), "hold")
+    wait("left preview", lambda: outline(True, False))
+    move("move 640 300")
+    wait("preview withdrawn", lambda: outline(False, False))
+    move("move 1279 300")
+    wait("right preview", lambda: outline(False, True))
+    assert windows()["kwrite"][3:] == normal[3:], "resized before release"
+    move("release")
+    half = round(640 / scale)
+    snapped = (True, half + 4, 36, half - 8, round(720 / scale) - 84)
+    wait("placed on right", lambda: windows()["kwrite"] == snapped and outline(False, False))
+    run("wtype", "-M", "logo", "-k", "Down", "-m", "logo")
+    wait("pre-drag rectangle", lambda: windows()["kwrite"] == normal)
+    print(f"Preview and restore {scale}x {normal[1:]} via {snapped[1:]}", flush=True)
+
+
+def editor_gesture(mouse, gpu, gesture):
     log = Path("kwrite.log")
     editor = open_instance("documents", Path("one").absolute(), log)
     wait("focused editor", lambda: enters(log) and "kwrite" in windows())
@@ -639,7 +669,7 @@ def resize_editor(mouse, gpu):
                 return x, y, w
 
         x, y, width = wait("fitted editor", fitted)
-        resize_title(mouse, scale, x, y, width)
+        gesture(mouse, scale, x, y, width)
     run("wtype", "-M", "alt", "-k", "F4", "-m", "alt")
     assert editor.wait(timeout=10) == 0
 
@@ -1056,7 +1086,9 @@ def exercise(case, gpu):
     elif case in MAXIMIZE:
         maximize_application(MAXIMIZE[case], gpu)
     elif case == "resize-title":
-        resize_editor(mouse, gpu)
+        editor_gesture(mouse, gpu, resize_title)
+    elif case == "drag-preview":
+        editor_gesture(mouse, gpu, drag_preview)
     elif case in TERMINALS:
         terminal(case, mouse, gpu)
     elif case == "reuse":
@@ -1163,7 +1195,7 @@ def main(case):
     assert os.getpid() <= 3 and Path.cwd() == Path("/home/test")
     apps = {"profiles": ("firefox",), "documents": ("kwrite",), "chrome": ("google-chrome-stable",)}
     apps["search"] = ()
-    apps["tray"] = apps["resize-title"] = apps["documents"]
+    apps["tray"] = apps["resize-title"] = apps["drag-preview"] = apps["documents"]
     for name, target in MAXIMIZE.items():
         apps[name] = apps[target]
     for name, browser in (WALKTHROUGH | SNAP).items():

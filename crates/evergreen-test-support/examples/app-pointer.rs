@@ -8,15 +8,33 @@ fn main() {
     // during a River transaction can drop a pending release.
     let mut mouse = Mouse::new(&private_socket());
     let pause = Duration::from_millis(100);
+    let mut held = false;
     for command in io::stdin().lines() {
         let line = command.unwrap();
+        if held {
+            // Keep the button down while the caller inspects a preview,
+            // moves away or presses Escape on the private keyboard.
+            if line == "release" {
+                mouse.button(0x110, false);
+                held = false;
+            } else {
+                let mut pos = line.split_whitespace();
+                assert_eq!(pos.next(), Some("move"));
+                let [x, y]: [u32; 2] =
+                    std::array::from_fn(|_| pos.next().unwrap().parse().unwrap());
+                assert!(x < 1280 && y < 720 && pos.next().is_none());
+                mouse.move_to(x, y);
+            }
+            println!("sent");
+            continue;
+        }
         let mut coords = line.split_whitespace();
         let [x, y, end_x, end_y]: [u32; 4] =
             std::array::from_fn(|_| coords.next().unwrap().parse().unwrap());
         let action = coords.next();
         let button = match action {
             Some("right") => 0x111,
-            None | Some("left" | "sweep") => 0x110,
+            None | Some("left" | "sweep" | "hold") => 0x110,
             _ => panic!("unexpected pointer button"),
         };
         assert!(coords.next().is_none());
@@ -43,7 +61,11 @@ fn main() {
             mouse.move_to(end_x, end_y);
             sleep(pause);
         }
-        mouse.button(button, false);
+        if action == Some("hold") {
+            held = true;
+        } else {
+            mouse.button(button, false);
+        }
         println!("sent");
     }
 }

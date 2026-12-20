@@ -26,6 +26,12 @@ use wayland_protocols::xdg::{
     },
     shell::client::{xdg_surface, xdg_toplevel, xdg_wm_base},
 };
+use wayland_protocols_wlr::layer_shell::v1::client::{
+    zwlr_layer_shell_v1::{Layer, ZwlrLayerShellV1 as Layers},
+    zwlr_layer_surface_v1::{
+        self as layer_surface, KeyboardInteractivity, ZwlrLayerSurfaceV1 as LayerSurface,
+    },
+};
 
 struct App {
     surface: wl_surface::WlSurface,
@@ -46,6 +52,7 @@ struct Pair {
     shm: wl_shm::WlShm,
     manager: Decorations,
     shell: xdg_wm_base::XdgWmBase,
+    layers: Layers,
     seat: wl_seat::WlSeat,
     apps: Vec<App>,
     over: Option<usize>,
@@ -66,6 +73,7 @@ impl Pair {
                 shm: globals.bind(&qh, 1..=1, ()).unwrap(),
                 manager: globals.bind(&qh, 1..=1, ()).unwrap(),
                 shell: globals.bind(&qh, 2..=2, ()).unwrap(),
+                layers: globals.bind(&qh, 1..=1, ()).unwrap(),
                 seat,
                 apps: vec![],
                 over: None,
@@ -117,6 +125,32 @@ delegate_noop!(Pair: ignore wl_shm::WlShm);
 delegate_noop!(Pair: ignore wl_shm_pool::WlShmPool);
 delegate_noop!(Pair: ignore wl_buffer::WlBuffer);
 delegate_noop!(Pair: ignore Decorations);
+delegate_noop!(Pair: ignore Layers);
+
+// A small exclusive layer can take focus while a pointer grab prevents a
+// normal taskbar press. Keep the dragged window alive for the rollback check.
+impl Dispatch<LayerSurface, wl_surface::WlSurface> for Pair {
+    fn event(
+        state: &mut Self,
+        layer: &LayerSurface,
+        event: layer_surface::Event,
+        surface: &wl_surface::WlSurface,
+        _: &Connection,
+        qh: &QueueHandle<Self>,
+    ) {
+        if let layer_surface::Event::Configure { serial, .. } = event {
+            layer.ack_configure(serial);
+            let file = tempfile::tempfile().unwrap();
+            file.set_len(4).unwrap();
+            let pool = state.shm.create_pool(file.as_fd(), 4, qh, ());
+            let buffer = pool.create_buffer(0, 1, 1, 4, wl_shm::Format::Xrgb8888, qh, ());
+            surface.attach(Some(&buffer), 0, 0);
+            surface.commit();
+            buffer.destroy();
+            pool.destroy();
+        }
+    }
+}
 
 impl Dispatch<wl_registry::WlRegistry, GlobalListContents> for Pair {
     fn event(
@@ -314,7 +348,33 @@ struct Driver<'a> {
     scale: f64,
 }
 
-impl Driver<'_> {
+impl<'a> Driver<'a> {
+    fn new(session: &'a Session) -> Self {
+        let mouse = Mouse::new(&session.socket);
+        let (pair, queue) = Pair::new(session);
+        Self {
+            pair,
+            queue,
+            mouse,
+            session,
+            scale: 1.,
+        }
+    }
+
+    fn hold_title(&mut self, x: i32, y: i32) {
+        let mark = self.session.read("wm").len();
+        self.point(x, y);
+        self.mouse.button(0x110, true);
+        self.trace(mark, "drag begin move");
+    }
+
+    fn release_move(&mut self, expected: &str) {
+        let mark = self.session.read("wm").len();
+        self.mouse.button(0x110, false);
+        self.trace(mark, "drag commit");
+        self.frame(mark, expected);
+    }
+
     fn until(&mut self, label: &str, mut ready: impl FnMut(&Pair) -> bool) {
         wait_for(label, || {
             self.queue.roundtrip(&mut self.pair).unwrap();
@@ -662,15 +722,7 @@ fn maximize_restore_and_cancel_a_title_pull() {
         with_river(|session| {
             let _panel = start_panel(session);
             let _keyboard = super::keep_keyboard(session);
-            let mouse = Mouse::new(&session.socket);
-            let (pair, queue) = Pair::new(session);
-            let mut d = Driver {
-                pair,
-                queue,
-                mouse,
-                session,
-                scale: 1.,
-            };
+            let mut d = Driver::new(session);
             d.pair.open(&d.queue.handle(), mode);
             let server = mode == Mode::ServerSide;
             let (normal, full, y) = if server {
@@ -772,15 +824,7 @@ fn application_can_start_maximized_and_later_require_a_fixed_size() {
     with_river(|session| {
         let _panel = start_panel(session);
         let _keyboard = super::keep_keyboard(session);
-        let mouse = Mouse::new(&session.socket);
-        let (pair, queue) = Pair::new(session);
-        let mut d = Driver {
-            pair,
-            queue,
-            mouse,
-            session,
-            scale: 1.,
-        };
+        let mut d = Driver::new(session);
         d.pair
             .open_with(&d.queue.handle(), Mode::ClientSide, |app| {
                 app.set_maximized()
@@ -816,15 +860,7 @@ fn snap_mixed_frames_on_an_odd_output_and_restore_after_cancel() {
             &["--output", "HEADLESS-1", "--custom-mode", "1279x720"],
         );
         session.area(1279, 676);
-        let mouse = Mouse::new(&session.socket);
-        let (pair, queue) = Pair::new(session);
-        let mut d = Driver {
-            pair,
-            queue,
-            mouse,
-            session,
-            scale: 1.,
-        };
+        let mut d = Driver::new(session);
         let shortcut = |d: &mut Driver<'_>, key: &str, rect: &str| {
             let mark = session.read("wm").len();
             session.run(
@@ -884,6 +920,177 @@ fn snap_mixed_frames_on_an_odd_output_and_restore_after_cancel() {
         d.click(220, 320);
         d.until("first client selected", |p| p.apps[0].active);
         shortcut(&mut d, "Down", " 479 254 320 200");
+        assert!(!d.pair.apps[0].tiled);
+    });
+}
+
+const OUTLINE: [u8; 3] = [136, 202, 255];
+
+#[test]
+#[ignore = "requires private River, grim and wtype"]
+fn drag_preview_commits_the_indicated_half_or_maximize_and_keeps_restore_point() {
+    for mode in [Mode::ServerSide, Mode::ClientSide] {
+        with_river(|session| {
+            let _panel = start_panel(session);
+            let _keyboard = super::keep_keyboard(session);
+            let mut d = Driver::new(session);
+            d.pair.open(&d.queue.handle(), mode);
+            let (normal, title, left, right, full) = if mode == Mode::ServerSide {
+                (
+                    " 480 254 320 200",
+                    236,
+                    " 4 36 632 636",
+                    " 644 36 632 636",
+                    " 4 36 1272 636",
+                )
+            } else {
+                (
+                    " 480 238 320 200",
+                    256,
+                    " 0 0 640 676",
+                    " 640 0 640 676",
+                    " 0 0 1280 676",
+                )
+            };
+            d.frame(0, normal);
+            d.hold_title(640, title);
+            d.point(1, 300);
+            d.pixels(&[
+                (0, 100, OUTLINE),
+                (639, 500, OUTLINE),
+                (510, 675, OUTLINE),
+                (480, 450, [13, 19, 24]),
+                (640, 500, [0; 3]),
+            ]);
+            assert!(!d.pair.apps[0].tiled);
+            d.release_move(left);
+            assert!(d.pair.apps[0].tiled);
+            d.hold_title(240, 18);
+            d.point(1279, 180);
+            d.pixels(&[
+                (640, 200, OUTLINE),
+                (1279, 600, OUTLINE),
+                (639, 540, [0; 3]),
+            ]);
+            d.release_move(right);
+            d.hold_title(900, 18);
+            d.point(610, 0);
+            d.pixels(&[
+                (0, 0, OUTLINE),
+                (1279, 675, OUTLINE),
+                (640, 540, [13, 19, 24]),
+            ]);
+            d.release_move(full);
+            assert!(d.pair.apps[0].maximized);
+            let mark = session.read("wm").len();
+            session.run(
+                "wtype",
+                &["-s", "150", "-M", "logo", "-k", "Down", "-m", "logo"],
+            );
+            // Simulate a slow client by withholding its response across
+            // River's redraw deadline. The old dimensions can arrive first.
+            if mode == Mode::ClientSide {
+                std::thread::sleep(std::time::Duration::from_millis(250));
+            }
+            d.frame(mark, normal);
+            d.pixels(&[(0, 0, [0; 3]), (1279, 675, [0; 3]), (640, 340, CONTENT)]);
+        });
+    }
+}
+
+#[test]
+#[ignore = "requires private River, grim, wtype and wlr-randr"]
+fn drag_preview_clears_on_escape_focus_loss_and_scale_change() {
+    with_river(|session| {
+        let _panel = start_panel(session);
+        let _keyboard = super::keep_keyboard(session);
+        let mut d = Driver::new(session);
+        let qh = d.queue.handle();
+        d.pair.open(&qh, Mode::ServerSide);
+        let normal = " 480 254 320 200";
+        d.frame(0, normal);
+        for reason in ["escape", "focus", "scale"] {
+            d.hold_title(640, 236);
+            d.point(1, 270);
+            d.pixels(&[(0, 100, OUTLINE)]);
+            let mark = session.read("wm").len();
+            let mut focus_layer = None;
+            match reason {
+                "escape" => super::press(session, "Escape"),
+                "focus" => {
+                    let surface = d.pair.compositor.create_surface(&qh, ());
+                    let layer = d.pair.layers.get_layer_surface(
+                        &surface,
+                        None,
+                        Layer::Overlay,
+                        "test focus".into(),
+                        &qh,
+                        surface.clone(),
+                    );
+                    layer.set_size(1, 1);
+                    layer.set_keyboard_interactivity(KeyboardInteractivity::Exclusive);
+                    surface.commit();
+                    d.trace(mark, "layer-focus Exclusive");
+                    focus_layer = Some((layer, surface));
+                }
+                _ => {
+                    let mut change = session.start(
+                        session.cmd("wlr-randr").args([
+                            "--output",
+                            "HEADLESS-1",
+                            "--scale",
+                            "1.25",
+                        ]),
+                        "scale",
+                    );
+                    d.until("new scale", |_| {
+                        change.0.try_wait().unwrap().is_some_and(|s| s.success())
+                    });
+                    d.trace(mark, " 0 0 1024 532");
+                    d.scale = 1.25;
+                }
+            }
+            d.trace(mark, "drag cancel");
+            d.mouse.button(0x110, false);
+            d.frame(mark, normal);
+            d.pixels(&[(0, 100, [0; 3]), (638, 400, CONTENT)]);
+            if let Some((layer, surface)) = focus_layer {
+                layer.destroy();
+                surface.destroy();
+                d.trace(mark, "layer-focus None");
+                d.until("focus restored", |p| p.apps[0].active);
+            }
+        }
+    });
+}
+
+#[test]
+#[ignore = "requires private River, grim and wtype"]
+fn drag_preview_clears_away_from_the_edge_and_rejects_a_fixed_window() {
+    with_river(|session| {
+        let _panel = start_panel(session);
+        let _keyboard = super::keep_keyboard(session);
+        let mut d = Driver::new(session);
+        d.pair.open(&d.queue.handle(), Mode::ClientSide);
+        d.frame(0, " 480 238 320 200");
+        d.hold_title(640, 256);
+        d.point(1279, 300);
+        d.pixels(&[(1279, 100, OUTLINE)]);
+        d.point(580, 280);
+        d.pixels(&[(1279, 100, [0; 3]), (480, 400, CONTENT)]);
+        d.release_move(" 420 262 320 200");
+        assert!(!d.pair.apps[0].tiled);
+
+        let app = &d.pair.apps[0];
+        app.toplevel.set_min_size(320, 200);
+        app.toplevel.set_max_size(320, 200);
+        app.surface.commit();
+        d.hold_title(580, 280);
+        let mark = session.read("wm").len();
+        d.point(0, 300);
+        d.frame(mark, " 0 282 320 200");
+        d.pixels(&[(0, 100, [0; 3]), (160, 352, CONTENT)]);
+        d.release_move(" 0 282 320 200");
         assert!(!d.pair.apps[0].tiled);
     });
 }

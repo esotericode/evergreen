@@ -2,6 +2,8 @@
 
 **2026-12-20 · M3 · Make window management predictable**
 
+**W03 · [Drag to snap](docs/research/2026-12-20-snap-preview.md) on `feat/w03-snap-preview`.** Built on W02 at `5711d72`. Drag a title or Super+left drag to the sides or top. Release to place, pull away to continue moving or press Escape to cancel. A delayed restore now keeps the saved position when River repeats the old size.
+
 **W02 · [Keyboard snapping](docs/research/2026-12-20-snapping.md) on `feat/w02-snapping`.** Built on W01 at `4fca9aa`. Super+Left and Super+Right select a half. Super+Down returns to the original floating rectangle. Build the manager and session together for [checkpoint version 7](docs/ARCHITECTURE.md). The panel channel stays at version 9.
 
 **W01 · [Maximize and restore](docs/research/2026-12-20-maximize.md) on `feat/w01-maximize`.** Built on B19 at `723ccb3`. Super+Up maximizes, Super+Down restores and a further press minimizes. Double-click an Evergreen title or pull it down. Escape cancels the pull.
@@ -27,7 +29,8 @@
 
 | ID | State | Next outcome |
 |---|---|---|
-| W03 | Ready · Drag-to-edge preview | Preview the same half or maximized area that release would apply. Escape cancels. |
+| W04 | Next · Fullscreen on one display | Cover the taskbar only while fullscreen. Restore the previous state and focus on exit. |
+| W03 | Verified · Single display | [Preview and release](docs/research/2026-12-20-snap-preview.md) with KWrite and both browsers. Try the edge thresholds by hand. |
 | W02 | Verified · Single display | [Mixed frames](docs/research/2026-12-20-snapping.md) meet on an odd width. At 200% on the test laptop each browser needs more than a half. |
 | W01 | Verified · Single display | [Placement checks](docs/research/2026-12-20-maximize.md) passed with both kinds of frame. Monitor one unexplained Firefox restore timeout at 125%. |
 | H01 | [Hands-on baseline passed](docs/research/2026-12-20-m2-review.md) | Try title double-click, pull and Escape by hand. Watch for busy DRM commits, visible jumps and clipped frames. |
@@ -43,11 +46,12 @@
 
 ## Resume here
 
-**W03 · Drag-to-edge preview.** Start with [Q4](docs/QUALITY.md), [interactions](docs/INTERACTIONS.md), [pointer operations](crates/evergreen-wm/src/pointer.rs) and [placement](crates/evergreen-wm/src/geometry.rs). On a single display, show a noninteractive outline at the left, right and top edges. Only preview placements that fit. Release commits the indicated placement. Moving away clears the preview. Escape restores the starting placement. Test both kinds of frame, size limits, cancellation, focus loss and a scale change during a drag. Keep shared monitor edges for multi-output testing.
+**W04 · Fullscreen on one display.** Read [M3](ROADMAP.md), the [River fullscreen requests](crates/evergreen-wm/protocols/river-window-management-v1.xml), [window events](crates/evergreen-wm/src/main.rs) and [placement](crates/evergreen-wm/src/geometry.rs). Start with a client fullscreen request and exit in the [live frame tests](crates/evergreen-panel/tests/support/frames.rs). Cover the entire output, then restore the taskbar, correct frame, focus and prior floating, maximized or snapped state. Check F11 and exit in Firefox and Google Chrome. Preserve the floating restore point through both transitions. Keep shared monitor edges for multi-output work.
 
 Read [AGENTS.md](AGENTS.md) and [Build and test](docs/DEVELOPMENT.md). [Prefer real hardware](docs/QUALITY.md) with `EVERGREEN_TEST_RENDER_NODE` set to the intended GPU render node. Use a dedicated account and disposable session for disruptive tests. The primary laptop is also available for development and installing build tools.
 
-- Run `./scripts/check-session --gtk`, `./scripts/check-f04` and `./scripts/check-f01` as in [CI](.github/workflows/session.yml). Expect 94 unit tests, 60 live session cases (46 without GTK), 20 live panel cases and one permission case. Ten panel cases overlap. Add `--sandbox` to the permission check where supported.
+- Run `./scripts/check-session --gtk`, `./scripts/check-f04` and `./scripts/check-f01` as in [CI](.github/workflows/session.yml). Expect 98 unit tests, 60 live session cases (46 without GTK), 23 live panel cases and one permission case. Thirteen panel cases overlap. Add `--sandbox` to the permission check where supported.
+- Run `./scripts/check-apps drag-preview` with KWrite. The [slow restore case](docs/research/2026-12-20-snap-preview.md) in the frame tests deliberately misses River’s redraw deadline.
 - Repeat [snapping checks](docs/research/2026-12-20-snapping.md) with `./scripts/check-apps snap-firefox` and `./scripts/check-apps snap-chrome`.
 - Repeat [placement checks](docs/research/2026-12-20-maximize.md) with `./scripts/check-apps maximize-kwrite`, `maximize-firefox` and `maximize-chrome`.
 - Run [`./scripts/check-search`](scripts/check-search) with strace and `./scripts/check-apps search` for the offline timings.

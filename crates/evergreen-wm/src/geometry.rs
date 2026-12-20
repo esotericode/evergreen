@@ -139,15 +139,21 @@ impl Rect {
     }
 }
 
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Target {
+    pub kind: Placement,
+    pub outer: Rect,
+    content: Rect,
+}
+
 struct Placed {
-    kind: Placement,
     normal: Rect,
-    target: Rect,
+    target: Target,
 }
 
 // Divide the outer work area first. With mixed decorations the two clients
 // need different content sizes, but their frames must meet at the same edge.
-fn target(work: Rect, framed: bool, kind: Placement, limits: Limits) -> Option<Rect> {
+pub fn target(work: Rect, framed: bool, kind: Placement, limits: Limits) -> Option<Target> {
     let left = work.width / 2;
     let outer = match kind {
         Placement::Normal => return None,
@@ -163,7 +169,11 @@ fn target(work: Rect, framed: bool, kind: Placement, limits: Limits) -> Option<R
         },
     };
     let content = placement_content(outer, framed)?;
-    (content.constrained(limits, content) == content).then_some(content)
+    (content.constrained(limits, content) == content).then_some(Target {
+        kind,
+        outer,
+        content,
+    })
 }
 
 #[derive(Default)]
@@ -181,7 +191,9 @@ pub struct Floating {
 
 impl Floating {
     pub fn placement(&self) -> Placement {
-        self.placed.as_ref().map_or(Placement::Normal, |p| p.kind)
+        self.placed
+            .as_ref()
+            .map_or(Placement::Normal, |p| p.target.kind)
     }
 
     pub fn placed(&self) -> bool {
@@ -222,6 +234,12 @@ impl Floating {
         self.proposal = Some((target, Edges::empty()));
     }
 
+    pub fn apply_target(&mut self, target: Target, normal: Rect) -> Rect {
+        self.placed = Some(Placed { normal, target });
+        self.proposal = None;
+        target.content
+    }
+
     // Return a size only on a state or work area change. Do not chase a
     // client's rounded or declined configure with an endless series of offers.
     pub fn configure(&mut self, work: Rect, framed: bool) -> Option<Rect> {
@@ -230,7 +248,7 @@ impl Floating {
         let requested = self.request.take().unwrap_or(current);
         // Declining an impossible snap should leave an existing valid
         // placement intact. A changed work area can invalidate both.
-        let select = |kind| target(work, framed, kind, self.limits).map(|r| (kind, r));
+        let select = |kind| target(work, framed, kind, self.limits);
         let next = select(requested).or_else(|| {
             if requested != Placement::Normal && requested != current {
                 select(current)
@@ -238,22 +256,12 @@ impl Floating {
                 None
             }
         });
-        if let Some((kind, target)) = next {
-            if self
-                .placed
-                .as_ref()
-                .is_some_and(|p| p.kind == kind && p.target == target)
-            {
+        if let Some(target) = next {
+            if self.placed.as_ref().is_some_and(|p| p.target == target) {
                 return None;
             }
             let normal = self.normal().unwrap_or_else(|| self.restore_target(area));
-            self.placed = Some(Placed {
-                kind,
-                normal,
-                target,
-            });
-            self.proposal = None;
-            Some(target)
+            Some(self.apply_target(target, normal))
         } else if self.placed() {
             let target = self.restore_target(area);
             self.restore(target);
@@ -300,8 +308,17 @@ impl Floating {
 
     pub fn place(&mut self, area: Rect) -> Option<Rect> {
         let mut rect = if let Some((width, height)) = self.dimensions.take() {
-            if let Some((anchor, edges)) = self.proposal.take() {
-                anchor.sized((width, height), edges)
+            if let Some((anchor, edges)) = self.proposal {
+                // After a redraw timeout River can repeat the maximized or
+                // snapped size. Render that buffer within the work area, but
+                // keep the restore origin for the delayed (possibly rounded)
+                // size. A move without a size change completes immediately.
+                let size = (width, height);
+                let unchanged = self.rect.is_some_and(|r| (r.width, r.height) == size);
+                if !edges.is_empty() || !unchanged || size == (anchor.width, anchor.height) {
+                    self.proposal = None;
+                }
+                anchor.sized(size, edges)
             } else if let Some(current) = self.rect {
                 Rect {
                     width,
@@ -323,7 +340,7 @@ impl Floating {
         .fit(area);
         if let Some(placed) = &self.placed {
             // Keep the outside edge stable if the client rounds its width.
-            rect.x = if placed.kind == Placement::Right {
+            rect.x = if placed.target.kind == Placement::Right {
                 area.x.saturating_add((area.width - rect.width).max(0))
             } else {
                 area.x
@@ -359,8 +376,12 @@ mod tests {
         for width in [800, 801] {
             let work = Rect { width, ..AREA };
             for framed in [false, true] {
-                let left = target(work, framed, Placement::Left, Limits::default()).unwrap();
-                let right = target(work, !framed, Placement::Right, Limits::default()).unwrap();
+                let left = target(work, framed, Placement::Left, Limits::default())
+                    .unwrap()
+                    .content;
+                let right = target(work, !framed, Placement::Right, Limits::default())
+                    .unwrap()
+                    .content;
                 let (a, b) = if framed { (4, 0) } else { (0, 4) };
                 let boundary = work.x + width / 2;
                 assert_eq!(left.x - a, work.x);
@@ -442,6 +463,37 @@ mod tests {
         assert_eq!(f.place(AREA).unwrap().x, -392);
         assert_eq!(f.configure(AREA, false), None);
         assert_eq!(f.normal(), Some(START));
+    }
+
+    #[test]
+    fn stale_dimensions_on_restore_do_not_consume_the_saved_origin() {
+        let mut f = Floating {
+            rect: Some(AREA),
+            ..Default::default()
+        };
+        f.restore(START);
+        for _ in 0..2 {
+            f.dimensions = Some((AREA.width, AREA.height));
+            assert_eq!(f.place(AREA), Some(AREA));
+            assert_eq!(f.normal(), Some(START));
+        }
+        // A new size can be rounded. Accept it at the intended position.
+        f.dimensions = Some((298, 198));
+        let actual = Rect {
+            width: 298,
+            height: 198,
+            ..START
+        };
+        assert_eq!(f.place(AREA), Some(actual));
+        assert_eq!(f.normal(), Some(actual));
+        assert!(f.proposal.is_none());
+
+        // No size change was requested, so one response completes the move.
+        let moved = Rect { x: -600, ..actual };
+        f.restore(moved);
+        f.dimensions = Some((298, 198));
+        assert_eq!(f.place(AREA), Some(moved));
+        assert!(f.proposal.is_none());
     }
 
     #[test]

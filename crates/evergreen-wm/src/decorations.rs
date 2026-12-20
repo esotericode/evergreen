@@ -4,6 +4,8 @@
 //! a noninteractive backing strip below it.
 mod input;
 mod paint;
+mod preview;
+pub use preview::Preview;
 
 use crate::{
     Client, Manager, Rect, State, Window, river_decoration_v1::RiverDecorationV1 as Role,
