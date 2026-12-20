@@ -21,6 +21,24 @@ fn extent(request: i32, available: i32, min: i32, max: i32) -> i32 {
 }
 
 impl Rect {
+    pub fn translate(&mut self, from: (i32, i32), to: (i32, i32)) {
+        self.x = self.x.saturating_sub(from.0).saturating_add(to.0);
+        self.y = self.y.saturating_sub(from.1).saturating_add(to.1);
+    }
+
+    pub fn union(self, other: Self) -> Self {
+        let x = self.x.min(other.x);
+        let y = self.y.min(other.y);
+        let right = |r: Self| r.x.saturating_add(r.width);
+        let bottom = |r: Self| r.y.saturating_add(r.height);
+        Self {
+            x,
+            y,
+            width: right(self).max(right(other)).saturating_sub(x),
+            height: bottom(self).max(bottom(other)).saturating_sub(y),
+        }
+    }
+
     pub fn fit(mut self, area: Rect) -> Self {
         let last = |origin: i32, length: i32, size: i32| {
             origin.saturating_add(length.saturating_sub(size).max(0))
@@ -190,6 +208,20 @@ pub struct Floating {
 }
 
 impl Floating {
+    // Preserve output-relative position across rearrangement and transfers.
+    // Rebuild snap targets in configure(), but translate their restore points.
+    pub fn translate(&mut self, from: (i32, i32), to: (i32, i32)) {
+        if let Some(r) = &mut self.rect {
+            r.translate(from, to);
+        }
+        if let Some((r, _)) = &mut self.proposal {
+            r.translate(from, to);
+        }
+        if let Some(placed) = &mut self.placed {
+            placed.normal.translate(from, to);
+        }
+    }
+
     pub fn placement(&self) -> Placement {
         self.placed
             .as_ref()
@@ -388,6 +420,36 @@ mod tests {
         width: 300,
         height: 200,
     };
+
+    #[test]
+    fn rearrangement_keeps_the_output_relative_restore_position() {
+        let mut frame = Floating {
+            rect: Some(START),
+            ..Floating::default()
+        };
+        frame.request = Some(Placement::Right);
+        frame.configure(AREA, false).unwrap();
+        let next = Rect {
+            x: 640,
+            y: -20,
+            ..AREA
+        };
+        frame.translate((AREA.x, AREA.y), (next.x, next.y));
+        assert_eq!(frame.configure(next, false).unwrap().x, 1040);
+        frame.request = Some(Placement::Normal);
+        let restored = frame.configure(next, false).unwrap();
+        assert_eq!(
+            restored,
+            Rect {
+                x: 940,
+                y: 50,
+                ..START
+            }
+        );
+        // Reposition once more while the client is still redrawing.
+        frame.translate((next.x, next.y), (AREA.x, AREA.y));
+        assert_eq!(frame.normal(), Some(START));
+    }
 
     #[test]
     fn mixed_frames_share_one_boundary_in_global_coordinates() {

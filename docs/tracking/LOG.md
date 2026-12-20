@@ -529,3 +529,17 @@ Use a second entry for additional work on the same ID. Evidence should let anoth
 - Evidence — [W08 results](../research/2026-12-20-browser-tabs.md). Firefox and Google Chrome each completed the console checks at 100% and 125% with scale changes up to 200%. Software and GPU paths each passed formatting, Clippy, locked builds, 109 unit tests, 73 live session cases, 28 live panel cases, a permission test, measurement smoke and ten application cases covering tabs, switching, dialogs, workspace links and the walkthrough. The Chrome tab case passed through its explicit recovery path. Relative links and diff checks passed.
 - Remaining — Windows appeared on release. Chrome lost keyboard focus on reattachment. Minimize and restore to resume typing. Retest both behaviors after updates. Scripted input leaves touchpad feel and immediate typing for a hands-on pass. No external display tested.
 - Resume — W09. Start with the [launcher](../../crates/evergreen-session/src/main.rs) and two private outputs. Check the bar, focus and a live dialog when one output disappears.
+
+### 2026-12-20 · W08 follow-up · Defer live tab dragging
+
+- State — The maintainer deferred [a window following the pointer](../research/2026-12-20-browser-tabs.md) until browser and protocol support changes. Preserve detachment on release.
+- Evidence — Both browser tab cases passed on software and GPU. Chrome reported the known keyboard recovery path after reattachment.
+- Remaining — Check for seamless detachment and keyboard delivery on future updates. Keep [upstream River](../decisions/0001-compositor.md) intact.
+- Resume — W09 on top of `c4e8c59`.
+
+### 2026-12-20 · W09 · Window placement on two displays
+
+- State — Implemented [output tracking](../../crates/evergreen-wm/src/outputs.rs), mixed-scale movement, exposed-edge snapping, keyboard transfer of linked windows and [two private outputs](../../crates/evergreen-session/src/main.rs) on `feat/w09-display-changes` above W08. Fixed a panel restart timeout after moving the bar's output to the right.
+- Evidence — [W09 results and repeat steps](../research/2026-12-20-display-changes.md). Software and GPU each passed formatting, Clippy, locked builds, 110 unit tests, 77 live session cases, 28 panel cases, one permission check, measurement smoke and 12 application checks. The four new display cases passed three more consecutive runs on each renderer. The release build on the built-in display with a virtual neighbor passed KWrite drag, prompt and save checks plus Firefox and Google Chrome fullscreen removal, restore and typing. Relative links, tables, fences and diff checks passed.
+- Remaining — The laptop had no physical external monitor attached. Repeat [Q4–Q6](../QUALITY.md) with physical input, a dock and mixed refresh rates. Manager replacement still requires a valid single-output checkpoint.
+- Resume — W10. Start with [recovery](../../crates/evergreen-wm/src/recovery.rs) and test unchanged and reduced output sets with two private displays.

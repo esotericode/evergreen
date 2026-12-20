@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! A single-output snap outline. Five non-overlapping, input-transparent
+//! An outline on the target output. Five non-overlapping, input-transparent
 //! surfaces stretch two immutable pixels. No output-sized buffer or repaint.
 use super::{Image, Resources, Surface, Texture, Viewport, Viewporter, paint, wl_shm};
 use crate::{Node, Rect, State, river_shell_surface_v1::RiverShellSurfaceV1 as Shell};

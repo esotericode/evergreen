@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! Direct launcher for a disposable, single-output River session.
+//! Direct launcher for a disposable River session.
 mod console;
 mod notify;
 mod processes;
@@ -173,9 +173,13 @@ impl Session {
             console::configure(&mut river);
             eprintln!("console supervisor pid {}", std::process::id());
         } else {
+            let outputs = env::var_os("EVERGREEN_TEST_OUTPUTS").unwrap_or_else(|| "1".into());
+            if outputs != "1" && outputs != "2" {
+                return Err(io::Error::other("EVERGREEN_TEST_OUTPUTS must be 1 or 2"));
+            }
             river
                 .env("WLR_BACKENDS", "headless")
-                .env("WLR_HEADLESS_OUTPUTS", "1");
+                .env("WLR_HEADLESS_OUTPUTS", outputs);
             if let Some(device) = &self.render {
                 river
                     .env("WLR_RENDERER", "gles2")

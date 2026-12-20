@@ -2,7 +2,7 @@
 //! One interactive operation per seat. All River requests that change
 //! window management state are issued during manage_start.
 use crate::{
-    Client, Seat, State, Window,
+    Client, Manager, Screen, Seat, State, Window,
     geometry::{Target, target},
     policy::Rect,
     protocol::{
@@ -38,6 +38,7 @@ struct Drag {
     start: Rect,
     before_pull: Option<(Placement, Rect)>,
     area: Rect,
+    bounds: Rect,
     edges: Edges,
     delta: (i32, i32),
     last: Rect,
@@ -78,27 +79,40 @@ impl Drag {
         self.delta.0.unsigned_abs().max(self.delta.1.unsigned_abs()) >= 4
     }
 
-    fn apply(&mut self, client: &mut Client, work: Option<Rect>, position: Option<(i32, i32)>) {
+    fn preview_at(
+        &self,
+        client: &Client,
+        screens: &[Screen],
+        position: (i32, i32),
+        work: Rect,
+    ) -> Option<Target> {
+        let previous = self.preview.map(|p| p.kind);
+        let kind = edge(work, position, previous)?;
+        // Only snap where there is no further display under this part
+        // of the edge. Allow transit along a partially shared boundary.
+        let beyond = match kind {
+            Placement::Left => (work.x.saturating_sub(1), position.1),
+            Placement::Right => (work.x.saturating_add(work.width), position.1),
+            Placement::Maximized => (position.0, work.y.saturating_sub(1)),
+            Placement::Normal => return None,
+        };
+        if screens.iter().any(|s| s.contains(beyond)) {
+            return None;
+        }
+        target(work, client.chrome.is_some(), kind, client.frame.limits)
+    }
+
+    fn apply(&mut self, client: &mut Client, work: Option<Rect>) {
         let frame = &mut client.frame;
-        if self.edges.is_empty() && self.phase != Phase::Cancel {
-            self.preview = if self.moved()
-                && let (Some(work), Some(pos)) = (work, position)
-            {
-                edge(work, pos, self.preview.map(|p| p.kind))
-                    .and_then(|kind| target(work, client.chrome.is_some(), kind, frame.limits))
-            } else {
-                None
-            };
-            if self.phase == Phase::Release
-                && let Some(target) = self.preview
-            {
-                // A move across the desktop must not replace the restore
-                // point with the final clamped position at the screen edge.
-                let normal = self.before_pull.map_or(self.start, |(_, normal)| normal);
-                let content = frame.apply_target(target, normal);
-                client.offer_placement(content);
-                return;
-            }
+        if self.phase == Phase::Release
+            && let Some(target) = self.preview
+        {
+            // A move across the desktop must not replace the restore
+            // point with the final clamped position at the screen edge.
+            let normal = self.before_pull.map_or(self.start, |(_, normal)| normal);
+            let content = frame.apply_target(target, normal);
+            client.offer_placement(content);
+            return;
         }
         if let Some((kind, normal)) = self.before_pull {
             if self.phase == Phase::Cancel {
@@ -121,7 +135,7 @@ impl Drag {
                 }
                 let target = self
                     .start
-                    .dragged(self.edges, self.delta, frame.limits, self.area);
+                    .dragged(self.edges, self.delta, frame.limits, self.bounds);
                 self.last = target;
                 frame.restore(target);
                 client.offer_placement(target);
@@ -132,7 +146,7 @@ impl Drag {
             self.start
         } else {
             self.start
-                .dragged(self.edges, self.delta, frame.limits, self.area)
+                .dragged(self.edges, self.delta, frame.limits, self.bounds)
         };
         if target == self.last {
             return;
@@ -198,6 +212,12 @@ impl Pointer {
 
     pub fn dragging(&self, window: &Window) -> bool {
         self.drag.as_ref().is_some_and(|d| &d.window == window)
+    }
+
+    pub fn moving(&self, window: &Window) -> bool {
+        self.drag
+            .as_ref()
+            .is_some_and(|d| &d.window == window && d.edges.is_empty() && d.moved())
     }
 
     pub fn busy(&self) -> bool {
@@ -294,11 +314,10 @@ impl State {
         }
     }
 
-    pub fn manage_pointer(&mut self) {
-        let work = self.screen().and_then(|screen| screen.area);
-        // Shared monitor edges need a crossing policy. Never trap the
-        // pointer on the boundary of a second output.
-        let preview = self.screens.len() == 1 && self.inputs.len() == 1 && self.preview.is_some();
+    pub fn manage_pointer(&mut self, manager: &Manager) {
+        // Leave shared edges open for transit. Resize stays on the source.
+        let span = Screen::span(&self.screens);
+        let preview = self.inputs.len() == 1 && self.preview.is_some();
         for index in 0..self.inputs.len() {
             let input = &self.inputs[index];
             let pending = input.pointer.pending.as_ref().map(|(w, _)| w);
@@ -314,14 +333,66 @@ impl State {
                 .enable(!self.locked && pointer.hovered.is_some() && !input.focus.layer_active());
             if let Some(mut drag) = pointer.drag.take() {
                 if let Some(client) = self.clients.iter_mut().find(|c| c.window == drag.window) {
+                    let work = client.screen(&self.screens).and_then(|s| s.area);
                     let area = work.map(|a| client.content_area(a));
-                    if self.locked || area != Some(drag.area) || focus != Some(&drag.window) {
+                    let bounds = if drag.edges.is_empty() {
+                        span.map(|a| client.content_area(a))
+                    } else {
+                        area
+                    };
+                    if let Some(current) = area
+                        && current != drag.area
+                    {
+                        // A display move can cancel an in-flight drag. Roll
+                        // back in the same coordinate space as the client.
+                        let from = (drag.area.x, drag.area.y);
+                        let to = (current.x, current.y);
+                        drag.start.translate(from, to);
+                        if let Some((_, normal)) = &mut drag.before_pull {
+                            normal.translate(from, to);
+                        }
+                    }
+                    if self.locked
+                        || area != Some(drag.area)
+                        || bounds != Some(drag.bounds)
+                        || focus != Some(&drag.window)
+                    {
                         drag.phase = Phase::Cancel;
                     }
                     if drag.moved() || drag.phase == Phase::Cancel {
                         input.frame_input.forget_title_press();
                     }
-                    drag.apply(client, work, pointer.position.filter(|_| preview));
+                    let destination = pointer.position.and_then(|pos| {
+                        let screen = self
+                            .screens
+                            .iter()
+                            .find(|s| s.area.is_some() && s.contains(pos))?;
+                        Some((pos, screen))
+                    });
+                    if drag.edges.is_empty() && drag.moved() && drag.phase != Phase::Cancel {
+                        drag.preview = destination.filter(|_| preview).and_then(|(pos, screen)| {
+                            drag.preview_at(client, &self.screens, pos, screen.area?)
+                        });
+                    } else {
+                        drag.preview = None;
+                    }
+                    drag.apply(client, work);
+                    if drag.phase == Phase::Release
+                        && drag.edges.is_empty()
+                        && drag.moved()
+                        && let Some((_, destination)) = destination
+                        && client
+                            .screen(&self.screens)
+                            .is_some_and(|s| s.output != destination.output)
+                    {
+                        if drag.preview.is_none() {
+                            client.dropped_on(destination);
+                        }
+                        let handle = client.handle;
+                        crate::outputs::move_family(&mut self.clients, handle, destination);
+                        // Refresh size hints and linked placements on the new output.
+                        manager.manage_dirty();
+                    }
                 } else {
                     drag.phase = Phase::Cancel;
                 }
@@ -356,6 +427,7 @@ impl State {
             else {
                 continue;
             };
+            let work = client.screen(&self.screens).and_then(|s| s.area);
             let (Some(start), Some(area)) =
                 (client.frame.rect, work.map(|a| client.content_area(a)))
             else {
@@ -390,6 +462,11 @@ impl State {
                 start,
                 before_pull,
                 area,
+                bounds: if edges.is_empty() {
+                    span.map(|a| client.content_area(a)).unwrap_or(area)
+                } else {
+                    area
+                },
                 edges,
                 delta: (0, 0),
                 last: start,

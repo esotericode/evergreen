@@ -626,6 +626,275 @@ fn gtk_exit_prompt_takes_focus_while_other_task_is_still_closing() {
     cancel_save_and_type(run);
 }
 
+fn two_displays(args: &[&str]) -> Run {
+    let mut command = Command::new(&binaries()[0]);
+    command.env("EVERGREEN_TEST_OUTPUTS", "2");
+    let mut run = Run::configured(command, args, None);
+    run.expect("events", "panel=44 restart=0");
+    // Give the bar a known home regardless of registry enumeration order.
+    run.display_command(
+        "wlr-randr",
+        &[],
+        &[
+            "--output",
+            "HEADLESS-1",
+            "--off",
+            "--output",
+            "HEADLESS-2",
+            "--pos",
+            "0,0",
+        ],
+    );
+    expect_capture(&run, "one output with bar", |width, height, pixels| {
+        (width, height) == (1280, 720) && pixels[(687 * 1280 + 900) * 3].abs_diff(26) <= 2
+    });
+    run.display_command(
+        "wlr-randr",
+        &[],
+        &[
+            "--output",
+            "HEADLESS-1",
+            "--on",
+            "--scale",
+            "1.25",
+            "--pos",
+            "0,0",
+            "--output",
+            "HEADLESS-2",
+            "--pos",
+            "1024,0",
+        ],
+    );
+    expect_capture(&run, "bar on the right", |width, height, pixels| {
+        (width, height) == (2880, 900) && pixels[(859 * width + 2400) * 3].abs_diff(26) <= 2
+    });
+    run
+}
+
+fn transfer(run: &Run, direction: &str) {
+    run.keys(&[
+        "-M", "logo", "-M", "shift", "-k", direction, "-m", "shift", "-m", "logo",
+    ]);
+}
+
+#[test]
+#[ignore = "requires private River, wev, grim, wtype and wlr-randr"]
+fn display_reordered_bar_restarts_and_maximized_window_follows_its_output() {
+    let mut run = two_displays(&["--", "stdbuf", "-oL", "wev"]);
+    run.expect("client", "activated");
+    run.keys(&["-M", "logo", "-k", "Up", "-m", "logo"]);
+    run.expect("client", "width: 1280; height: 676");
+    let manager = run.pid("Manager");
+    run.stop_component("Panel");
+    run.expect("events", "ready 1280x720 work=1280x676 panel=44 restart=1");
+    run.key("j");
+    transfer(&run, "Left");
+    run.expect("client", "width: 1024; height: 576");
+    run.keys(&["-M", "logo", "-k", "Right", "-m", "logo"]);
+    run.expect("client", "width: 512; height: 576");
+    run.display_command(
+        "wlr-randr",
+        &[],
+        &[
+            "--output",
+            "HEADLESS-1",
+            "--off",
+            "--output",
+            "HEADLESS-2",
+            "--pos",
+            "0,0",
+        ],
+    );
+    run.expect("client", "width: 640; height: 676");
+    run.key("k");
+    assert_eq!(run.pid("Manager"), manager);
+    kill_process(Pid::from_child(&run.child), Signal::INT).unwrap();
+    run.finish(true);
+}
+
+#[test]
+#[ignore = "requires private River, GTK 4, PyGObject, grim, wtype and wlr-randr"]
+fn gtk_display_unplug_keeps_prompt_with_owner_and_transfers_one_bar() {
+    let mut run = two_displays(&[
+        "--",
+        "sh",
+        "-ec",
+        r#"sleep infinity | wtype - & exec python3 -u -c "$1" displays"#,
+        "gtk",
+        include_str!("fixtures/document.py"),
+    ]);
+    run.expect("client", "owner focused 0");
+    let panel = run.pid("Panel");
+    let manager = run.pid("Manager");
+    // The two solid fills are unique to this document and save prompt.
+    let visible = |run: &Run, left: bool, alone: bool, dialog: bool| {
+        expect_capture(
+            run,
+            "owner and prompt on the requested output",
+            |width, height, pixels| {
+                if (width, height) != if alone { (1280, 720) } else { (2880, 900) } {
+                    return false;
+                }
+                let mut document = [false; 2];
+                let mut prompt = [false; 2];
+                for y in (0..height).step_by(8) {
+                    for x in (0..width).step_by(8) {
+                        let i = usize::from(x >= 1280);
+                        let offset = (y * width + x) * 3;
+                        let pixel = &pixels[offset..offset + 3];
+                        document[i] |= pixel == [40, 120, 160];
+                        prompt[i] |= pixel == [180, 90, 40];
+                    }
+                }
+                let target = [left, !left];
+                document == target && prompt == if dialog { target } else { [false; 2] }
+            },
+        );
+    };
+    transfer(&run, "Left");
+    visible(&run, true, false, false);
+    run.keys(&["-M", "alt", "-k", "F4", "-m", "alt"]);
+    run.expect("client", "dialog focused 1");
+    visible(&run, true, false, true);
+    transfer(&run, "Right");
+    visible(&run, false, false, true);
+    run.display_command("wlr-randr", &["--output", "HEADLESS-2"], &["--off"]);
+    visible(&run, true, true, true);
+    expect_capture(
+        &run,
+        "save prompt active on surviving bar",
+        |width, height, pixels| {
+            (width, height) == (1280, 720) && pixels[(679 * width + 625) * 3].abs_diff(62) <= 2
+        },
+    );
+    run.display_command(
+        "wlr-randr",
+        &[],
+        &["--output", "HEADLESS-2", "--on", "--pos", "1024,0"],
+    );
+    visible(&run, true, false, true);
+    expect_capture(
+        &run,
+        "one bar after reconnection",
+        |width, height, pixels| {
+            (width, height) == (2880, 900)
+                && pixels[(679 * width + 625) * 3].abs_diff(62) <= 2
+                && pixels[(859 * width + 2400) * 3] == 0
+        },
+    );
+    run.keys(&["-k", "Escape"]);
+    run.expect("client", "owner focused 1");
+    run.keys(&["-k", "z"]);
+    run.expect("client", "owner received key 1");
+    assert_eq!(run.pid("Panel"), panel);
+    assert_eq!(run.pid("Manager"), manager);
+    kill_process(Pid::from_child(&run.child), Signal::INT).unwrap();
+    run.finish(true);
+}
+
+#[test]
+#[ignore = "requires private River, GTK 4, PyGObject, grim, wtype and wlr-randr"]
+fn gtk_display_drag_crosses_shared_edge_and_fullscreen_uses_destination() {
+    let mut run = two_displays(&[
+        "--",
+        "python3",
+        "-u",
+        "-c",
+        include_str!("fixtures/drag.py"),
+    ]);
+    run.expect("client", "size 400 260");
+    let mut mouse = Mouse::new(&run.socket());
+    // Mouse absolute units span the combined 2304×720 logical desktop.
+    // x=920/1280 is at 1656, eight pixels left of the document's center.
+    mouse.move_to(920, 338);
+    run.expect("client", "pointer 192 130");
+    let leaves = run.read("client").matches("pointer left").count();
+    mouse.button(0x110, true);
+    run.expect("client", "move requested");
+    run.expect_count("client", "pointer left", leaves + 1);
+    mouse.drag_by(-632, 0);
+    mouse.drag_by(-448, 0);
+    mouse.button(0x110, false);
+    run.expect_count("client", "pointer 192 130", 2);
+    run.keys(&["-k", "F11"]);
+    run.expect("client", "size 1024 576");
+    let sizes = run.read("client").matches("size 400 260").count();
+    run.display_command(
+        "wlr-randr",
+        &[],
+        &[
+            "--output",
+            "HEADLESS-1",
+            "--off",
+            "--output",
+            "HEADLESS-2",
+            "--pos",
+            "0,0",
+        ],
+    );
+    run.expect_count("client", "size 400 260", sizes + 1);
+    run.keys(&["-M", "logo", "-k", "Up", "-m", "logo"]);
+    run.expect("client", "size 1280 676");
+    run.keys(&["-M", "alt", "-k", "F4", "-m", "alt"]);
+    run.finish(true);
+}
+
+#[test]
+#[ignore = "requires private River, GTK 4, PyGObject, grim, wtype and wlr-randr"]
+fn gtk_display_outer_edge_snaps_but_shared_edge_allows_transit_and_cancel() {
+    let mut run = two_displays(&[
+        "--",
+        "python3",
+        "-u",
+        "-c",
+        include_str!("fixtures/drag.py"),
+    ]);
+    run.expect("client", "size 400 260");
+    let mut mouse = Mouse::new(&run.socket());
+    for attempt in 1..=2 {
+        let shift = if attempt == 1 { 0 } else { 40 };
+        mouse.move_to(920 + shift, 338);
+        run.expect(
+            "client",
+            if attempt == 1 {
+                "pointer 192 130"
+            } else {
+                "pointer 264 130"
+            },
+        );
+        let leaves = run.read("client").matches("pointer left").count();
+        mouse.button(0x110, true);
+        run.expect_count("client", "move requested", attempt);
+        run.expect_count("client", "pointer left", leaves + 1);
+        mouse.drag_by(if attempt == 1 { -1654 } else { -1726 }, 0);
+        let accent = |pixels: &[u8], x: usize| {
+            let at = (175 * 2880 + x) * 3;
+            pixels[at..at + 3] == [136, 202, 255]
+        };
+        expect_capture(&run, "outer left preview", |w, h, p| {
+            (w, h) == (2880, 900) && accent(p, 0)
+        });
+        if attempt == 1 {
+            // Return to the seam. Both halves must lose the outline.
+            mouse.drag_by(1022, 0);
+            expect_capture(&run, "no shared edge preview", |w, h, p| {
+                (w, h) == (2880, 900) && !accent(p, 0) && !accent(p, 1279) && !accent(p, 1280)
+            });
+            run.keys(&["-k", "Escape"]);
+        }
+        mouse.button(0x110, false);
+    }
+    run.expect("client", "size 512 576");
+    let sizes = run.read("client").matches("size 400 260").count();
+    run.keys(&["-M", "logo", "-k", "Down", "-m", "logo"]);
+    run.expect_count("client", "size 400 260", sizes + 1);
+    // Restore on the destination with the same offset as on the right.
+    mouse.move_to(350, 338);
+    run.expect("client", "pointer 190 130");
+    run.keys(&["-M", "alt", "-k", "F4", "-m", "alt"]);
+    run.finish(true);
+}
+
 fn document_and_other_task() -> Run {
     let mut run = Run::start(
         &binaries()[0],

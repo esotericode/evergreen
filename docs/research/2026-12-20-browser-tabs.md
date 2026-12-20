@@ -11,7 +11,7 @@ In Firefox 162.0.1 and Google Chrome stable 159.0.8154.112, drag a tab out of it
 | Firefox | The detached window closed on drop. | The original browser received the next test key. |
 | Google Chrome | The detached window closed while the button was still down. | The original window looked active, but the keyboard lost focus. Click its task button to minimize it and click again to restore. The next key reached the returned tab. |
 
-**The window appears on release.** River 0.5.2 advertised no `xdg_toplevel_drag_manager_v1` in the [interface inventory](river-0.5.2.md) or the console trace. Both browsers began a Wayland data drag. Neither registered a separate managed window by the last sample before release. A drag image is distinct from a live window following the pointer. Leave that enhancement for a future protocol and browser retest.
+**The window appears on release.** River 0.5.2 advertised no `xdg_toplevel_drag_manager_v1` in the [interface inventory](river-0.5.2.md) or the console trace. Both browsers began a Wayland data drag. Neither registered a separate managed window by the last sample before release. A drag image is distinct from a live window following the pointer. The maintainer deferred a live window following the pointer until protocol and browser support changes.
 
 ## Why Chrome needs a separate result
 

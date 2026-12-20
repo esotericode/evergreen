@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Synthetic unsaved document for the private Wayland shortcut test."""
 import os
+import sys
 
 if not os.environ["WAYLAND_DISPLAY"].startswith(os.environ["XDG_RUNTIME_DIR"] + "/wayland-"):
     raise SystemExit("Expected a private socket")
@@ -16,6 +17,14 @@ owner.set_default_size(540, 320)
 owner.set_child(Gtk.Label(label="An unsaved test document"))
 dialog = None
 requests = 0
+
+if sys.argv[1:] == ["displays"]:
+    colors = Gtk.CssProvider()
+    colors.load_from_data(b"""
+        window label { background-color: #2878a0; }
+        .prompt label { background-color: #b45a28; }
+    """)
+    Gtk.StyleContext.add_provider_for_display(owner.get_display(), colors, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
 
 
 def respond(window, response):
@@ -37,6 +46,7 @@ def on_close(window):
             transient_for=window, modal=True, buttons=Gtk.ButtonsType.OK_CANCEL,
             message_type=Gtk.MessageType.QUESTION, text="Save the test document?",
         )
+        dialog.add_css_class("prompt")
         dialog.connect("response", respond)
         dialog.connect("notify::is-active", focused, "dialog")
         dialog.present()

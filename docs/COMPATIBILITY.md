@@ -49,6 +49,8 @@ A1 and A2 are both core release checks. Test the Wayland path first. Record any 
 
 **W08 · [Tabs and popups](research/2026-12-20-browser-tabs.md).** Both native browsers detached a tab on release and accepted it back after a workspace and scale change. The context menu stayed with its owner and the separate popup window got a task. Firefox resumed typing directly. Chrome could lose keyboard focus after reattaching a window's last tab. Minimizing and restoring recovered typing.
 
+**W09 · [Two displays](research/2026-12-20-display-changes.md).** Both browsers returned to the built-in panel maximized and accepted typing after removal of their virtual fullscreen display. A later reconnection preserved a right snap. Repeat with a physical external monitor.
+
 ## What “at home” means
 
 - **One working window, one task.** A browser with many tabs gets one task per top-level window. Prefer a matching desktop entry and application icon when the browser supplies a reliable identity. Fall back to the browser icon if ambiguous. Website titles and favicons are untrusted display data. Never use them to authorize actions or infer a privileged identity.

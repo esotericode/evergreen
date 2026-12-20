@@ -25,6 +25,9 @@ def pressed(gesture, count, x, y):
     stamp = gesture.get_current_event_time()
     if button == 1:
         surface.begin_move(device, button, x, y, stamp)
+        # River takes the pointer. A release outside this window might
+        # never reach the gesture, including after an Escape cancellation.
+        gesture.reset()
         print("move requested")
     elif button == 3:
         surface.begin_resize(Gdk.SurfaceEdge.SOUTH_EAST, device, button, x, y, stamp)
