@@ -28,6 +28,7 @@ QUICK = {"quick-dolphin": ("dolphin", "dolphin", None),
          "quick-firefox": ("firefox", "firefox", None),
          "quick-chrome": ("google-chrome-stable", "google-chrome", ":google-chrome.desktop:"),
          "quick-kwrite": ("kwrite", "kwrite", ":org.kde.kwrite.desktop:")}
+WORKSPACE = {"workspace-firefox": "profiles", "workspace-chrome": "chrome"}
 SWITCH = {"switch-firefox": "profiles", "switch-chrome": "chrome"}
 DIALOGS = {"dialog-firefox": "profiles", "dialog-chrome": "chrome"}
 FULLSCREEN = {"fullscreen-firefox": "profiles", "fullscreen-chrome": "chrome"}
@@ -1304,6 +1305,131 @@ def search(gpu):
                   flush=True)
 
 
+def workspace_link(case, mouse, gpu):
+    # One browser profile, two windows, an editor and one real GIO dispatch.
+    # check-apps provides a disposable home and an isolated loopback device.
+    import http.server
+    import threading
+
+    class Page(http.server.BaseHTTPRequestHandler):
+        def do_GET(self):
+            title = {"/a": "Alpha draft", "/b": "Beta draft", "/link": "Incoming link"}.get(self.path)
+            if not title:
+                self.send_error(404)
+                return
+            self.send_response(200)
+            self.send_header("Content-Type", "text/html")
+            self.end_headers()
+            self.wfile.write((f"<title>{title}</title><script>"
+                              "window.onkeydown=e=>{if(e.key==='z')document.title='Click';"
+                              "if(e.key==='r')document.title='Keys'}"
+                              "</script>").encode())
+
+        def log_message(self, *args):
+            pass
+
+    def titled(label):
+        matches = re.findall(r'(river_window_v1#\d+)\.title\("' + label,
+                             PROTOCOL.read_text(errors="replace"))
+        return matches[-1] if matches else None
+
+    def key(name):
+        run("wtype", "-s", "120", "-M", "logo", "-k", name, "-m", "logo")
+
+    server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Page)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    base = f"http://127.0.0.1:{server.server_port}"
+    profile = Path("browser").absolute()
+    profile.mkdir()
+    if case == "profiles":
+        (profile / "user.js").write_text(
+            'user_pref("browser.shell.checkDefaultBrowser", false);\n'
+            'user_pref("browser.aboutwelcome.enabled", false);\n'
+            'user_pref("browser.startup.homepage_override.mstone", "ignore");\n')
+        args = ["firefox", "-profile", str(profile)]
+    else:
+        args = ["google-chrome-stable", "--ozone-platform=wayland",
+                f"--user-data-dir={profile}", "--no-first-run",
+                "--no-default-browser-check", "--disable-background-networking"]
+    apps = Path(os.environ["XDG_DATA_HOME"]) / "applications"
+    apps.mkdir(exist_ok=True, parents=True)
+    (apps / "link-test.desktop").write_text(
+        "[Desktop Entry]\nType=Application\nName=Link test\n"
+        "MimeType=x-scheme-handler/http;\nExec=" + " ".join(args) + " %u\n")
+    run("gio", "mime", "x-scheme-handler/http", "link-test.desktop")
+    browser = open_window(Path("browser.log"), [*args, base + "/a"])
+    first = wait("first browser page", lambda: titled("Alpha draft"), 22)
+    wait("first browser task", lambda: buttons(1, 0, count=1))
+    doc = Path("Draft.txt").absolute()
+    doc.write_text("Original\n")
+    editor_log = Path("editor.log")
+    editor = open_window(editor_log, ["kwrite", doc], QT_QPA_PLATFORM="wayland")
+    wait("editor active", lambda: enters(editor_log) and buttons(1, 1))
+    new_window = "-new-window" if case == "profiles" else "--new-window"
+    run(*args, new_window, base + "/b")
+    second = wait("second browser page", lambda: titled("Beta draft"))
+    assert first != second
+    wait("second browser task", lambda: buttons(1, 2, count=3))
+    before = enters(editor_log)
+    run("wtype", "-M", "logo", "-M", "shift", "-k", "Page_Down", "-m", "shift", "-m", "logo")
+    wait("editor after sending second browser", lambda: enters(editor_log) > before and buttons(1, 1))
+    before = enters(editor_log)
+    offset = PROTOCOL.stat().st_size
+    run("gio", "open", base + "/link")
+    recipient = wait("incoming link reached a browser", lambda: titled("Incoming link"))
+    assert recipient in (first, second), "link created an unexpected third window"
+    # A link is never permission for the manager to guess a focus target.
+    run("wtype", "-k", "Home", "-k", "j", "-M", "ctrl", "-k", "s", "-m", "ctrl")
+    wait("editor kept typing", lambda: doc.read_text() == "jOriginal\n")
+    assert enters(editor_log) == before and buttons(1, 1)
+    trace = PROTOCOL.read_bytes()[offset:]
+    assert b".focus_window(" not in trace
+    print(f"Link recipient workspace={1 if recipient == first else 2}, editor kept focus, "
+          f"activation token request={b'get_activation_token(' in trace}", flush=True)
+
+    # Reach the actual recipient without dispatching the URL again.
+    if recipient == second:
+        key("Page_Down")
+        wait("only second browser active", lambda: buttons(1, 0, count=1))
+    else:
+        pointer(mouse, 320, 698, 1)
+        wait("first browser selected", lambda: buttons(1, 0))
+    count = 1 if recipient == second else 2
+    for method, title in (("pointer", "Click"), ("keyboard", "Keys")):
+        pointer(mouse, 320, 698, 1)
+        wait("minimized target", lambda: buttons(
+            1, None if count == 1 else 1, count=count, minimized=0))
+        if method == "pointer":
+            pointer(mouse, 320, 698, 1)
+        else:
+            key("t")
+            wait("selector visible", lambda: screenshot(1)(
+                320 if count == 1 else 500, 37, (136, 202, 255)))
+            run("wtype", "-k", "Home", "-k", "Return")
+        wait(f"target restored via {method}", lambda: buttons(1, 0, count=count))
+        run("wtype", "-k", "z" if method == "pointer" else "r")
+        assert wait("correct link accepted typing", lambda: titled(title)) == recipient
+    verify_gpu(gpu)
+    # Close both browser windows while the selector is open. Return must
+    # never activate a survivor that inherited the highlighted slot.
+    key("t")
+    wait("selected browser", lambda: screenshot(1)(320, 37, (136, 202, 255)))
+    actions = events().count("panel action")
+    browser.terminate()
+    browser.wait(timeout=10)
+    wait("browser tasks removed", lambda: buttons(1, None, count=0) if count == 1
+         else buttons(1, None, count=1) or buttons(1, 0, count=1))
+    run("wtype", "-k", "Return")
+    if count == 1:
+        key("Page_Up")
+    wait("surviving editor", lambda: buttons(1, 0, count=1))
+    assert events().count("panel action") == actions
+    run("wtype", "-M", "alt", "-k", "F4", "-m", "alt")
+    assert editor.wait(timeout=10) == 0
+    server.shutdown()
+    server.server_close()
+
+
 def exercise(case, gpu):
     runtime = Path(os.environ["XDG_RUNTIME_DIR"])
     display = Path(os.environ["WAYLAND_DISPLAY"])
@@ -1322,6 +1448,8 @@ def exercise(case, gpu):
         search(gpu)
     elif case in SNAP:
         snap_pair(SNAP[case], gpu)
+    elif case in WORKSPACE:
+        workspace_link(WORKSPACE[case], mouse, gpu)
     elif case in SWITCH:
         switch_windows(SWITCH[case], mouse, gpu)
     elif case in DIALOGS:
@@ -1443,8 +1571,10 @@ def main(case):
     apps["tray"] = apps["resize-title"] = apps["drag-preview"] = apps["documents"]
     for name, target in (MAXIMIZE | FULLSCREEN).items():
         apps[name] = apps[target]
-    for name, browser in (WALKTHROUGH | SNAP | DIALOGS | SWITCH).items():
+    for name, browser in (WALKTHROUGH | SNAP | DIALOGS | SWITCH | WORKSPACE).items():
         apps[name] = apps["documents"] + apps[browser]
+    if case in WORKSPACE:
+        apps[case] += ("gio",)
     apps.update({name: (name,) for name in TERMINALS})
     apps.update({name: (tool,) for name, (_, tool, _) in LAUNCH.items()})
     apps.update({name: (tool,) for name, (tool, _, _) in QUICK.items()})

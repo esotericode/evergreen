@@ -153,7 +153,10 @@ pub fn switch_order(clients: &[Client], focus: &Focus<Window>) -> Vec<u64> {
     let visible = Visible::new(clients, focus);
     ordered(
         &visible.tree,
-        clients.iter().map(|c| (c.handle, c.visible())),
+        clients
+            .iter()
+            .filter(|c| !c.parked)
+            .map(|c| (c.handle, c.visible())),
     )
 }
 
@@ -169,7 +172,7 @@ fn ordered(tree: &Tree, tasks: impl Iterator<Item = (u64, bool)>) -> Vec<u64> {
 }
 
 pub fn activate_choice(clients: &mut [Client], handle: u64, focus: &mut Focus<Window>) {
-    let Some(target) = clients.iter_mut().find(|c| c.handle == handle) else {
+    let Some(target) = clients.iter_mut().find(|c| !c.parked && c.handle == handle) else {
         return;
     };
     // Wrapping back to the starting dialog must leave its fallback alone.

@@ -10,6 +10,7 @@ mod recovery;
 mod shortcuts;
 mod stacking;
 mod switcher;
+mod workspaces;
 
 use desktop::Visibility;
 use evergreen_state::layout::Placement;
@@ -66,6 +67,7 @@ struct Client {
     app_id: std::sync::Arc<str>,
     title: std::sync::Arc<str>,
     wants_frame: bool,
+    parked: bool,
     visibility: Visibility,
     chrome: Option<decorations::Frame>,
     clip: Option<(i32, i32)>,
@@ -82,6 +84,7 @@ struct State {
     screens: Vec<Screen>,
     inputs: Vec<Input>,
     clients: Vec<Client>,
+    workspaces: workspaces::Workspaces,
     links_changed: bool,
     panel: Option<panel::Panel>,
     next_handle: u64,
@@ -96,7 +99,7 @@ struct State {
 
 impl Client {
     fn visible(&self) -> bool {
-        self.visibility == Visibility::Visible
+        !self.parked && self.visibility == Visibility::Visible
     }
 
     fn minimize(&mut self, input: &mut Input) {
@@ -234,20 +237,30 @@ impl State {
         let mut restored_order = None;
         if let Some(layout) = self.restore.take() {
             restored_order = Some(self.restore(layout));
-        } else if !self.locked
+        }
+        if self.links_changed {
+            self.workspaces
+                .follow_parents(&mut self.clients, &mut self.inputs);
+        }
+        if restored_order.is_none()
+            && !self.locked
             && let [input] = self.inputs.as_mut_slice()
             && !input.pointer.busy()
         {
             // Parent events follow window creation. Decide only when River
             // has delivered the whole batch, before processing shortcuts.
-            let new_windows = self.clients.iter().filter(|c| !c.proposed).filter_map(|c| {
-                // A dialog of a minimized parent is still a dialog.
-                let parent = match c.parent {
-                    Some(_) => Some(c.visible_parent(&self.clients)?),
-                    None => None,
-                };
-                Some((c.window.clone(), parent))
-            });
+            let new_windows = self
+                .clients
+                .iter()
+                .filter(|c| !c.proposed && !c.parked)
+                .filter_map(|c| {
+                    // A dialog of a minimized parent is still a dialog.
+                    let parent = match c.parent {
+                        Some(_) => Some(c.visible_parent(&self.clients)?),
+                        None => None,
+                    };
+                    Some((c.window.clone(), parent))
+                });
             input.focus.mapped(new_windows);
         }
         self.manage_shortcuts();
@@ -447,6 +460,7 @@ impl Dispatch<Manager, ()> for State {
                     fullscreen: None,
                     fullscreen_request: None,
                     wants_frame: false,
+                    parked: false,
                     visibility: Visibility::Visible,
                     title: "".into(),
                     chrome: None,
@@ -588,6 +602,7 @@ impl Dispatch<Window, ()> for State {
             }
             Event::Closed => {
                 let client = state.clients.remove(i);
+                state.workspaces.other_recent.retain(|w| w != window);
                 for child in &mut state.clients {
                     if child.parent == Some(client.handle) {
                         child.parent = None;
@@ -796,6 +811,7 @@ fn main() -> Result<(), Box<dyn Error>> {
         screens: vec![],
         inputs: vec![],
         clients: vec![],
+        workspaces: Default::default(),
         finished: false,
         unavailable: false,
         trace: (!report && std::env::args().any(|arg| arg == "--trace")).then(writer),

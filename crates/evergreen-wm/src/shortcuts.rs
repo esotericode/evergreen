@@ -17,10 +17,17 @@ use xkeysym::key;
 
 delegate_noop!(State: ignore Bindings);
 
+enum WorkspaceRequest {
+    Switch,
+    Move(Window),
+}
+
 pub struct Shortcuts {
     pub switch: Option<crate::switcher::Switch>,
     close: Binding,
     arrows: [(Binding, Placement); 4],
+    pages: Vec<(Binding, bool)>,
+    workspace: Option<WorkspaceRequest>,
     placement: Option<(Window, Placement)>,
     exit: Option<Binding>,
     desktop: Option<Binding>,
@@ -70,6 +77,24 @@ impl Shortcuts {
                 )
             }),
             placement: None,
+            pages: if panel {
+                [key::Page_Up, key::Page_Down]
+                    .into_iter()
+                    .flat_map(|key| {
+                        [false, true].map(|send| {
+                            let mods = if send {
+                                Modifiers::Mod4 | Modifiers::Shift
+                            } else {
+                                Modifiers::Mod4
+                            };
+                            (keys.get_xkb_binding(seat, key, mods, qh, ()), send)
+                        })
+                    })
+                    .collect()
+            } else {
+                Vec::new()
+            },
+            workspace: None,
             desktop: panel.then(|| keys.get_xkb_binding(seat, key::d, Modifiers::Mod4, qh, ())),
             toggle_desktop: false,
             panel: bindings,
@@ -92,6 +117,9 @@ impl Shortcuts {
         for (binding, _) in self.arrows {
             binding.destroy();
         }
+        for (binding, _) in self.pages {
+            binding.destroy();
+        }
         for (binding, _) in self.panel {
             binding.destroy();
         }
@@ -107,6 +135,7 @@ impl Shortcuts {
         if self.enabled != enabled {
             for binding in std::iter::once(&self.close)
                 .chain(self.arrows.iter().map(|(binding, _)| binding))
+                .chain(self.pages.iter().map(|(binding, _)| binding))
                 .chain(&self.exit)
                 .chain(&self.desktop)
                 .chain(self.panel.iter().map(|(binding, _)| binding))
@@ -137,6 +166,7 @@ impl Shortcuts {
         self.confirmed = false;
         self.close_request = None;
         self.placement = None;
+        self.workspace = None;
         self.toggle_desktop = false;
         self.panel_target = None;
     }
@@ -175,6 +205,21 @@ impl Dispatch<Binding, ()> for State {
                 keys.guard = ExitGuard::default();
                 if !input.pointer.busy() {
                     keys.placement = input.focus.focused_window().map(|w| (w.clone(), *kind));
+                }
+            } else if matches!(event, Event::Pressed)
+                && let Some((_, send)) = keys.pages.iter().find(|(key, _)| key == binding)
+            {
+                keys.guard = ExitGuard::default();
+                if input.focus.available() && !input.pointer.busy() {
+                    keys.workspace = if *send {
+                        input
+                            .focus
+                            .focused_window()
+                            .cloned()
+                            .map(WorkspaceRequest::Move)
+                    } else {
+                        Some(WorkspaceRequest::Switch)
+                    };
                 }
             } else if keys.desktop.as_ref() == Some(binding) && matches!(event, Event::Pressed) {
                 keys.guard = ExitGuard::default();
@@ -225,6 +270,7 @@ impl State {
     // Enable bindings and send window requests only inside manage_start.
     pub fn manage_shortcuts(&mut self) {
         let mut confirmed = false;
+        let mut workspace = None;
         let mut panel_target = None;
         let mut toggle_desktop = false;
         let can_switch = !self.locked && self.inputs.len() == 1;
@@ -239,6 +285,7 @@ impl State {
                     &mut input.focus,
                 );
             }
+            workspace = keys.workspace.take().or(workspace);
             confirmed |= std::mem::take(&mut keys.confirmed);
             toggle_desktop |= std::mem::take(&mut keys.toggle_desktop);
             panel_target = keys.panel_target.take().or(panel_target);
@@ -271,7 +318,30 @@ impl State {
             }
         }
 
-        if toggle_desktop
+        if let Some(request) = workspace
+            && can_switch
+            && !confirmed
+            && self.exit_deadline.is_none()
+            && let [input] = self.inputs.as_mut_slice()
+            && input.focus.available()
+            && !input.pointer.busy()
+            && input.shortcuts.preview().is_none()
+        {
+            if let WorkspaceRequest::Move(target) = request {
+                if input.focus.focused_window() == Some(&target)
+                    && let Some(handle) = self
+                        .clients
+                        .iter()
+                        .find(|c| c.visible() && c.window == target)
+                        .map(|c| c.handle)
+                {
+                    self.workspaces
+                        .move_family(&mut self.clients, input, handle);
+                }
+            } else {
+                self.workspaces.switch(&mut self.clients, input);
+            }
+        } else if toggle_desktop
             && !self.locked
             && !confirmed
             && self.exit_deadline.is_none()
@@ -295,8 +365,12 @@ impl State {
         // Let each application choose whether to close. Never carry an exit
         // through a newly mapped prompt or a later, unrelated window close.
         if confirmed {
+            // As with minimized windows, expose every document before
+            // asking it to close. A save prompt can be embedded in it.
+            self.workspaces.other_recent.clear();
             for client in &mut self.clients {
                 if !client.visible() {
+                    client.parked = false;
                     client.show();
                     if let [input] = self.inputs.as_mut_slice()
                         && input.focus.available()

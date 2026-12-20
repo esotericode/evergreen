@@ -7,6 +7,7 @@ use crate::{
     applications::{Application, Catalog},
     direction::{Direction, flow},
 };
+use evergreen_state::Workspace;
 use iced::widget::image;
 use iced::{
     Border, Center, Color, Element, Fill, Task,
@@ -27,6 +28,8 @@ pub enum Entry {
     App(Arc<Application>),
     All,
     Desktop(bool),
+    Workspaces,
+    Workspace(Workspace),
     Shortcuts,
     About,
     Dismiss,
@@ -40,6 +43,9 @@ impl Entry {
             Self::All => "All applications",
             Self::Desktop(false) => "Show desktop",
             Self::Desktop(true) => "Restore windows",
+            Self::Workspaces => "Workspaces",
+            Self::Workspace(Workspace::One) => "Workspace 1",
+            Self::Workspace(Workspace::Two) => "Workspace 2",
             Self::Shortcuts => "Keyboard shortcuts",
             Self::About => "About Evergreen",
             Self::Dismiss => "Close menu",
@@ -62,6 +68,7 @@ pub struct Launcher {
     info: Option<Entry>,
     standalone: bool,
     desktop: Option<bool>,
+    workspace: Option<Workspace>,
 }
 
 impl Default for Launcher {
@@ -80,6 +87,7 @@ impl Default for Launcher {
             info: None,
             standalone: true,
             desktop: None,
+            workspace: None,
         };
         menu.rebuild();
         menu
@@ -87,15 +95,19 @@ impl Default for Launcher {
 }
 
 impl Launcher {
-    pub fn open(&mut self, standalone: bool, desktop: Option<bool>) {
+    pub fn open(&mut self, standalone: bool, desktop: Option<bool>, workspace: Option<Workspace>) {
         self.standalone = standalone;
         self.desktop = desktop;
+        self.workspace = workspace;
         self.home();
     }
 
     fn actions(&self) -> Vec<Entry> {
-        let mut items = Vec::with_capacity(4);
+        let mut items = Vec::with_capacity(5);
         items.extend(self.desktop.map(Entry::Desktop));
+        if self.workspace.is_some() {
+            items.push(Entry::Workspaces);
+        }
         items.extend([Entry::Shortcuts, Entry::About, Entry::Dismiss]);
         if self.standalone {
             items.push(Entry::Exit);
@@ -106,6 +118,10 @@ impl Launcher {
         self.pressed = None;
         self.hover = None;
         self.entries.clear();
+        if self.info == Some(Entry::Workspaces) {
+            self.entries
+                .extend([Workspace::One, Workspace::Two].map(Entry::Workspace));
+        }
         if self.info.is_some() {
             return;
         }
@@ -199,6 +215,9 @@ impl Launcher {
 
     pub fn show_info(&mut self, page: Entry) {
         self.home();
+        if page == Entry::Workspaces {
+            self.selected = self.workspace.map(Entry::Workspace);
+        }
         self.info = Some(page);
         self.rebuild();
     }
@@ -285,6 +304,7 @@ impl Launcher {
             Entry::All => Symbol::Grid,
             Entry::Desktop(false) => Symbol::Desktop,
             Entry::Desktop(true) => Symbol::Restore,
+            Entry::Workspaces | Entry::Workspace(_) => Symbol::Workspaces,
             Entry::Shortcuts => Symbol::Keys,
             Entry::Dismiss => Symbol::Close,
             Entry::Exit => Symbol::Exit,
@@ -343,6 +363,14 @@ impl Launcher {
                 Some(app.name.as_str())
             }
             Entry::App(_) if !home && terminal && !self.query.is_empty() => Some("Terminal"),
+            Entry::Workspace(w) if self.workspace == Some(*w) => Some("Current"),
+            Entry::Workspaces => self.workspace.map(|w| {
+                if w == Workspace::One {
+                    "1 of 2"
+                } else {
+                    "2 of 2"
+                }
+            }),
             Entry::Dismiss => Some("Esc"),
             Entry::Desktop(_) => Some("Super+D"),
             _ => None,
@@ -373,7 +401,16 @@ impl Launcher {
         }
         let surface = container(dir.row(content).width(Fill).spacing(10).align_y(Center))
             .width(Fill)
-            .center_y(if home { 40 } else { ROW as u32 })
+            .center_y(
+                if home
+                    && (self.workspace.is_none()
+                        || matches!(item, Entry::App(_) | Entry::All | Entry::Workspace(_)))
+                {
+                    40
+                } else {
+                    ROW as u32
+                },
+            )
             .padding([0, 8])
             .style(move |_| {
                 let color = if pressed && hovered {
@@ -518,7 +555,7 @@ impl Launcher {
                     .align_y(Center),
                 )
                 .padding([0, 8])
-                .center_y(40),
+                .center_y(if self.workspace.is_some() { 32 } else { 40 }),
             );
         }
         desktop = desktop.extend(rest.iter().map(|item| self.item(id, item, dir)));
@@ -528,14 +565,28 @@ impl Launcher {
             .into()
     }
 
-    fn information(
-        &self,
-        id: window::Id,
-        page: &Entry,
-        dir: Direction,
-    ) -> Element<'static, Message> {
+    fn information(&self, id: window::Id, page: &Entry, dir: Direction) -> Element<'_, Message> {
         let mut body = column![header(id, page.label(), None, dir)].height(192);
-        if page == &Entry::Shortcuts {
+        if page == &Entry::Workspaces {
+            body = body
+                .extend(self.entries.iter().map(|entry| self.item(id, entry, dir)))
+                .push(space::vertical())
+                .push(
+                    container(
+                        column![
+                            text("Switch with Super + Page Up or Page Down").size(13),
+                            text("Add Shift to move the focused window.").size(13)
+                        ]
+                        .spacing(4)
+                        .align_x(dir.start()),
+                    )
+                    .padding(8)
+                    .style(|_| container::Style {
+                        text_color: Some(MUTED),
+                        ..Default::default()
+                    }),
+                );
+        } else if page == &Entry::Shortcuts {
             for (label, keys) in [
                 ("Open the menu", "Alt+F1"),
                 ("Switch windows", "Alt+Tab or Alt+Shift+Tab"),
@@ -688,8 +739,8 @@ mod tests {
         ];
         let mut launcher = Launcher::default();
         let _ = launcher.refresh(catalog);
-        launcher.open(false, Some(false));
-        assert_eq!(launcher.entries.len(), 8);
+        launcher.open(false, Some(false), Some(Workspace::One));
+        assert_eq!(launcher.entries.len(), 9);
         let _ = launcher.navigate(Named::ArrowUp);
         assert_eq!(launcher.choice(), Some(Entry::Dismiss));
         let _ = launcher.edit("exit panel".into());
@@ -699,7 +750,7 @@ mod tests {
         assert_eq!(launcher.choice(), None);
         let _ = launcher.edit("show desktop".into());
         assert_eq!(launcher.choice(), Some(Entry::Desktop(false)));
-        launcher.open(false, Some(true));
+        launcher.open(false, Some(true), Some(Workspace::Two));
         let _ = launcher.edit("restore windows".into());
         assert_eq!(launcher.choice(), Some(Entry::Desktop(true)));
     }

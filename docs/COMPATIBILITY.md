@@ -29,7 +29,7 @@ A1 and A2 are both core release checks. Test the Wayland path first. Record any 
 
 **B17 · [Combined taskbar walkthrough](research/2026-12-20-taskbar-walkthrough.md).** Firefox and Google Chrome each received typing through Super+T alongside two matching KWrite tasks and a stalled tray service. Both sessions kept working after two panel replacements at normal and compact widths. Repeat with `./scripts/check-apps walkthrough-firefox` and `./scripts/check-apps walkthrough-chrome`.
 
-**B19 · [M2 review](research/2026-12-20-m2-review.md).** Both browsers passed the identity, launch, switching and recovery cases on the merged desktop. The [M3 link comparison](research/2026-12-18-permissions.md) and later acceptance cases are still open.
+**B19 · [M2 review](research/2026-12-20-m2-review.md).** Both browsers passed the identity, launch, switching and recovery cases on the merged desktop. See the [M3 link comparison](research/2026-12-20-workspaces.md) for the subsequent two-workspace result.
 
 **W01 · [Maximize and restore](research/2026-12-20-maximize.md).** Firefox and Google Chrome each passed the offline placement checks at 100%, 125% and 200%. On the dedicated display a Firefox restore timed out once at 125%. A repeat and ten more cycles passed. Keep the timeout open for investigation if it recurs.
 
@@ -44,6 +44,8 @@ A1 and A2 are both core release checks. Test the Wayland path first. Record any 
 **W05 · [Dialog focus](research/2026-12-20-dialog-stacking.md).** Selecting Firefox or Google Chrome brought back its open file chooser. Escape and Alt+F4 each dismissed just the chooser and the next key reached the page. Selecting KWrite returned to its save prompt. Escape cancelled the prompt and the saved document contained both edits. Covered private outputs and the built-in display at 125%.
 
 **W06 · [Alt+Tab](research/2026-12-20-alt-tab.md).** Firefox and Google Chrome kept fullscreen on Escape, switched to a KWrite save prompt and restored the editor on commitment. With windowed Firefox 162.0.1, cancelling and releasing Alt opened Firefox's menu bar. The browser kept keyboard focus but the page missed the next key. A second Escape closed the bar. Chrome 159.0.8154.112 and fullscreen Firefox accepted the first key. Repeat with a physical keyboard before closing Q5.
+
+**W07 · [Cross-workspace links](research/2026-12-20-workspaces.md).** With two windows in one browser profile, Firefox and Chrome both opened a GIO-dispatched link in the window on workspace 2. KWrite kept typing on workspace 1. No attention indicator appeared there. Switching workspaces and selecting the minimized task by click or Super+T restored the correct page. Closing the browser during task selection cancelled the selection.
 
 ## What “at home” means
 

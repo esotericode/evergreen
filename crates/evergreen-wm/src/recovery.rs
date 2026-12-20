@@ -49,6 +49,25 @@ impl State {
                 .all(|c| c.identifier.is_some() && c.frame.rect.is_some())
     }
 
+    // Compare in task order without rebuilding both histories on each
+    // render. The active task list was already compared by publish().
+    pub fn parked_unchanged(&self, layout: &Layout) -> bool {
+        self.clients.len() == layout.windows.len()
+            && self.clients.iter().zip(&layout.windows).all(
+                |(c, (id, rect, placement, workspace))| {
+                    if !c.parked {
+                        return *workspace == layout.workspace;
+                    }
+                    *workspace != layout.workspace
+                        && c.identifier.as_ref() == Some(id)
+                        && c.frame.placement() == *placement
+                        && c.frame
+                            .normal()
+                            .is_some_and(|r| [r.x, r.y, r.width, r.height] == *rect)
+                },
+            )
+    }
+
     pub fn layout(&self) -> Option<Layout> {
         if !self.can_checkpoint() {
             return None;
@@ -56,7 +75,10 @@ impl State {
         // Local object numbers only index simultaneous live proxies on this
         // connection. Only River identifiers cross the process boundary.
         let mut ids = std::collections::HashMap::new();
-        let mut layout = Layout::default();
+        let mut layout = Layout {
+            workspace: self.workspaces.current,
+            ..Layout::default()
+        };
         for client in &self.clients {
             let id = client.identifier.as_ref()?;
             let r = client.frame.normal()?;
@@ -64,6 +86,11 @@ impl State {
                 id.clone(),
                 [r.x, r.y, r.width, r.height],
                 client.frame.placement(),
+                if client.parked {
+                    layout.workspace.other()
+                } else {
+                    layout.workspace
+                },
             ));
             ids.insert(client.window.id().protocol_id(), id);
             match client.visibility {
@@ -78,6 +105,10 @@ impl State {
             let &id = ids.get(&window.id().protocol_id())?;
             layout.recent.push(id.clone());
         }
+        for window in &self.workspaces.other_recent {
+            let &id = ids.get(&window.id().protocol_id())?;
+            layout.other_recent.push(id.clone());
+        }
         Some(layout)
     }
 
@@ -87,19 +118,24 @@ impl State {
             .windows
             .into_iter()
             .enumerate()
-            .map(|(rank, (id, rect, placement))| (id, (rank, rect, placement)))
+            .map(|(rank, (id, rect, placement, workspace))| {
+                (id, (rank, rect, placement, workspace))
+            })
             .collect();
         let mut matched = std::collections::BTreeMap::new();
         let minimized: std::collections::HashSet<_> = layout.minimized.into_iter().collect();
         if !self.locked && self.inputs.len() == 1 && self.screens.len() == 1 {
+            self.workspaces.current = layout.workspace;
             for client in &mut self.clients {
                 let Some(id) = &client.identifier else {
                     continue;
                 };
-                let Some((slot, [x, y, width, height], placement)) = saved.remove(id) else {
+                let Some((slot, [x, y, width, height], placement, workspace)) = saved.remove(id)
+                else {
                     continue;
                 };
                 slots.insert(client.handle, slot);
+                client.parked = workspace != layout.workspace;
                 client.visibility = if minimized.contains(id) {
                     Visibility::Minimized
                 } else if let Some(&rank) = layout.desktop.get(id) {
@@ -127,7 +163,13 @@ impl State {
         // A prompt may have opened while no manager was listening. Do
         // not transfer a missing target's focus to any surviving window.
         let exact = matched.len() == self.clients.len() && saved.is_empty();
-        if !exact {
+        if exact {
+            self.workspaces.other_recent = layout
+                .other_recent
+                .iter()
+                .map(|id| matched[id].clone())
+                .collect();
+        } else {
             // Discard deferred focus too. We can still show the surviving
             // windows on request without guessing which should get input.
             for client in &mut self.clients {

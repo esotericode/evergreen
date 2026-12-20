@@ -90,7 +90,7 @@ impl Checkpoints {
                 layout
                     .windows
                     .iter()
-                    .filter(|(_, _, p)| *p == state)
+                    .filter(|(_, _, p, _)| *p == state)
                     .count()
             };
             evergreen_state::trace_line(format_args!(
@@ -153,6 +153,7 @@ mod tests {
             "live".into(),
             [1, 2, 3, 4],
             evergreen_state::layout::Placement::Left,
+            evergreen_state::Workspace::One,
         ));
         for invalidate in [false, true] {
             let (launcher, manager) = UnixDatagram::pair().unwrap();

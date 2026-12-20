@@ -29,7 +29,7 @@ pub fn trace_line(message: std::fmt::Arguments<'_>) {
     let _ = io::stderr().write_all(format!("{message}\n").as_bytes());
 }
 
-const HEADER: &[u8; 8] = b"EVGW\0\0\0\x0a";
+const HEADER: &[u8; 8] = b"EVGW\0\0\0\x0b";
 const MAX_BYTES: usize = 4 * 1024 * 1024;
 pub const MAX_WINDOWS: usize = 1024;
 
@@ -144,8 +144,25 @@ pub struct Switcher {
     pub selected: usize,
 }
 
+#[derive(Clone, Copy, Default, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Workspace {
+    #[default]
+    One,
+    Two,
+}
+
+impl Workspace {
+    pub fn other(self) -> Self {
+        match self {
+            Self::One => Self::Two,
+            Self::Two => Self::One,
+        }
+    }
+}
+
 #[derive(Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct State {
+    pub workspace: Workspace,
     pub revision: u64,
     pub windows: Vec<Window>,
     pub access: TaskAccess,
@@ -158,7 +175,8 @@ impl State {
     // Labels can change at any time. An on-demand layer also temporarily
     // takes focus, so check the underlying targets and focus separately.
     pub fn same_windows(&self, other: &Self) -> bool {
-        self.showing_desktop == other.showing_desktop
+        self.workspace == other.workspace
+            && self.showing_desktop == other.showing_desktop
             && self.overflow == other.overflow
             && self.windows.len() == other.windows.len()
             && self.windows.iter().zip(&other.windows).all(|(a, b)| {
@@ -184,6 +202,8 @@ pub enum TaskAction {
     MoveTo(u64),
     /// A session action. Window handles start at one, so zero is reserved.
     ShowDesktop,
+    SwitchWorkspace(Workspace),
+    MoveWorkspace(Workspace),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -364,7 +384,7 @@ mod tests {
     #[tokio::test(flavor = "current_thread")]
     async fn incompatible_version_and_malformed_messages_fail() {
         let (mut a, mut b) = tokio::io::duplex(64);
-        b.write_all(b"EVGW\0\0\0\x09").await.unwrap();
+        b.write_all(b"EVGW\0\0\0\x0a").await.unwrap();
         assert_eq!(
             handshake(&mut a).await.unwrap_err().kind(),
             io::ErrorKind::InvalidData

@@ -15,7 +15,7 @@ pub enum Visibility {
 pub fn active(clients: &[Client]) -> bool {
     clients
         .iter()
-        .any(|c| matches!(c.visibility, Visibility::Desktop(_)))
+        .any(|c| !c.parked && matches!(c.visibility, Visibility::Desktop(_)))
 }
 
 // Called only at manage_start. River keeps hidden nodes in their render order.
@@ -26,7 +26,7 @@ pub fn toggle(clients: &mut [Client], input: &mut Input) -> bool {
     }
     if active(clients) {
         let mut saved = Vec::new();
-        for client in clients {
+        for client in clients.iter_mut().filter(|c| !c.parked) {
             if let Visibility::Desktop(rank) = client.visibility {
                 client.show();
                 if rank != 0 {

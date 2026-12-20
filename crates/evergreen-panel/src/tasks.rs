@@ -94,10 +94,11 @@ pub fn start(endpoint: Option<&UnixStream>) -> Task<Message> {
                                 .position(|w| w.focused)
                                 .map_or(0, |i| i + 1);
                             wire::trace_line(format_args!(
-                                "panel {kind} count={} focus={} revision={}",
+                                "panel {kind} count={} focus={} revision={} workspace={:?}",
                                 state.windows.len(),
                                 focus,
-                                state.revision
+                                state.revision,
+                                state.workspace
                             ));
                         }
                         if trace && let Some(cycle) = &view.state.switcher {
@@ -251,6 +252,7 @@ impl Menu {
         [
             (!w.focused).then_some(TaskAction::Press),
             (!w.minimized).then_some(TaskAction::Minimize),
+            (!state.overflow).then_some(TaskAction::MoveWorkspace(state.workspace.other())),
             neighbor(-1),
             neighbor(1),
             Some(TaskAction::Close),
@@ -274,7 +276,9 @@ impl Menu {
                     "Move left"
                 }
             }
-            TaskAction::ShowDesktop => unreachable!(),
+            TaskAction::MoveWorkspace(wire::Workspace::One) => "Move to workspace 1",
+            TaskAction::MoveWorkspace(wire::Workspace::Two) => "Move to workspace 2",
+            TaskAction::ShowDesktop | TaskAction::SwitchWorkspace(_) => unreachable!(),
         }
     }
 
@@ -370,7 +374,7 @@ impl Menu {
     }
 }
 
-fn desktop_enabled(view: &View) -> bool {
+pub fn desktop_enabled(view: &View) -> bool {
     !view.state.overflow
         && (view.state.showing_desktop || view.state.windows.iter().any(|w| !w.minimized))
 }
@@ -493,11 +497,16 @@ impl Tasks {
 
     pub fn desktop_target(&self) -> Option<View> {
         let view = self.view.as_ref()?;
-        (view.state.access == TaskAccess::Available && desktop_enabled(view)).then(|| view.clone())
+        (view.state.access == TaskAccess::Available && !view.state.overflow).then(|| view.clone())
     }
 
-    pub fn choose_desktop(&mut self, origin: View) {
-        if desktop_enabled(&origin)
+    pub fn choose_desktop(&mut self, origin: View, action: TaskAction) {
+        let valid = match action {
+            TaskAction::ShowDesktop => desktop_enabled(&origin),
+            TaskAction::SwitchWorkspace(w) => w == origin.state.workspace.other(),
+            _ => false,
+        };
+        if valid
             && self.view.as_ref().is_some_and(|view| {
                 view.state.access == TaskAccess::OnDemand && matches_windows(&origin, view)
             })
@@ -505,7 +514,7 @@ impl Tasks {
             self.pending = Some(Pending {
                 origin,
                 handle: 0,
-                action: TaskAction::ShowDesktop,
+                action,
                 chosen: std::time::Instant::now(),
             });
         }
@@ -1189,6 +1198,7 @@ mod tests {
                     minimized: false,
                 }],
                 overflow: false,
+                workspace: wire::Workspace::One,
                 showing_desktop: false,
                 switcher: None,
             }
@@ -1296,6 +1306,29 @@ mod tests {
     }
 
     #[test]
+    fn empty_workspaces_remain_distinct_during_menu_dismissal() {
+        let empty = |revision, access, workspace| {
+            let mut v = view(revision, access);
+            let state = Arc::make_mut(&mut v.state);
+            state.workspace = workspace;
+            state.windows.clear();
+            v
+        };
+        use wire::Workspace::{One, Two};
+        let mut tasks = Tasks::default();
+        let (tx, mut rx) = mpsc::channel(2);
+        tasks.update(Change::Connected(tx), None);
+        tasks.update(Change::View(empty(1, TaskAccess::Available, One)), None);
+        let origin = tasks.desktop_target().unwrap();
+        assert!(!desktop_enabled(&origin));
+        tasks.update(Change::View(empty(2, TaskAccess::OnDemand, One)), None);
+        tasks.choose_desktop(origin, TaskAction::SwitchWorkspace(Two));
+        assert!(tasks.pending.is_some());
+        tasks.update(Change::View(empty(3, TaskAccess::Available, Two)), None);
+        assert!(tasks.pending.is_none() && rx.try_recv().is_err());
+    }
+
+    #[test]
     fn desktop_from_menu_waits_for_focus_and_cancels_when_the_window_set_changes() {
         for changed in [false, true] {
             let mut tasks = Tasks::default();
@@ -1304,7 +1337,7 @@ mod tests {
             tasks.update(Change::View(view(1, TaskAccess::Available)), None);
             let origin = tasks.desktop_target().unwrap();
             tasks.update(Change::View(view(2, TaskAccess::OnDemand)), None);
-            tasks.choose_desktop(origin);
+            tasks.choose_desktop(origin, TaskAction::ShowDesktop);
             assert!(rx.try_recv().is_err());
             let mut restored = view(3, TaskAccess::Available);
             if changed {
