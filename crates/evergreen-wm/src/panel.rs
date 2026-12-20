@@ -258,12 +258,11 @@ impl State {
         // The last window closing, a lock or loss of a seat can all leave
         // the same empty panel view, but only the first is recoverable.
         if let Some(layouts) = &panel.layouts {
-            // The panel cannot observe a close or placement change on
-            // the other workspace. Never reuse a stale checkpoint there.
+            // The task list omits parked clients and output assignments.
             if !changed {
                 let last = layouts.borrow();
                 if self.can_checkpoint() == last.is_some()
-                    && last.as_ref().is_none_or(|l| self.parked_unchanged(l))
+                    && last.as_ref().is_none_or(|l| self.placements_unchanged(l))
                 {
                     return;
                 }

@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! A replacement manager gets one chance to match River's initial window set.
 //! Never match by local handle, object number, title, application or map order.
-use crate::{State, Visibility, policy::Rect};
+use crate::{Client, Screen, State, Visibility, policy::Rect};
 use evergreen_state::{
-    MAX_WINDOWS,
+    MAX_WINDOWS, Workspace,
     layout::{INVALIDATED, Layout, MAX_SIZE},
 };
 use std::{collections::HashMap, io, os::unix::net::UnixDatagram, sync::Arc};
@@ -37,11 +37,29 @@ pub async fn send(
     Ok(())
 }
 
+impl Client {
+    fn saved_geometry(&self, screens: &[Screen]) -> Option<([i32; 4], usize)> {
+        let slot = self.screen_index(screens)?;
+        let mut normal = self.frame.normal()?;
+        normal.translate(screens[slot].origin, (0, 0));
+        Some(([normal.x, normal.y, normal.width, normal.height], slot))
+    }
+
+    fn saved_workspace(&self, current: Workspace) -> Workspace {
+        if self.parked {
+            current.other()
+        } else {
+            current
+        }
+    }
+}
+
 impl State {
     pub fn can_checkpoint(&self) -> bool {
         !self.locked
             && self.inputs.len() == 1
-            && self.screens.len() == 1
+            && !self.screens.is_empty()
+            && self.screens.iter().all(|s| s.global.is_some())
             && self.clients.len() <= MAX_WINDOWS
             && self
                 .clients
@@ -49,21 +67,20 @@ impl State {
                 .all(|c| c.identifier.is_some() && c.frame.rect.is_some())
     }
 
-    // Compare in task order without rebuilding both histories on each
-    // render. The active task list was already compared by publish().
-    pub fn parked_unchanged(&self, layout: &Layout) -> bool {
-        self.clients.len() == layout.windows.len()
+    // A display can move under an unchanged window. Compare the output
+    // table and normal geometry even for fullscreen or parked windows.
+    pub fn placements_unchanged(&self, layout: &Layout) -> bool {
+        self.screens
+            .iter()
+            .map(|s| s.global)
+            .eq(layout.outputs.iter().copied().map(Some))
+            && self.clients.len() == layout.windows.len()
             && self.clients.iter().zip(&layout.windows).all(
-                |(c, (id, rect, placement, workspace))| {
-                    if !c.parked {
-                        return *workspace == layout.workspace;
-                    }
-                    *workspace != layout.workspace
+                |(c, (id, rect, placement, workspace, slot))| {
+                    c.saved_workspace(layout.workspace) == *workspace
                         && c.identifier.as_ref() == Some(id)
                         && c.frame.placement() == *placement
-                        && c.frame
-                            .normal()
-                            .is_some_and(|r| [r.x, r.y, r.width, r.height] == *rect)
+                        && c.saved_geometry(&self.screens) == Some((*rect, *slot))
                 },
             )
     }
@@ -73,24 +90,27 @@ impl State {
             return None;
         }
         // Local object numbers only index simultaneous live proxies on this
-        // connection. Only River identifiers cross the process boundary.
+        // connection. Use River window identifiers and registry globals
+        // to match the same live objects across manager connections.
         let mut ids = std::collections::HashMap::new();
         let mut layout = Layout {
             workspace: self.workspaces.current,
+            outputs: self
+                .screens
+                .iter()
+                .map(|s| s.global)
+                .collect::<Option<_>>()?,
             ..Layout::default()
         };
         for client in &self.clients {
             let id = client.identifier.as_ref()?;
-            let r = client.frame.normal()?;
+            let (rect, slot) = client.saved_geometry(&self.screens)?;
             layout.windows.push((
                 id.clone(),
-                [r.x, r.y, r.width, r.height],
+                rect,
                 client.frame.placement(),
-                if client.parked {
-                    layout.workspace.other()
-                } else {
-                    layout.workspace
-                },
+                client.saved_workspace(layout.workspace),
+                slot,
             ));
             ids.insert(client.window.id().protocol_id(), id);
             match client.visibility {
@@ -118,19 +138,23 @@ impl State {
             .windows
             .into_iter()
             .enumerate()
-            .map(|(rank, (id, rect, placement, workspace))| {
-                (id, (rank, rect, placement, workspace))
+            .map(|(rank, (id, rect, placement, workspace, slot))| {
+                (id, (rank, rect, placement, workspace, layout.outputs[slot]))
             })
             .collect();
         let mut matched = std::collections::BTreeMap::new();
         let minimized: std::collections::HashSet<_> = layout.minimized.into_iter().collect();
-        if !self.locked && self.inputs.len() == 1 && self.screens.len() == 1 {
+        if !self.locked
+            && self.inputs.len() == 1
+            && let Some(fallback) = Screen::primary(&self.screens)
+        {
             self.workspaces.current = layout.workspace;
             for client in &mut self.clients {
                 let Some(id) = &client.identifier else {
                     continue;
                 };
-                let Some((slot, [x, y, width, height], placement, workspace)) = saved.remove(id)
+                let Some((slot, [x, y, width, height], placement, workspace, global)) =
+                    saved.remove(id)
                 else {
                     continue;
                 };
@@ -148,14 +172,23 @@ impl State {
                 } else {
                     client.window.hide();
                 }
-                // Floating::place fits this to the current work area using
-                // the actual dimensions committed in response to our offer.
-                client.frame.rect = Some(Rect {
+                // The registry name is shared by connections to the same
+                // River. A removed output has no match. Reuse the offset
+                // on the surviving primary and fit to its current work area.
+                let screen = self
+                    .screens
+                    .iter()
+                    .find(|s| s.global == Some(global))
+                    .unwrap_or(fallback);
+                client.location = Some(screen.location());
+                let mut rect = Rect {
                     x,
                     y,
                     width,
                     height,
-                });
+                };
+                rect.translate((0, 0), screen.origin);
+                client.frame.rect = Some(rect);
                 client.frame.request = Some(placement);
                 matched.insert(id.clone(), client.window.clone());
             }

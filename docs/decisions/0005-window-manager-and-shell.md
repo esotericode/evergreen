@@ -48,3 +48,5 @@ For title bars, follow [decoration hints](https://github.com/riverwm/river/blob/
 **2026-12-20 · W06.** [Alt+Tab](../research/2026-12-20-alt-tab.md) committed with a suspended panel and cancelled across panel replacement. The new panel had no stale overlay. The Firefox Alt-menu interaction remains open. This evidence covers the switcher portion of M3. The process split remains proposed.
 
 **2026-12-20 · W07.** [Two workspaces](../research/2026-12-20-workspaces.md) survived panel replacement and a separate manager recovery on one output. The manager checks the workspace before acting on task commands. The two browser link cases still lack a visible attention indication. The split remains proposed.
+
+**2026-12-20 · W10.** [Two-display manager recovery](../research/2026-12-20-display-recovery.md) restored a document and prompt with the secondary present or missing, and a snapped window after rearrangement. The private checkpoint uses live output globals only within the running compositor. Physical docking and lock transitions remain open. The split remains proposed.

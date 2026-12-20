@@ -51,6 +51,8 @@ A1 and A2 are both core release checks. Test the Wayland path first. Record any 
 
 **W09 · [Two displays](research/2026-12-20-display-changes.md).** Both browsers returned to the built-in panel maximized and accepted typing after removal of their virtual fullscreen display. A later reconnection preserved a right snap. Repeat with a physical external monitor.
 
+**W10 · [Manager replacement](research/2026-12-20-display-recovery.md).** Firefox and Chrome each kept their position opposite KWrite and accepted typing after manager loss. Alt+Tab returned to the editor with its unsaved text intact. A browser on the other workspace stayed there through replacement.
+
 ## What “at home” means
 
 - **One working window, one task.** A browser with many tabs gets one task per top-level window. Prefer a matching desktop entry and application icon when the browser supplies a reliable identity. Fall back to the browser icon if ambiguous. Website titles and favicons are untrusted display data. Never use them to authorize actions or infer a privileged identity.

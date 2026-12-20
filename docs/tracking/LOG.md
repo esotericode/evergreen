@@ -550,3 +550,17 @@ Use a second entry for additional work on the same ID. Evidence should let anoth
 - Evidence — [Repeat steps and results](../research/2026-12-20-free-drag.md). Both renderers passed formatting, Clippy, locked builds, 114 unit, 78 session, 30 panel and one permission test, measurement smoke and 15 application workflows. Ten focused cases passed eight additional rounds on each renderer. Used the built-in display for KWrite at three scales, Firefox and Chrome at 125% and removal of a virtual neighbor.
 - Remaining — Synthetic input leaves touchpad feel open. No external monitor was connected. The [Chrome tab reattachment issue](../research/2026-12-20-browser-tabs.md) persists. A replacement manager safely fits a partial drop back onto the display.
 - Resume — W10. Exercise [manager replacement](../../crates/evergreen-wm/src/recovery.rs) with a document and prompt on a second display, including a changed output set.
+
+### 2026-12-20 · W08, W09 and W09-F · Merge
+
+- State — [PR #15](https://github.com/esotericode/evergreen/pull/15) merged at `36f259c`, including browser tab checks, display transfers and free dragging.
+- Evidence — [PR checks](https://github.com/esotericode/evergreen/actions/runs/50668243120) and [main checks](https://github.com/esotericode/evergreen/actions/runs/50668720666) passed. Confirmed the merged tree matched the tested branch.
+- Remaining — Keep the [Chrome tab reattachment limit](../research/2026-12-20-browser-tabs.md) visible. Physical dock removal still needs an external display.
+- Resume — W10 on the merged tree.
+
+### 2026-12-20 · W10 · Manager recovery on two displays
+
+- State — On `feat/w10-display-recovery`, updated the [layout packet](../../crates/evergreen-state/src/layout.rs), [output tracking](../../crates/evergreen-wm/src/outputs.rs), manager checkpoint and restore, launcher, panel and session tests. Updated guidance and [proposal 0005](../decisions/0005-window-manager-and-shell.md). Rebuild the launcher and manager together for checkpoint 9.
+- Evidence — [W10 methods and results](../research/2026-12-20-display-recovery.md). Both renderers passed formatting, Clippy, locked builds, 115 unit tests, 81 live session cases, 30 live panel cases, the permission check, measurement smoke and 14 application workflows. Ten further rounds of five focused tests passed per renderer. Six release sessions on the laptop exercised KWrite, Firefox and Chrome with a virtual neighbor.
+- Remaining — No physical external monitor was attached. Mixed refresh, docking and lock transitions remain open. The software workspace-menu test needed waits for visible selection. Its earlier intermittent failure remains unexplained.
+- Resume — W11. Trace attention for links opened on another workspace with both browsers. Verify that the sending application keeps typing and ordinary title changes do not trigger an indication.
