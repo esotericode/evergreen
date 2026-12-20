@@ -4,9 +4,9 @@ use super::{MAX_WINDOWS, Workspace, invalid};
 use serde::{Deserialize, Serialize};
 use std::{collections::BTreeMap, io, sync::Arc};
 
-// Version 8 adds workspace membership and the second focus history.
-const VERSION: &[u8] = b"EVGL\0\0\0\x08";
-pub const INVALIDATED: &[u8] = b"EVGI\0\0\0\x08";
+// Version 9 stores normal coordinates relative to a live wl_output.
+const VERSION: &[u8] = b"EVGL\0\0\0\x09";
+pub const INVALIDATED: &[u8] = b"EVGI\0\0\0\x09";
 // Budget for escaped identifiers, four i32s and a compact placement tag.
 pub const MAX_SIZE: usize = 192 * 1024;
 
@@ -22,11 +22,17 @@ pub enum Placement {
     Right,
 }
 
+/// River identifier, output-relative rectangle, placement, workspace and
+/// index in this packet's output table. Keep the per-window encoding compact.
+pub type SavedWindow = (Arc<str>, [i32; 4], Placement, Workspace, usize);
+
 #[derive(Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Layout {
     pub workspace: Workspace,
-    pub windows: Vec<(Arc<str>, [i32; 4], Placement, Workspace)>,
+    /// Registry global names valid only in this running compositor.
+    pub outputs: Vec<u32>,
+    pub windows: Vec<SavedWindow>,
     /// Oldest to newest. Empty if the seat has no stable application focus.
     pub recent: Vec<Arc<str>>,
     pub other_recent: Vec<Arc<str>>,
@@ -40,14 +46,24 @@ impl Layout {
         let mut ids = BTreeMap::new();
         let mut seen = std::collections::BTreeSet::new();
         let mut ranks = std::collections::BTreeSet::new();
-        self.windows.len() <= MAX_WINDOWS
-            && self.windows.iter().all(|(id, [_, _, w, h], _, workspace)| {
-                (1..=32).contains(&id.len())
-                    && id.bytes().all(|b| (32..=126).contains(&b))
-                    && ids.insert(id, *workspace).is_none()
-                    && *w > 0
-                    && *h > 0
-            })
+        let mut outputs = std::collections::BTreeSet::new();
+        self.outputs.len() <= MAX_WINDOWS
+            && self
+                .outputs
+                .iter()
+                .all(|&name| name != 0 && outputs.insert(name))
+            && self.windows.len() <= MAX_WINDOWS
+            && self
+                .windows
+                .iter()
+                .all(|(id, [_, _, w, h], _, workspace, output)| {
+                    *output < self.outputs.len()
+                        && (1..=32).contains(&id.len())
+                        && id.bytes().all(|b| (32..=126).contains(&b))
+                        && ids.insert(id, *workspace).is_none()
+                        && *w > 0
+                        && *h > 0
+                })
             && self
                 .recent
                 .iter()
@@ -97,8 +113,35 @@ mod tests {
     use super::*;
 
     #[test]
+    fn output_table_must_be_unambiguous_and_every_window_must_resolve() {
+        let mut layout = two_outputs();
+        layout.windows.push((
+            "live".into(),
+            [0, 0, 300, 200],
+            Placement::Left,
+            Workspace::Two,
+            1,
+        ));
+        let mut packet = layout.encode().unwrap();
+        assert!(Layout::decode(&packet).unwrap() == layout);
+        packet[7] = 8;
+        assert!(Layout::decode(&packet).is_err());
+        for outputs in [vec![4, 4], vec![4], vec![4, 0], vec![]] {
+            layout.outputs = outputs;
+            assert!(layout.encode().is_err());
+        }
+    }
+
+    fn two_outputs() -> Layout {
+        Layout {
+            outputs: vec![u32::MAX, 42],
+            ..Layout::default()
+        }
+    }
+
+    #[test]
     fn a_complete_layout_fits_and_a_bad_version_or_truncation_fails() {
-        let mut layout = Layout::default();
+        let mut layout = two_outputs();
         for i in 0..MAX_WINDOWS {
             let id = format!("{i:0>4}{}", "\"".repeat(28));
             layout.windows.push((
@@ -106,13 +149,10 @@ mod tests {
                 [i32::MIN, i32::MAX, i32::MAX, i32::MAX],
                 Placement::Right,
                 Workspace::One,
+                i % 2,
             ));
         }
-        layout.recent = layout
-            .windows
-            .iter()
-            .map(|(id, _, _, _)| id.clone())
-            .collect();
+        layout.recent = layout.windows.iter().map(|(id, ..)| id.clone()).collect();
         let mut bytes = layout.encode().unwrap();
         assert!(Layout::decode(&bytes).unwrap() == layout);
         assert!(Layout::decode(&bytes[..bytes.len() - 1]).is_err());
@@ -122,18 +162,18 @@ mod tests {
         assert!(Layout::decode(&layout.encode().unwrap()).unwrap() == layout);
         layout
             .windows
-            .push(("extra".into(), [1; 4], Placement::Normal, Workspace::One));
+            .push(("extra".into(), [1; 4], Placement::Normal, Workspace::One, 0));
         assert!(layout.encode().is_err());
     }
 
     #[test]
     fn minimized_windows_must_exist_and_cannot_receive_focus() {
-        let mut layout = Layout::default();
+        let mut layout = two_outputs();
         layout.minimized.push("a".into());
         assert!(layout.encode().is_err());
         layout
             .windows
-            .push(("a".into(), [1; 4], Placement::Normal, Workspace::One));
+            .push(("a".into(), [1; 4], Placement::Normal, Workspace::One, 0));
         assert!(Layout::decode(&layout.encode().unwrap()).unwrap() == layout);
         layout.recent.push("a".into());
         assert!(layout.encode().is_err());
@@ -141,11 +181,11 @@ mod tests {
 
     #[test]
     fn desktop_ranks_are_bounded_unique_and_separate_from_minimization() {
-        let mut layout = Layout::default();
+        let mut layout = two_outputs();
         for id in ["a", "b"] {
             layout
                 .windows
-                .push((id.into(), [1; 4], Placement::Normal, Workspace::One));
+                .push((id.into(), [1; 4], Placement::Normal, Workspace::One, 0));
             layout.desktop.insert(id.into(), 0);
         }
         assert!(Layout::decode(&layout.encode().unwrap()).unwrap() == layout);
@@ -162,11 +202,11 @@ mod tests {
 
     #[test]
     fn workspaces_validate_independent_histories_and_desktop_ranks() {
-        let mut layout = Layout::default();
+        let mut layout = two_outputs();
         for (id, workspace) in [("a", Workspace::One), ("b", Workspace::Two)] {
             layout
                 .windows
-                .push((id.into(), [1; 4], Placement::Normal, workspace));
+                .push((id.into(), [1; 4], Placement::Normal, workspace, 0));
             layout.desktop.insert(id.into(), 1);
         }
         assert!(Layout::decode(&layout.encode().unwrap()).unwrap() == layout);
@@ -182,21 +222,21 @@ mod tests {
     #[test]
     fn invalid_identity_geometry_and_dangling_focus_are_rejected() {
         for id in ["", "non-ascii-ß", "abc\n", &"x".repeat(33)] {
-            let mut layout = Layout::default();
+            let mut layout = two_outputs();
             layout
                 .windows
-                .push((id.into(), [1; 4], Placement::Normal, Workspace::One));
+                .push((id.into(), [1; 4], Placement::Normal, Workspace::One, 0));
             assert!(layout.encode().is_err());
         }
-        let mut layout = Layout::default();
+        let mut layout = two_outputs();
         layout
             .windows
-            .push(("a".into(), [0; 4], Placement::Normal, Workspace::One));
+            .push(("a".into(), [0; 4], Placement::Normal, Workspace::One, 0));
         assert!(layout.encode().is_err());
         layout.windows[0].1 = [1; 4];
         layout
             .windows
-            .push(("a".into(), [1; 4], Placement::Normal, Workspace::One));
+            .push(("a".into(), [1; 4], Placement::Normal, Workspace::One, 0));
         assert!(layout.encode().is_err());
         layout.windows.pop();
         layout.recent = vec!["a".into(), "a".into()];

@@ -27,7 +27,21 @@ struct Run {
     child: Child,
 }
 
+// Always resume the private launcher before Run's cleanup, even on panic.
+struct Resume(Pid);
+impl Drop for Resume {
+    fn drop(&mut self) {
+        let _ = kill_process(self.0, Signal::CONT);
+    }
+}
+
 impl Run {
+    fn pause_launcher(&self) -> Resume {
+        let pid = Pid::from_child(&self.child);
+        kill_process(pid, Signal::STOP).unwrap();
+        Resume(pid)
+    }
+
     fn start(exe: &Path, args: &[&str]) -> Self {
         Self::with_notify(exe, args, None)
     }
@@ -712,54 +726,200 @@ fn display_reordered_bar_restarts_and_maximized_window_follows_its_output() {
     run.finish(true);
 }
 
-#[test]
-#[ignore = "requires private River, GTK 4, PyGObject, grim, wtype and wlr-randr"]
-fn gtk_display_unplug_keeps_prompt_with_owner_and_transfers_one_bar() {
-    let mut run = two_displays(&[
+fn display_document(recover: bool) -> Run {
+    let mut args = vec![
         "--",
         "sh",
         "-ec",
         r#"sleep infinity | wtype - & exec python3 -u -c "$1" displays"#,
         "gtk",
         include_str!("fixtures/document.py"),
-    ]);
+    ];
+    if recover {
+        args.insert(0, "--recover-manager");
+    }
+    let mut run = two_displays(&args);
     run.expect("client", "owner focused 0");
-    let panel = run.pid("Panel");
+    run
+}
+
+// Solid fills unique to the GTK document and its save prompt.
+fn visible_document(run: &Run, left: bool, alone: bool, dialog: bool) {
+    expect_capture(
+        run,
+        "owner and prompt on the requested output",
+        |width, height, pixels| {
+            if (width, height) != if alone { (1280, 720) } else { (2880, 900) } {
+                return false;
+            }
+            let mut document = [false; 2];
+            let mut prompt = [false; 2];
+            for y in (0..height).step_by(8) {
+                for x in (0..width).step_by(8) {
+                    let i = usize::from(x >= 1280);
+                    let offset = (y * width + x) * 3;
+                    let pixel = &pixels[offset..offset + 3];
+                    document[i] |= pixel == [40, 120, 160];
+                    prompt[i] |= pixel == [180, 90, 40];
+                }
+            }
+            let target = [left, !left];
+            document == target && prompt == if dialog { target } else { [false; 2] }
+        },
+    );
+}
+
+fn recover_display_document(remove: bool) {
+    let mut run = display_document(true);
     let manager = run.pid("Manager");
-    // The two solid fills are unique to this document and save prompt.
-    let visible = |run: &Run, left: bool, alone: bool, dialog: bool| {
-        expect_capture(
-            run,
-            "owner and prompt on the requested output",
-            |width, height, pixels| {
-                if (width, height) != if alone { (1280, 720) } else { (2880, 900) } {
-                    return false;
-                }
-                let mut document = [false; 2];
-                let mut prompt = [false; 2];
-                for y in (0..height).step_by(8) {
-                    for x in (0..width).step_by(8) {
-                        let i = usize::from(x >= 1280);
-                        let offset = (y * width + x) * 3;
-                        let pixel = &pixels[offset..offset + 3];
-                        document[i] |= pixel == [40, 120, 160];
-                        prompt[i] |= pixel == [180, 90, 40];
-                    }
-                }
-                let target = [left, !left];
-                document == target && prompt == if dialog { target } else { [false; 2] }
-            },
-        );
-    };
+    let panel = run.pid("Panel");
+    let owner = run.pid("Client");
     transfer(&run, "Left");
-    visible(&run, true, false, false);
+    visible_document(&run, true, false, false);
     run.keys(&["-M", "alt", "-k", "F4", "-m", "alt"]);
     run.expect("client", "dialog focused 1");
-    visible(&run, true, false, true);
+    visible_document(&run, true, false, true);
+    run.expect("events", "checkpoint count=2 focused=true");
+
+    if remove {
+        // Remove the document's display after the old manager has stopped
+        // and before the launcher can start its replacement.
+        let resume = run.pause_launcher();
+        run.stop_component("Manager");
+        run.display_command(
+            "wlr-randr",
+            &[],
+            &[
+                "--output",
+                "HEADLESS-1",
+                "--off",
+                "--output",
+                "HEADLESS-2",
+                "--pos",
+                "0,0",
+            ],
+        );
+        drop(resume);
+    } else {
+        run.stop_component("Manager");
+    }
+    run.expect("events", "manager recovery matched=2 live=2 focus=true");
+    run.expect_count("events", "panel=44 restart=0", 2);
+    visible_document(&run, true, remove, true);
+    expect_capture(
+        &run,
+        "one bar with the prompt selected",
+        |width, height, pixels| {
+            let active = |x: usize, y: usize| pixels[(y * width + x) * 3].abs_diff(62) <= 2;
+            if remove {
+                (width, height) == (1280, 720) && active(500, 687)
+            } else {
+                (width, height) == (2880, 900)
+                    && active(1905, 859)
+                    && pixels[(679 * width + 625) * 3] == 0
+            }
+        },
+    );
+    assert_eq!(run.pid("Client"), owner);
+    assert_ne!(run.pid("Manager"), manager);
+    assert_ne!(run.pid("Panel"), panel);
+    run.keys(&["-k", "Escape"]);
+    run.expect("client", "cancelled 1");
+    run.expect("client", "owner focused 1");
+    run.keys(&["-k", "z"]);
+    run.expect("client", "owner received key 1");
+    assert_eq!(run.read("client").matches("close request").count(), 1);
+    kill_process(Pid::from_child(&run.child), Signal::INT).unwrap();
+    run.finish(true);
+}
+
+#[test]
+#[ignore = "requires private River, GTK 4, PyGObject, grim, wtype and wlr-randr"]
+fn gtk_display_manager_recovery_tracks_a_parked_snap_through_reorder_and_rescale() {
+    let mut run = two_displays(&[
+        "--recover-manager",
+        "--",
+        "python3",
+        "-u",
+        "-c",
+        include_str!("fixtures/drag.py"),
+    ]);
+    run.expect("client", "size 400 260");
+    // The original offset on the 1280-wide bar output is (440, 208).
+    transfer(&run, "Left");
+    run.keys(&["-M", "logo", "-k", "Right", "-m", "logo"]);
+    run.expect("client", "size 512 576");
+    run.keys(MOVE_WORKSPACE);
+    run.expect(
+        "events",
+        "checkpoint count=1 focused=false maximized=0 left=0 right=1 outputs=2",
+    );
+    let resume = run.pause_launcher();
+    run.stop_component("Manager");
+    // Move the 125% display to the right and change it to 100%. A match
+    // by position would now put the window on the display with the bar.
+    run.display_command(
+        "wlr-randr",
+        &[],
+        &[
+            "--output",
+            "HEADLESS-1",
+            "--pos",
+            "1280,0",
+            "--scale",
+            "1",
+            "--output",
+            "HEADLESS-2",
+            "--pos",
+            "0,0",
+        ],
+    );
+    drop(resume);
+    run.expect("events", "manager recovery matched=1 live=1 focus=false");
+    run.expect_count("events", "panel=44 restart=0", 2);
+    run.expect_count("events", "panel snapshot count=0 focus=0", 2);
+    run.expect_new_event("count=1 focus=1", |r| r.keys(NEXT_WORKSPACE));
+    run.expect("client", "size 640 720");
+    let mut mouse = Mouse::new(&run.socket());
+    // Absolute mouse coordinates now span a 2560 × 720 desktop.
+    mouse.move_to(1100, 135);
+    run.expect("client", "pointer 280 135");
+    let sizes = run.read("client").matches("size 400 260").count();
+    run.keys(&["-M", "logo", "-k", "Down", "-m", "logo"]);
+    run.expect_count("client", "size 400 260", sizes + 1);
+    mouse.move_to(960, 338);
+    run.expect("client", "pointer 200 130");
+    run.keys(&["-M", "alt", "-k", "F4", "-m", "alt"]);
+    run.finish(true);
+}
+
+#[test]
+#[ignore = "requires private River, GTK 4, PyGObject, grim, wtype and wlr-randr"]
+fn gtk_display_manager_recovery_keeps_prompt_and_document_on_secondary() {
+    recover_display_document(false);
+}
+
+#[test]
+#[ignore = "requires private River, GTK 4, PyGObject, grim, wtype and wlr-randr"]
+fn gtk_display_manager_recovery_brings_back_prompt_from_missing_output() {
+    recover_display_document(true);
+}
+
+#[test]
+#[ignore = "requires private River, GTK 4, PyGObject, grim, wtype and wlr-randr"]
+fn gtk_display_unplug_keeps_prompt_with_owner_and_transfers_one_bar() {
+    let mut run = display_document(false);
+    let panel = run.pid("Panel");
+    let manager = run.pid("Manager");
+    transfer(&run, "Left");
+    visible_document(&run, true, false, false);
+    run.keys(&["-M", "alt", "-k", "F4", "-m", "alt"]);
+    run.expect("client", "dialog focused 1");
+    visible_document(&run, true, false, true);
     transfer(&run, "Right");
-    visible(&run, false, false, true);
+    visible_document(&run, false, false, true);
     run.display_command("wlr-randr", &["--output", "HEADLESS-2"], &["--off"]);
-    visible(&run, true, true, true);
+    visible_document(&run, true, true, true);
     expect_capture(
         &run,
         "save prompt active on surviving bar",
@@ -772,7 +932,7 @@ fn gtk_display_unplug_keeps_prompt_with_owner_and_transfers_one_bar() {
         &[],
         &["--output", "HEADLESS-2", "--on", "--pos", "1024,0"],
     );
-    visible(&run, true, false, true);
+    visible_document(&run, true, false, true);
     expect_capture(
         &run,
         "one bar after reconnection",
@@ -1348,6 +1508,16 @@ fn workspace_move_keeps_desktop_groups_separate_across_recovery() {
 #[test]
 #[ignore = "requires private River, wev, grim and wtype"]
 fn workspace_menus_can_send_a_minimized_task_and_return_from_an_empty_desktop() {
+    let choose_workspace = |run: &Run, direction, row| {
+        run.keys(LAUNCHER_KEYS);
+        expect_launcher(run, true);
+        run.keys(&["workspaces"]);
+        expect_launcher_row(run, 466);
+        run.keys(&["-k", "Return"]);
+        run.keys(&["-k", direction]);
+        expect_launcher_row(run, row);
+        run.keys(&["-k", "Return"]);
+    };
     let mut run = two_clients(false);
     run.keys(&["-M", "logo", "-k", "Down", "-m", "logo"]);
     expect_tasks(&run, Some(0), 2, &[1]);
@@ -1357,20 +1527,14 @@ fn workspace_menus_can_send_a_minimized_task_and_return_from_an_empty_desktop() 
         "-k", "Right", "-k", "Menu", "-k", "Down", "-k", "Down", "-k", "Return",
     ]);
     expect_tasks(&run, Some(0), 1, &[]);
-    run.keys(LAUNCHER_KEYS);
-    expect_launcher(&run, true);
-    run.keys(&["workspaces", "-k", "Return"]);
-    run.keys(&["-k", "Down", "-k", "Return"]);
+    choose_workspace(&run, "Down", 498);
     expect_tasks(&run, None, 1, &[0]);
     run.keys(&["-M", "alt", "-k", "Tab", "-m", "alt"]);
     expect_tasks(&run, Some(0), 1, &[]);
     run.type_in("k", "second", &["first"]);
     run.keys(MOVE_WORKSPACE);
     expect_tasks(&run, None, 0, &[]);
-    run.keys(LAUNCHER_KEYS);
-    expect_launcher(&run, true);
-    run.keys(&["workspaces", "-k", "Return"]);
-    run.keys(&["-k", "Up", "-k", "Return"]);
+    choose_workspace(&run, "Up", 466);
     expect_tasks(&run, Some(1), 2, &[]);
     run.type_in("j", "second", &["first"]);
     kill_process(Pid::from_child(&run.child), Signal::INT).unwrap();
@@ -2249,11 +2413,18 @@ fn expect_launcher(run: &Run, open: bool) {
 }
 
 fn expect_terminal_selection(run: &Run, filtered: bool) {
-    expect_frame(run, "highlighted terminal entry", |pixels| {
-        let y = if filtered { 466 } else { 475 };
-        let at = (y * 1280 + 150) * 3;
-        pixels[at..at + 3] == [45, 58, 72]
-    });
+    expect_launcher_row(run, if filtered { 466 } else { 475 });
+}
+
+fn expect_launcher_row(run: &Run, y: usize) {
+    expect_frame(
+        run,
+        &format!("highlighted launcher entry at y={y}"),
+        |pixels| {
+            let at = (y * 1280 + 150) * 3;
+            pixels[at..at + 3] == [45, 58, 72]
+        },
+    );
 }
 
 fn expect_launch_failure(run: &Run) {
@@ -2941,17 +3112,7 @@ fn panel_state_recovers_current_windows_and_clicks_by_handle() {
     run.keys(&["-k", "z"]);
     expect("second", "utf8: 'z'");
 
-    // Hold only this test's launcher to guarantee a disconnected interval.
-    // Always resume it before Run's cleanup, including on an assertion failure.
-    struct Resume(Pid);
-    impl Drop for Resume {
-        fn drop(&mut self) {
-            let _ = kill_process(self.0, Signal::CONT);
-        }
-    }
-    let launcher = Pid::from_child(&run.child);
-    kill_process(launcher, Signal::STOP).unwrap();
-    let resume = Resume(launcher);
+    let resume = run.pause_launcher();
     run.stop_component("Panel");
     run.keys(&["-M", "alt", "-k", "F4", "-m", "alt"]);
     expect("second", "xdg_toplevel] close");

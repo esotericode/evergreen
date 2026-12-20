@@ -52,7 +52,7 @@ impl Screen {
         screens.iter().filter_map(|s| s.area).reduce(Rect::union)
     }
 
-    fn location(&self) -> Location {
+    pub fn location(&self) -> Location {
         Location {
             output: self.output.clone(),
             origin: self.origin,
@@ -61,9 +61,13 @@ impl Screen {
 }
 
 impl Client {
-    pub fn screen<'a>(&self, screens: &'a [Screen]) -> Option<&'a Screen> {
+    pub fn screen_index(&self, screens: &[Screen]) -> Option<usize> {
         let here = self.location.as_ref()?;
-        screens.iter().find(|s| s.output == here.output)
+        screens.iter().position(|s| s.output == here.output)
+    }
+
+    pub fn screen<'a>(&self, screens: &'a [Screen]) -> Option<&'a Screen> {
+        self.screen_index(screens).map(|i| &screens[i])
     }
 
     pub fn dropped_on(&mut self, destination: &Screen) {

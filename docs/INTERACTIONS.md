@@ -137,6 +137,8 @@ Super+Up and Super+Left or Right leave fullscreen and request the new placement.
 
 If a display disappears, its windows move to a surviving display. The bar moves if its display was removed. Reconnecting a display leaves the windows where they are. A physical dock and mixed refresh rates still need testing.
 
+**[Manager replacement](research/2026-12-20-display-recovery.md).** With recovery enabled, a window stays on its live display and workspace. If the display disappears during replacement, the window returns to a surviving display. When the window set changes during recovery, explicitly select a task before typing.
+
 ## Proposed keyboard map
 
 | Keys | Intent |

@@ -42,6 +42,7 @@ use wayland_client::{
 
 struct Screen {
     output: Output,
+    global: Option<u32>,
     layer: LayerOutput,
     origin: (i32, i32),
     dimensions: Option<(i32, i32)>,
@@ -429,6 +430,7 @@ impl Dispatch<Manager, ()> for State {
             Event::Output { id } => state.screens.push(Screen {
                 layer: state.layers.get_output(&id, qh, ()),
                 output: id,
+                global: None,
                 origin: (0, 0),
                 dimensions: None,
                 area: None,
@@ -647,6 +649,7 @@ impl Dispatch<Output, ()> for State {
             return;
         };
         match event {
+            Event::WlOutput { name } => state.screens[i].global = Some(name),
             Event::Position { x, y } => state.screens[i].origin = (x, y),
             Event::Dimensions { width, height } => {
                 state.screens[i].dimensions = Some((width, height))
