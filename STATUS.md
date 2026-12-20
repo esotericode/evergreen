@@ -2,7 +2,9 @@
 
 **2026-12-20 · M3 · Make window management predictable**
 
-**W17 · [XWayland across displays](docs/research/2026-12-20-xwayland-displays.md) on `test/w17-xwayland-displays`.** Keyboard transfers and output removal keep floating dialogs in position relative to their owner when the group fits. Verified with an X11 save prompt at 100%, 125% and 200% on the built-in screen plus a virtual neighbor. Physical docking and hands-on input remain open.
+**W18 · [Browser sign-in prompts](docs/research/2026-12-20-browser-prompts.md) verified on `test/w18-browser-prompts`.** Firefox and Google Chrome kept the prompt in the existing task. KWrite saved an edit while it was pending. One Escape restored typing in the page. Both passed on the built-in display at 100%, 125% and 200% with scripted input and empty fields.
+
+**W17 · Merged via [PR #20](https://github.com/esotericode/evergreen/pull/20) at `2a196c6`.** Both GitHub checks passed. Keyboard transfers and output removal keep [floating dialogs with their owner](docs/research/2026-12-20-xwayland-displays.md) when the group fits. Verified with an X11 save prompt at 100%, 125% and 200% on the built-in screen plus a virtual neighbor.
 
 **W15–W16 · Merged via [PR #19](https://github.com/esotericode/evergreen/pull/19) at `58b019c`.** Both GitHub checks passed. The [M3 review](docs/research/2026-12-20-m3-review.md) covers guest shortcuts over SPICE. [KWrite Save As](docs/research/2026-12-20-save-as.md) survived losing a virtual output with a pending overwrite warning.
 
@@ -44,7 +46,8 @@
 | ID | State | Next outcome |
 |---|---|---|
 | H01-F | Verified · Single display | [Launch checks](crates/evergreen-session/tests/private.rs) cover stacking and typing without a click. Watch for interruptions from background apps. |
-| W18 | Next · Application prompts | Check switching away from and cancelling a local authentication prompt in each browser. |
+| W19 | Next · Guest shortcuts | Check bare modifiers, menu activation and text entry inside a graphical guest. |
+| W18 | Verified · Single display | Repeat the [browser challenge](docs/research/2026-12-20-browser-prompts.md) with physical keys. System authentication remains in M4. |
 | W17 | Verified with limits | Repeat [X11 display removal](docs/research/2026-12-20-xwayland-displays.md) on a physical dock. Check placement, typing and scaled text. |
 | W16 | Verified with limits | [Save As](docs/research/2026-12-20-save-as.md) passed with 60 and 75 Hz modes. Repeat with two physical displays and a real cable pull. |
 | W15 | Reviewed · Q5 and Q6 partial | [Evidence and gaps](docs/research/2026-12-20-m3-review.md) include physical input, mixed refresh and dock removal. |
@@ -75,7 +78,7 @@
 
 ## Resume here
 
-**W18 · Application prompts.** Start with `./scripts/check-apps dialog-firefox` and `./scripts/check-apps dialog-chrome`. In the [offline runner](scripts/tests/applications.py), use a private loopback page that asks for authentication. Leave both fields empty, switch to KWrite, select the browser, cancel and verify the next key. Record whether the prompt is part of the page window or a separate task. System authentication services remain in M4.
+**W19 · Guest shortcuts.** Start with `./scripts/check-apps vm` on a KVM-capable test laptop. Compare the [console results](docs/research/2026-12-20-m3-review.md) with a disposable guest running a graphical window manager. Extend the [guest fixture](scripts/tests/vm.py) and [viewer checks](scripts/tests/applications.py) as needed. Check whether a modifier opens a guest menu during host switching, which window receives the next key and whether KWrite gets focus after disconnect. Keep the existing host escape route.
 
 When a second display is available, repeat the [shell walkthrough](docs/research/2026-12-20-shell-polish.md) by hand on a mixed-scale [physical dock](docs/research/2026-12-20-display-changes.md). Unplug with a prompt on the secondary. Verify the prompt, document, taskbar and typing stay reachable.
 
@@ -88,6 +91,7 @@ Read [AGENTS.md](AGENTS.md) and [Build and test](docs/DEVELOPMENT.md). [Prefer r
 - Run `./scripts/check-apps workspace-firefox` and `./scripts/check-apps workspace-chrome` with KWrite and GIO. Compare [a routine title change and an incoming link](docs/research/2026-12-20-workspace-attention.md). Expect the editor to keep typing and explicit selection to restore the receiving page.
 - Run `./scripts/check-apps switch-firefox` and `./scripts/check-apps switch-chrome` with KWrite. Expect Escape to preserve fullscreen, switching to resume the save prompt and both edits to persist after restoring the minimized editor.
 - Run `./scripts/check-apps save-as` and `./scripts/check-apps save-as-unplug` to verify [Save As](docs/research/2026-12-20-save-as.md). Expect the original and declined target to keep their contents, with new edits going to the copy.
+- Run `./scripts/check-apps auth-firefox` and `./scripts/check-apps auth-chrome` for the [private HTTP challenge](docs/research/2026-12-20-browser-prompts.md). Expect KWrite to keep the edit and the browser page to receive the first key after Escape.
 - Run `./scripts/check-apps dialog-firefox` and `./scripts/check-apps dialog-chrome` with KWrite and the GTK portal backend. Expect the chooser and save prompt to return on owner selection. Verify typing after dismissal.
 - Run `./scripts/check-apps fullscreen-firefox` and `./scripts/check-apps fullscreen-chrome`. Expect seven returns to the previous placement per browser, with a visible active task and typing in the page.
 - Run `./scripts/check-apps drag-preview` with KWrite. Verify free movement before contact on both sides. The [slow restore case](docs/research/2026-12-20-snap-preview.md) in the frame tests deliberately misses River’s redraw deadline.
