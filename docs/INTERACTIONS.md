@@ -55,9 +55,13 @@ Keep the active task visible when the list closes. Shorten long names in the mid
 
 ### Workspaces and desktop items
 
-For M3, start with one active workspace across outputs. Open **Evergreen → System → Workspaces** in the Grove menu. Mark the current workspace. Click a destination or select it with the arrow keys and Enter. Escape cancels. Switching shows the destination’s tasks, including minimized ones, and restores its last eligible focus.
+**[Two workspaces](research/2026-12-20-workspaces.md).** Press Super+Page Up or Super+Page Down to switch. Both directions wrap. The taskbar, Super+T, Alt+Tab and Show Desktop follow the active workspace. Returning restores its last eligible focus. Minimized tasks stay on that workspace’s bar. An empty workspace has no application focus.
 
-A task menu’s **Move to workspace** action moves the window and its dependent dialogs together. Keep the source workspace active and preserve minimized state. Switching to the destination then exposes its task for restoration. If the active workspace is removed, move its work to a surviving one before hiding it.
+Open **Evergreen → Workspaces** in the Desktop column. The menu shows the current workspace. Click a destination or use Up or Down and Enter. Escape backs out without switching.
+
+Press Super+Shift+Page Up or Super+Shift+Page Down to send the focused window to the other workspace. Or right-click a task and choose **Move to workspace 1** or **Move to workspace 2**. The owner and its linked dialogs move together. You stay on the source workspace. A minimized task stays minimized. A task sent while hidden by Show Desktop arrives minimized so you can restore it separately.
+
+One workspace is active across outputs. The initial pair is fixed. If removal becomes available, move work to a surviving workspace first. Confirming private session exit brings all documents to the active workspace so their save prompts are reachable. Cancelling a prompt leaves those windows there.
 
 For M4, support icons on the desktop surface. Home and Trash in [Grove](design/README.md) illustrate shortcuts. The exact initial set is open. Distinguish desktop items such as a document in the desktop folder from application launchers discovered through `.desktop` entries. Provide keyboard selection and opening. Never turn a desktop item into a menu search result simply because it is visible.
 
@@ -65,7 +69,7 @@ For M4, support icons on the desktop surface. Home and Trash in [Grove](design/R
 
 **Current private session.** Click Evergreen or press [Alt+F1](research/2026-12-19-terminal.md). The [home page](research/2026-12-19-first-polish.md) puts the configured Terminal first when available, then fills up to three slots in total from quick launch, skipping missing entries and repeats. The terminal row names the application. [All applications](research/2026-12-19-applications.md) stays at the foot of the column and shows the installed entry count.
 
-The Desktop column offers Show desktop or Restore windows when available, Keyboard shortcuts, About Evergreen and Close menu. The standalone test panel keeps Exit panel. Type on any page to search the menu. Matching names appear in a scrollable list. Duplicate names in the list show their desktop IDs. Typing `term` selects the configured terminal when available.
+The Desktop column offers Show desktop or Restore windows when available, Workspaces, Keyboard shortcuts, About Evergreen and Close menu. The standalone test panel keeps Exit panel. Type on any page to search the menu. Matching names appear in a scrollable list. Duplicate names in the list show their desktop IDs. Typing `term` selects the configured terminal when available.
 
 Up and Down cycle through entries. Page Up and Page Down move by five rows. In the unfiltered application list, Home and End jump to the first and last rows. Press Enter on the highlighted row or click it. Typing a unique match selects it. If the selected app disappears or its launch command changes, select again before pressing Enter. A launch failure appears on the bar for five seconds.
 
@@ -103,7 +107,7 @@ Typing filters only entries available through this menu, including applications 
 If a launch, link or notification action has no clear destination, preserve focus. Never guess which window received it, claim delivery or repeat the action. Click the window’s task button or press Super+T to open the task list, which includes minimized windows.
 
 - Select a row with the arrow keys and press Enter, or click it. Track the selected window by its live handle even if its label changes. Restore the chosen window and focus it or its blocking dialog. Escape cancels selection and returns focus. If the target closes, require a fresh choice.
-- In M3, use the workspace switcher to reach another workspace and choose from its tasks. Test duplicate titles and minimized windows in [both browsers](COMPATIBILITY.md). Revisit a separate **Choose window…** command only if people still cannot find the destination.
+- A link can open silently on the other workspace in [both browsers](COMPATIBILITY.md). Try Super+Page Down and choose from that workspace’s tasks. Revisit a separate **Choose window…** command only if people still cannot find the destination.
 
 ## Windows and snapping
 

@@ -968,6 +968,168 @@ fn two_clients(recover: bool) -> Run {
     run
 }
 
+const NEXT_WORKSPACE: &[&str] = &["-M", "logo", "-k", "Page_Down", "-m", "logo"];
+const PREVIOUS_WORKSPACE: &[&str] = &["-M", "logo", "-k", "Page_Up", "-m", "logo"];
+
+#[test]
+#[ignore = "requires private River, wev, grim and wtype"]
+fn workspace_switch_clears_focus_and_preserves_minimized_tasks() {
+    let mut run = two_clients(true);
+    run.keys(&["-M", "logo", "-k", "Down", "-m", "logo"]);
+    expect_tasks(&run, Some(0), 2, &[1]);
+    run.keys(NEXT_WORKSPACE);
+    expect_tasks(&run, None, 0, &[]);
+    run.keys(&["-k", "z", "-M", "alt", "-k", "Tab", "-m", "alt"]);
+    run.keys(SHOW_DESKTOP);
+    expect_tasks(&run, None, 0, &[]);
+    run.keys(PREVIOUS_WORKSPACE);
+    expect_tasks(&run, Some(0), 2, &[1]);
+    run.type_in("x", "first", &["second"]);
+    for name in ["first", "second"] {
+        let client = fs::read_to_string(run.root().join("home").join(name)).unwrap();
+        assert!(!client.contains("utf8: 'z'"));
+    }
+    run.keys(&["-M", "alt", "-k", "F4", "-m", "alt"]);
+    run.finish(true);
+}
+
+const MOVE_WORKSPACE: &[&str] = &[
+    "-M",
+    "logo",
+    "-M",
+    "shift",
+    "-k",
+    "Page_Down",
+    "-m",
+    "shift",
+    "-m",
+    "logo",
+];
+
+#[test]
+#[ignore = "requires private River, wev, grim and wtype"]
+fn workspace_move_keeps_desktop_groups_separate_across_recovery() {
+    let mut run = two_clients(true);
+    run.keys(MOVE_WORKSPACE);
+    expect_tasks(&run, Some(0), 1, &[]);
+    run.type_in("j", "first", &["second"]);
+    run.keys(SHOW_DESKTOP);
+    expect_tasks(&run, None, 1, &[0]);
+    run.keys(NEXT_WORKSPACE);
+    expect_tasks(&run, Some(0), 1, &[]);
+    run.type_in("k", "second", &["first"]);
+    run.keys(SHOW_DESKTOP);
+    expect_tasks(&run, None, 1, &[0]);
+    run.stop_component("Panel");
+    run.expect("events", "panel=44 restart=1");
+    expect_tasks(&run, None, 1, &[0]);
+    run.stop_component("Manager");
+    run.expect("events", "manager recovery matched=2 live=2 focus=false");
+    run.expect_count("events", "panel=44 restart=1", 2);
+    expect_tasks(&run, None, 1, &[0]);
+    run.keys(SHOW_DESKTOP);
+    expect_tasks(&run, Some(0), 1, &[]);
+    run.type_in("l", "second", &["first"]);
+    run.keys(PREVIOUS_WORKSPACE);
+    expect_tasks(&run, None, 1, &[0]);
+    run.keys(SHOW_DESKTOP);
+    expect_tasks(&run, Some(0), 1, &[]);
+    run.type_in("m", "first", &["second"]);
+    run.keys(&["-M", "alt", "-k", "F4", "-m", "alt"]);
+    run.finish(true);
+}
+
+#[test]
+#[ignore = "requires private River, wev, grim and wtype"]
+fn workspace_menus_can_send_a_minimized_task_and_return_from_an_empty_desktop() {
+    let mut run = two_clients(false);
+    run.keys(&["-M", "logo", "-k", "Down", "-m", "logo"]);
+    expect_tasks(&run, Some(0), 2, &[1]);
+    run.keys(TASK_KEYS);
+    expect_selection(&run, Some(320));
+    run.keys(&[
+        "-k", "Right", "-k", "Menu", "-k", "Down", "-k", "Down", "-k", "Return",
+    ]);
+    expect_tasks(&run, Some(0), 1, &[]);
+    run.keys(LAUNCHER_KEYS);
+    expect_launcher(&run, true);
+    run.keys(&["workspaces", "-k", "Return"]);
+    run.keys(&["-k", "Down", "-k", "Return"]);
+    expect_tasks(&run, None, 1, &[0]);
+    run.keys(&["-M", "alt", "-k", "Tab", "-m", "alt"]);
+    expect_tasks(&run, Some(0), 1, &[]);
+    run.type_in("k", "second", &["first"]);
+    run.keys(MOVE_WORKSPACE);
+    expect_tasks(&run, None, 0, &[]);
+    run.keys(LAUNCHER_KEYS);
+    expect_launcher(&run, true);
+    run.keys(&["workspaces", "-k", "Return"]);
+    run.keys(&["-k", "Up", "-k", "Return"]);
+    expect_tasks(&run, Some(1), 2, &[]);
+    run.type_in("j", "second", &["first"]);
+    kill_process(Pid::from_child(&run.child), Signal::INT).unwrap();
+    run.finish(true);
+}
+
+#[test]
+#[ignore = "requires private River, GTK 4, PyGObject, wev, grim and wtype"]
+fn gtk_workspace_move_sends_the_prompt_with_its_owner() {
+    let mut run = document_and_other_task();
+    run.keys(&["-M", "alt", "-k", "F4", "-m", "alt"]);
+    run.expect("client", "dialog focused 1");
+    run.expect_new_event("count=1 focus=1", |r| r.keys(MOVE_WORKSPACE));
+    run.type_in("j", "first", &[]);
+    run.keys(&["-M", "alt", "-k", "Tab", "-m", "alt"]);
+    run.type_in("k", "first", &[]);
+    run.expect_new_event("count=2 focus=2", |r| r.keys(NEXT_WORKSPACE));
+    run.expect_count("client", "dialog focused 1", 2);
+    run.keys(&["-k", "Escape"]);
+    run.expect("client", "owner focused 1");
+    run.keys(&["-k", "z"]);
+    run.expect("client", "owner received key 1");
+    kill_process(Pid::from_child(&run.child), Signal::INT).unwrap();
+    run.finish(true);
+}
+
+#[test]
+#[ignore = "requires private River, wev, grim and wtype"]
+fn workspace_replacement_restores_both_focus_histories_and_discards_closed_tasks() {
+    let mut run = two_clients(true);
+    run.keys(MOVE_WORKSPACE);
+    expect_tasks(&run, Some(0), 1, &[]);
+    run.keys(NEXT_WORKSPACE);
+    run.expect("events", "workspace=Two");
+    run.type_in("k", "second", &["first"]);
+    run.stop_component("Manager");
+    run.expect("events", "manager recovery matched=2 live=2 focus=true");
+    run.expect_count("events", "workspace=Two", 2);
+    expect_tasks(&run, Some(0), 1, &[]);
+    run.type_in("j", "second", &["first"]);
+    run.keys(PREVIOUS_WORKSPACE);
+    run.type_in("l", "first", &["second"]);
+    run.keys(NEXT_WORKSPACE);
+    run.type_in("m", "second", &["first"]);
+    run.keys(&["-M", "alt", "-k", "F4", "-m", "alt"]);
+    expect_tasks(&run, None, 0, &[]);
+    run.keys(PREVIOUS_WORKSPACE);
+    run.type_in("n", "first", &["second"]);
+    run.keys(&["-M", "alt", "-k", "F4", "-m", "alt"]);
+    run.finish(true);
+}
+
+#[test]
+#[ignore = "requires private River, GTK 4, PyGObject, grim and wtype"]
+fn gtk_workspace_confirmed_exit_exposes_an_unsaved_document_on_the_other_workspace() {
+    let mut run = unsaved_document();
+    run.keys(MOVE_WORKSPACE);
+    expect_tasks(&run, None, 0, &[]);
+    run.keys(EXIT_KEYS);
+    run.expect("events", "Press Ctrl+Super+Escape again");
+    run.keys(EXIT_KEYS);
+    run.expect("events", "Private session exit cancelled.");
+    cancel_save_and_type(run);
+}
+
 fn expect_switcher(run: &Run, choice: Option<usize>, total: usize) {
     expect_frame(run, &format!("switcher row {choice:?}"), |pixels| {
         let top = 360 - (88 + 44 * total) / 2;
@@ -2311,11 +2473,11 @@ fn panel_state_task_menu_tracks_one_window() {
     expect_buttons(&run, 0, 2);
     press_at(&mut mouse, 500, 698, 0x111);
     expect_task_menu(&run, 500, true);
-    press_at(&mut mouse, 540, 583, 0x110);
+    press_at(&mut mouse, 540, 551, 0x110);
     expect_tasks(&run, Some(0), 2, &[1]);
     press_at(&mut mouse, 500, 698, 0x111);
     expect_task_menu(&run, 500, true);
-    press_at(&mut mouse, 540, 583, 0x110);
+    press_at(&mut mouse, 540, 551, 0x110);
     expect_buttons(&run, 1, 2);
     press_at(&mut mouse, 500, 698, 0x111);
     expect_task_menu(&run, 500, true);

@@ -217,7 +217,7 @@ impl State {
         } else {
             &self.clients[..]
         };
-        let mut windows = visible.iter().filter_map(|c| {
+        let mut windows = visible.iter().filter(|c| !c.parked).filter_map(|c| {
             let rect = c.fullscreen.or(c.frame.rect)?;
             Some(wire::Window {
                 handle: c.handle,
@@ -230,6 +230,7 @@ impl State {
             })
         });
         let mut view = wire::State {
+            workspace: self.workspaces.current,
             revision: 0,
             windows: windows.by_ref().take(wire::MAX_WINDOWS).collect(),
             access: self.task_access(),
@@ -257,8 +258,15 @@ impl State {
         // The last window closing, a lock or loss of a seat can all leave
         // the same empty panel view, but only the first is recoverable.
         if let Some(layouts) = &panel.layouts {
-            if !changed && self.can_checkpoint() == layouts.borrow().is_some() {
-                return;
+            // The panel cannot observe a close or placement change on
+            // the other workspace. Never reuse a stale checkpoint there.
+            if !changed {
+                let last = layouts.borrow();
+                if self.can_checkpoint() == last.is_some()
+                    && last.as_ref().is_none_or(|l| self.parked_unchanged(l))
+                {
+                    return;
+                }
             }
             let next = self.layout();
             if next.as_ref() != layouts.borrow().as_deref() {
@@ -278,25 +286,29 @@ impl State {
             };
             let state = panel.views.borrow();
             let valid = allowed
+                && state.workspace == self.workspaces.current
                 && state.access == wire::TaskAccess::Available
                 && !reply.is_closed()
                 && command.generation == panel.generation.load(Ordering::Acquire)
                 && (self.press_since..=state.revision).contains(&command.revision);
-            // Both operations depend on the entire ordering. A window may
+            // These operations depend on the entire ordering. A window may
             // already have changed in this manage batch, before publication.
             if matches!(
                 command.action,
-                TaskAction::MoveTo(_) | TaskAction::ShowDesktop
+                TaskAction::MoveTo(_)
+                    | TaskAction::ShowDesktop
+                    | TaskAction::SwitchWorkspace(_)
+                    | TaskAction::MoveWorkspace(_)
             ) {
                 let accepted = valid
                     && self.exit_deadline.is_none()
                     && !state.overflow
                     && state.showing_desktop == desktop::active(&self.clients)
-                    && state.windows.len() == self.clients.len()
+                    && state.windows.len() == self.clients.iter().filter(|c| !c.parked).count()
                     && state
                         .windows
                         .iter()
-                        .zip(&self.clients)
+                        .zip(self.clients.iter().filter(|c| !c.parked))
                         .all(|(shown, live)| {
                             shown.handle == live.handle
                                 && shown.minimized != live.visible()
@@ -307,6 +319,25 @@ impl State {
                     && match command.action {
                         TaskAction::MoveTo(destination) => {
                             move_task(&mut self.clients, command.handle, destination, |c| c.handle)
+                        }
+                        TaskAction::SwitchWorkspace(destination) => {
+                            if command.handle == 0 && destination == self.workspaces.current.other()
+                            {
+                                self.workspaces
+                                    .switch(&mut self.clients, &mut self.inputs[0]);
+                                true
+                            } else {
+                                false
+                            }
+                        }
+                        TaskAction::MoveWorkspace(destination) => {
+                            destination == self.workspaces.current.other()
+                                && !self.links_changed
+                                && self.workspaces.move_family(
+                                    &mut self.clients,
+                                    &mut self.inputs[0],
+                                    command.handle,
+                                )
                         }
                         TaskAction::ShowDesktop => {
                             command.handle == 0
@@ -326,7 +357,7 @@ impl State {
                 // A link change can redirect activation before the new
                 // parent information reaches the published view.
                 && !(self.links_changed && command.action == TaskAction::Press)
-                && let Some(client) = self.clients.iter_mut().find(|c| c.handle == command.handle)
+                && let Some(client) = self.clients.iter_mut().find(|c| !c.parked && c.handle == command.handle)
                 && client.visible() != shown.minimized
                 && shown.focused == (self.inputs[0].focus.focused_window() == Some(&client.window))
             {
@@ -337,7 +368,10 @@ impl State {
                     client.show();
                 }
                 match command.action {
-                    TaskAction::ShowDesktop | TaskAction::MoveTo(_) => unreachable!(),
+                    TaskAction::ShowDesktop
+                    | TaskAction::MoveTo(_)
+                    | TaskAction::SwitchWorkspace(_)
+                    | TaskAction::MoveWorkspace(_) => unreachable!(),
                     TaskAction::Close => {
                         if shown.minimized {
                             input.focus.select(client.window.clone(), true);

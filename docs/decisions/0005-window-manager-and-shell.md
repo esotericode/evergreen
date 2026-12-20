@@ -25,6 +25,7 @@ For title bars, follow [decoration hints](https://github.com/riverwm/river/blob/
 |---|---|
 | Snap preview | The manager computes the final rectangle and draws a non-interactive outline on a [manager shell surface](https://github.com/riverwm/river/blob/872d9a4938625559e4e03662af985f38e6037d91/protocol/river-window-management-v1.xml#L1251-L1296). Remove it on release, cancellation or loss of the target. |
 | Window menu | The manager handles [River’s window menu request](https://github.com/riverwm/river/blob/872d9a4938625559e4e03662af985f38e6037d91/protocol/river-window-management-v1.xml#L801-L820) and right-clicks on desktop-drawn title bars. It draws the menu at the requested position within the work area. The panel draws the task button’s context menu. Share the window actions and validate the live handle at invocation. |
+| Workspaces | The manager owns membership, focus history and Show Desktop on each workspace. The panel receives the current workspace and its tasks. It sends a chosen destination for switching or moving a window. |
 | Alt+Tab | The manager owns the shortcut, traversal order, candidate, commit and cancellation. The panel draws the switcher from manager updates without taking focus. If the panel fails, the manager still handles release and Escape. Discard stale overlays on reconnect. |
 
 ## Evidence needed
@@ -45,3 +46,5 @@ For title bars, follow [decoration hints](https://github.com/riverwm/river/blob/
 **2026-12-19 · S08.** [Two-window measurements](../research/2026-12-19-measurements.md) showed a gap between keyboard focus and the captured active task. The observer affected focus timing. These results include client dispatch and rendering, so they cannot isolate the cost of the private channel. Keep the proposal open for full M2 recovery, larger window lists and physical presentation timing.
 
 **2026-12-20 · W06.** [Alt+Tab](../research/2026-12-20-alt-tab.md) committed with a suspended panel and cancelled across panel replacement. The new panel had no stale overlay. The Firefox Alt-menu interaction remains open. This evidence covers the switcher portion of M3. The process split remains proposed.
+
+**2026-12-20 · W07.** [Two workspaces](../research/2026-12-20-workspaces.md) survived panel replacement and a separate manager recovery on one output. The manager checks the workspace before acting on task commands. The two browser link cases still lack a visible attention indication. The split remains proposed.

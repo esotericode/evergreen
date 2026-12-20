@@ -81,7 +81,9 @@ impl Switch {
         clients: &mut [Client],
         focus: &mut Focus<Window>,
     ) {
-        let enabled = available && !focus.layer_active() && clients.len() <= MAX_WINDOWS;
+        let enabled = available
+            && !focus.layer_active()
+            && clients.iter().filter(|c| !c.parked).count() <= MAX_WINDOWS;
         if self.enabled != enabled {
             for binding in [&self.forward, &self.reverse] {
                 if enabled {
@@ -97,7 +99,7 @@ impl Switch {
         } else if let Some(reverse) = self.step.take() {
             // The panel only receives placed windows. Never publish a
             // selection that its matching task snapshot cannot represent.
-            if clients.iter().any(|c| c.frame.rect.is_none()) {
+            if clients.iter().any(|c| !c.parked && c.frame.rect.is_none()) {
                 self.cancel();
             } else if let Some(cycle) = &mut self.preview {
                 cycle.selected = next(cycle.order.len(), Some(cycle.selected), reverse);

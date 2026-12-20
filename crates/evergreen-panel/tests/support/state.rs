@@ -331,12 +331,12 @@ fn manager_replacement_rejects_a_reused_handle_and_clears_missing_focus() {
                             saved
                                 .windows
                                 .iter()
-                                .any(|(key, r, _)| key == id && r[0] == 320)
+                                .any(|(key, r, _, _)| key == id && r[0] == 320)
                         })
                         && saved
                             .windows
                             .iter()
-                            .any(|(_, r, _)| *r == [500, 120, 580, 450])
+                            .any(|(_, r, _, _)| *r == [500, 120, 580, 450])
                     {
                         packet.truncate(len);
                         break;

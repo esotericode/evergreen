@@ -43,6 +43,8 @@ The [private launcher](DEVELOPMENT.md) receives exit requests over the managerâ€
 
 A background application can [open an independent window](decisions/0006-new-window-focus.md) and receive subsequent keystrokes. Focus alone proves neither identity nor user intent. Keep privileged actions separate from focus and never infer which existing window should receive an activation request.
 
+[Workspaces](research/2026-12-20-workspaces.md) organize windows within the same session. They share the seat, compositor and application privileges. Task snapshots omit other workspaces. A workspace change invalidates outstanding task requests. The manager checks the live window family before moving it. A confirmed private exit exposes hidden windows from both workspaces so applications can ask about unsaved data.
+
 The [window switcher](research/2026-12-20-alt-tab.md) accepts no activation commands from the overlay. Selection and release stay with the manager. The panel checks the index and rejects duplicate or unknown handles. Do not record titles or typed keys in selection traces. As with other shortcuts, virtual input can trigger switching.
 
 A [dialog link](research/2026-12-20-dialog-stacking.md) can cross process boundaries, as with a portal file chooser. It gives a stacking relationship. It proves neither trust nor modality. An inactive task press can resume only a visible descendant that previously held focus and was used more recently than its owner. A newly linked background window gets no typing privilege from that link alone.

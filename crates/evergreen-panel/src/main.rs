@@ -347,7 +347,12 @@ impl Panel {
             self.menu.desktop = self.tasks.desktop_target();
             self.launcher.open(
                 self.standalone,
-                self.menu.desktop.as_ref().map(|v| v.state.showing_desktop),
+                self.menu
+                    .desktop
+                    .as_ref()
+                    .filter(|v| tasks::desktop_enabled(v))
+                    .map(|v| v.state.showing_desktop),
+                self.menu.desktop.as_ref().map(|v| v.state.workspace),
             );
             (LayerSize::px(480, 264), 6, "evergreen-menu")
         };
@@ -732,13 +737,18 @@ impl Panel {
                         );
                         return Task::batch([close, expiry]);
                     }
-                    Entry::Desktop(_) => {
+                    Entry::Desktop(_) | Entry::Workspace(_) => {
                         if let Some(origin) = self.menu.desktop.take() {
-                            self.tasks.choose_desktop(origin);
+                            let action = if let Entry::Workspace(w) = entry {
+                                TaskAction::SwitchWorkspace(w)
+                            } else {
+                                TaskAction::ShowDesktop
+                            };
+                            self.tasks.choose_desktop(origin, action);
                         }
                         return self.dismiss();
                     }
-                    Entry::Shortcuts | Entry::About => {
+                    Entry::Workspaces | Entry::Shortcuts | Entry::About => {
                         self.launcher.show_info(entry);
                         return self.focus_search();
                     }

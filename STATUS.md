@@ -2,7 +2,9 @@
 
 **2026-12-20 · M3 · Make window management predictable**
 
-**W06 · [Alt+Tab](docs/research/2026-12-20-alt-tab.md) on `feat/w06-alt-tab`.** Hold Alt and press Tab or Shift+Tab. Release Alt to switch or press Escape to stay put. Six windows cycled on the built-in display at 100%, 125% and 200%. Build the manager and panel together for private channel version 10. The session checkpoint stays at version 7. In windowed Firefox, Escape can leave its menu bar open when Alt comes up. Press Escape again before typing.
+**W07 · [Two workspaces](docs/research/2026-12-20-workspaces.md) on `feat/w07-workspaces`.** Super+Page Up or Page Down switches. Add Shift to send a window with its dialogs. The Desktop column in Evergreen shows the current workspace. Verified on the built-in display at 100%, 125% and 200%. Build all three executables together for panel channel 11 and checkpoint 8.
+
+**W06 · Merged via [PR #13](https://github.com/esotericode/evergreen/pull/13) at `a9d203d`.** Both GitHub checks passed. [Alt+Tab](docs/research/2026-12-20-alt-tab.md) commits on Alt release. In windowed Firefox, cancelling can expose the menu bar. Press Escape again before typing.
 
 **W05 · Merged via [PR #12](https://github.com/esotericode/evergreen/pull/12) at `363e77d`.** Both GitHub checks passed. A selected task resumes its [last-used visible dialog](docs/research/2026-12-20-dialog-stacking.md). River lacks a reliable blocking hint, so dialogs keep separate buttons.
 
@@ -30,7 +32,8 @@
 | ID | State | Next outcome |
 |---|---|---|
 | H01-F | Verified · Single display | [Launch checks](crates/evergreen-session/tests/private.rs) cover stacking and typing without a click. Watch for interruptions from background apps. |
-| W07 | Next · Workspaces | Keep focus, Alt+Tab order, minimized tasks and the taskbar local to the active workspace. Move a window with its dialogs. |
+| W08 | Next · Browser tabs and popups | Detach a tab in each browser. Check the window, focus, task and keyboard behavior after moving it to the other workspace. |
+| W07 | Verified · Single display | [Workspace checks](docs/research/2026-12-20-workspaces.md) passed. Confirm the controls by hand. Investigate visible attention without guessing an activation target. |
 | W06 | Implemented · Firefox follow-up | [Switching checks](docs/research/2026-12-20-alt-tab.md) cover release, cancellation, target loss, panel interruption and both browsers. Retest the [Firefox menu](docs/LIMITS.md) with physical keys. Check guest shortcuts separately. |
 | W05 | Verified · Single display | [Dialog checks](docs/research/2026-12-20-dialog-stacking.md) cover task selection, stacking, cancellation and a vanished parent. Automated Escape needs a standard keymap. Try the built-in keyboard during the next hands-on pass. |
 | W04 | Verified · Single display | [Fullscreen checks](docs/research/2026-12-20-fullscreen.md) cover scale, delayed redraw, launcher access and manager replacement. Multi-output placement remains open. |
@@ -42,19 +45,20 @@
 | B18 | Verified · First menu frame | Repeat the [first-buffer test](docs/research/2026-12-20-menu-scale.md) before removing the local event loop patch. |
 | S08 | Baseline recorded | Use the [GPU measurements](docs/research/2026-12-19-measurements.md) before effects. Verify the delay between focus and the active indication on a dedicated display. Check the two panel commits per press. |
 | S04-F1 | Low severity · Monitor | [Startup](docs/research/2026-12-19-firefox-startup.md) and [early focus changes](docs/research/2026-12-19-m1-exit.md) can miss River’s deadline. Check on a dedicated display, investigate sustained delays and keep [initial maximize](docs/research/2026-12-20-maximize.md) in startup comparisons. |
-| F01 | Partial | Run [browser activation](docs/COMPATIBILITY.md) with two workspaces and explicit selection in M3. Repeat consent, sharing and revocation with a supported application sandbox and interactive provider in M4. |
-| F02 | Limits recorded | The [complete bar](docs/research/2026-12-19-task-recovery.md) recovered on one display. Keep [recovery limits](docs/LIMITS.md) visible. Test explicit task selection with both browsers across workspaces in M3. |
+| F01 | Partial | [Browser links](docs/COMPATIBILITY.md) opened silently on workspace 2. Both recovery paths worked. Repeat consent, sharing and revocation with a supported application sandbox and interactive provider in M4. |
+| F02 | Limits recorded | The [complete bar](docs/research/2026-12-19-task-recovery.md) recovered on one display. Keep [recovery limits](docs/LIMITS.md) visible. Both browsers passed explicit selection and target loss across workspaces. |
 | F03 | Decided | Maintain the settled foundation. No alternative port. |
 | F04 | Intermittent input failures | Track [tray and dismissal timeouts](docs/research/2026-12-20-fullscreen.md) and investigate [an extra key during composition and a menu timeout under load](docs/research/2026-12-18-floating.md) alongside River’s inactive input diagnostic on dismissal. Keep the one-key assertion. Repeat on a dedicated seat when available. The [process split](docs/decisions/0005-window-manager-and-shell.md) remains proposed. |
 | F05 | Software license and metadata present | Review dependency and artwork terms, third-party marks, resolutions and package names before packaging. |
 
 ## Resume here
 
-**W07 · Workspaces.** Start with two workspaces and one active across outputs per [M3](ROADMAP.md) and the [interaction rules](docs/INTERACTIONS.md). Write a [private session test](crates/evergreen-session/tests/private.rs) for Super+Page Down and Super+Page Up. Start with one visible and one minimized window. Switching to an empty workspace should clear the bar's task list and keyboard focus. Returning should restore focus and keep the minimized task hidden. Separate workspace visibility from [Show Desktop](crates/evergreen-wm/src/desktop.rs). Scope [switching](crates/evergreen-wm/src/switcher.rs) and [panel state](crates/evergreen-wm/src/panel.rs) to current work. Then move a window with its open dialog, test recovery and repeat the [browser link checks](docs/COMPATIBILITY.md).
+**W08 · Browser tabs and popups.** Extend the offline [application fixture](scripts/tests/applications.py) for Firefox and Google Chrome separately. Start with two local tabs in one window and a focused editor. Drag one tab out, verify a separate task and check which page receives typing. Send the new window to workspace 2, switch back and forth and reattach it. Inspect River’s drag and popup behavior before changing [focus policy](docs/decisions/0006-new-window-focus.md). Keep silent cross-workspace opens, attention, shortcut conflicts and the [multi-display cases](docs/QUALITY.md) visible before M3 exit.
 
 Read [AGENTS.md](AGENTS.md) and [Build and test](docs/DEVELOPMENT.md). [Prefer real hardware](docs/QUALITY.md) with `EVERGREEN_TEST_RENDER_NODE` set to the intended GPU render node. Use a dedicated account and disposable session for disruptive tests. The primary laptop is also available for development and installing build tools.
 
-- Run `./scripts/check-session --gtk`, `./scripts/check-f04` and `./scripts/check-f01` as in [CI](.github/workflows/session.yml). Expect 106 unit tests, 67 live session cases (51 without GTK), 28 live panel cases and one permission case. Eighteen panel cases overlap. Add `--sandbox` to the permission check where supported.
+- Run `./scripts/check-session --gtk`, `./scripts/check-f04` and `./scripts/check-f01` as in [CI](.github/workflows/session.yml). Expect 109 unit tests, 73 live session cases (55 without GTK), 28 live panel cases and one permission case. Eighteen panel cases overlap. Add `--sandbox` to the permission check where supported.
+- Run `./scripts/check-apps workspace-firefox` and `./scripts/check-apps workspace-chrome` with KWrite and GIO. Expect the editor to keep typing and explicit selection to restore the browser page. Record which workspace received the link.
 - Run `./scripts/check-apps switch-firefox` and `./scripts/check-apps switch-chrome` with KWrite. Expect Escape to preserve fullscreen, switching to resume the save prompt and both edits to persist after restoring the minimized editor.
 - Run `./scripts/check-apps dialog-firefox` and `./scripts/check-apps dialog-chrome` with KWrite and the GTK portal backend. Expect the chooser and save prompt to return on owner selection. Verify typing after dismissal.
 - Run `./scripts/check-apps fullscreen-firefox` and `./scripts/check-apps fullscreen-chrome`. Expect seven returns to the previous placement per browser, with a visible active task and typing in the page.
