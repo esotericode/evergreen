@@ -82,7 +82,7 @@ Install `wev`, `wtype`, `grim`, `wlr-randr`, `dbus-send`, coreutils and a POSIX 
 EVERGREEN_TEST_RENDER_NODE=/dev/dri/renderD128 ./scripts/check-session
 ```
 
-Omit the variable for software rendering. That path also selects Cairo and disables Vulkan for GTK clients on the private Pixman output. The script checks formatting, Clippy, the locked build, 82 unit tests, 43 [live session cases](../crates/evergreen-session/tests/private.rs) and seven panel cases covering Alt+F4, move, resize, both types of frame, title changes, stale panel requests and manager replacement.
+Omit the variable for software rendering. That path also selects Cairo and disables Vulkan for GTK clients on the private Pixman output. The script checks formatting, Clippy, the locked build, 85 unit tests, 44 [live session cases](../crates/evergreen-session/tests/private.rs) and seven panel cases covering Alt+F4, move, resize, both types of frame, title changes, stale panel requests and manager replacement.
 
 Five of the fourteen extra cases focus on a [Gio tray service](../crates/evergreen-session/tests/fixtures/tray.py) to exercise a stalled read, registration, hidden items at two widths, keyboard and pointer activation, status changes, loss of selection and recovery. Two combine the tray with eight [English and Arabic document titles](../crates/evergreen-session/tests/fixtures/tasks.py). The [search fixture](../crates/evergreen-session/tests/fixtures/search.py) opens a file and checks its recent-list entry while a tray owner stalls. The [duplicate task check](research/2026-12-19-task-recovery.md) changes or removes a window while Close is held. The other seven cover Alt+F4, closing active and inactive tasks, focus after cancelled exit, manager replacement with an [unsaved document](../crates/evergreen-session/tests/fixtures/document.py) and [client-requested move and resize](../crates/evergreen-session/tests/fixtures/drag.py). Install GTK 4 and Python with PyGObject (`gtk4` and `python-gobject` on Arch). They are test dependencies only.
 
@@ -140,7 +140,7 @@ Press Super+D or click the last 12 logical pixels at the right end of the bar, i
 
 ### Choose and test quick launch shortcuts · B07
 
-Build the manager, session and panel together for private channel version 8. Copy or edit the [TOML defaults](../crates/evergreen-panel/defaults.toml) at `$XDG_CONFIG_HOME/evergreen/settings.toml`, falling back to `$HOME/.config/evergreen/settings.toml`. Use the dedicated account’s path for the console test. For `--private`, use the disposable home under the printed session directory. Its settings disappear when the session ends. Create the directory if missing.
+Build the manager, session and panel together for private channel version 9 and recovery version 5. Copy or edit the [TOML defaults](../crates/evergreen-panel/defaults.toml) at `$XDG_CONFIG_HOME/evergreen/settings.toml`, falling back to `$HOME/.config/evergreen/settings.toml`. Use the dedicated account’s path for the console test. For `--private`, use the disposable home under the printed session directory. Its settings disappear when the session ends. Create the directory if missing.
 
 ```toml
 terminal = "Alacritty.desktop"
@@ -220,7 +220,7 @@ EVERGREEN_TERMINAL_DESKTOP=org.kde.konsole.desktop "$session" --private
 
 The three automated `launcher_terminal` cases create disposable desktop entries. They need no installed terminal. To check a real installation, run `./scripts/check-apps alacritty` or `./scripts/check-apps konsole` with the isolation tools below. Set `EVERGREEN_TEST_RENDER_NODE` for GPU rendering. Each test expects the chosen terminal to open from the menu and again with Super+3. It must receive typing, exit and leave an empty bar after each launch. See [results and limits](research/2026-12-19-terminal.md).
 
-### Check real applications and session cleanup · S09, B01–B07 and B14
+### Check real applications and session cleanup · S09, B01–B07 and B14–B15
 
 On an Arch host, install Firefox, KWrite (provided by `kate`), Python 3 and Bubblewrap alongside the launcher tools above. Use an ordinary account with unprivileged user namespaces and Linux PID descriptors. The [script](../scripts/check-apps) builds the locked debug binaries. It expects the usual Cargo output layout under `target` or `CARGO_TARGET_DIR`.
 
@@ -310,7 +310,7 @@ EVERGREEN_TEST_RENDER_NODE=/dev/dri/renderD128 cargo +stable test --locked -p ev
 
 Expect four launcher cases with GTK or three without, plus one direct replacement case. The tests stop only their own child processes. Check [results and limits](research/2026-12-18-manager-recovery.md) before relying on the opt-in path.
 
-### Check task buttons and panel recovery · S05, B02–B04 and B14
+### Check task buttons and panel recovery · S05, B02–B04 and B14–B15
 
 Use the same tools as the session script. Build the launcher, manager and panel together when updating. Older builds use incompatible panel and recovery protocols. To check [panel state](research/2026-12-18-panel-state.md) and [minimized windows](research/2026-12-19-minimize.md), run
 
@@ -319,19 +319,20 @@ EVERGREEN_TEST_RENDER_NODE=/dev/dri/renderD128 cargo +stable test --locked -p ev
 EVERGREEN_TEST_RENDER_NODE=/dev/dri/renderD128 cargo +stable test --locked -p evergreen-panel --test river -- --ignored --nocapture state::rejects_stale_actions
 ```
 
-Expect seven launcher cases and one direct panel case. Four cover keyboard selection, commands at 14 scales, scrolling and cancellation, target loss, expired shortcuts and panel replacement. The launcher cases check where typing goes after pressing each button, minimizing every window and replacing the panel and manager. They also check that a disappearing menu target cannot transfer its action to an identically titled replacement. The direct case submits obsolete actions and stalls a reader while ordinary window controls stay live. For diagnostics, set `EVERGREEN_TEST_TRACE_STATE=1` before starting the private launcher. It reports counts, focus position, revisions and acceptance without labels.
+Expect eight launcher cases and one direct panel case. Four cover keyboard selection, commands at 14 scales, scrolling and cancellation, target loss, expired shortcuts and panel replacement. The launcher cases check where typing goes after pressing each button, minimizing every window and replacing the panel and manager. They also check that a disappearing menu target cannot transfer its action to an identically titled replacement. The [task order case](research/2026-12-19-task-order.md) drags without pausing after pressing, moves a minimized task by keyboard, replaces the panel and manager, then closes the destination during a drag. The direct case submits obsolete actions and stalls a reader while ordinary window controls stay live. For diagnostics, set `EVERGREEN_TEST_TRACE_STATE=1` before starting the private launcher. It reports counts, focus position, revisions and acceptance without labels.
 
-For the [B14 checks](research/2026-12-19-task-recovery.md), install the GTK and application dependencies above. Run the following commands with the same render node or omit the export for software.
+For the [B14](research/2026-12-19-task-recovery.md) and [B15](research/2026-12-19-task-order.md) checks, install the GTK and application dependencies above. Run the following commands with the same render node or omit the export for software.
 
 ```sh
 export EVERGREEN_TEST_RENDER_NODE=/dev/dri/renderD128
-cargo +stable test --locked -p evergreen-session --test private -- --ignored gtk_duplicate_menu
+cargo +stable test --locked -p evergreen-session --test private -- --ignored gtk_duplicate_menu panel_state_task_order panel_state_keyboard_tasks_overflow
+./scripts/check-apps documents
 ./scripts/check-apps tray
 ./scripts/check-apps profiles
 ./scripts/check-apps chrome
 ```
 
-The GTK case holds Close during a rename and then during a replacement at 1280 and 640 logical pixels. Only the renamed original should get a close request. The replacement must survive and typing should reach the previous window. Each browser case loads the same local page in two profiles. Opening the second task menu changes its title. Escape should return typing to the second browser.
+The GTK case holds Close during a rename and then during a replacement at 1280 and 640 logical pixels. Only the renamed original should get a close request. The replacement must survive and typing should reach the previous window. Each browser case loads the same local page in two profiles. Opening the second task menu changes its title. Escape should return typing to the second browser. Check the drag and keyboard move in both browsers and KWrite at 125% and 200%. A drag should leave keyboard focus alone. The task menu should return it to the same application. Check that both buttons still work independently.
 
 ### Check window frames · S04
 
@@ -368,7 +369,7 @@ EVERGREEN_TEST_RENDER_NODE=/dev/dri/renderD128 ./scripts/check-f04
 
 Run `./scripts/check-f04` without the variable to compare Pixman and tiny-skia. On the prepared laptop the local wrappers are `../evergreen-dev/test-f04` and `../evergreen-dev/test-f04 --arch` respectively. They supply the tools and caches for this checkout. The [script](../scripts/check-f04) itself has no dependency on those wrappers.
 
-The script checks formatting and Clippy, builds the workspace and runs 82 unit tests. It then runs 16 live tests covering manager replacement, panel state, both frame types, floating windows, a shrinking display, Alt+F4, panel space, composition, outside clicks, focus return, loss of the previous window, panel restart and display removal. Each test starts its own headless River, private runtime directory, temporary home and D-Bus session. It discovers the socket inside that directory and clears inherited display variables before launching clients. The composition test writes a [temporary Fcitx profile](../crates/evergreen-panel/tests/fixtures/fcitx5-profile) and selects Hangul on the private bus.
+The script checks formatting and Clippy, builds the workspace and runs 85 unit tests. It then runs 16 live tests covering manager replacement, panel state, both frame types, floating windows, a shrinking display, Alt+F4, panel space, composition, outside clicks, focus return, loss of the previous window, panel restart and display removal. Each test starts its own headless River, private runtime directory, temporary home and D-Bus session. It discovers the socket inside that directory and clears inherited display variables before launching clients. The composition test writes a [temporary Fcitx profile](../crates/evergreen-panel/tests/fixtures/fcitx5-profile) and selects Hangul on the private bus.
 
 The tests use virtual outputs even when the renderer is hardware accelerated. Child processes are stopped on normal return or test failure. No display manager configuration is needed. River 0.5.2 logs an [inactive text input diagnostic](research/2026-12-18-composition.md) on menu dismissal with Fcitx. Check that all 16 tests pass, including reopening the menu and accepting a task press across a title change.
 

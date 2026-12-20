@@ -219,6 +219,25 @@ def keyboard_tasks(logs, scale):
             assert enters(logs[target]) == previous[target]
 
 
+def reorder_tasks(mouse, logs, scale):
+    initial = warnings()
+    previous = [enters(log) for log in logs]
+    pointer(mouse, 500, 720 / scale - 22, scale, dx=-180)
+    wait("dragged active task to first slot", lambda: buttons(scale, 0, True))
+    assert [enters(log) for log in logs] == previous
+
+    # Undo with the keyboard. The only move at the first slot precedes Close.
+    run("wtype", "-M", "logo", "-k", "t", "-m", "logo")
+    wait("selection follows task", lambda: screenshot(scale)(320, 37, (136, 202, 255)))
+    run("wtype", "-k", "Menu")
+    wait("move menu", lambda: screenshot(scale)(425, 75, 35))
+    run("wtype", "-k", "Up", "-k", "Up", "-k", "Return")
+    wait("same application regains focus", lambda: enters(logs[1]) > previous[1])
+    assert enters(logs[0]) == previous[0]
+    print(f"Cumulative frame warnings before moves={initial} after={warnings()}", flush=True)
+    switch(mouse, logs, scale, numbered=True)
+
+
 def toggle_second(mouse, logs, scale, minimize, numbered=None):
     # Require the same River object to be hidden and shown, and check actual
     # keyboard delivery independently of the panel's view of focus.
@@ -393,6 +412,7 @@ def matching_windows(case, mouse, gpu, tray_log=None):
     assert toggle_second(mouse, logs, 1.25, minimize=False, numbered=True) == before
     switch(mouse, logs, 1.25, numbered=True)
     keyboard_tasks(logs, 1.25)
+    reorder_tasks(mouse, logs, 1.25)
     verify_gpu(gpu)
 
     # Remove the first window. The survivor moves left, the reopened one
@@ -427,6 +447,7 @@ def matching_windows(case, mouse, gpu, tray_log=None):
         verify_gpu(gpu)
     switch(mouse, pair, 2, numbered=True)
     keyboard_tasks(pair, 2)
+    reorder_tasks(mouse, pair, 2)
     toggle_second(mouse, pair, 2, minimize=True, numbered=True)
     toggle_second(mouse, pair, 2, minimize=False, numbered=True)
     close(third)

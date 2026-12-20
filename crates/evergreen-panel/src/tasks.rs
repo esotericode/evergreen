@@ -2,6 +2,7 @@
 //! A panel only displays manager-confirmed windows. Each click captures the
 //! handle and revision at button-down, before a later redraw can reuse a slot.
 mod layout;
+mod pointer;
 use crate::{
     Message,
     direction::{Direction, flow},
@@ -22,6 +23,9 @@ pub enum Change {
     Connected(mpsc::Sender<TaskRequest>),
     View(View),
     Press(TaskRequest),
+    Down(TaskRequest, f32),
+    Release(u64, f32),
+    CancelDrag,
     DesktopHover(bool),
     Hover(u64, bool),
     Disconnected,
@@ -228,18 +232,42 @@ impl Menu {
         matches_windows(&self.origin, view)
     }
 
-    fn entries(&self) -> impl Iterator<Item = (&'static str, TaskAction)> {
+    fn entries(&self) -> impl Iterator<Item = TaskAction> {
         let w = self.target();
+        let state = &self.origin.state;
+        let neighbor = |offset| {
+            let i = self.index.checked_add_signed(offset)?;
+            let target = state.windows.get(i)?;
+            (!state.overflow).then_some(TaskAction::MoveTo(target.handle))
+        };
         [
-            (!w.focused).then_some((
-                if w.minimized { "Restore" } else { "Activate" },
-                TaskAction::Press,
-            )),
-            (!w.minimized).then_some(("Minimize", TaskAction::Minimize)),
-            Some(("Close", TaskAction::Close)),
+            (!w.focused).then_some(TaskAction::Press),
+            (!w.minimized).then_some(TaskAction::Minimize),
+            neighbor(-1),
+            neighbor(1),
+            Some(TaskAction::Close),
         ]
         .into_iter()
         .flatten()
+    }
+
+    fn command_name(&self, action: TaskAction, dir: Direction) -> &'static str {
+        match action {
+            TaskAction::Press if self.target().minimized => "Restore",
+            TaskAction::Press => "Activate",
+            TaskAction::Minimize => "Minimize",
+            TaskAction::Close => "Close",
+            TaskAction::MoveTo(handle) => {
+                let next = self.origin.state.windows.get(self.index + 1);
+                let forward = next.is_some_and(|w| w.handle == handle);
+                if forward == (dir == Direction::Ltr) {
+                    "Move right"
+                } else {
+                    "Move left"
+                }
+            }
+            TaskAction::ShowDesktop => unreachable!(),
+        }
     }
 
     pub fn height(&self) -> u32 {
@@ -322,7 +350,7 @@ impl Menu {
     }
 
     pub fn navigate(&mut self, down: bool) {
-        let mut actions: Vec<_> = self.entries().map(|(_, action)| action).collect();
+        let mut actions: Vec<_> = self.entries().collect();
         if !down {
             actions.reverse();
         }
@@ -350,8 +378,17 @@ struct Pending {
     chosen: std::time::Instant,
 }
 
+// A release can arrive over a different widget. Preserve the original
+// request across title updates, never across a layout or access change.
+struct Held {
+    request: TaskRequest,
+    width: f32,
+    left_source: bool,
+}
+
 #[derive(Default)]
 pub struct Tasks {
+    held: Option<Held>,
     view: Option<View>,
     numbers: Vec<Option<usize>>,
     sender: Option<mpsc::Sender<TaskRequest>>,
@@ -435,7 +472,7 @@ impl Tasks {
             .view
             .as_ref()
             .is_some_and(|v| v.state.access == TaskAccess::OnDemand && menu.matches(v))
-            && menu.entries().any(|(_, allowed)| action == allowed)
+            && menu.entries().any(|allowed| action == allowed)
         {
             self.pending = Some(Pending {
                 handle: menu.target().handle,
@@ -467,6 +504,7 @@ impl Tasks {
     }
 
     pub fn cancel(&mut self) {
+        self.held = None;
         self.pending = None;
     }
 
@@ -499,6 +537,14 @@ impl Tasks {
                 let skipped = self.view.as_ref().is_some_and(|last| {
                     last.state.revision.checked_add(1) != Some(view.state.revision)
                 });
+                if self.held.is_some()
+                    && (view.state.access != TaskAccess::Available
+                        || self.view.as_ref().is_none_or(|old| {
+                            !matches_windows(old, &view) || !old.state.same_focus(&view.state)
+                        }))
+                {
+                    self.held = None;
+                }
                 if skipped {
                     self.cancel();
                 } else {
@@ -552,8 +598,39 @@ impl Tasks {
                 return dismiss;
             }
             Change::Press(command) => self.send(command),
+            Change::Down(request, width) => {
+                self.held = self.view.as_ref().and_then(|v| {
+                    (v.state.access == TaskAccess::Available && v.action(request.handle) == request)
+                        .then_some(Held {
+                            request,
+                            width,
+                            left_source: false,
+                        })
+                });
+            }
+            Change::Release(handle, width) => {
+                if let Some(held) = self.held.take()
+                    && held.width == width
+                    && let Some(view) = &self.view
+                    && view.state.access == TaskAccess::Available
+                {
+                    if held.request.handle != handle {
+                        if !view.state.overflow {
+                            self.send(held.request.with_action(TaskAction::MoveTo(handle)));
+                        }
+                    } else if !held.left_source {
+                        self.send(held.request);
+                    }
+                }
+            }
+            Change::CancelDrag => self.held = None,
             Change::Hover(handle, true) => self.hovered = Some(handle),
             Change::Hover(handle, false) => {
+                if let Some(held) = &mut self.held
+                    && held.request.handle == handle
+                {
+                    held.left_source = true;
+                }
                 if self.hovered == Some(handle) {
                     self.hovered = None;
                 }
@@ -724,7 +801,8 @@ impl Tasks {
                 }),
             );
         }
-        for (name, action) in menu.entries().filter(|_| menu.commands) {
+        for action in menu.entries().filter(|_| menu.commands) {
+            let name = menu.command_name(action, dir);
             if action == TaskAction::Close {
                 items = items.push(rule::horizontal(1));
             }
@@ -836,6 +914,13 @@ impl Tasks {
         icons: &crate::quick::icons::Cache,
         dir: Direction,
     ) -> Element<'a, Message> {
+        let held = self.held.as_ref().filter(|hold| hold.width == plan.button);
+        let source = held.and_then(|hold| {
+            view.state
+                .windows
+                .iter()
+                .position(|w| w.handle == hold.request.handle)
+        });
         let mut buttons = Vec::with_capacity(plan.visible.len() + 1);
         for index in plan.visible.clone() {
             let window = &view.state.windows[index];
@@ -844,6 +929,8 @@ impl Tasks {
             let active = window.focused;
             let minimized = window.minimized;
             let hovered = self.hovered == Some(window.handle);
+            let pressed = source == Some(index);
+            let drop_here = !view.state.overflow && hovered && source.is_some() && !pressed;
             // Keep label space on the narrowest buttons. Reserving a slot
             // before decoding completes prevents a jump as the icon arrives.
             let icon = icons
@@ -933,16 +1020,49 @@ impl Tasks {
                     },
                     ..Default::default()
                 }
-                .background(Color::from_rgb8(tone, tone, tone))
+                .background(if pressed {
+                    Color::from_rgb8(72, 86, 102)
+                } else if drop_here {
+                    Color::from_rgb8(45, 58, 72)
+                } else {
+                    Color::from_rgb8(tone, tone, tone)
+                })
             });
-            let mut target = mouse_area(item);
+            let mut layers = iced::widget::stack![item];
+            if drop_here {
+                // The insertion marker faces the edge where the moving
+                // button will land, also in the mirrored layout.
+                let edge = if source.unwrap() < index {
+                    dir.opposite()
+                } else {
+                    dir
+                };
+                let mark = container(space::vertical()).width(3).height(26).style(|_| {
+                    container::Style::default().background(Color::from_rgb8(136, 202, 255))
+                });
+                layers = layers.push(
+                    container(mark)
+                        .width(Fill)
+                        .center_y(Fill)
+                        .align_x(edge.start()),
+                );
+            }
+            let mut target = mouse_area(layers);
             if view.state.access == TaskAccess::Available {
                 target = target
-                    .interaction(mouse::Interaction::Pointer)
+                    .interaction(if held.is_some() {
+                        mouse::Interaction::Grabbing
+                    } else {
+                        mouse::Interaction::Pointer
+                    })
                     .on_enter(Message::Tasks(Change::Hover(window.handle, true)))
                     .on_exit(Message::Tasks(Change::Hover(window.handle, false)))
                     .on_right_press(Message::TaskMenu(view.action(window.handle)))
-                    .on_press(Message::Tasks(Change::Press(view.action(window.handle))));
+                    .on_press(Message::Tasks(Change::Down(
+                        view.action(window.handle),
+                        plan.button,
+                    )))
+                    .on_release(Message::Tasks(Change::Release(window.handle, plan.button)));
             }
             buttons.push(target.into());
         }
@@ -974,10 +1094,16 @@ impl Tasks {
                     }));
             buttons.push(more.into());
         }
-        container(dir.row(buttons).spacing(plan.gap))
+        // Child releases run first. A gap or leaving the strip cancels.
+        let row = container(dir.row(buttons).spacing(plan.gap))
             .width(Fill)
-            .align_x(dir.start())
-            .into()
+            .align_x(dir.start());
+        pointer::ordered(
+            mouse_area(row)
+                .on_exit(Message::Tasks(Change::CancelDrag))
+                .on_release(Message::Tasks(Change::CancelDrag))
+                .into(),
+        )
     }
 }
 
@@ -1042,6 +1168,75 @@ mod tests {
             }
             .into(),
         }
+    }
+
+    fn pair() -> View {
+        let mut view = view(1, TaskAccess::Available);
+        let windows = &mut Arc::make_mut(&mut view.state).windows;
+        windows.push(wire::Window {
+            handle: 8,
+            focused: false,
+            ..windows[0].clone()
+        });
+        view
+    }
+
+    #[test]
+    fn drag_tracks_renames_but_cancels_if_the_target_or_focus_changes() {
+        let (tx, mut rx) = mpsc::channel(4);
+        let mut tasks = Tasks::default();
+        tasks.update(Change::Connected(tx), None);
+        let original = pair();
+        for case in 0..8 {
+            tasks.update(Change::View(original.clone()), None);
+            tasks.update(Change::Down(original.action(7), 180.), None);
+            let mut next = original.clone();
+            let state = Arc::make_mut(&mut next.state);
+            state.revision += 1;
+            match case {
+                0 => state.windows[0].title = "Saved".into(),
+                1 => state.windows[1].handle = 9,
+                2 => state.windows[0].focused = false,
+                3 => state.windows[1].minimized = true,
+                4 => next.generation += 1,
+                5 => state.revision += 1,
+                6 => state.windows.swap(0, 1),
+                _ => state.access = TaskAccess::Blocked,
+            }
+            tasks.update(Change::View(next), None);
+            tasks.update(Change::Release(8, 180.), None);
+            if case == 0 {
+                assert_eq!(
+                    rx.try_recv().unwrap(),
+                    original.action(7).with_action(TaskAction::MoveTo(8))
+                );
+            }
+            assert!(rx.try_recv().is_err());
+        }
+    }
+
+    #[test]
+    fn cancelled_drag_never_becomes_a_click_and_moves_use_visual_direction() {
+        let (tx, mut rx) = mpsc::channel(4);
+        let mut tasks = Tasks::default();
+        tasks.update(Change::Connected(tx), None);
+        let original = pair();
+        tasks.update(Change::View(original.clone()), None);
+        let press = Change::Down(original.action(7), 180.);
+        tasks.update(press.clone(), None);
+        tasks.update(Change::Hover(7, false), None);
+        tasks.update(Change::Release(7, 180.), None);
+        tasks.update(press.clone(), None);
+        tasks.update(Change::Release(8, 100.), None);
+        tasks.update(press, None);
+        tasks.update(Change::CancelDrag, None);
+        tasks.update(Change::Release(8, 180.), None);
+        assert!(rx.try_recv().is_err());
+        let menu = tasks.open(original.action(7)).unwrap();
+        let action = TaskAction::MoveTo(8);
+        assert!(menu.entries().any(|a| a == action));
+        assert_eq!(menu.command_name(action, Direction::Ltr), "Move right");
+        assert_eq!(menu.command_name(action, Direction::Rtl), "Move left");
     }
 
     fn choose_close() -> (Tasks, mpsc::Receiver<TaskRequest>) {

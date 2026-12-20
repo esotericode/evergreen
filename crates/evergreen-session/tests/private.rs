@@ -1758,7 +1758,7 @@ fn panel_state_keyboard_tasks_scale_and_menu() {
         );
         run.keys(TASK_KEYS);
         expect_keyboard_popup(&run, scale, false);
-        // Include both two- and three-command menus at fractional scales.
+        // Include both active and inactive task menus at fractional scales.
         if i % 2 == 0 {
             run.keys(&["-M", "shift", "-k", "F10", "-m", "shift"]);
         } else {
@@ -1860,6 +1860,24 @@ fn panel_state_keyboard_tasks_overflow_and_target_loss() {
         },
     );
 
+    // The active fifth task can move into the preceding slot and back
+    // from the list. Both moves keep keyboard focus on the same client.
+    for (start, end, key) in [(4, 3, "p"), (3, 4, "q")] {
+        let focus = format!("count=5 focus={}", end + 1);
+        let previous = run.read("events").matches(&focus).count();
+        run.keys(TASK_KEYS);
+        expect_task_list(&run, start);
+        run.keys(&["-k", "Menu"]);
+        expect_popup_with_ring(&run, 2., true, 100.);
+        run.keys(&["-k", "Up", "-k", "Up", "-k", "Return"]);
+        run.expect_count("events", &focus, previous + 1);
+        run.type_in(
+            key,
+            "window5",
+            &["window1", "window2", "window3", "window4"],
+        );
+    }
+
     run.keys(TASK_KEYS);
     expect_task_list(&run, 4);
     run.keys(&["-k", "Home", "-k", "Menu"]);
@@ -1871,7 +1889,7 @@ fn panel_state_keyboard_tasks_overflow_and_target_loss() {
     run.expect("events", "count=4 focus=4");
     run.keys(&["-k", "Return", "-k", "z"]);
     run.expect_key("z", "window5", &["window2", "window3", "window4"]);
-    assert_eq!(run.read("events").matches("panel action").count(), 3);
+    assert_eq!(run.read("events").matches("panel action").count(), 5);
     assert_eq!(run.read("events").matches("started Panel ").count(), 1);
     kill_process(Pid::from_child(&run.child), Signal::INT).unwrap();
     run.finish(true);
@@ -2030,11 +2048,11 @@ fn panel_state_task_menu_tracks_one_window() {
     expect_buttons(&run, 0, 2);
     press_at(&mut mouse, 500, 698, 0x111);
     expect_task_menu(&run, 500, true);
-    press_at(&mut mouse, 540, 615, 0x110);
+    press_at(&mut mouse, 540, 583, 0x110);
     expect_tasks(&run, Some(0), 2, &[1]);
     press_at(&mut mouse, 500, 698, 0x111);
     expect_task_menu(&run, 500, true);
-    press_at(&mut mouse, 540, 615, 0x110);
+    press_at(&mut mouse, 540, 583, 0x110);
     expect_buttons(&run, 1, 2);
     press_at(&mut mouse, 500, 698, 0x111);
     expect_task_menu(&run, 500, true);
@@ -2883,6 +2901,67 @@ fn panel_state_minimize_and_restore_across_restarts() {
         sleep(Duration::from_millis(20));
     }
     run.keys(&["-M", "alt", "-k", "F4", "-m", "alt"]);
+    run.finish(true);
+}
+
+#[test]
+#[ignore = "requires private River, wev, grim and wtype"]
+fn panel_state_task_order_survives_panel_and_manager_replacement() {
+    let mut run = two_clients(true);
+    let mut mouse = Mouse::new(&run.socket());
+    mouse.move_to(52, 698);
+    expect_launcher_hover(&run);
+    let hold_left = |run: &Run, mouse: &mut Mouse| {
+        mouse.move_to(500, 698);
+        mouse.button(0x110, true);
+        mouse.move_to(320, 698);
+        expect_frame(run, "left insertion mark and held second task", |pixels| {
+            let row = pixels[687 * 3840..688 * 3840].as_chunks::<3>().0;
+            row[500] == [72, 86, 102]
+                && row[230..320]
+                    .windows(3)
+                    .any(|w| w.iter().all(|px| *px == [136, 202, 255]))
+        });
+    };
+    hold_left(&run, &mut mouse);
+    mouse.button(0x110, false);
+    expect_buttons(&run, 0, 2);
+    run.type_in("j", "second", &["first"]);
+    // Minimize the current task, move it back by keyboard while it is
+    // hidden, then drag it left again. Neither move may restore it.
+    press_at(&mut mouse, 320, 698, 0x110);
+    expect_tasks(&run, Some(1), 2, &[0]);
+    run.keys(TASK_KEYS);
+    expect_selection(&run, Some(500));
+    run.keys(&["-k", "Home", "-k", "Menu"]);
+    expect_keyboard_popup(&run, 1., true);
+    run.keys(&["-k", "Up", "-k", "Up", "-k", "Return"]);
+    expect_tasks(&run, Some(0), 2, &[1]);
+    run.type_in("k", "first", &["second"]);
+    hold_left(&run, &mut mouse);
+    mouse.button(0x110, false);
+    expect_tasks(&run, Some(1), 2, &[0]);
+    run.stop_component("Panel");
+    run.expect("events", "panel=44 restart=1");
+    expect_tasks(&run, Some(1), 2, &[0]);
+    run.stop_component("Manager");
+    run.expect("events", "manager recovery matched=2 live=2 focus=true");
+    run.expect_count("events", "panel=44 restart=1", 2);
+    expect_tasks(&run, Some(1), 2, &[0]);
+    run.type_in("l", "first", &["second"]);
+    press_at(&mut mouse, 320, 698, 0x110);
+    expect_buttons(&run, 0, 2);
+    run.type_in("m", "second", &["first"]);
+    // The destination closes while the button is still held. The source
+    // inherits its slot but must never receive the release as a click.
+    hold_left(&run, &mut mouse);
+    let actions = run.read("events").matches("panel action").count();
+    run.keys(&["-M", "alt", "-k", "F4", "-m", "alt"]);
+    expect_buttons(&run, 0, 1);
+    mouse.button(0x110, false);
+    run.type_in("n", "first", &["second"]);
+    assert_eq!(run.read("events").matches("panel action").count(), actions);
+    kill_process(Pid::from_child(&run.child), Signal::INT).unwrap();
     run.finish(true);
 }
 

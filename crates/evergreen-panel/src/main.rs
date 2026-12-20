@@ -746,6 +746,7 @@ impl Panel {
             }
             Message::SurfaceWidth(id, width) if Some(id) == self.bar && width != self.bar_width => {
                 self.bar_width = width;
+                self.tasks.cancel();
                 self.tray.cancel();
                 let hide_hint = self.quick.cancel();
                 if !self.menu.launcher() {

@@ -21,7 +21,9 @@ A1 and A2 are both core release checks. Test the Wayland path first. Record any 
 
 **B07 · [Quick launch](research/2026-12-19-quick-launch.md).** Firefox and Google Chrome each opened a new window with zero, one and two existing windows using the same disposable profile. The initial run gave every window focus. After [B07-R](research/2026-12-19-session-review.md), each window got its own task at 125%. The first took focus automatically. The next two left keyboard focus with the current window until their task buttons were clicked. The original pair survived panel replacement. Alt+F4 removed all three tasks one by one. Repeat with `./scripts/check-apps quick-firefox` and `./scripts/check-apps quick-chrome`.
 
-**B14 · [Launch and recovery](research/2026-12-19-task-recovery.md).** At 125% the installed menu entries also opened three windows in each browser. New windows left focus with the current task. Separate profiles changed their titles while a task menu was open and accepted typing in the correct window after Escape. Test moving task buttons by keyboard and drag next. Single-window reuse, default browser handling, links and downloads remain open.
+**B14 · [Launch and recovery](research/2026-12-19-task-recovery.md).** At 125% the installed menu entries also opened three windows in each browser. New windows left focus with the current task. Separate profiles changed their titles while a task menu was open and accepted typing in the correct window after Escape.
+
+**B15 · [Reordering](research/2026-12-19-task-order.md).** Both browsers kept the same keyboard recipient during a drag. Moving back with the keyboard restored the same button order at 125% and 200%. After each pair of moves, clicking each duplicate reached its own profile. Single-window reuse, default browser handling, links and downloads remain open.
 
 ## What “at home” means
 
