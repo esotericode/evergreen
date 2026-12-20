@@ -515,3 +515,38 @@ Use a second entry for additional work on the same ID. Evidence should let anoth
 - Evidence — [W07 results](../research/2026-12-20-workspaces.md). Both software and GPU paths passed formatting, Clippy, locked builds, 109 unit tests, 73 live session cases, 28 panel cases, a permission case, smoke and 13 application scenarios. The GPU permission case used Bubblewrap. The first overflow run exposed a displaced reorder command. Both full suites passed after restoring its keyboard position. A physical release build kept edits separate at 100%, 125% and 200%. At 125% a save prompt moved with its owner. Firefox and Chrome each opened a link on workspace 2 while KWrite retained typing. Task click, Super+T and target loss passed. The direct console driver needed the same ambient capability clearing as the launcher for Firefox.
 - Remaining — Links can open silently. Preserve [explicit selection](../decisions/0001-compositor.md). Cancelling a confirmed exit leaves surviving documents on the active workspace. The console used scripted input. Physical keys, touchpad feel, mixed displays, XWayland and guest conflicts remain open. No second display was used.
 - Resume — W08. Detach and reattach a local browser tab and check placement, task identity and typing across workspaces. Try popups separately.
+
+### 2026-12-20 · W07 · Merge workspaces
+
+- State — [PR #14](https://github.com/esotericode/evergreen/pull/14) merged `954d3c7` as `bb1a34e` on main.
+- Evidence — The private session workflow passed on the [pull request](https://github.com/esotericode/evergreen/actions/runs/50658126690) and [main](https://github.com/esotericode/evergreen/actions/runs/50658689742). The merged tree matched the reviewed branch.
+- Remaining — [Silent link opens](../research/2026-12-20-workspaces.md) can still require checking the other workspace.
+- Resume — W08 on the merged tree.
+
+### 2026-12-20 · W08 · Detach and reattach browser tabs
+
+- State — Verified with limits on `feat/w08-browser-tabs` above `bb1a34e`. Added [two application checks](../../scripts/check-apps) and [local test pages and gestures](../../scripts/tests/applications.py). Kept [focus policy](../decisions/0006-new-window-focus.md) unchanged.
+- Evidence — [W08 results](../research/2026-12-20-browser-tabs.md). Firefox and Google Chrome each completed the console checks at 100% and 125% with scale changes up to 200%. Software and GPU paths each passed formatting, Clippy, locked builds, 109 unit tests, 73 live session cases, 28 live panel cases, a permission test, measurement smoke and ten application cases covering tabs, switching, dialogs, workspace links and the walkthrough. The Chrome tab case passed through its explicit recovery path. Relative links and diff checks passed.
+- Remaining — Windows appeared on release. Chrome lost keyboard focus on reattachment. Minimize and restore to resume typing. Retest both behaviors after updates. Scripted input leaves touchpad feel and immediate typing for a hands-on pass. No external display tested.
+- Resume — W09. Start with the [launcher](../../crates/evergreen-session/src/main.rs) and two private outputs. Check the bar, focus and a live dialog when one output disappears.
+
+### 2026-12-20 · W08 follow-up · Defer live tab dragging
+
+- State — The maintainer deferred [a window following the pointer](../research/2026-12-20-browser-tabs.md) until browser and protocol support changes. Preserve detachment on release.
+- Evidence — Both browser tab cases passed on software and GPU. Chrome reported the known keyboard recovery path after reattachment.
+- Remaining — Check for seamless detachment and keyboard delivery on future updates. Keep [upstream River](../decisions/0001-compositor.md) intact.
+- Resume — W09 on top of `c4e8c59`.
+
+### 2026-12-20 · W09 · Window placement on two displays
+
+- State — Implemented [output tracking](../../crates/evergreen-wm/src/outputs.rs), mixed-scale movement, exposed-edge snapping, keyboard transfer of linked windows and [two private outputs](../../crates/evergreen-session/src/main.rs) on `feat/w09-display-changes` above W08. Fixed a panel restart timeout after moving the bar's output to the right.
+- Evidence — [W09 results and repeat steps](../research/2026-12-20-display-changes.md). Software and GPU each passed formatting, Clippy, locked builds, 110 unit tests, 77 live session cases, 28 panel cases, one permission check, measurement smoke and 12 application checks. The four new display cases passed three more consecutive runs on each renderer. The release build on the built-in display with a virtual neighbor passed KWrite drag, prompt and save checks plus Firefox and Google Chrome fullscreen removal, restore and typing. Relative links, tables, fences and diff checks passed.
+- Remaining — The laptop had no physical external monitor attached. Repeat [Q4–Q6](../QUALITY.md) with physical input, a dock and mixed refresh rates. Manager replacement still requires a valid single-output checkpoint.
+- Resume — W10. Start with [recovery](../../crates/evergreen-wm/src/recovery.rs) and test unchanged and reduced output sets with two private displays.
+
+### 2026-12-20 · W09-F · Free dragging and reachable drops
+
+- State — On `feat/w09-free-drag` above W09, changed [floating geometry](../../crates/evergreen-wm/src/geometry.rs), [pointer handling](../../crates/evergreen-wm/src/pointer.rs), rendering and output removal. Updated the River, GTK and KWrite checks and the interaction, architecture, quality and development guides.
+- Evidence — [Repeat steps and results](../research/2026-12-20-free-drag.md). Both renderers passed formatting, Clippy, locked builds, 114 unit, 78 session, 30 panel and one permission test, measurement smoke and 15 application workflows. Ten focused cases passed eight additional rounds on each renderer. Used the built-in display for KWrite at three scales, Firefox and Chrome at 125% and removal of a virtual neighbor.
+- Remaining — Synthetic input leaves touchpad feel open. No external monitor was connected. The [Chrome tab reattachment issue](../research/2026-12-20-browser-tabs.md) persists. A replacement manager safely fits a partial drop back onto the display.
+- Resume — W10. Exercise [manager replacement](../../crates/evergreen-wm/src/recovery.rs) with a document and prompt on a second display, including a changed output set.

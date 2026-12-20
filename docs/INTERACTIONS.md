@@ -113,6 +113,8 @@ If a launch, link or notification action has no clear destination, preserve focu
 
 **Floating windows in the private session.** Use a window's own drag controls or hold Super and drag anywhere on the window with the left button to move it. Super and the right button resize from the nearest corner. Release the button to finish. Escape restores the starting position and size, even if Super is still held. The [S03 checks](research/2026-12-18-floating.md) cover one work area.
 
+**[Moving past an edge](research/2026-12-20-free-drag.md).** The point you grab stays under the pointer as the window crosses the screen edge. Release without a snap to leave the window partly outside the work area. If necessary, Evergreen shifts it just enough to keep the top within reach above the taskbar. Drag it back by the exposed title, or hold Super and drag the visible part with the left button. If the work area changes, Evergreen brings the window back inside as far as it fits.
+
 **Title bars in the private session.** Show one frame. Leave application controls in place when the application draws them. On an [Evergreen frame](research/2026-12-18-frames.md), drag the title to move and any edge or corner to resize. Keep the title 12 logical pixels from the left edge. Center its line vertically with the close control so the baseline stays steady when the title changes. During a [resize](research/2026-12-19-title-resize.md), the text keeps its size and clips as space runs out. The close control stays at the right edge. The close button turns red on hover. Press and release on **×** to ask the application to close. Release elsewhere to cancel. An application can prompt or decline, just as with Alt+F4. The title and controls stay separate from the application content and clear of the panel for windows that fit.
 
 **[Maximize and restore](research/2026-12-20-maximize.md) in the private session.** Press Super+Up to fill the area above the taskbar. Press Super+Down to return to the saved size and position. Press it again to minimize. Double-click an Evergreen title bar to toggle maximize. Application-drawn controls can request either state. If the window's size limits prevent it from filling the area, keep its current placement.
@@ -123,15 +125,17 @@ Drag a maximized title away to restore the window under the pointer. Release to 
 
 Pull a snapped title to move the window freely. Press Escape before release to put it back on its side. Restore before resizing. If the application cannot fit a half, leave it where it is. If the display shrinks and the current half no longer fits, return the window to a reachable floating size.
 
-**[Drag to an edge](research/2026-12-20-snap-preview.md) on one display.** Drag the title or use Super and the left button. At the left or right edge, a blue outline shows the matching half. At the top it shows the whole area above the taskbar. Release to apply the outlined placement. Super+Down brings back the floating rectangle from before the drag, even after changing sides.
+**[Drag to an edge](research/2026-12-20-snap-preview.md).** Drag the title or use Super and the left button. When the pointer reaches an exposed left or right edge, a blue outline shows the matching half. At the top edge it shows the whole area above the taskbar. Release to apply the outlined placement. Super+Down brings back the floating rectangle from before the drag, even after changing sides.
 
-Move away from the edge to clear the outline and continue moving freely. Press Escape before release to return to the starting placement. If the window cannot fit, the outline stays hidden and the window moves normally. Resizing and dragging over the taskbar never trigger a snap.
+Move four logical pixels away from the edge to clear the outline and continue moving freely. Press Escape before release to return to the starting placement. If the window cannot fit, the outline stays hidden and the window moves normally. Resizing and dragging over the taskbar never trigger a snap.
 
-**[Fullscreen on one display](research/2026-12-20-fullscreen.md).** Use the focused application's fullscreen command, such as F11 in Firefox and Chrome. Its content covers the taskbar. Use the command again or press Super+Down to return to the previous floating, maximized or snapped placement. If the window started fullscreen, a first restore can use the same centered fallback as maximize.
+**[Fullscreen](research/2026-12-20-fullscreen.md).** Use the focused application's fullscreen command, such as F11 in Firefox and Chrome. Its content fills its own display, covering the taskbar if present there. Use the command again or press Super+Down to return to the previous floating, maximized or snapped placement. If the window started fullscreen, a first restore can use the same centered fallback as maximize.
 
 Super+Up and Super+Left or Right leave fullscreen and request the new placement. Opening the launcher or task selector brings the bar back. A new focused window or dialog also ends fullscreen so you can see where typing goes. Background windows cannot take over the display by requesting fullscreen.
 
-**Planned output behavior.** At shared edges allow crossing between monitors without an unwanted snap. Test slow docking and fast transit. On monitor removal or a resolution change, keep the title reachable and dialogs with their owners. Leave neighboring outputs alone.
+**[Two displays](research/2026-12-20-display-changes.md).** New independent windows start on the display with the bar. Drag through a shared edge to cross displays. Only exposed edges offer a snap. You can leave a window spanning both displays. The display under the pointer on release becomes its home. Press Escape before release to return. Super+Shift+Left or Right transfers the focused window and its linked dialogs, keeping a snap or maximization where it fits. A transfer ends fullscreen.
+
+If a display disappears, its windows move to a surviving display. The bar moves if its display was removed. Reconnecting a display leaves the windows where they are. A physical dock and mixed refresh rates still need testing.
 
 ## Proposed keyboard map
 
@@ -143,6 +147,7 @@ Super+Up and Super+Left or Right leave fullscreen and request the new placement.
 | Super + T | Focus the task list. Arrows, Home and End navigate. Enter activates, Menu or Shift+F10 shows commands and Escape returns. |
 | Super + B | Focus the tray, including its hidden-items control. |
 | Alt + Tab / Alt + Shift + Tab | Traverse recent windows forward or backward. Release Alt to switch. Escape cancels. |
+| Super + Shift + Left / Right | Move the window and linked dialogs to the neighboring display. For vertically aligned displays, Left goes up and Right goes down. |
 | Super + Page Up / Page Down | Switch to the previous or next workspace. |
 | Super + Shift + Page Up / Page Down | Move the focused window to the previous or next workspace. |
 | Super + Left / Right | Snap to the indicated half. |
@@ -157,6 +162,8 @@ Test alternative layouts, remapping, non-Latin input and shortcut conflicts with
 ## Browser windows
 
 Use one labeled button per working window in [Firefox and Google Chrome](COMPATIBILITY.md). Switching tabs can update the label but must preserve task identity and order. Detaching a tab into a separate top-level window adds a task. Reattaching it removes the task if that window closes. A download prompt or context menu should stay with its browser window.
+
+**[Current browser behavior](research/2026-12-20-browser-tabs.md).** Drag a tab away from its strip and release to open the new window. Snap it with Super+Left or Super+Right. Drag it onto the original strip to reattach. If Chrome looks active but ignores typing, click its task button twice to minimize and restore it.
 
 ## Reference walkthrough
 

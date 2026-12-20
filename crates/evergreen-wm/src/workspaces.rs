@@ -91,9 +91,13 @@ impl Workspaces {
         }
         while let Some(i) = roots.pop() {
             let parked = clients[i].parked;
+            let location = clients[i].location.clone();
             if let Some(group) = children.remove(&clients[i].handle) {
                 for j in group {
                     let child = &mut clients[j];
+                    if let Some(location) = &location {
+                        child.relocate(location);
+                    }
                     if child.parked != parked {
                         self.other_recent.retain(|w| w != &child.window);
                         if parked && child.proposed {
@@ -116,7 +120,7 @@ impl Workspaces {
     }
 }
 
-fn family(links: impl Iterator<Item = (u64, Option<u64>)>, target: u64) -> HashSet<u64> {
+pub fn family(links: impl Iterator<Item = (u64, Option<u64>)>, target: u64) -> HashSet<u64> {
     let mut neighbors: HashMap<u64, Vec<u64>> = HashMap::new();
     for (id, parent) in links {
         neighbors.entry(id).or_default();

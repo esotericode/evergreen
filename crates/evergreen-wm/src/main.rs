@@ -2,6 +2,7 @@
 mod decorations;
 mod desktop;
 mod geometry;
+mod outputs;
 mod panel;
 mod pointer;
 mod policy;
@@ -59,6 +60,7 @@ struct Client {
     node: Node,
     proposed: bool,
     frame: Floating,
+    location: Option<outputs::Location>,
     fullscreen: Option<Rect>,
     fullscreen_request: Option<bool>,
     handle: u64,
@@ -230,14 +232,15 @@ impl Client {
 
 impl State {
     fn screen(&self) -> Option<&Screen> {
-        self.screens.iter().min_by_key(|s| s.origin)
+        Screen::primary(&self.screens)
     }
 
-    fn manage(&mut self) {
+    fn manage(&mut self, manager: &Manager) {
         let mut restored_order = None;
         if let Some(layout) = self.restore.take() {
             restored_order = Some(self.restore(layout));
         }
+        self.locate_windows();
         if self.links_changed {
             self.workspaces
                 .follow_parents(&mut self.clients, &mut self.inputs);
@@ -293,20 +296,17 @@ impl State {
 
         // Resolve focus first. A new task or prompt must never receive
         // typing behind a different window covering the whole display.
-        let area = self.screen().and_then(|s| s.area);
-        let fullscreen = match (self.screens.as_slice(), self.inputs.as_slice()) {
-            ([screen], [input]) if !self.locked && !input.pointer.busy() => {
-                input.focus.focused_window().map(|window| (window, screen))
-            }
+        let focused = match self.inputs.as_slice() {
+            [input] if !self.locked && !input.pointer.busy() => input.focus.focused_window(),
             _ => None,
         };
         for client in &mut self.clients {
-            let screen = fullscreen
-                .and_then(|(window, screen)| (window == &client.window).then_some(screen));
-            client.configure(&self.decorations, area, screen);
+            let screen = client.screen(&self.screens);
+            let fullscreen = screen.filter(|_| focused == Some(&client.window));
+            client.configure(&self.decorations, screen.and_then(|s| s.area), fullscreen);
         }
         self.manage_frame_clicks();
-        self.manage_pointer();
+        self.manage_pointer(manager);
         if let Some(order) = restored_order {
             // Finish initial node placement in River's original order first.
             // Append any windows mapped during recovery in their arrival order.
@@ -315,7 +315,7 @@ impl State {
         }
     }
 
-    // The private single-output launcher waits for a seat and a usable
+    // The launcher waits for a seat and the bar output’s usable
     // area. Publish only changes, off the compositor transaction path.
     fn report_area(&mut self) {
         let Some(reports) = &self.reports else {
@@ -350,15 +350,18 @@ impl State {
             let rect = self.inputs.iter().find_map(|i| i.pointer.preview());
             preview.render(&self.decorations, rect);
         }
-        let Some((area, origin)) = self.screen().and_then(|s| Some((s.area?, s.origin))) else {
-            return;
-        };
         self.decorations.receive(&mut self.clients);
         for client in &mut self.clients {
             if client.fullscreen.is_some() {
                 continue;
             }
-            if let Some(rect) = client.frame.place(client.content_area(area)) {
+            let Some(screen) = client.screen(&self.screens) else {
+                continue;
+            };
+            let Some(area) = screen.area else { continue };
+            let origin = screen.origin;
+            let moving = self.inputs.iter().any(|i| i.pointer.moving(&client.window));
+            if let Some(rect) = client.frame.place(client.content_area(area), moving) {
                 if let Some(frame) = &mut client.chrome {
                     let active = self
                         .inputs
@@ -457,6 +460,7 @@ impl Dispatch<Manager, ()> for State {
                     window: id,
                     proposed: false,
                     frame: Floating::default(),
+                    location: None,
                     fullscreen: None,
                     fullscreen_request: None,
                     wants_frame: false,
@@ -477,7 +481,7 @@ impl Dispatch<Manager, ()> for State {
                 state.reset_shortcuts();
             }
             Event::ManageStart => {
-                state.manage();
+                state.manage(manager);
                 manager.manage_finish();
             }
             Event::RenderStart => {
@@ -648,7 +652,13 @@ impl Dispatch<Output, ()> for State {
                 state.screens[i].dimensions = Some((width, height))
             }
             Event::Removed => {
-                state.screens.remove(i).layer.destroy();
+                let removed = state.screens.remove(i);
+                if let Some(area) = removed.area {
+                    for client in &mut state.clients {
+                        client.frame.output_removed(area);
+                    }
+                }
+                removed.layer.destroy();
                 output.destroy();
             }
             _ => {}

@@ -20,6 +20,7 @@ delegate_noop!(State: ignore Bindings);
 enum WorkspaceRequest {
     Switch,
     Move(Window),
+    Display(Window, bool),
 }
 
 pub struct Shortcuts {
@@ -27,6 +28,8 @@ pub struct Shortcuts {
     close: Binding,
     arrows: [(Binding, Placement); 4],
     pages: Vec<(Binding, bool)>,
+    displays: [Binding; 2],
+    displays_enabled: bool,
     workspace: Option<WorkspaceRequest>,
     placement: Option<(Window, Placement)>,
     exit: Option<Binding>,
@@ -77,6 +80,10 @@ impl Shortcuts {
                 )
             }),
             placement: None,
+            displays: [key::Left, key::Right].map(|key| {
+                keys.get_xkb_binding(seat, key, Modifiers::Mod4 | Modifiers::Shift, qh, ())
+            }),
+            displays_enabled: false,
             pages: if panel {
                 [key::Page_Up, key::Page_Down]
                     .into_iter()
@@ -114,6 +121,9 @@ impl Shortcuts {
             switch.destroy();
         }
         self.close.destroy();
+        for binding in self.displays {
+            binding.destroy();
+        }
         for (binding, _) in self.arrows {
             binding.destroy();
         }
@@ -131,7 +141,17 @@ impl Shortcuts {
         }
     }
 
-    fn enable(&mut self, enabled: bool) {
+    fn enable(&mut self, enabled: bool, displays: bool) {
+        if self.displays_enabled != displays {
+            for binding in &self.displays {
+                if displays {
+                    binding.enable();
+                } else {
+                    binding.disable();
+                }
+            }
+            self.displays_enabled = displays;
+        }
         if self.enabled != enabled {
             for binding in std::iter::once(&self.close)
                 .chain(self.arrows.iter().map(|(binding, _)| binding))
@@ -206,6 +226,13 @@ impl Dispatch<Binding, ()> for State {
                 if !input.pointer.busy() {
                     keys.placement = input.focus.focused_window().map(|w| (w.clone(), *kind));
                 }
+            } else if matches!(event, Event::Pressed) && keys.displays.contains(binding) {
+                keys.guard = ExitGuard::default();
+                if input.focus.available() && !input.pointer.busy() {
+                    keys.workspace = input.focus.focused_window().cloned().map(|window| {
+                        WorkspaceRequest::Display(window, binding == &keys.displays[1])
+                    });
+                }
             } else if matches!(event, Event::Pressed)
                 && let Some((_, send)) = keys.pages.iter().find(|(key, _)| key == binding)
             {
@@ -276,7 +303,7 @@ impl State {
         let can_switch = !self.locked && self.inputs.len() == 1;
         for input in &mut self.inputs {
             let keys = &mut input.shortcuts;
-            keys.enable(!self.locked);
+            keys.enable(!self.locked, can_switch && self.screens.len() > 1);
             if let Some(switch) = &mut keys.switch {
                 switch.manage(
                     can_switch,
@@ -327,7 +354,19 @@ impl State {
             && !input.pointer.busy()
             && input.shortcuts.preview().is_none()
         {
-            if let WorkspaceRequest::Move(target) = request {
+            if let WorkspaceRequest::Display(target, right) = request {
+                if input.focus.focused_window() == Some(&target)
+                    && let Some(client) = self
+                        .clients
+                        .iter()
+                        .find(|c| c.visible() && c.window == target)
+                    && let Some(screen) = client.screen(&self.screens)
+                    && let Some(destination) = screen.neighbor(&self.screens, right)
+                {
+                    let handle = client.handle;
+                    crate::outputs::move_family(&mut self.clients, handle, destination);
+                }
+            } else if let WorkspaceRequest::Move(target) = request {
                 if input.focus.focused_window() == Some(&target)
                     && let Some(handle) = self
                         .clients
