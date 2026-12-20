@@ -19,7 +19,8 @@ DONE = Path("/tmp/completed")
 LAUNCHER = Path("/check/evergreen-session")
 READY = "panel=44 restart="
 TERMINALS = {"alacritty": "Alacritty.desktop", "konsole": "org.kde.konsole.desktop"}
-LAUNCH = {"launch-firefox": ("firefox", "firefox", "firefox"),
+LAUNCH = {"reuse": ("system monitor", "plasma-systemmonitor", "plasma-systemmonitor"),
+          "launch-firefox": ("firefox", "firefox", "firefox"),
           "launch-kwrite": ("kwrite", "kwrite", "kwrite"),
           "launch-chrome": ("google chrome", "google-chrome-stable", "google-chrome")}
 QUICK = {"quick-dolphin": ("dolphin", "dolphin", None),
@@ -29,7 +30,7 @@ QUICK = {"quick-dolphin": ("dolphin", "dolphin", None),
 FAILURES = {"manager": "Manager", "recover": "Manager", "river": "River",
             "bus": "Bus", "panel-limit": "Panel"}
 RESTARTS = {"panel": 1, "panel125": 1, "panel-limit": 2, "recover": 1,
-            "documents": 1, "profiles": 1, "chrome": 1, "tray": 2,
+            "documents": 1, "profiles": 1, "chrome": 1, "tray": 2, "reuse": 2,
             "launch-chrome": 1, "launch-firefox": 1}
 RESTARTS.update({case: 1 for case in QUICK})
 
@@ -542,6 +543,122 @@ def launch_application(case, mouse, gpu):
         wait(f"{remaining} tasks left", lambda: buttons(scale, active, count=remaining))
 
 
+@contextmanager
+def activation_replies():
+    # Observe only message headers on this disposable bus. An unchanged task
+    # count also happens if launch failed, so require the original owner's
+    # reply to each distinct invocation before checking focus.
+    name = "org.kde.plasma-systemmonitor"
+    owner = sp.check_output([
+        "dbus-send", "--session", "--print-reply=literal", "--dest=org.freedesktop.DBus",
+        "/org/freedesktop/DBus", "org.freedesktop.DBus.GetNameOwner", f"string:{name}",
+    ], text=True, timeout=5).strip()
+    assert owner.startswith(":")
+    trace = Path("activations.log")
+
+    def replies():
+        calls = []
+        returned = set()
+        for line in trace.read_text().splitlines():
+            fields = line.split()
+            if len(fields) == 8 and fields[0] == "mc" and fields[-1] == "CommandLine":
+                calls.append((fields[3], fields[2]))  # caller and serial
+            elif len(fields) == 6 and fields[0] == "mr" and fields[3] == owner:
+                returned.add((fields[4], fields[5]))  # recipient and reply serial
+        return len(calls) if all(call in returned for call in calls) else None
+
+    with trace.open("w") as output:
+        monitor = sp.Popen([
+            "stdbuf", "-oL", "dbus-monitor", "--session", "--profile",
+            f"type=method_call,destination={name},interface=org.kde.KDBusService,member=CommandLine",
+            f"type=method_return,sender={owner}",
+        ], stdout=output)
+    try:
+        # The monitor gives up its own bus name when monitoring starts.
+        wait("private bus monitor", lambda: "NameLost" in trace.read_text())
+        yield replies
+    finally:
+        monitor.terminate()
+        monitor.wait(timeout=5)
+
+
+def reuse(mouse, gpu):
+    scale_output(1.25)
+    wait("empty bar", lambda: buttons(1.25, None, count=0))
+    launch_from_menu("reuse", mouse, 1.25)
+    wait("first System Monitor task", lambda: set(windows()) == {"plasma-systemmonitor"}
+         and buttons(1.25, 0, count=1), 22)
+
+    doc = Path("Draft.txt").absolute()
+    doc.write_text("Draft\n")
+    log = Path("document.log")
+    editor = open_window(log, ["kwrite", doc], QT_QPA_PLATFORM="wayland")
+    select_new_window(mouse, log, 1.25)
+    original = tuple(windows(by_handle=True))
+    assert len(original) == 2 and set(windows()) == {"plasma-systemmonitor", "kwrite"}
+    offset = PROTOCOL.stat().st_size
+    requests = 0
+    minimized = None
+
+    def editor_active():
+        return buttons(scale, 1, minimized=minimized)
+
+    with activation_replies() as replies:
+        for restart, scale in enumerate((1.25, 2), 1):
+            if scale == 2:
+                scale_output(scale)
+            wait("focused document", editor_active)
+            for replaced in (False, True):
+                if replaced:
+                    crash("Panel")
+                    wait("replacement panel", lambda: f"panel=44 restart={restart}" in events())
+                    wait("restored document focus", editor_active)
+                for path in ("menu", "quick"):
+                    start = len(events())
+                    before = PROTOCOL.stat().st_size
+                    if path == "menu":
+                        launch_from_menu("reuse", mouse, scale)
+                    else:
+                        run("wtype", "-M", "logo", "-k", "2", "-m", "logo")
+                    requests += 1
+                    wait(f"System Monitor reply {requests} via {path}", lambda: replies() == requests)
+                    wait("document still active", editor_active)
+                    run("wtype", "-k", "z", "-M", "ctrl", "-k", "s", "-m", "ctrl")
+                    wait("key reached editor", lambda: doc.read_text().count("z") == requests)
+                    assert "count=2 focus=1 " not in events()[start:], "implicit activation"
+                    assert tuple(windows(by_handle=True)) == original
+                    show = f"{original[0]}.show()".encode()
+                    if minimized == 0:
+                        assert show not in PROTOCOL.read_bytes()[before:], "implicit restore"
+
+                    # Explicit selection must still reach that window.
+                    if path == "menu":
+                        pointer(mouse, 320, 720 / scale - 22, scale)
+                    else:
+                        run("wtype", "-M", "logo", "-k", "t", "-m", "logo")
+                        wait("document selected", lambda: screenshot(scale)(500, 37, (136, 202, 255)))
+                        run("wtype", "-k", "Home", "-k", "Return")
+                    wait("original task active", lambda: buttons(scale, 0))
+                    if minimized == 0:
+                        wait("explicit restore", lambda: show in PROTOCOL.read_bytes()[before:])
+
+                    # Minimize on the original panel, switch back normally on
+                    # its replacement. Each launch path sees both states.
+                    previous = enters(log)
+                    minimized = None if replaced else 0
+                    pointer(mouse, 500 if replaced else 320, 720 / scale - 22, scale)
+                    wait("editor regained focus", lambda: enters(log) > previous and editor_active())
+                verify_gpu(gpu)
+                print(f"System Monitor scale={scale} replaced={replaced} replies={requests}", flush=True)
+        assert replies() == 8 and "count=3" not in events()
+        assert not re.search(rb"river_window_v1#\d+\.get_node\(", PROTOCOL.read_bytes()[offset:])
+    run("wtype", "-M", "alt", "-k", "F4", "-m", "alt")
+    assert editor.wait(timeout=10) == 0
+    wait("original task alone", lambda: buttons(2, 0, count=1))
+    run("wtype", "-M", "alt", "-k", "F4", "-m", "alt")
+    wait("empty bar after closing original", lambda: buttons(2, None, count=0))
+
+
 def search_frame():
     # Top result, its icon and the empty-state magnifier on HEADLESS-1.
     header = b"P6\n256 64\n255\n"
@@ -640,6 +757,8 @@ def exercise(case, gpu):
         search(gpu)
     elif case in TERMINALS:
         terminal(case, mouse, gpu)
+    elif case == "reuse":
+        reuse(mouse, gpu)
     elif case in QUICK or case in LAUNCH:
         launch_application(case, mouse, gpu)
     elif case == "tray":
@@ -742,6 +861,7 @@ def main(case):
     apps.update({name: (name,) for name in TERMINALS})
     apps.update({name: (tool,) for name, (_, tool, _) in LAUNCH.items()})
     apps.update({name: (tool,) for name, (tool, _, _) in QUICK.items()})
+    apps["reuse"] += ("kwrite", "dbus-send", "dbus-monitor", "stdbuf")
     for tool in ("river", "wtype", "grim", "wlr-randr", "dbus-daemon",
                  *apps.get(case, ("firefox", "kwrite"))):
         if not shutil.which(tool):
@@ -759,6 +879,8 @@ def main(case):
     env = dict(os.environ, PATH="/tmp:" + os.environ["PATH"], EVERGREEN_TEST_TRACE_STATE="1")
     if case in TERMINALS:
         env["EVERGREEN_TERMINAL_DESKTOP"] = TERMINALS[case]
+    if case == "reuse":
+        env["EVERGREEN_QUICK_LAUNCH"] = ":org.kde.plasma-systemmonitor.desktop:"
     if case in QUICK and QUICK[case][2]:
         env["EVERGREEN_QUICK_LAUNCH"] = QUICK[case][2]
     baseline = set(Path("/proc").glob("[0-9]*"))
