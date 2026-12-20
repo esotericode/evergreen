@@ -968,6 +968,161 @@ fn two_clients(recover: bool) -> Run {
     run
 }
 
+fn expect_switcher(run: &Run, choice: Option<usize>, total: usize) {
+    expect_frame(run, &format!("switcher row {choice:?}"), |pixels| {
+        let top = 360 - (88 + 44 * total) / 2;
+        (0..total).all(|i| {
+            let y = top + 44 + 44 * i + 22;
+            let at = (y * 1280 + 443) * 3;
+            (pixels[at..at + 3]
+                .iter()
+                .zip([134, 191, 249])
+                .all(|(p, tone)| p.abs_diff(tone) <= 2))
+                == (choice == Some(i))
+        })
+    });
+}
+
+#[test]
+#[ignore = "requires private River, wev, grim and wtype"]
+fn alt_tab_traverses_recent_windows_without_moving_focus_until_release() {
+    let mut run = Run::start(
+        &binaries()[0],
+        &[
+            "--",
+            "sh",
+            "-ec",
+            r#"
+        sleep infinity | wtype - &
+        for app in first second third; do
+            stdbuf -oL wev >"$app" &
+            while ! grep -q activated "$app"; do sleep .02; done
+        done
+        third=$!
+        while ! test -f dismiss; do sleep .02; done
+        kill "$third"
+        wait
+    "#,
+        ],
+    );
+    run.expect("events", "count=3 focus=3");
+    let mut mouse = Mouse::new(&run.socket());
+    mouse.move_to(52, 698);
+    expect_launcher_hover(&run);
+    run.expect_new_event("count=3 focus=1", |_| press_at(&mut mouse, 320, 698, 0x110));
+    run.type_in("g", "first", &["second", "third"]);
+    let before = run.read("events").len();
+    // Button order 1, 2, 3. Recent order 1, 3, 2.
+    let mut keys = evergreen_test_support::keyboard::Keys::new(&run.socket());
+    for (reverse, choice) in [(false, 1), (false, 2), (true, 1), (true, 0), (true, 2)] {
+        run.expect_new_event(&format!("switcher choice={} total=3", choice + 1), |_| {
+            keys.tab(reverse)
+        });
+        expect_switcher(&run, Some(choice), 3);
+    }
+    keys.escape();
+    expect_switcher(&run, None, 3);
+    keys.release();
+    run.type_in("j", "first", &["second", "third"]);
+    for line in run.read("events")[before..]
+        .lines()
+        .filter(|l| l.starts_with("panel update"))
+    {
+        assert!(
+            line.contains("count=3 focus=1"),
+            "focus moved during preview: {line}"
+        );
+    }
+    let first = fs::read_to_string(run.root().join("home/first")).unwrap();
+    assert!(
+        !first.contains("Escape") && !first.contains("Tab"),
+        "switch keys leaked"
+    );
+    keys.tab(true);
+    expect_switcher(&run, Some(2), 3);
+    keys.release();
+    run.expect("events", "count=3 focus=2");
+    run.type_in("k", "second", &["first", "third"]);
+
+    // The most recently used window now precedes the third. If that
+    // highlighted third window vanishes, release must never pick a neighbor.
+    keys.tab(true);
+    expect_switcher(&run, Some(2), 3);
+    fs::write(run.root().join("home/dismiss"), "").unwrap();
+    run.expect("events", "count=2 focus=2");
+    keys.release();
+    run.type_in("p", "second", &["first", "third"]);
+    drop(keys);
+    kill_process(Pid::from_child(&run.child), Signal::INT).unwrap();
+    run.finish(true);
+}
+
+#[test]
+#[ignore = "requires private River, wev, grim and wtype"]
+fn alt_tab_commit_and_cancel_survive_panel_interruption() {
+    let mut run = two_clients(false);
+    let mut keys = evergreen_test_support::keyboard::Keys::new(&run.socket());
+    keys.tab(false);
+    expect_switcher(&run, Some(1), 2);
+    run.signal_component("Panel", Signal::STOP);
+    keys.release();
+    run.type_in("c", "first", &["second"]);
+    run.stop_component("Panel");
+    run.expect("events", "panel=44 restart=1");
+    expect_buttons(&run, 0, 2);
+    expect_switcher(&run, None, 2);
+    keys.tab(false);
+    expect_switcher(&run, Some(1), 2);
+    run.stop_component("Panel");
+    keys.escape();
+    keys.release();
+    run.type_in("f", "first", &["second"]);
+    run.expect("events", "panel=44 restart=2");
+    expect_buttons(&run, 0, 2);
+    expect_switcher(&run, None, 2);
+    drop(keys);
+    kill_process(Pid::from_child(&run.child), Signal::INT).unwrap();
+    run.finish(true);
+}
+
+#[test]
+#[ignore = "requires private River, wev, grim and wtype"]
+fn alt_tab_can_cancel_over_the_desktop_or_restore_one_hidden_task() {
+    let mut run = two_clients(false);
+    run.keys(SHOW_DESKTOP);
+    expect_tasks(&run, None, 2, &[0, 1]);
+    let mut keys = evergreen_test_support::keyboard::Keys::new(&run.socket());
+    keys.tab(true);
+    expect_switcher(&run, Some(1), 2);
+    keys.escape();
+    keys.release();
+    expect_switcher(&run, None, 2);
+    expect_tasks(&run, None, 2, &[0, 1]);
+    keys.tab(false);
+    expect_switcher(&run, Some(0), 2);
+    keys.release();
+    expect_tasks(&run, Some(0), 2, &[1]);
+    run.type_in("d", "first", &["second"]);
+    drop(keys);
+    kill_process(Pid::from_child(&run.child), Signal::INT).unwrap();
+    run.finish(true);
+}
+
+#[test]
+#[ignore = "requires private River, wev, grim and wtype"]
+fn alt_tab_commits_on_alt_release_and_escape_keeps_focus() {
+    let mut run = two_clients(false);
+    run.keys(&["-M", "alt", "-k", "Tab", "-m", "alt"]);
+    run.type_in("q", "first", &["second"]);
+    run.keys(&["-M", "alt", "-k", "Tab", "-k", "Escape", "-m", "alt"]);
+    run.type_in("r", "first", &["second"]);
+    // A fast switch can release Alt before lifting Tab.
+    run.keys(&["-M", "alt", "-P", "Tab", "-m", "alt", "-p", "Tab"]);
+    run.type_in("s", "second", &["first"]);
+    kill_process(Pid::from_child(&run.child), Signal::INT).unwrap();
+    run.finish(true);
+}
+
 #[test]
 #[ignore = "requires private River, wev, grim and wtype"]
 fn new_window_is_on_top_and_closing_it_returns_typing_to_the_first() {
@@ -2240,7 +2395,17 @@ fn gtk_duplicate_menu_rename_and_replacement_during_close() {
         let x = 320 * scale as u32;
         let hold_close = |mouse: &mut Mouse| {
             let bar = 720 - 22 * scale as u32;
-            press_at(mouse, x, bar, 0x110);
+            // A painted pair can precede pointer entry on a new or rescaled
+            // bar. Wait for the first button's hover border before pressing.
+            mouse.move_to(x, bar);
+            expect_frame(&run, "first duplicate task hovered", |pixels| {
+                (5 * scale..9 * scale).any(|above| {
+                    let pos = ((720 - above) * 1280 + x as usize) * 3;
+                    pixels[pos..pos + 3] == [207, 217, 228]
+                })
+            });
+            mouse.button(0x110, true);
+            mouse.button(0x110, false);
             check(Pair);
             press_at(mouse, x, bar, 0x111);
             expect_frame(&run, "first task menu", |pixels| {

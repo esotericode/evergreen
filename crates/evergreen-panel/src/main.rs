@@ -138,6 +138,7 @@ struct Panel {
     // Keep the current bar on the first connected output until it goes away.
     outputs: Vec<u32>,
     bar: Option<window::Id>,
+    switcher: Option<window::Id>,
     bar_width: i32,
     direction: Direction,
     menu: Menu,
@@ -157,6 +158,7 @@ impl Panel {
             events,
             outputs: Vec::new(),
             bar: None,
+            switcher: None,
             bar_width: 0,
             direction: if std::env::args().any(|arg| arg == "--rtl") {
                 Direction::Rtl
@@ -443,6 +445,24 @@ impl Panel {
     }
 
     fn update(&mut self, message: Message) -> Task<Message> {
+        let refresh = matches!(
+            message,
+            Message::Tasks(tasks::Change::View(_))
+                | Message::OutputAdded(_)
+                | Message::OutputRemoved(_)
+        );
+        let task = self.handle(message);
+        if refresh {
+            return Task::batch([
+                task,
+                self.tasks
+                    .sync_switcher(&mut self.switcher, self.outputs.first().copied()),
+            ]);
+        }
+        task
+    }
+
+    fn handle(&mut self, message: Message) -> Task<Message> {
         match message {
             Message::Catalog(catalog) => {
                 self.quick.refresh(&catalog);
@@ -600,6 +620,7 @@ impl Panel {
                     let _ = self.quick.cancel();
                     // River removes surfaces on this output. Close the other backgrounds too.
                     self.bar = None;
+                    self.switcher = None;
                     self.menu.popup = None;
                     let cleanup = self.dismiss();
                     if let Some(&next) = self.outputs.first() {
@@ -662,6 +683,7 @@ impl Panel {
                 return self.focus_search();
             }
             Message::Dismiss(id) if Some(id) == self.menu.popup => return self.dismiss(),
+            Message::Closed(id) if Some(id) == self.switcher => self.switcher = None,
             Message::Closed(id) if Some(id) == self.menu.popup => {
                 self.menu.popup = None;
                 return self.dismiss();
@@ -794,6 +816,9 @@ impl Panel {
 
     fn view(&self, id: window::Id) -> Element<'_, Message> {
         let dir = self.direction;
+        if self.switcher == Some(id) {
+            return self.tasks.switcher(&self.launcher.icons, dir);
+        }
         if let Some(hint) = self.quick.hint(id, dir) {
             return hint;
         }

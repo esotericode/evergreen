@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! Shared by live tests that need binaries from other workspace packages.
+pub mod keyboard;
 pub mod pointer;
 
 use std::{

@@ -2,11 +2,13 @@
 
 **2026-12-20 · M3 · Make window management predictable**
 
-**W05 · [Dialog focus and stacking](docs/research/2026-12-20-dialog-stacking.md) on `feat/w05-dialog-stacking`.** Select a document or browser to resume its last-used visible dialog. On the built-in display at 125%, KWrite kept both edits across save cancellation and Firefox and Chrome received typing after closing their choosers. Dialogs retain separate buttons because River lacks a reliable blocking hint.
+**W06 · [Alt+Tab](docs/research/2026-12-20-alt-tab.md) on `feat/w06-alt-tab`.** Hold Alt and press Tab or Shift+Tab. Release Alt to switch or press Escape to stay put. Six windows cycled on the built-in display at 100%, 125% and 200%. Build the manager and panel together for private channel version 10. The session checkpoint stays at version 7. In windowed Firefox, Escape can leave its menu bar open when Alt comes up. Press Escape again before typing.
+
+**W05 · Merged via [PR #12](https://github.com/esotericode/evergreen/pull/12) at `363e77d`.** Both GitHub checks passed. A selected task resumes its [last-used visible dialog](docs/research/2026-12-20-dialog-stacking.md). River lacks a reliable blocking hint, so dialogs keep separate buttons.
 
 **W04 · Merged via [PR #11](https://github.com/esotericode/evergreen/pull/11) at `5c48a44`.** Both GitHub checks passed. [Fullscreen](docs/research/2026-12-20-fullscreen.md) covers one display. F11 and Super+Down restore the previous placement.
 
-**B19, W01–W03 and H01-F · Merged via [PR #10](https://github.com/esotericode/evergreen/pull/10) at `7d03531`.** Both GitHub checks passed. Main includes the [M2 review](docs/research/2026-12-20-m2-review.md), [maximize](docs/research/2026-12-20-maximize.md), [keyboard snapping](docs/research/2026-12-20-snapping.md), [edge previews](docs/research/2026-12-20-snap-preview.md) and [new window focus](docs/research/2026-12-20-new-window-focus.md). Background apps can interrupt typing by opening a new independent window. [Decision 0006](docs/decisions/0006-new-window-focus.md) keeps explicit selection for existing windows. Keep the manager and session together for checkpoint version 7. The panel channel stays at version 9.
+**B19, W01–W03 and H01-F · Merged via [PR #10](https://github.com/esotericode/evergreen/pull/10) at `7d03531`.** Both GitHub checks passed. Main includes the [M2 review](docs/research/2026-12-20-m2-review.md), [maximize](docs/research/2026-12-20-maximize.md), [keyboard snapping](docs/research/2026-12-20-snapping.md), [edge previews](docs/research/2026-12-20-snap-preview.md) and [new window focus](docs/research/2026-12-20-new-window-focus.md). Background apps can interrupt typing by opening a new independent window. [Decision 0006](docs/decisions/0006-new-window-focus.md) keeps explicit selection for existing windows.
 
 **B16–B18 · Merged via [PR #9](https://github.com/esotericode/evergreen/pull/9) at `5022f28`.** [Application reuse](docs/research/2026-12-19-application-reuse.md), [minimized tasks and recovery](docs/research/2026-12-20-taskbar-walkthrough.md) and [sharp first menu frames](docs/research/2026-12-20-menu-scale.md) are on main. Both GitHub checks passed. Retest without the [temporary Wayland override](vendor/README.md) on adapter upgrades. The [live test helper](crates/evergreen-test-support/src/lib.rs) follows the active Cargo checkout.
 
@@ -28,7 +30,8 @@
 | ID | State | Next outcome |
 |---|---|---|
 | H01-F | Verified · Single display | [Launch checks](crates/evergreen-session/tests/private.rs) cover stacking and typing without a click. Watch for interruptions from background apps. |
-| W06 | Next · Alt+Tab | Cycle in either direction. Confirm on Alt release and cancel with Escape. Keep focus on the original window until commitment. |
+| W07 | Next · Workspaces | Keep focus, Alt+Tab order, minimized tasks and the taskbar local to the active workspace. Move a window with its dialogs. |
+| W06 | Implemented · Firefox follow-up | [Switching checks](docs/research/2026-12-20-alt-tab.md) cover release, cancellation, target loss, panel interruption and both browsers. Retest the [Firefox menu](docs/LIMITS.md) with physical keys. Check guest shortcuts separately. |
 | W05 | Verified · Single display | [Dialog checks](docs/research/2026-12-20-dialog-stacking.md) cover task selection, stacking, cancellation and a vanished parent. Automated Escape needs a standard keymap. Try the built-in keyboard during the next hands-on pass. |
 | W04 | Verified · Single display | [Fullscreen checks](docs/research/2026-12-20-fullscreen.md) cover scale, delayed redraw, launcher access and manager replacement. Multi-output placement remains open. |
 | W03 | Verified · Single display | [Preview and release](docs/research/2026-12-20-snap-preview.md) with KWrite and both browsers. Try the edge thresholds by hand. |
@@ -47,11 +50,12 @@
 
 ## Resume here
 
-**W06 · Alt+Tab.** Start with [shortcut handling](crates/evergreen-wm/src/shortcuts.rs), [focus history](crates/evergreen-wm/src/policy.rs), [dialog order](crates/evergreen-wm/src/stacking.rs) and the [interaction rules](docs/INTERACTIONS.md). Add a three-window case to the [private session tests](crates/evergreen-session/tests/private.rs). Make recent use differ from task order. Check forward and reverse selection, Escape with no focus change, Alt release followed by typing, a selected window closing mid-cycle and a live dialog. Verify the River key release path first. Workspaces follow switching.
+**W07 · Workspaces.** Start with two workspaces and one active across outputs per [M3](ROADMAP.md) and the [interaction rules](docs/INTERACTIONS.md). Write a [private session test](crates/evergreen-session/tests/private.rs) for Super+Page Down and Super+Page Up. Start with one visible and one minimized window. Switching to an empty workspace should clear the bar's task list and keyboard focus. Returning should restore focus and keep the minimized task hidden. Separate workspace visibility from [Show Desktop](crates/evergreen-wm/src/desktop.rs). Scope [switching](crates/evergreen-wm/src/switcher.rs) and [panel state](crates/evergreen-wm/src/panel.rs) to current work. Then move a window with its open dialog, test recovery and repeat the [browser link checks](docs/COMPATIBILITY.md).
 
 Read [AGENTS.md](AGENTS.md) and [Build and test](docs/DEVELOPMENT.md). [Prefer real hardware](docs/QUALITY.md) with `EVERGREEN_TEST_RENDER_NODE` set to the intended GPU render node. Use a dedicated account and disposable session for disruptive tests. The primary laptop is also available for development and installing build tools.
 
-- Run `./scripts/check-session --gtk`, `./scripts/check-f04` and `./scripts/check-f01` as in [CI](.github/workflows/session.yml). Expect 104 unit tests, 63 live session cases (47 without GTK), 28 live panel cases and one permission case. Eighteen panel cases overlap. Add `--sandbox` to the permission check where supported.
+- Run `./scripts/check-session --gtk`, `./scripts/check-f04` and `./scripts/check-f01` as in [CI](.github/workflows/session.yml). Expect 106 unit tests, 67 live session cases (51 without GTK), 28 live panel cases and one permission case. Eighteen panel cases overlap. Add `--sandbox` to the permission check where supported.
+- Run `./scripts/check-apps switch-firefox` and `./scripts/check-apps switch-chrome` with KWrite. Expect Escape to preserve fullscreen, switching to resume the save prompt and both edits to persist after restoring the minimized editor.
 - Run `./scripts/check-apps dialog-firefox` and `./scripts/check-apps dialog-chrome` with KWrite and the GTK portal backend. Expect the chooser and save prompt to return on owner selection. Verify typing after dismissal.
 - Run `./scripts/check-apps fullscreen-firefox` and `./scripts/check-apps fullscreen-chrome`. Expect seven returns to the previous placement per browser, with a visible active task and typing in the page.
 - Run `./scripts/check-apps drag-preview` with KWrite. The [slow restore case](docs/research/2026-12-20-snap-preview.md) in the frame tests deliberately misses River’s redraw deadline.

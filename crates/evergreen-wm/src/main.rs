@@ -9,6 +9,7 @@ mod protocol;
 mod recovery;
 mod shortcuts;
 mod stacking;
+mod switcher;
 
 use desktop::Visibility;
 use evergreen_state::layout::Placement;
@@ -594,6 +595,7 @@ impl Dispatch<Window, ()> for State {
                 }
                 let parent = client.visible_parent(&state.clients);
                 for input in &mut state.inputs {
+                    input.shortcuts.cancel_switch();
                     input.focus.closed(window, parent);
                     if input.pointer.hovered.as_ref() == Some(window) {
                         input.pointer.hovered = None;
@@ -756,7 +758,7 @@ fn main() -> Result<(), Box<dyn Error>> {
     let qh = queue.handle();
     let manager: Manager = globals.bind(&qh, 1..=6, ())?;
     let layers = globals.bind(&qh, 1..=1, ())?;
-    let keys = globals.bind(&qh, 1..=1, ())?;
+    let keys: Bindings = globals.bind(&qh, 1..=3, ())?;
     // Keep the launcher pipe separate from optional human-readable traces.
     let private = std::env::args().any(|arg| arg == "--private-session");
     let report = private || std::env::args().any(|arg| arg == "--report-area");

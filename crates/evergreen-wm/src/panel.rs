@@ -190,7 +190,11 @@ impl State {
 
     fn task_access(&self) -> wire::TaskAccess {
         use wire::TaskAccess::*;
-        if self.locked || self.inputs.len() != 1 || self.inputs[0].pointer.busy() {
+        if self.locked
+            || self.inputs.len() != 1
+            || self.inputs[0].pointer.busy()
+            || self.inputs[0].shortcuts.preview().is_some()
+        {
             return Blocked;
         }
         let focus = &self.inputs[0].focus;
@@ -231,6 +235,11 @@ impl State {
             access: self.task_access(),
             overflow: windows.next().is_some(),
             showing_desktop: desktop::active(visible),
+            switcher: self
+                .inputs
+                .first()
+                .and_then(|input| input.shortcuts.preview())
+                .cloned(),
         };
         let last = panel.views.borrow().clone();
         view.revision = last.revision;

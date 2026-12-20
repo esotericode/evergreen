@@ -538,7 +538,8 @@ impl Launcher {
         if page == &Entry::Shortcuts {
             for (label, keys) in [
                 ("Open the menu", "Alt+F1"),
-                ("Switch windows", "Super+T"),
+                ("Switch windows", "Alt+Tab or Alt+Shift+Tab"),
+                ("Select a task", "Super+T"),
                 ("Focus the tray", "Super+B"),
                 ("Show or restore the desktop", "Super+D"),
                 ("Quick launch", "Super+1, 2 or 3"),
@@ -553,7 +554,7 @@ impl Launcher {
                         ]
                         .align_y(Center),
                     )
-                    .center_y(32)
+                    .center_y(26)
                     .padding([0, 10]),
                 );
             }

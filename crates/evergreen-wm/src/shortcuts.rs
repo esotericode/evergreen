@@ -18,6 +18,7 @@ use xkeysym::key;
 delegate_noop!(State: ignore Bindings);
 
 pub struct Shortcuts {
+    pub switch: Option<crate::switcher::Switch>,
     close: Binding,
     arrows: [(Binding, Placement); 4],
     placement: Option<(Window, Placement)>,
@@ -54,6 +55,7 @@ impl Shortcuts {
             }
         }
         Self {
+            switch: crate::switcher::Switch::new(keys, seat, qh),
             close: keys.get_xkb_binding(seat, key::F4, Modifiers::Mod1, qh, ()),
             arrows: [
                 (key::Up, Placement::Maximized),
@@ -83,6 +85,9 @@ impl Shortcuts {
     }
 
     pub fn destroy(self) {
+        if let Some(switch) = self.switch {
+            switch.destroy();
+        }
         self.close.destroy();
         for (binding, _) in self.arrows {
             binding.destroy();
@@ -116,7 +121,18 @@ impl Shortcuts {
         }
     }
 
+    pub fn preview(&self) -> Option<&evergreen_state::Switcher> {
+        self.switch.as_ref()?.preview.as_ref()
+    }
+
+    pub fn cancel_switch(&mut self) {
+        if let Some(switch) = &mut self.switch {
+            switch.cancel();
+        }
+    }
+
     fn reset(&mut self) {
+        self.cancel_switch();
         self.guard = ExitGuard::default();
         self.confirmed = false;
         self.close_request = None;
@@ -143,7 +159,14 @@ impl Dispatch<Binding, ()> for State {
                 break;
             }
             let keys = &mut input.shortcuts;
-            if binding == &keys.close && matches!(event, Event::Pressed) {
+            if matches!(event, Event::Pressed)
+                && keys
+                    .switch
+                    .as_mut()
+                    .is_some_and(|switch| switch.pressed(binding))
+            {
+                keys.guard = ExitGuard::default();
+            } else if binding == &keys.close && matches!(event, Event::Pressed) {
                 keys.guard = ExitGuard::default();
                 keys.close_request = input.focus.focused_window().cloned();
             } else if matches!(event, Event::Pressed)
@@ -204,9 +227,18 @@ impl State {
         let mut confirmed = false;
         let mut panel_target = None;
         let mut toggle_desktop = false;
+        let can_switch = !self.locked && self.inputs.len() == 1;
         for input in &mut self.inputs {
             let keys = &mut input.shortcuts;
             keys.enable(!self.locked);
+            if let Some(switch) = &mut keys.switch {
+                switch.manage(
+                    can_switch,
+                    self.links_changed || input.pointer.busy() || self.exit_deadline.is_some(),
+                    &mut self.clients,
+                    &mut input.focus,
+                );
+            }
             confirmed |= std::mem::take(&mut keys.confirmed);
             toggle_desktop |= std::mem::take(&mut keys.toggle_desktop);
             panel_target = keys.panel_target.take().or(panel_target);

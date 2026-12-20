@@ -43,6 +43,8 @@ A1 and A2 are both core release checks. Test the Wayland path first. Record any 
 
 **W05 · [Dialog focus](research/2026-12-20-dialog-stacking.md).** Selecting Firefox or Google Chrome brought back its open file chooser. Escape and Alt+F4 each dismissed just the chooser and the next key reached the page. Selecting KWrite returned to its save prompt. Escape cancelled the prompt and the saved document contained both edits. Covered private outputs and the built-in display at 125%.
 
+**W06 · [Alt+Tab](research/2026-12-20-alt-tab.md).** Firefox and Google Chrome kept fullscreen on Escape, switched to a KWrite save prompt and restored the editor on commitment. With windowed Firefox 162.0.1, cancelling and releasing Alt opened Firefox's menu bar. The browser kept keyboard focus but the page missed the next key. A second Escape closed the bar. Chrome 159.0.8154.112 and fullscreen Firefox accepted the first key. Repeat with a physical keyboard before closing Q5.
+
 ## What “at home” means
 
 - **One working window, one task.** A browser with many tabs gets one task per top-level window. Prefer a matching desktop entry and application icon when the browser supplies a reliable identity. Fall back to the browser icon if ambiguous. Website titles and favicons are untrusted display data. Never use them to authorize actions or infer a privileged identity.

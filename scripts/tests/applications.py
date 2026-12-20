@@ -28,6 +28,7 @@ QUICK = {"quick-dolphin": ("dolphin", "dolphin", None),
          "quick-firefox": ("firefox", "firefox", None),
          "quick-chrome": ("google-chrome-stable", "google-chrome", ":google-chrome.desktop:"),
          "quick-kwrite": ("kwrite", "kwrite", ":org.kde.kwrite.desktop:")}
+SWITCH = {"switch-firefox": "profiles", "switch-chrome": "chrome"}
 DIALOGS = {"dialog-firefox": "profiles", "dialog-chrome": "chrome"}
 FULLSCREEN = {"fullscreen-firefox": "profiles", "fullscreen-chrome": "chrome"}
 SNAP = {"snap-firefox": "profiles", "snap-chrome": "chrome"}
@@ -567,15 +568,113 @@ def snap_pair(case, gpu):
     assert editor.wait(timeout=10) == 0
 
 
-def dialogs(case, mouse, gpu):
+def document_and_browser(case, gpu, fullscreen=False):
     doc = Path("editor").absolute()
     editor_log, browser_log = Path("editor.log"), Path("browser.log")
     editor = open_instance("documents", doc, editor_log)
     wait("editor ready", lambda: enters(editor_log) and buttons(1, 0, count=1))
-    browser = open_instance(case, Path("profile").absolute(), browser_log)
+    browser = open_instance(case, Path("profile").absolute(), browser_log, fullscreen=fullscreen)
     wait("local browser page", lambda: "Draft" in (attribute(browser_log, "title") or ""), 22)
     wait("browser ready", lambda: enters(browser_log) and buttons(1, 1))
     verify_gpu(gpu)
+    return doc, editor, browser, editor_log, browser_log
+
+
+def switch_windows(case, mouse, gpu):
+    doc, editor, browser, editor_log, browser_log = document_and_browser(case, gpu, True)
+    _, browser_id = windows(True)
+    keyboard = sp.Popen(["/check/switch"], stdin=sp.PIPE, stdout=sp.PIPE, text=True)
+
+    def key(name):
+        print(name, file=keyboard.stdin, flush=True)
+        assert keyboard.stdout.readline() == "sent\n"
+
+    def overlay(visible):
+        # Two rows even with the document's save dialog open.
+        matches = screenshot(1)
+        return matches(443, 338, (134, 191, 249)) == visible
+
+    def choose(reverse=False, cancel=False):
+        key("back" if reverse else "next")
+        wait("visible Alt+Tab selection", lambda: overlay(True))
+        if cancel:
+            key("cancel")
+            wait("Escape removed the switcher before release", lambda: overlay(False))
+        key("release")
+        wait("switcher dismissed", lambda: overlay(False))
+
+    def page_key():
+        run("wtype", "-k", "z")
+        wait("page received typing", lambda: "Draft ready" in attribute(browser_log, "title"))
+        run("wtype", "-k", "r")
+        wait("page reset", lambda: "Draft ready" not in attribute(browser_log, "title"))
+
+    run("wtype", "-k", "F11")
+    wait("fullscreen page", lambda: windows(True)[browser_id][-2:] == (1280, 720)
+         and screenshot(1)(640, 18, (40, 120, 160)))
+    before = enters(browser_log)
+    choose(cancel=True)
+    assert screenshot(1)(640, 18, (40, 120, 160)) and enters(browser_log) == before
+    page_key()
+    choose()
+    wait("editor after fullscreen", lambda: buttons(1, 0))
+    run("wtype", "-k", "Home", "-k", "a")
+    run("wtype", "-M", "alt", "-k", "F4", "-m", "alt")
+    wait("KWrite prompt", lambda: buttons(1, 2, count=3))
+    choose(reverse=True)
+    wait("browser above save prompt", lambda: buttons(1, 1, count=3))
+    page_key()
+    choose()
+    wait("resumed save prompt", lambda: buttons(1, 2, count=3))
+    before = enters(editor_log)
+    run("wtype", "-k", "Escape")
+    wait("prompt returned to document", lambda: enters(editor_log) > before and buttons(1, 0))
+    pointer(mouse, 320, 698, 1)
+    wait("editor minimized", lambda: buttons(1, 1, minimized=0))
+
+    def page_top():
+        _, x, y, width, height = windows(True)[browser_id]
+        matches = screenshot(1)
+        return next((row for row in range(min(height, 300))
+                     if matches(x + width // 2, 720 - y - row, (40, 120, 160))), None)
+
+    before = enters(browser_log)
+    top = wait("windowed page", page_top)
+    choose(cancel=True)
+    wait("editor still minimized", lambda: buttons(1, 1, minimized=0))
+
+    # Firefox can interpret the unconsumed Alt press and release as
+    # opening its own menu. Record that separately from a lost key.
+    run("wtype", "-k", "z")
+
+    def response():
+        if "Draft ready" in attribute(browser_log, "title"):
+            return "page"
+        if case == "profiles" and (page_top() or 0) > top + 15:
+            return "menu"
+        return None
+
+    if wait("page key or visible Firefox menu bar", response) == "menu":
+        print("Firefox menu bar after Alt+Tab cancellation, second Escape required", flush=True)
+        run("wtype", "-k", "Escape")
+        wait("page after Escape", lambda: page_top() == top)
+        page_key()
+    assert enters(browser_log) == before, "browser focus moved during cancellation"
+    choose()
+    wait("editor restored", lambda: buttons(1, 0))
+    run("wtype", "-k", "b", "-M", "ctrl", "-k", "s", "-m", "ctrl")
+    wait("edits before and after switching", lambda: (doc / "Draft.txt").read_text() == "abOriginal\n")
+    keyboard.stdin.close()
+    assert keyboard.wait(timeout=5) == 0
+    run("wtype", "-M", "alt", "-k", "F4", "-m", "alt")
+    assert editor.wait(timeout=10) == 0
+    wait("browser after editor closes", lambda: buttons(1, 0, count=1))
+    run("wtype", "-M", "alt", "-k", "F4", "-m", "alt")
+    assert browser.wait(timeout=10) == 0
+
+
+def dialogs(case, mouse, gpu):
+    doc, editor, browser, editor_log, browser_log = document_and_browser(case, gpu)
     editor_id, browser_id = windows(True)
 
     def task(x):
@@ -1223,6 +1322,8 @@ def exercise(case, gpu):
         search(gpu)
     elif case in SNAP:
         snap_pair(SNAP[case], gpu)
+    elif case in SWITCH:
+        switch_windows(SWITCH[case], mouse, gpu)
     elif case in DIALOGS:
         dialogs(DIALOGS[case], mouse, gpu)
     elif case in FULLSCREEN:
@@ -1342,7 +1443,7 @@ def main(case):
     apps["tray"] = apps["resize-title"] = apps["drag-preview"] = apps["documents"]
     for name, target in (MAXIMIZE | FULLSCREEN).items():
         apps[name] = apps[target]
-    for name, browser in (WALKTHROUGH | SNAP | DIALOGS).items():
+    for name, browser in (WALKTHROUGH | SNAP | DIALOGS | SWITCH).items():
         apps[name] = apps["documents"] + apps[browser]
     apps.update({name: (name,) for name in TERMINALS})
     apps.update({name: (tool,) for name, (_, tool, _) in LAUNCH.items()})
