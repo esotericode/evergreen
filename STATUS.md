@@ -2,7 +2,7 @@
 
 **2026-12-20 · M2 · Make the bottom bar useful**
 
-**B17 · [Taskbar walkthrough](docs/research/2026-12-20-taskbar-walkthrough.md) passed with injected input on `test/b17-taskbar-walkthrough`.** Both browsers and two identically named KWrite documents kept the correct keyboard targets across task moves, a stalled tray, Show Desktop and two panel replacements. Single-page lists now show the Enter action and mark minimized tasks. Physical display checks at 125% and 300% exposed [B18](docs/research/2026-12-20-menu-scale.md). M2 remains open for this and hands-on input.
+**B17 · [Taskbar walkthrough](docs/research/2026-12-20-taskbar-walkthrough.md) passed with injected input on `test/b17-taskbar-walkthrough`.** Both browsers and two identically named KWrite documents kept the correct keyboard targets across task moves, a stalled tray, Show Desktop and two panel replacements. Single-page lists now show the Enter action and mark minimized tasks. Both walkthroughs passed on the laptop at 125% and 200%. The [first menu frame](docs/research/2026-12-20-menu-scale.md) still changed at 200%. M2 remains open for this and hands-on input.
 
 **B16 · [Application reuse](docs/research/2026-12-19-application-reuse.md) pushed on `test/b16-application-reuse` at `1d0a02d`.** System Monitor answered all eight relaunches and stayed in the background. KWrite kept typing focus. The original task still worked after minimization and two panel replacements. Both physical runs used injected input. The offline case passed with Intel and software rendering. M2 remains open.
 
@@ -51,7 +51,7 @@
 
 ## Resume here
 
-**B18 · First menu frame.** Repeat the [scaled menu trace](docs/research/2026-12-20-menu-scale.md). Inspect [popup creation](crates/evergreen-panel/src/main.rs) and the Iced layer adapter. Check whether the first visible menu can use the bar output's scale while keeping the first key, focus, outside clicks and launch latency intact. Repeat at 100%, 125%, 200% and 300%. Retain the [B17 manual pass](docs/research/2026-12-20-taskbar-walkthrough.md) and review [M2 exit criteria](ROADMAP.md) before M3.
+**B18 · First menu frame.** Repeat the [scaled menu trace](docs/research/2026-12-20-menu-scale.md). Inspect [popup creation](crates/evergreen-panel/src/main.rs) and the Iced layer adapter. Check whether the first visible menu can use the bar output's scale while keeping the first key, focus, outside clicks and launch latency intact. Repeat at [100%, 125% and 200% on the laptop](docs/QUALITY.md#physical-session-on-a-dedicated-test-machine). Retain the [B17 manual pass](docs/research/2026-12-20-taskbar-walkthrough.md) and review [M2 exit criteria](ROADMAP.md) before M3.
 
 Read [AGENTS.md](AGENTS.md) and [Build and test](docs/DEVELOPMENT.md). [Prefer real hardware](docs/QUALITY.md) with `EVERGREEN_TEST_RENDER_NODE` set to the intended GPU render node. Use a dedicated account and disposable session for disruptive tests. The primary laptop is also available for development and installing build tools.
 

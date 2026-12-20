@@ -8,6 +8,8 @@ An early capture of the launcher at 300% showed soft text while the taskbar stay
 
 On the built-in 1920 × 1080 output, open the menu four times at each scale. Capture the first visible menu with grim and take another capture immediately. Compare the static Applications heading with two captures after 250 ms, avoiding the caret and changing focus indicator. The first sample differed in two of four launches at 125% and three of four at 300%. The two later samples always agreed. The session logged zero frame warnings. Sampling sometimes misses the transition. These counts do not measure how often a person would notice it.
 
+A follow-up on the same built-in display at 200% (960 × 540 logical pixels) reproduced the change on all four opens. Each first capture differed from the settled heading. The immediate second capture and both later captures agreed each time. River logged no frame warnings.
+
 The [panel](../../crates/evergreen-panel/src/main.rs) opens a new 480 × 264 logical layer on each launch. On an Intel-rendered virtual output, River received its first buffer at 480 × 264, then sent the preferred scale. It received a larger buffer shortly afterwards. The following are server-side attachment intervals from one release run.
 
 | Output scale | Preferred scale in 120ths | Next buffer | Interval |
@@ -46,4 +48,4 @@ Match the layer named `evergreen-menu` to its surface ID. Match each attached bu
 
 ## Next check
 
-Investigate whether a new menu can use the bar output's known scale for its first visible frame. Test the first launch, reopen and scale changes at 100%, 125%, 200% and 300%. Preserve keyboard input from the first key, outside-click dismissal, menu geometry and panel recovery. Check for added time to usable content and avoid a fixed delay or an invisible input target.
+Investigate whether a new menu can use the bar output's known scale for its first visible frame. Test the first launch, reopen and scale changes at [100%, 125% and 200% on the laptop](../QUALITY.md#physical-session-on-a-dedicated-test-machine). Preserve keyboard input from the first key, outside-click dismissal, menu geometry and panel recovery. Check for added time to usable content and avoid a fixed delay or an invisible input target.

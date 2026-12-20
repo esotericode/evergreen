@@ -52,7 +52,7 @@ Use a disposable session only. The replacement needs a valid checkpoint. [An emp
 
 ### Test a dedicated local console · H01
 
-Follow the [console procedure](research/2026-12-19-session-review.md) on dedicated hardware. The [test wrapper](../scripts/test-console) requires a separate local text login, a second way to stop the test and synthetic files. It never switches seats or changes the display manager. See the [first physical runs](research/2026-12-19-physical-console.md) for Firefox, recovery and input limitations.
+Follow the [console procedure](research/2026-12-19-session-review.md) on dedicated hardware. The [test wrapper](../scripts/test-console) requires a separate local text login, a second way to stop the test and synthetic files. It never switches seats or changes the display manager. Use the [laptop test scales](QUALITY.md#physical-session-on-a-dedicated-test-machine). See the [first physical runs](research/2026-12-19-physical-console.md) for Firefox, recovery and input limitations.
 
 ### Control windows or end a private session
 
@@ -176,7 +176,7 @@ In a [dedicated session](research/2026-12-19-session-review.md), open the menu w
 EVERGREEN_TEST_RENDER_NODE=/dev/dri/renderD128 cargo +stable test --locked -p evergreen-session --test private -- --ignored launcher_desktop_actions
 ```
 
-Repeat with a [crowded bar](research/2026-12-19-first-polish.md). Select the last task and compare the visible buttons before opening the launcher, while it has focus and after dismissal. Repeat with Super+B. Check the compact bar at 640 logical pixels and the normal bar at 125% scale.
+Repeat with a [crowded bar](research/2026-12-19-first-polish.md). Select the last task and compare the visible buttons before opening the launcher, while it has focus and after dismissal. Repeat with Super+B. Check the normal bar on the laptop at 125% and 200%. Check the compact bar on a virtual output at 640 logical pixels.
 
 ### Exercise mirrored layout · B13
 
@@ -188,7 +188,7 @@ cargo +stable test --locked -p evergreen-session --test private -- --ignored mir
 
 For visual checks, prefix the usual private session or [dedicated console](research/2026-12-19-physical-console.md) command with `EVERGREEN_TEST_RTL=1`. The session passes `--rtl` only to its own panel, including on replacement. Omit the variable to use the default layout. Labels, input language and application windows keep their current language and layout.
 
-At normal width, 125% and 640 logical pixels, open Evergreen at the right edge. Type, clear, then open All applications. Compare the right edge of both pages and the search field. Use Super+T and Left to select the second task from the first. Right-click a task, check its title and press Escape. Use Super+B to open the hidden icons and try a partially filled row. Verify the left corner hides and restores the same windows. See the [observations and remaining checks](research/2026-12-19-mirrored-layout.md).
+Open Evergreen at the right edge. Repeat at each [laptop test scale](QUALITY.md#physical-session-on-a-dedicated-test-machine) and on a virtual output at 640 logical pixels. Type, clear, then open All applications. Compare the right edge of both pages and the search field. Use Super+T and Left to select the second task from the first. Right-click a task, check its title and press Escape. Use Super+B to open the hidden icons and try a partially filled row. Verify the left corner hides and restores the same windows. See the [observations and remaining checks](research/2026-12-19-mirrored-layout.md).
 
 ### Test the applications menu · B06
 
