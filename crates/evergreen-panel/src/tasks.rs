@@ -133,6 +133,34 @@ fn label<'a>(title: &'a str, app_id: &'a str) -> &'a str {
         .unwrap_or("Untitled")
 }
 
+fn caption<'a>(
+    window: &'a wire::Window,
+    windows: &[wire::Window],
+    app: Option<&'a crate::Application>,
+) -> (&'a str, Option<&'a str>) {
+    let title = window.title.trim();
+    let Some(app) = app else {
+        return (label(title, &window.app_id), None);
+    };
+    if title.is_empty() || title == app.name {
+        return (&app.name, None);
+    }
+    let document = app.document_title(title);
+    // Duplicate numbers use the original labels. Keep the suffix if removing
+    // it would make two different windows of this app look identical.
+    if document != title
+        && windows.iter().any(|other| {
+            other.app_id == window.app_id
+                && other.title.trim() != title
+                && other.title.trim().starts_with(document)
+                && app.document_title(other.title.trim()) == document
+        })
+    {
+        return (title, Some(&app.name));
+    }
+    (document, Some(&app.name))
+}
+
 // Display positions only. Recompute in manager order on every snapshot and
 // update so a new panel gets the same numbers without storing document names.
 fn duplicate_numbers<'a>(labels: impl ExactSizeIterator<Item = &'a str>) -> Vec<Option<usize>> {
@@ -939,7 +967,7 @@ impl Tasks {
         view: &'a View,
         plan: Layout,
         focus: Option<usize>,
-        icons: &crate::quick::icons::Cache,
+        icons: &'a crate::quick::icons::Cache,
         dir: Direction,
     ) -> Element<'a, Message> {
         let held = self.held.as_ref().filter(|hold| hold.width == plan.button);
@@ -969,10 +997,17 @@ impl Tasks {
                 - 20.
                 - if minimized { 16. } else { 0. }
                 - if number.is_some() { 30. } else { 0. };
-            let title = text(layout::compact(label(&window.title, &window.app_id), width))
-                .size(13)
-                .shaping(text::Shaping::Advanced)
-                .wrapping(text::Wrapping::None);
+            let name = if matches!(icon, Some(Some(_))) {
+                caption(
+                    window,
+                    &view.state.windows,
+                    icons.window_app(&window.app_id),
+                )
+                .0
+            } else {
+                label(&window.title, &window.app_id)
+            };
+            let title = layout::title(name, width, 13., iced::Font::DEFAULT);
             // Reserve the number's space independently of title length and
             // text direction. The entire row remains one activation target.
             let mut content = Vec::with_capacity(4);
@@ -1151,14 +1186,7 @@ fn enter_hint(minimized: bool, dir: Direction) -> Element<'static, Message> {
 }
 
 fn key_hint(key: &'static str, action: &'static str, dir: Direction) -> Element<'static, Message> {
-    let cap = container(text(key).size(11).color(Color::WHITE))
-        .padding([2, 5])
-        .style(|_| container::Style {
-            background: Some(Color::from_rgb8(62, 62, 62).into()),
-            border: iced::Border::default().rounded(4),
-            ..Default::default()
-        });
-    flow![dir, cap, text(action).size(12)]
+    flow![dir, crate::key_cap(key), text(action).size(12)]
         .spacing(5)
         .align_y(alignment::Vertical::Center)
         .into()
@@ -1204,6 +1232,54 @@ mod tests {
             }
             .into(),
         }
+    }
+
+    #[test]
+    fn captions_keep_distinct_titles_and_only_remove_known_suffixes() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(
+            dir.path().join("editor.desktop"),
+            "[Desktop Entry]\nType=Application\nName=Writer\nX-GNOME-FullName=Garden Writer\nExec=/bin/true\n",
+        ).unwrap();
+        let catalog = crate::Catalog::read(std::iter::once(dir.path().to_owned()), None);
+        let app = Some(catalog.apps[0].as_ref());
+        let mut view = pair();
+        let windows = &mut Arc::make_mut(&mut view.state).windows;
+        for (title, shown) in [
+            ("Day - 2.txt  — Writer", "Day - 2.txt"),
+            ("Day – Garden Writer", "Day"),
+            ("Map – West", "Map – West"),
+            ("Draft - Writer", "Draft - Writer"),
+        ] {
+            windows[0].title = title.into();
+            assert_eq!(caption(&windows[0], windows, app), (shown, Some("Writer")));
+            assert_eq!(caption(&windows[0], windows, None), (title, None));
+        }
+        windows[1].title = windows[0].title.clone();
+        assert_eq!(
+            caption(&windows[0], windows, app),
+            ("Draft", Some("Writer"))
+        );
+        for title in ["", "Writer"] {
+            windows[0].title = title.into();
+            assert_eq!(caption(&windows[0], windows, app), ("Writer", None));
+        }
+    }
+
+    #[test]
+    fn switcher_identifies_dialogs_even_if_the_owner_closes() {
+        let mut view = pair();
+        let windows = &mut Arc::make_mut(&mut view.state).windows;
+        windows[1].parent = Some(windows[0].handle);
+        windows[1].title = "Save changes?".into();
+        let detail = |windows: &[wire::Window]| {
+            switcher::detail(windows.last().unwrap(), windows, Some("Writer"), 300.)
+                .unwrap()
+                .into_owned()
+        };
+        assert_eq!(detail(windows), "Dialog for Draft");
+        windows.remove(0);
+        assert_eq!(detail(windows), "Writer");
     }
 
     fn pair() -> View {

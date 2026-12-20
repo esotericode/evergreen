@@ -60,10 +60,47 @@ pub fn page(count: usize, index: usize, capacity: usize) -> Range<usize> {
     start..start + size
 }
 
+// The column estimate can shorten an entire filename that fits. Shape one
+// bounded candidate for close calls, using the same font as the visible row.
+pub fn title(value: &str, width: f32, size: f32, font: iced::Font) -> iced::widget::Text<'_> {
+    use iced::advanced::text::{self, Paragraph as _};
+    let columns = value.width();
+    let budget = (width / COLUMN) as usize;
+    let short = columns <= budget;
+    let fits = if !short && columns <= budget * 2 && value.len() <= 256 {
+        let paragraph = <iced::Renderer as text::Renderer>::Paragraph::with_text(text::Text {
+            content: value,
+            bounds: iced::Size::INFINITE,
+            size: iced::Pixels(size),
+            line_height: text::LineHeight::default(),
+            font,
+            align_x: text::Alignment::Left,
+            align_y: iced::alignment::Vertical::Top,
+            shaping: text::Shaping::Advanced,
+            wrapping: text::Wrapping::None,
+        });
+        paragraph.min_width() <= width
+    } else {
+        short
+    };
+    let shown = if fits {
+        readable(Cow::Borrowed(value))
+    } else {
+        compact(value, width)
+    };
+    iced::widget::text(shown)
+        .size(size)
+        .font(font)
+        .shaping(text::Shaping::Advanced)
+        .wrapping(text::Wrapping::None)
+}
+
+const COLUMN: f32 = 7.5;
+
 // Keep both ends of a document name without splitting a combining sequence.
 // Column counts are an estimate. The shaped text is also clipped to its cell.
 pub fn compact(title: &str, width: f32) -> Cow<'_, str> {
-    let columns = (width / 7.5) as usize;
+    let columns = (width / COLUMN) as usize;
     if title.width() <= columns {
         return readable(Cow::Borrowed(title));
     }
@@ -86,10 +123,29 @@ pub fn compact(title: &str, width: f32) -> Cow<'_, str> {
         right = offset;
         budget = rest;
     }
+    let (mut start, mut end) = (&title[..left], &title[right..]);
+    // In wider rows, trade a few letters for intact words around the ellipsis.
+    // Keep the full character budget for filenames and narrow task buttons.
+    if columns >= 32 {
+        if !title[left..].starts_with(char::is_whitespace)
+            && let Some((words, fragment)) = start.rsplit_once(' ')
+            && fragment.width() <= 4
+            && !words.trim().is_empty()
+        {
+            start = words;
+        }
+        if !title[..right].ends_with(char::is_whitespace)
+            && let Some((fragment, words)) = end.split_once(' ')
+            && fragment.width() <= 4
+            && !words.trim().is_empty()
+        {
+            end = words;
+        }
+    }
     readable(Cow::Owned(format!(
         "{}…{}",
-        &title[..left],
-        &title[right..]
+        start.trim_end(),
+        end.trim_start()
     )))
 }
 
@@ -145,6 +201,13 @@ mod tests {
     #[test]
     fn preserve_distinct_suffixes_and_whole_graphemes() {
         assert_eq!(compact("Draft", 120.), "Draft");
+        assert_eq!(
+            compact(
+                "Long document title for the autumn hiking group and notes about the southern route to Oak Ridge.txt",
+                372.
+            ),
+            "Long document title for…route to Oak Ridge.txt"
+        );
         assert_eq!(compact("تقرير — 02.odt", 220.), "تقرير — \u{200e}02.odt");
         assert_eq!(compact("تقرير — 02.35", 220.), "تقرير — 02.35");
         let a = compact("Project report for December 2026 A.odt", 112.);

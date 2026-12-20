@@ -608,7 +608,7 @@ def switch_windows(case, mouse, gpu, key):
     def overlay(visible):
         # Two rows even with the document's save dialog open.
         matches = screenshot(1)
-        return matches(443, 338, (134, 191, 249)) == visible
+        return matches(421, 334, (134, 191, 249)) == visible
 
     def choose(reverse=False, cancel=False):
         key("back" if reverse else "next")

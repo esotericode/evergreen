@@ -8,6 +8,8 @@ Evergreen's main performance question is how long a person waits between an acti
 
 After a group of related features is working, take a short pass through the whole workflow on a physical display when available. Compare it with [Grove](design/README.md) and watch for awkward spacing, unclear focus and visual jumps during use. Record what stood out and which refinements can wait. Fix defects that interfere with use as they arise. The [first check-in](research/2026-12-19-first-polish.md) covers the launcher, crowded bar and tray together. The [search checks](research/2026-12-19-search-under-load.md) cover filtering and time to captured results. The [mirrored layout preview](research/2026-12-19-mirrored-layout.md) covers both directions with injected input. See the [M2 review](research/2026-12-20-m2-review.md) for the combined checks, rapid resizing and keyboard delivery.
 
+Repeat the [M3 check-in](research/2026-12-20-shell-polish.md) at 100%, 125% and 200%. Click both parts of Back and type again. Compare the same document in a snapped frame, the taskbar and Alt+Tab. Include two matching filenames, a minimized task, a second page and a save prompt. Check the pending choice against the window receiving the next key.
+
 ## Acceptance cases
 
 Keep these IDs stable so tests, regressions and progress entries can refer to them. Each case describes a group of behaviors. Mark partial coverage honestly. A passing unit test establishes only the policy it exercises.

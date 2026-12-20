@@ -21,6 +21,8 @@ use symbols::{Symbol, icon};
 
 const ROW: usize = 32;
 const PAGE: usize = 5;
+const HEADER: u32 = 38;
+const SUBPAGE: u32 = HEADER + (PAGE * ROW) as u32;
 const MUTED: Color = Color::from_rgb8(187, 197, 209);
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -390,6 +392,11 @@ impl Launcher {
             );
         } else if item == &Entry::All {
             content.push(text(self.catalog.apps.len()).size(12).color(MUTED).into());
+        }
+        if matches!(
+            item,
+            Entry::All | Entry::Workspaces | Entry::Shortcuts | Entry::About
+        ) {
             content.push(icon(
                 if dir == Direction::Rtl {
                     Symbol::Back
@@ -455,7 +462,13 @@ impl Launcher {
         } else {
             "Search results"
         };
-        let header = header(id, title, Some(count), dir);
+        let unit = match (self.query.is_empty(), count) {
+            (true, 1) => "app",
+            (true, _) => "apps",
+            (false, 1) => "match",
+            (false, _) => "matches",
+        };
+        let header = header(id, title, Some(format!("{count} {unit}")), dir);
         let list: Element<'_, Message> = if count == 0 {
             let empty = if self.query.is_empty() {
                 "No applications available"
@@ -504,7 +517,7 @@ impl Launcher {
                 .on_scroll(move |v| Message::Scroll(id, list_id.clone(), v.absolute_offset().y))
                 .into()
         };
-        column![header, list].height(192).into()
+        column![header, list].height(SUBPAGE).into()
     }
 
     fn front(&self, id: window::Id, launching: bool, dir: Direction) -> Element<'_, Message> {
@@ -559,65 +572,51 @@ impl Launcher {
             );
         }
         desktop = desktop.extend(rest.iter().map(|item| self.item(id, item, dir)));
-        flow![dir, apps, rule::vertical(1).style(divider), desktop]
+        flow![dir, apps, rule::vertical(1).style(crate::divider), desktop]
             .spacing(12)
             .height(192)
             .into()
     }
 
     fn information(&self, id: window::Id, page: &Entry, dir: Direction) -> Element<'_, Message> {
-        let mut body = column![header(id, page.label(), None, dir)].height(192);
+        let mut body = column![header(id, page.label(), None, dir)].height(SUBPAGE);
         if page == &Entry::Workspaces {
             body = body
                 .extend(self.entries.iter().map(|entry| self.item(id, entry, dir)))
                 .push(space::vertical())
-                .push(
-                    container(
-                        column![
-                            text("Switch with Super + Page Up or Page Down").size(13),
-                            text("Add Shift to move the focused window.").size(13)
-                        ]
-                        .spacing(4)
-                        .align_x(dir.start()),
-                    )
-                    .padding(8)
-                    .style(|_| container::Style {
-                        text_color: Some(MUTED),
-                        ..Default::default()
-                    }),
-                );
+                .push(shortcut(dir, "Switch workspace", "Super + PgUp / PgDn"))
+                .push(shortcut(
+                    dir,
+                    "Move focused window",
+                    "Super + Shift + PgUp / PgDn",
+                ))
+                .push(space::vertical().height(4));
         } else if page == &Entry::Shortcuts {
             for (label, keys) in [
-                ("Open the menu", "Alt+F1"),
-                ("Switch windows", "Alt+Tab or Alt+Shift+Tab"),
-                ("Select a task", "Super+T"),
-                ("Focus the tray", "Super+B"),
-                ("Show or restore the desktop", "Super+D"),
-                ("Quick launch", "Super+1, 2 or 3"),
+                ("Open the menu", "Alt + F1"),
+                ("Switch windows", "Alt + Tab  /  Alt + Shift + Tab"),
+                ("Select a task", "Super + T"),
+                ("Focus the tray", "Super + B"),
+                ("Show or restore the desktop", "Super + D"),
+                ("Quick launch", "Super + 1, 2 or 3"),
             ] {
-                body = body.push(
-                    container(
-                        flow![
-                            dir,
-                            text(label).size(14),
-                            space::horizontal(),
-                            text(keys).size(13).color(MUTED)
-                        ]
-                        .align_y(Center),
-                    )
-                    .center_y(26)
-                    .padding([0, 10]),
-                );
+                body = body.push(shortcut(dir, label, keys));
             }
         } else {
             body = body.push(
                 container(
                     column![
-                        text("Evergreen Desktop").size(21),
-                        text(concat!("Development build  ", env!("CARGO_PKG_VERSION")))
-                            .size(14)
-                            .color(MUTED),
-                        text("A Wayland desktop built with River, Rust and Iced.").size(13)
+                        flow![
+                            dir,
+                            crate::brand_mark(),
+                            text("Evergreen Desktop").size(20).font(crate::SEMIBOLD)
+                        ]
+                        .spacing(10)
+                        .align_y(Center),
+                        text("A Wayland desktop built with River, Rust and Iced.").size(14),
+                        text(concat!("Development build ", env!("CARGO_PKG_VERSION")))
+                            .size(13)
+                            .color(MUTED)
                     ]
                     .spacing(8)
                     .align_x(Center),
@@ -641,7 +640,15 @@ impl Launcher {
             space::vertical(),
             search::field(id, &self.query, dir)
         ])
-        .padding(12)
+        // The taller navigation header grows upwards. Keep search and the
+        // first result at the same height on every page.
+        .padding(
+            iced::Padding::new(12.).top(if self.in_subpage() || !self.query.is_empty() {
+                12. - (HEADER - ROW as u32) as f32
+            } else {
+                12.
+            }),
+        )
         .width(Fill)
         .height(Fill)
         .style(crate::popup_style)
@@ -649,63 +656,78 @@ impl Launcher {
     }
 }
 
+fn shortcut(dir: Direction, label: &'static str, keys: &'static str) -> Element<'static, Message> {
+    container(
+        flow![
+            dir,
+            text(label).size(14),
+            space::horizontal(),
+            crate::key_cap(keys)
+        ]
+        .align_y(Center),
+    )
+    .center_y(26)
+    .padding([0, 10])
+    .into()
+}
+
 fn header(
     id: window::Id,
     title: &str,
-    count: Option<usize>,
+    count: Option<String>,
     dir: Direction,
 ) -> Element<'static, Message> {
-    flow![
+    let arrow = if dir == Direction::Rtl {
+        Symbol::ArrowRight
+    } else {
+        Symbol::ArrowLeft
+    };
+    let back = button(
+        flow![dir, icon(arrow, 18), text("Back").size(14)]
+            .spacing(6)
+            .align_y(Center),
+    )
+    .padding([7, 9])
+    .style(|_, status| {
+        button::Style {
+            text_color: Color::WHITE,
+            border: Border::default().rounded(5),
+            ..Default::default()
+        }
+        .with_background(match status {
+            button::Status::Hovered => Color::from_rgb8(57, 57, 57),
+            button::Status::Pressed => Color::from_rgb8(64, 75, 86),
+            _ => Color::TRANSPARENT,
+        })
+    })
+    .on_press(Message::Home(id));
+    // Equal side slots keep the title centered as the count changes.
+    let bar = flow![
         dir,
-        button(
-            flow![
-                dir,
-                icon(
-                    if dir == Direction::Rtl {
-                        Symbol::Next
-                    } else {
-                        Symbol::Back
-                    },
-                    14
-                ),
-                text("Back").size(13)
-            ]
-            .spacing(4)
-            .align_y(Center)
-        )
-        .style(button::subtle)
-        .padding([4, 7])
-        .on_press(Message::Home(id)),
-        text(title.to_owned()).size(14),
-        space::horizontal(),
-        count.map(|n| text(n).size(13).color(MUTED))
+        container(back).width(100).align_x(dir.start()),
+        container(text(title.to_owned()).size(15).font(crate::SEMIBOLD)).center_x(Fill),
+        container(count.map(|s| text(s).size(12).color(MUTED)))
+            .width(100)
+            .padding([0, 8])
+            .align_x(dir.opposite().start())
     ]
-    .spacing(12)
     .align_y(Center)
-    .height(32)
-    .padding([0, 8])
+    .height(HEADER - 4);
+    column![
+        bar,
+        rule::horizontal(1).style(crate::divider),
+        space::vertical().height(3)
+    ]
     .into()
-}
-
-fn divider(_: &iced::Theme) -> rule::Style {
-    rule::Style {
-        color: Color::from_rgb8(65, 65, 65),
-        radius: 0.into(),
-        fill_mode: rule::FillMode::Full,
-        snap: true,
-    }
 }
 
 fn section(dir: Direction, label: &'static str) -> Element<'static, Message> {
-    container(text(label).size(12).color(MUTED).font(iced::Font {
-        weight: iced::font::Weight::Semibold,
-        ..iced::Font::DEFAULT
-    }))
-    .width(Fill)
-    .align_x(dir.start())
-    .center_y(32)
-    .padding([0, 8])
-    .into()
+    container(text(label).size(12).color(MUTED).font(crate::SEMIBOLD))
+        .width(Fill)
+        .align_x(dir.start())
+        .center_y(32)
+        .padding([0, 8])
+        .into()
 }
 
 #[cfg(test)]

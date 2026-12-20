@@ -12,7 +12,7 @@ use evergreen_state::{TaskAction, TaskRequest};
 use iced::{
     Alignment, Border, Color, Element, Event, Fill, Font, Subscription, Task, Theme, event,
     keyboard,
-    widget::{button, column, container, operation, space, text},
+    widget::{button, column, container, operation, rule, space, text},
     window,
 };
 use iced_exwlshell::reexport::core::input_method;
@@ -28,6 +28,10 @@ use iced_exwlshell::{
 use launcher::{Entry, Launcher};
 use std::{sync::Arc, time::Duration};
 
+const SEMIBOLD: Font = Font {
+    weight: iced::font::Weight::Semibold,
+    ..Font::DEFAULT
+};
 const HEIGHT: u32 = 44;
 const QUERY: &str = "menu-search";
 
@@ -844,19 +848,15 @@ impl Panel {
         if Some(id) != self.bar {
             return self.outside(iced::widget::Space::new().width(Fill).height(Fill).into());
         }
-        let mark = column![stripe(16), stripe(12), stripe(8)].spacing(3);
         // Preserve two complete window buttons at 640 logical pixels.
         let compact = self.compact();
         let brand = flow![
             dir,
-            mark,
+            brand_mark(),
             (!compact).then(|| text("Evergreen")
                 .size(15)
                 .wrapping(text::Wrapping::None)
-                .font(Font {
-                    weight: iced::font::Weight::Semibold,
-                    ..Font::DEFAULT
-                }))
+                .font(SEMIBOLD))
         ]
         .align_y(Alignment::Center)
         .spacing(10);
@@ -944,6 +944,30 @@ fn popup_style(_: &Theme) -> container::Style {
         ..Default::default()
     }
     .background(Color::from_rgb8(35, 35, 35))
+}
+
+fn divider(_: &iced::Theme) -> rule::Style {
+    rule::Style {
+        color: Color::from_rgb8(65, 65, 65),
+        radius: 0.into(),
+        fill_mode: rule::FillMode::Full,
+        snap: true,
+    }
+}
+
+fn key_cap(key: &'static str) -> Element<'static, Message> {
+    container(text(key).size(12).color(Color::WHITE))
+        .padding([2, 5])
+        .style(|_| container::Style {
+            background: Some(Color::from_rgb8(62, 62, 62).into()),
+            border: Border::default().rounded(4),
+            ..Default::default()
+        })
+        .into()
+}
+
+fn brand_mark() -> Element<'static, Message> {
+    column![stripe(16), stripe(12), stripe(8)].spacing(3).into()
 }
 
 fn stripe(width: u32) -> Element<'static, Message> {

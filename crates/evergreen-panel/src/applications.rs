@@ -30,6 +30,7 @@ pub struct Application {
     pub icon: Option<String>,
     terminal: bool,
     pub name: String,
+    full_name: Option<String>,
     file: PathBuf,
     program: PathBuf,
     args: Vec<String>,
@@ -87,12 +88,29 @@ impl Application {
             terminal: entry
                 .categories()
                 .is_some_and(|v| v.contains(&"TerminalEmulator")),
+            full_name: entry
+                .full_name(languages)
+                .filter(|full| full != &name && !full.contains(char::is_control))
+                .map(|full| full.into_owned()),
             name,
             program: executable(program)?,
             args: args.to_vec(),
             directory,
             file: entry.path,
         })
+    }
+
+    // Only shorten a title when a separate icon or caption identifies the app.
+    pub fn document_title<'a>(&self, title: &'a str) -> &'a str {
+        for separator in [" — ", " – ", " - "] {
+            if let Some((document, suffix)) = title.rsplit_once(separator)
+                && !document.trim().is_empty()
+                && (suffix == self.name || Some(suffix) == self.full_name.as_deref())
+            {
+                return document.trim_end();
+            }
+        }
+        title
     }
 
     fn entries(
