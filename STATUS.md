@@ -2,7 +2,7 @@
 
 **2026-12-21 · M4 · Trial services**
 
-**L10-R · [Trial recovery](docs/research/2026-12-21-trial-recovery.md) on `fix/trial-recovery` from L10 at `ee8714e`.** Reproduced both failures. Repeated locker loss and refused sleep renewal recovered on Intel and software. Restart limits now age out after a minute. The text trial requires `exec` from the login shell. Check both GitHub jobs on the stacked L08–L10 changes before merging.
+**L10-R · [Trial recovery](docs/research/2026-12-21-trial-recovery.md) on `fix/trial-recovery` from L10 at `ee8714e`.** Reproduced both failures. Repeated locker loss and refused sleep renewal recovered on Intel and software. Restart limits now age out after a minute. The text trial requires `exec` from the login shell. The first hosted run timed out in the menu keyboard case. The test now checks the editor’s actual input at each stage. Check both jobs on [PR #32](https://github.com/esotericode/evergreen/pull/32) before merging.
 
 **L10 · [Menu lock](docs/research/2026-12-21-menu-lock.md) on `feat/l10-menu-lock` from L09 at `a4b2b4b`.** Lock and keyboard search both preserved KWrite focus and edits through password unlock on the laptop. All 24 final headless menu runs passed. The private panel channel is now EVGW 12. Rebuild all components together.
 

@@ -2772,6 +2772,7 @@ def resume_editor(key, lock, secondary, case, mouse):
     editor = open_instance("documents", folder, log)
     wait("editor focus", lambda: enters(log) and panel_state(count - 1, count))
     key("a")
+    wait("unsaved edit before locking", lambda: "*" in (attribute(log, "title") or ""))
     if secondary:
         key("send-right")
         wait("editor moved", lambda: any(r[1] >= 1280 for r in windows(True).values()))
@@ -2784,6 +2785,11 @@ def resume_editor(key, lock, secondary, case, mouse):
     before = enters(log)
     offset = log.stat().st_size
     if case in NORMAL_LOCK:
+        if case in ("lock-menu-keys", "lock-menu-search"):
+            key("menu")
+            wait("launcher shown", lambda: screenshot(1)(13, 70, 35))
+            wait("keyboard left editor for menu", lambda: re.search(
+                rb"wl_keyboard#\d+\.leave\(", log.read_bytes()[offset:]))
         if case in ("lock-menu", "lock-menu-rtl"):
             def x(position):
                 return 1280 - position if case == "lock-menu-rtl" else position
@@ -2797,14 +2803,10 @@ def resume_editor(key, lock, secondary, case, mouse):
             assert "started Locker " not in events()
             pointer(mouse, x(420), 434, 1)
         elif case == "lock-menu-search":
-            key("menu")
-            wait("launcher shown", lambda: screenshot(1)(13, 70, 35))
             key("lock-query")
             wait("lock result selected", lambda: screenshot(1)(28, 260, (45, 58, 72)))
             key("enter")
         elif case == "lock-menu-keys":
-            key("menu")
-            wait("launcher shown", lambda: screenshot(1)(13, 70, 35))
             key(*["previous-entry"] * 6)
             wait("lock highlighted", lambda: screenshot(1)(384, 286, (45, 58, 72)))
             key("enter")
@@ -2813,6 +2815,9 @@ def resume_editor(key, lock, secondary, case, mouse):
                 assert "panel action accepted=true" in events()
             wait("tasks hidden", lambda: panel_state(None, 0))
             lock["covered"]("HEADLESS-1", (1280, 720), lock["BLACK"])
+            # Closing the menu can briefly return focus before the locker
+            # takes it. Only an enter after this point proves focus returned.
+            before = enters(log)
     elif case in ("lock-gap", "lock-retry"):
         lock["missed_unlock"](wait, events, PROTOCOL, crash, LAUNCHER, pid("Manager"),
                               managed=case == "lock-retry")
@@ -2851,8 +2856,16 @@ def resume_editor(key, lock, secondary, case, mouse):
         wait("selected task", lambda: screenshot(1)(320, 37, (136, 202, 255)))
         key("enter")
     wait("keyboard back", lambda: enters(log) > before and panel_state(0, 1))
-    key("b", "save")
-    wait("resumed document", lambda: (folder / "Draft.txt").read_text() == "abOriginal\n")
+    offset = log.stat().st_size
+    key("b")
+    wait("editor received B after unlock", lambda: re.search(
+        rb"wl_keyboard#\d+\.key\(\d+, \d+, 48, 0\)", log.read_bytes()[offset:]))
+    key("save")
+    draft = folder / "Draft.txt"
+    try:
+        wait("resumed document", lambda: draft.read_text() == "abOriginal\n")
+    except AssertionError as error:
+        raise AssertionError(f"unexpected synthetic draft after unlock: {draft.read_text()!r}") from error
     key("restore")
     wait("restored frame fits", lambda: any(r != right and fits_frame(r, 0, 1280, 676)
                                             for r in windows(True).values()))

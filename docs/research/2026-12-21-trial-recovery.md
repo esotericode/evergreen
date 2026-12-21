@@ -29,3 +29,9 @@ Both machines also ran a shell in a disposable pseudoterminal with a display var
 The [workflow](../../.github/workflows/session.yml) builds the lock fixtures as an ordinary Arch user. The offline test container drops all capabilities, prevents gaining new privileges and mounts no host checkout. It relaxes Docker’s seccomp, AppArmor and masked path restrictions for Bubblewrap’s nested namespaces and private procfs. These options apply only to that test container on a hosted runner. The normal build job is unchanged.
 
 **Still open.** These tests used virtual outputs. They did not test password entry, a physical VT return or HDMI wake. The [L10 switch](2026-12-21-menu-lock.md) did not establish what would be visible on return. Keep L11 separate and lock before switching. Use disposable work until the outstanding [trial checks](../LIMITS.md) pass.
+
+## First hosted run
+
+The [first CI run](https://github.com/esotericode/evergreen/actions/runs/50857394324) passed the Arch job. The new job reached `lock-menu-keys` and timed out waiting for the exact saved draft. It saw unlock and panel focus. The log lacked the saved bytes and could not establish which key was lost or misplaced. Eight single-core diagnostic repeats on each renderer saved the expected draft. Treat the original cause as unconfirmed.
+
+The [editor check](../../scripts/tests/applications.py) could count an earlier keyboard enter when the menu closed before lock. It now checks KWrite’s modified title before locking, waits for keyboard leave before menu navigation and records its focus baseline while locked. It requires a new enter after that baseline and delivery of the B key release before sending Save. A mismatch reports the disposable draft. The unchanged expectation is exactly `abOriginal` and one newline. No retry or timing allowance was added.
