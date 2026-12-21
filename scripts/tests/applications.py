@@ -33,7 +33,7 @@ QUICK = {"quick-dolphin": ("dolphin", "dolphin", None),
 XWAYLAND = ("xwayland", "xwayland-unplug")
 KEYBOARD_TABS = {"tabs-keyboard-firefox": "profiles", "tabs-keyboard-chrome": "chrome"}
 DISPLAY_TABS = {"tabs-display-firefox": "profiles", "tabs-display-chrome": "chrome", **KEYBOARD_TABS}
-TWO_OUTPUTS = ("lock", "lock-unplug", "sleep-lock", "sleep-failure", "save-as-unplug", "save-as-devices", "xwayland-unplug", *DISPLAY_TABS)
+TWO_OUTPUTS = ("lock", "lock-unplug", "sleep-lock", "sleep-replug", "sleep-draft", "sleep-failure", "save-as-unplug", "save-as-devices", "xwayland-unplug", *DISPLAY_TABS)
 TABS = {"tabs-firefox": "profiles", "tabs-chrome": "chrome", "tabs-restore-chrome": "chrome"}
 WORKSPACE = {"workspace-firefox": "profiles", "workspace-chrome": "chrome"}
 SWITCH = {"switch-firefox": "profiles", "switch-chrome": "chrome"}
@@ -46,8 +46,8 @@ SNAP = {"snap-firefox": "profiles", "snap-chrome": "chrome"}
 MAXIMIZE = {"maximize-kwrite": "documents", "maximize-firefox": "profiles",
             "maximize-chrome": "chrome"}
 WALKTHROUGH = {"walkthrough-firefox": "profiles", "walkthrough-chrome": "chrome"}
-LOGIN_EDITOR = ("seat-return", "seat-fast", "seat-relock", "sleep-save", "sleep-reauth")
-SLEEP = (*LOGIN_EDITOR, "seat-locked", "seat-delayed", "seat-sleep", "sleep-lock", "sleep-renew",
+LOGIN_EDITOR = ("seat-return", "seat-fast", "seat-relock", "sleep-save", "sleep-reauth", "sleep-draft")
+SLEEP = (*LOGIN_EDITOR, "seat-locked", "seat-delayed", "seat-sleep", "sleep-lock", "sleep-replug", "sleep-renew",
          "sleep-deadline", "sleep-video", "sleep-delayed", "sleep-cycle",
          "sleep-failure", "sleep-early", "sleep-lost", "sleep-no-lock")
 IDLE = ("idle-activity", "idle-video", "idle-manual", "idle-rearm", "idle-handoff", "idle-failure")
@@ -2902,16 +2902,27 @@ def exercise(case, gpu):
         verify_gpu(gpu)
         exercise_sleep = runpy.run_path("/check/sleep.py")["exercise"]
         lock = runpy.run_path("/check/lock.py")
+        if case in ("sleep-draft", "sleep-replug"):
+            run("wlr-randr", "--output", secondary, "--on", "--custom-mode", "1280x720@75Hz",
+                "--scale", "1.25", "--pos", "1280,0")
+            wait("external ready", lambda: "outputs=2 locked=false" in events())
         if case in LOGIN_EDITOR:
             folder, log = Path("editor").absolute(), Path("editor.log")
             with switch_keyboard() as key:
                 editor = open_instance("documents", folder, log)
                 wait("editor focus", lambda: enters(log) and panel_state(0, 1))
-                before = enters(log)
                 key("a")
                 wait("unsaved draft", lambda: "*" in (attribute(log, "title") or ""))
+                if case == "sleep-draft":
+                    key("send-right")
+                    wait("draft on external", lambda: any(r[1] >= 1280 for r in windows(True).values()))
+                    key("right")
+                    wait("snapped on external", lambda: (True, 1796, 36, 504, 536) in windows(True).values())
+                before = enters(log)
                 exercise_sleep(case, wait, events, crash, PROTOCOL, lock, DONE, key=key)
                 wait("input restored", lambda: enters(log) > before and panel_state(0, 1))
+                if case == "sleep-draft":
+                    wait("draft stayed on the laptop", lambda: list(windows(True).values()) == [(True, 644, 36, 632, 636)])
                 assert (folder / "Draft.txt").read_text() == "Original\n"
                 key("b", "save")
                 wait("saved across rescue", lambda: (folder / "Draft.txt").read_text() == "abOriginal\n")

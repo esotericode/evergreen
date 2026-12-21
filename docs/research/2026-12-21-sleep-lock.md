@@ -49,3 +49,7 @@ The launcher acquired a five-second delay. Its log showed preparation, one locke
 The operator saw only the green locker on wake. Logind listed a renewed delay for the same supervisor before the operator unlocked. KWrite retained the unsaved edit, received the next letter and saved exactly `abOriginal` followed by a newline. The temporary account and home were removed. Plasma was active and the alarm was off.
 
 This was one observed wake, without continuous frame capture. A transient frame cannot be ruled out. Repeat on a physical external display, with a cable change while locked and after updates to the power stack. No physical hibernation, lid action, user switch or failed-lock suspend was attempted. Keep the [personal trial](2026-12-19-login-and-lock.md) pending.
+
+## L12 follow-up · 2026-12-21
+
+[HDMI wake and reconnect](2026-12-21-hdmi-resume.md) passed on the dedicated laptop with the built-in and 4K displays. The operator kept the session locked through removal and reconnection after wake, then saved both edits without clicking.
