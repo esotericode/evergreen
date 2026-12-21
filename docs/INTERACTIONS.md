@@ -24,7 +24,7 @@
 
 **[Recent windows](research/2026-12-20-alt-tab.md).** Hold Alt and tap Tab to highlight the last window you used. Tap again to move forward, or use Shift+Tab to go back. Release Alt to switch. Escape cancels while Alt is still down. The [switcher](research/2026-12-20-shell-polish.md) shows up to five rows at a time. The outline marks the pending choice. Read the window title first and the application name below when available. Matching titles keep their taskbar numbers. An owner and its visible dialogs share one entry. A selected dialog can show its owner’s title underneath. Minimized tasks follow visible ones in taskbar order and stay hidden until selected. If a window opens or closes during selection, start again. Use Super+T for individual task buttons.
 
-In windowed Firefox, cancelling can expose the browser's menu bar. If you see it, press Escape again before typing. See the [compatibility note](COMPATIBILITY.md).
+In windowed Firefox, plain Escape can leave the browser's menu bar open when you release Alt. Press Escape again before typing if that happens. To avoid opening the menu, try [Shift+Escape](research/2026-12-20-browser-alt.md) while still holding Alt, then release both modifiers.
 
 **[Reorder tasks](research/2026-12-19-task-order.md).** Drag a button over another visible button. A blue line marks where it will land. Release to move it into that slot. The buttons in between shift one place. Drag out of the row or back to the source to cancel. For keyboard control, use Super+T, select a window and press Shift+F10 or Menu. Choose Move left or Move right to shift one place, including across the edge of an overflow page. Only available directions appear. These commands also appear on right-click. Moving a button leaves its window where it was, including when minimized. The order lasts for the session and survives panel replacement.
 
@@ -173,7 +173,7 @@ Test alternative layouts, remapping, non-Latin input and shortcut conflicts with
 
 Use one labeled button per working window in [Firefox and Google Chrome](COMPATIBILITY.md). Switching tabs can update the label but must preserve task identity and order. Detaching a tab into a separate top-level window adds a task. Reattaching it removes the task if that window closes. A download prompt or context menu should stay with its browser window.
 
-**[Current browser behavior](research/2026-12-20-browser-tabs.md).** Drag a tab away from its strip and release to open the new window. Snap it with Super+Left or Super+Right. Drag it onto the original strip to reattach. If Chrome looks active but ignores typing, click its task button twice to minimize and restore it.
+**[Current browser behavior](research/2026-12-20-browser-tabs.md).** Drag a tab away from its strip and release to open the new window. Snap it with Super+Left or Super+Right. Drag it onto the original strip to reattach. If Chrome stops taking keys after reattaching, press **Super+T**, check that Chrome is outlined and press **Enter**. This [restores typing](research/2026-12-20-tab-focus.md) without hiding the window. The same steps can help a newly detached Firefox page. With a pointer, click the active Chrome task twice to minimize and restore it.
 
 ## Reference walkthrough
 

@@ -2,9 +2,13 @@
 
 **2026-12-20 · M3 · Make window management predictable**
 
-**W20-C · [Cursor restoration](docs/research/2026-12-20-cursors.md) on `fix/w20-context-cursors` above W20.** Leaving a frame now restores the desktop arrow. A resize keeps its cursor until release or cancellation. Verified on the built-in display with KWrite, Firefox and Chrome using a scripted pointer. The branch includes the W20 review below.
+**W22 · [Keyboard focus after tab moves](docs/research/2026-12-20-tab-focus.md) on `test/w22-tab-focus` above W21.** Super+T then Enter restored typing without hiding Chrome after reattachment. It also helped a detached Firefox page on software rendering. Chrome still lost the first key on return. All nine scripted display runs completed. Q5 and Q6 remain open.
 
-**W20 · [M3 review](docs/research/2026-12-20-m3-checks.md) on `test/w20-m3-review`.** All 26 application workflows completed with both Intel and software rendering. Six needed recovery. Hands-on checks confirmed pull, snap, Alt+Tab and a focused save prompt after a real HDMI unplug. Scripted input verified edits after dismissal and recovery on two physical screens. Q5 and Q6 remain open.
+**W21 · [Browser keyboard focus](docs/research/2026-12-20-browser-alt.md) on `test/w21-browser-alt`.** Physical keyboard checks confirmed that cancelling Alt+Tab in windowed Firefox needs a second Escape. Chrome and fullscreen Firefox took the first letter. Shift+Escape while holding Alt avoided the menu with scripted input. Standalone Alt still works. No desktop shortcut changed.
+
+**W20-C · Merged with W20 via [PR #23](https://github.com/esotericode/evergreen/pull/23) at `7439e57`.** Both GitHub checks passed. [Cursor restoration](docs/research/2026-12-20-cursors.md) returns the arrow on leaving a frame and keeps the resize cursor until release or cancellation. Verified on the built-in display with KWrite, Firefox and Chrome using a scripted pointer.
+
+**W20 · [M3 review](docs/research/2026-12-20-m3-checks.md) merged in PR #23.** All 26 application workflows completed with both Intel and software rendering. Six needed recovery. Hands-on checks confirmed pull, snap, Alt+Tab and a focused save prompt after a real HDMI unplug. Scripted input verified edits after dismissal and recovery on two physical screens. Q5 and Q6 remain open.
 
 **W19 · Merged via [PR #22](https://github.com/esotericode/evergreen/pull/22) at `f1a8812`.** Both GitHub checks passed. Host workspace switches and Super+Down can open [IceWM’s Start menu](docs/research/2026-12-20-guest-desktop.md) inside Remote Viewer. Escape dismisses it. Filtering left Super in the viewer kept the menu closed at 100%, 125% and 200%. F10 still opened it deliberately. KWrite received the next key after disconnect.
 
@@ -53,7 +57,9 @@
 |---|---|---|
 | H01-F | Verified · Single display | [Launch checks](crates/evergreen-session/tests/private.rs) cover stacking and typing without a click. Watch for interruptions from background apps. |
 | W20-C | Verified · Scripted input | [Cursor restoration](docs/research/2026-12-20-cursors.md) passed on the physical display. Try quick movements between resize handles, application content and the desktop by hand. |
-| W21 | Next · Browser keyboard focus | Check the first key after cancelling Alt+Tab in windowed Firefox. Compare Chrome and preserve standalone Alt. |
+| W23 | Next · Display reconnect | Verify a live HDMI reconnect with a save prompt open. Check dock removal separately when available. |
+| W22 | Verified with limits | Repeat [keyboard recovery](docs/research/2026-12-20-tab-focus.md) after River or browser updates. Check tab moves between displays by hand. |
+| W21 | Verified with limits | [Cancellation comparison](docs/research/2026-12-20-browser-alt.md) reproduced the Firefox menu. Repeat Shift+Escape by hand and plain Escape after browser or River updates. |
 | W20 | Reviewed · Q4 passed, Q5 and Q6 partial | [M3 checks](docs/research/2026-12-20-m3-checks.md) distinguish first-attempt results, recovery actions and other limits. Check a live cable reconnect and dock removal. |
 | W19 | Verified with limits | Repeat [guest shortcuts](docs/research/2026-12-20-guest-desktop.md) with physical keys and a different guest desktop. Keep filtering opt-in. |
 | W18 | Verified · Single display | Repeat the [browser challenge](docs/research/2026-12-20-browser-prompts.md) with physical keys. System authentication remains in M4. |
@@ -68,7 +74,7 @@
 | W09 | Verified with limits | [Physical HDMI removal](docs/research/2026-12-20-m3-checks.md) with an unsaved document passed. Check live reconnection and dock removal. |
 | W08 | Verified with limits | Repeat [tab and popup checks](docs/research/2026-12-20-browser-tabs.md) on River or browser updates. Check for a window during drag and direct typing after Chrome reattachment. |
 | W07 | Verified · Single display | [Workspace checks](docs/research/2026-12-20-workspaces.md) passed. Confirm the controls by hand. |
-| W06 | Implemented · Firefox follow-up | [Switching checks](docs/research/2026-12-20-alt-tab.md) cover release, cancellation, target loss, panel interruption and both browsers. Retest the [Firefox menu](docs/LIMITS.md) with physical keys. |
+| W06 | Verified with limits | [Switching checks](docs/research/2026-12-20-alt-tab.md) cover release, cancellation, target loss, panel interruption and both browsers. See W21 for physical keyboard results. |
 | W05 | Verified · Single display | [Dialog checks](docs/research/2026-12-20-dialog-stacking.md) cover task selection, stacking, cancellation and a vanished parent. Automated Escape needs a standard keymap. Try the built-in keyboard during the next hands-on pass. |
 | W04 | Verified · Single display | [Fullscreen checks](docs/research/2026-12-20-fullscreen.md) cover scale, delayed redraw, launcher access and manager replacement. [Browser removal checks](docs/research/2026-12-20-display-changes.md) used a virtual second display. |
 | W03 | Verified | [Preview and release](docs/research/2026-12-20-snap-preview.md) with KWrite and both browsers. [Hands-on checks](docs/research/2026-12-20-m3-checks.md) confirmed pulling out of maximize and snapping at pointer contact. |
@@ -87,9 +93,9 @@
 
 ## Resume here
 
-**W21 · Browser keyboard focus.** Run `./scripts/check-apps switch-firefox` and `./scripts/check-apps switch-chrome`. Follow the [Alt+Tab comparison](docs/research/2026-12-20-alt-tab.md) with physical keys on a disposable page. Hold Alt, press Tab and Escape, release Alt and type. Check focus, menu visibility and the first letter. Compare standalone Alt and fullscreen. Record any recovery separately. Preserve ordinary Alt menu access and avoid injecting keys into applications.
+**W23 · Reconnect a physical display.** Start with `./scripts/check-apps save-as-unplug` for a repeatable virtual removal. The document and prompt should return to the remaining display. Use [the console wrapper](scripts/test-console) for the separate cable check.
 
-For Q6, use the [physical display procedure](docs/research/2026-12-20-m3-checks.md) in a test login that receives udev events. Repeat the [shell walkthrough](docs/research/2026-12-20-shell-polish.md) on a mixed-scale dock. Unplug with a prompt on the secondary and reconnect before exit. Check the bar and document, dismiss the prompt, type and verify the saved contents.
+For Q6, follow the [physical display procedure](docs/research/2026-12-20-m3-checks.md) in a test login that receives udev events. Unplug with a prompt on the secondary and reconnect before dismissing it. Check focus, the bar and the document on both transitions. Dismiss the prompt, type and verify the saved contents. Repeat with a mixed-scale dock if available.
 
 Read [AGENTS.md](AGENTS.md) and [Build and test](docs/DEVELOPMENT.md). [Prefer real hardware](docs/QUALITY.md) with `EVERGREEN_TEST_RENDER_NODE` set to the intended GPU render node. Use a dedicated account and disposable session for disruptive tests. The primary laptop is also available for development and installing build tools.
 
@@ -100,7 +106,7 @@ Read [AGENTS.md](AGENTS.md) and [Build and test](docs/DEVELOPMENT.md). [Prefer r
 - Run `./scripts/check-apps viewer` for [VNC](docs/research/2026-12-20-viewer-shortcuts.md) and `./scripts/check-apps vm` for [Linux over SPICE](docs/research/2026-12-20-m3-review.md). Expect keyboard input to return to KWrite after a fullscreen disconnect.
 - Run `./scripts/check-apps xwayland` and `./scripts/check-apps xwayland-unplug` with xterm, XWayland and KWrite. Expect [both editors](docs/research/2026-12-20-xwayland.md) to save the intended text and the X11 socket to disappear at shutdown.
 - Run `./scripts/check-apps workspace-firefox` and `./scripts/check-apps workspace-chrome` with KWrite and GIO. Compare [a routine title change and an incoming link](docs/research/2026-12-20-workspace-attention.md). Expect the editor to keep typing and explicit selection to restore the receiving page.
-- Run `./scripts/check-apps switch-firefox` and `./scripts/check-apps switch-chrome` with KWrite. Expect Escape to preserve fullscreen, switching to resume the save prompt and both edits to persist after restoring the minimized editor.
+- Run `./scripts/check-apps switch-firefox` and `./scripts/check-apps switch-chrome` with KWrite. Expect fullscreen to survive cancellation, Shift+Escape to preserve typing and both edits to survive the prompt. Use the [offline counter](scripts/tests/alt.html) to repeat by hand.
 - Run `./scripts/check-apps save-as` and `./scripts/check-apps save-as-unplug` to verify [Save As](docs/research/2026-12-20-save-as.md). Expect the original and declined target to keep their contents, with new edits going to the copy.
 - Run `./scripts/check-apps auth-firefox` and `./scripts/check-apps auth-chrome` for the [private HTTP challenge](docs/research/2026-12-20-browser-prompts.md). Expect KWrite to keep the edit and the browser page to receive the first key after Escape.
 - Run `./scripts/check-apps dialog-firefox` and `./scripts/check-apps dialog-chrome` with KWrite and the GTK portal backend. Expect the chooser and save prompt to return on owner selection. Verify typing after dismissal.

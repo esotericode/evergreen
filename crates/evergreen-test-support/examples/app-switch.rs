@@ -6,6 +6,8 @@ fn main() {
     let mut keys = Keys::new(&private_socket());
     for command in io::stdin().lines() {
         match command.unwrap().as_str() {
+            "alt" => keys.alt(false),
+            "alt-shift" => keys.alt(true),
             "next" => keys.tab(false),
             "back" => keys.tab(true),
             "cancel" => keys.escape(),
@@ -15,6 +17,7 @@ fn main() {
             "a" => keys.chord(0, 30),
             "b" => keys.chord(0, 48),
             "c" => keys.chord(0, 46),
+            "r" => keys.chord(0, 19),
             "enter" => keys.chord(0, 28),
             "save" => keys.chord(4, 31),        // Ctrl+S
             "save-as" => keys.chord(4 | 1, 31), // Ctrl+Shift+S

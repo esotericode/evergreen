@@ -109,9 +109,13 @@ impl Keys {
         self.release();
     }
 
+    pub fn alt(&mut self, shift: bool) {
+        self.modifiers(8 | u32::from(shift));
+    }
+
     pub fn tab(&mut self, reverse: bool) {
         // Standard XKB Mod1 and Shift. Keep Alt down across Tab releases.
-        self.modifiers(8 | u32::from(reverse));
+        self.alt(reverse);
         self.tap(15);
     }
 

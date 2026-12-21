@@ -32,7 +32,7 @@ QUICK = {"quick-dolphin": ("dolphin", "dolphin", None),
          "quick-kwrite": ("kwrite", "kwrite", ":org.kde.kwrite.desktop:")}
 XWAYLAND = ("xwayland", "xwayland-unplug")
 UNPLUG = ("save-as-unplug", "xwayland-unplug")
-TABS = {"tabs-firefox": "profiles", "tabs-chrome": "chrome"}
+TABS = {"tabs-firefox": "profiles", "tabs-chrome": "chrome", "tabs-restore-chrome": "chrome"}
 WORKSPACE = {"workspace-firefox": "profiles", "workspace-chrome": "chrome"}
 SWITCH = {"switch-firefox": "profiles", "switch-chrome": "chrome"}
 AUTH = {"auth-firefox": "profiles", "auth-chrome": "chrome"}
@@ -621,26 +621,31 @@ def switch_windows(case, mouse, gpu, key):
         matches = screenshot(1)
         return matches(421, 334, (134, 191, 249)) == visible
 
-    def choose(reverse=False, cancel=False):
+    def choose(reverse=False, cancel=None):
         key("back" if reverse else "next")
         wait("visible Alt+Tab selection", lambda: overlay(True))
         if cancel:
+            if cancel == "Shift+Escape":
+                key("alt-shift")
             key("cancel")
             wait("Escape removed the switcher before release", lambda: overlay(False))
         key("release")
         wait("switcher dismissed", lambda: overlay(False))
 
     def page_key():
-        run("wtype", "-k", "z")
+        key("position-z")
         wait("page received typing", lambda: "Draft ready" in attribute(browser_log, "title"))
-        run("wtype", "-k", "r")
+        reset_page()
+
+    def reset_page():
+        key("r")
         wait("page reset", lambda: "Draft ready" not in attribute(browser_log, "title"))
 
     run("wtype", "-k", "F11")
     wait("fullscreen page", lambda: windows(True)[browser_id][-2:] == (1280, 720)
          and screenshot(1)(640, 18, (40, 120, 160)))
     before = enters(browser_log)
-    choose(cancel=True)
+    choose(cancel="Escape")
     assert screenshot(1)(640, 18, (40, 120, 160)) and enters(browser_log) == before
     page_key()
     choose()
@@ -667,26 +672,64 @@ def switch_windows(case, mouse, gpu, key):
 
     before = enters(browser_log)
     top = wait("windowed page", page_top)
-    choose(cancel=True)
-    wait("editor still minimized", lambda: buttons(1, 1, minimized=0))
 
-    # Firefox can interpret the unconsumed Alt press and release as
-    # opening its own menu. Record that separately from a lost key.
-    run("wtype", "-k", "z")
+    def delivered(start):
+        # Firefox can bind multiple keyboards. Collapse duplicate reports of
+        # one event by serial. Only inspect this disposable browser's trace.
+        trace = browser_log.read_bytes()[start:]
+        assert not re.search(rb"wl_keyboard#\d+\.leave\(", trace), "browser lost focus"
+        events = re.findall(rb"wl_keyboard#\d+\.key\((\d+), \d+, (\d+), ([01])\)", trace)
+        return [(int(code), int(down)) for _, code, down in dict.fromkeys(events)]
 
-    def response():
-        if "Draft ready" in attribute(browser_log, "title"):
-            return "page"
-        if case == "profiles" and (page_top() or 0) > top + 15:
-            return "menu"
-        return None
+    # Calibrate against a real standalone Alt press and release. An
+    # unresponsive page or arbitrary changed toolbar is not a menu result.
+    start = browser_log.stat().st_size
+    key("alt", "release")
+    alt = [(56, 1), (56, 0)]  # Left Alt down and up.
+    wait("standalone Alt reached browser", lambda: delivered(start) == alt)
+    menu_top = None
+    if case == "profiles":
+        def menu():
+            row = page_top()
+            return row if row and row > top + 15 else None
 
-    if wait("page key or visible Firefox menu bar", response) == "menu":
-        print("DEGRADED Firefox menu bar after Alt+Tab cancellation, second Escape required", flush=True)
-        run("wtype", "-k", "Escape")
-        wait("page after Escape", lambda: page_top() == top)
-        page_key()
-    assert enters(browser_log) == before, "browser focus moved during cancellation"
+        menu_top = wait("standalone Alt showed Firefox menu", menu)
+        print(f"Standalone Alt moved the page from row {top} to {menu_top}", flush=True)
+        key("cancel")
+        wait("standalone Alt menu dismissed", lambda: page_top() == top)
+    page_key()
+
+    # Keep the same keyboard through the switch and the first page key.
+    # A delivered Z can still be consumed by the browser's own menu.
+    for reverse, cancel in [(False, "Escape"), (False, "Shift+Escape"), (True, "Escape")]:
+        action = ("Alt+Shift+Tab" if reverse else "Alt+Tab") + " then " + cancel
+        start = browser_log.stat().st_size
+        choose(reverse=reverse, cancel=cancel)
+        wait("editor still minimized", lambda: buttons(1, 1, minimized=0))
+        key("position-z")
+        wait("browser got Z release", lambda: (44, 0) in delivered(start))
+        keys = delivered(start)
+        # Linux keycodes for Escape, Tab and Z on the same US keyboard.
+        assert not any(code in (1, 15) for code, _ in keys), (action, keys)
+        assert keys[-2:] == [(44, 1), (44, 0)] and keys.count((44, 1)) == 1, (action, keys)
+
+        def response():
+            if "Draft ready" in attribute(browser_log, "title"):
+                return "page"
+            if menu_top is not None and page_top() == menu_top:
+                return "menu"
+            return None
+
+        if wait("page key or visible Firefox menu bar", response) == "menu":
+            assert not reverse and cancel == "Escape" and keys[:-2] == alt, (action, keys)
+            print("DEGRADED Firefox menu bar after Alt+Tab cancellation, second Escape required", flush=True)
+            key("cancel")
+            wait("page after Escape", lambda: page_top() == top)
+            page_key()
+        else:
+            print(f"{action} delivered the first page key", flush=True)
+            reset_page()
+        assert enters(browser_log) == before, "browser focus moved during cancellation"
     choose()
     wait("editor restored", lambda: buttons(1, 0))
     run("wtype", "-k", "b", "-M", "ctrl", "-k", "s", "-m", "ctrl")
@@ -1593,7 +1636,7 @@ def search(gpu):
                   flush=True)
 
 
-def browser_tabs(case, mouse, gpu):
+def browser_tabs(case, mouse, gpu, *, restore=False):
     # A key changes only the page that received it. Check the title on the
     # specific River window, even when both pages share a browser process.
     page = Path("tabs.html").absolute()
@@ -1637,16 +1680,39 @@ def browser_tabs(case, mouse, gpu):
             rf'(river_window_v1#\d+)\.title\("{title} ', trace(offset)))
         return match[1]
 
-    def visible(label, x):
+    def ready(check):
+        # Give known focus gaps time to resolve before probing a lost key.
+        deadline = time.monotonic() + 2
+        while not check():
+            if time.monotonic() >= deadline:
+                return False
+            time.sleep(.05)
+        return True
+
+    def focused(label, x):
         # A detached window can own the keyboard before its web content
         # is ready. Look for the focused page's fill before the first key.
         color = {"Alpha": (40, 98, 134), "Beta": (43, 130, 94)}[label]
-        wait(f"focused {label} page", lambda: screenshot(1)(x, 315, color))
+        return screenshot(1)(x, 315, color)
+
+    def visible(label, x):
+        wait(f"focused {label} page", lambda: focused(label, x))
 
     def type_in(window, title, letter):
         offset = PROTOCOL.stat().st_size
         key(letter)
         assert titled(offset, f"{title} {letter}") == window
+
+    def reselect(index):
+        # Super+T selects the active task. Enter must return the keyboard
+        # without minimizing the browser or activating another application.
+        before = enters(log)
+        shortcut("t")
+        wait("current browser task outlined", lambda: screenshot(1)(
+            (320, 500, 685)[index], 37, (136, 202, 255)))
+        key("Return")
+        wait("keyboard back in browser", lambda: enters(log) > before)
+        wait("browser still active", lambda: buttons(1, index, count=index + 1))
 
     def drag(start, end, y):
         def tell(*args):
@@ -1704,6 +1770,18 @@ def browser_tabs(case, mouse, gpu):
     print("Separate window during drag" if detached + ".get_node(" in held
           else "LIMIT Separate window on release", flush=True)
     wait("detached keyboard focus", lambda: enters(log) > before)
+    # In Firefox the new window can get the keyboard while the page
+    # stays blurred. Require evidence of both before trying recovery.
+    if case == "profiles" and not ready(lambda: focused("Alpha", 640)):
+        assert screenshot(1)(640, 315, 68), "expected the blurred test page"
+        first, client = PROTOCOL.stat().st_size, log.stat().st_size
+        key("q")
+        wait("Firefox received key release", lambda: re.search(
+            r"wl_keyboard#\d+\.key\(\d+, \d+, \d+, 0\)", trace(client, log)))
+        assert buttons(1, 2, count=3) and screenshot(1)(640, 315, 68)
+        reselect(2)
+        assert '.title("Alpha q ' not in trace(first), "page received the probe key"
+        print("DEGRADED Firefox detached page stayed blurred. Needed Super+T, Enter.", flush=True)
     visible("Alpha", 640)
     type_in(detached, "Alpha", "z")
     send("Page_Down")
@@ -1733,24 +1811,35 @@ def browser_tabs(case, mouse, gpu):
     wait("detached closed", lambda: detached + ".closed()" in trace(offset))
     assert titled(offset, "Alpha y") == original
     wait("one browser task after reattachment", lambda: buttons(1, 1))
-    # Chrome can destroy the last tab's window during the drag. On River
-    # 0.5.2 focus_window can then leave the seat without a keyboard target.
-    if case == "chrome" and detached + ".closed()" in held:
-        deadline = time.monotonic() + 2
-        while enters(log) == before and time.monotonic() < deadline:
-            time.sleep(.05)
-        if enters(log) == before:
-            history = trace(offset)
-            assert f".focus_window({original})" in history
-            assert re.search(r"wl_keyboard#\d+\.leave\(", trace(client_offset, log))
-            assert not re.search(r"wl_keyboard#\d+\.enter\(", history)
-            assert enters(editor_log) == other
-            print("DEGRADED Chrome lost keyboard focus on reattach. Testing task recovery.", flush=True)
-            pointer(mouse, 500, 698, 1)
-            wait("browser minimized", lambda: buttons(1, 0, minimized=1))
-            pointer(mouse, 500, 698, 1)
-            wait("original restored", lambda: buttons(1, 1))
-    wait("browser keyboard focus", lambda: enters(log) > before)
+    # Chrome can close the dragged window while the button is down.
+    # Check a single letter before doing anything that could repair focus.
+    closed_early = detached + ".closed()" in held
+    if case == "chrome" and closed_early and not ready(lambda: enters(log) > before):
+        history = trace(offset)
+        assert f".focus_window({original})" in history
+        assert re.search(r"wl_keyboard#\d+\.leave\(", trace(client_offset, log))
+        first = PROTOCOL.stat().st_size
+        key("q")
+        wait("probe key released", lambda: re.search(
+            r"zwp_virtual_keyboard_v1#\d+\.key\(\d+, \d+, 0\)", trace(first)))
+        assert not re.search(r"wl_keyboard#\d+\.(enter|key)\(", trace(offset))
+        print("DEGRADED Chrome lost keyboard focus on reattach. First key undelivered.", flush=True)
+    else:
+        wait("browser keyboard focus", lambda: enters(log) > before)
+        visible("Alpha", 240)
+        type_in(original, "Alpha", "q")
+
+    assert enters(editor_log) == other, "editor gained focus during reattachment"
+    if restore:
+        pointer(mouse, 500, 698, 1)
+        wait("browser minimized", lambda: buttons(1, 0, minimized=1))
+        before = enters(log)
+        pointer(mouse, 500, 698, 1)
+        wait("original restored", lambda: buttons(1, 1))
+        wait("restored keyboard focus", lambda: enters(log) > before)
+    else:
+        reselect(1)
+        assert enters(editor_log) == other, "editor gained focus during selection"
     visible("Alpha", 240)
     type_in(original, "Alpha", "r")
 
@@ -2341,7 +2430,7 @@ def exercise(case, gpu):
     elif case in SNAP:
         snap_pair(SNAP[case], gpu)
     elif case in TABS:
-        browser_tabs(TABS[case], mouse, gpu)
+        browser_tabs(TABS[case], mouse, gpu, restore=case == "tabs-restore-chrome")
     elif case in WORKSPACE:
         workspace_link(WORKSPACE[case], mouse, gpu)
     elif case in SWITCH:
