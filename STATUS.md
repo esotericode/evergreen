@@ -2,7 +2,11 @@
 
 **2026-12-20 · M3 · Make window management predictable**
 
-**W23 · [HDMI reconnect](docs/research/2026-12-20-display-reconnect.md) on `test/w23-display-reconnect` above `658047a`.** Two cable cycles preserved a KWrite save prompt and a nested overwrite warning. Keyboard input and saved contents passed. The external screen returned at 100% after a manual 200% setting. Recheck saved layouts in M4. Dock removal remains untested. Q5 and Q6 are partial.
+**W24 · [Exit review](docs/research/2026-12-20-m3-exit.md) on `review/w24-m3-exit`.** M3 stays open. Q4 passed. Q5 remains open because pages can miss the first key after tab moves or cancelling Alt+Tab in Firefox. Q6 still needs a dock test. On physical displays, both browsers kept their snap and accepted typing when HDMI returned at 4K.
+
+**First personal trial.** Notify the maintainer when the [trial checks](docs/research/2026-12-19-login-and-lock.md) pass on the dedicated laptop. The console has no lock and discards the temporary home used by applications. Keep Plasma available.
+
+**W23 · [HDMI reconnect](docs/research/2026-12-20-display-reconnect.md) merged via [PR #26](https://github.com/esotericode/evergreen/pull/26) at `fbb98cc`.** Both GitHub checks passed. Two cable cycles preserved a KWrite save prompt and a nested overwrite warning. Keyboard input and saved contents passed. The external screen returned at 100% after a manual 200% setting. Recheck saved layouts in M4.
 
 **W22-R · [Launcher and first-frame focus](docs/research/2026-12-20-review-focus.md) merged via [PR #25](https://github.com/esotericode/evergreen/pull/25) at `658047a`.** Both GitHub checks passed. One click reopens a dismissed launcher. Windows waiting for their first frame leave typing and Alt+Tab with visible tasks. All 18 scripted reopen checks passed on the built-in display. The four reported cases passed ten times each under CPU load. The final run under load passed all 82 session and 32 panel tests. Watch for a repeat of the earlier GTK overflow selection failure. Q5 and Q6 remain open.
 
@@ -61,16 +65,17 @@
 |---|---|---|
 | H01-F | Verified · Single display | [Launch checks](crates/evergreen-session/tests/private.rs) cover stacking and typing without a click. Watch for interruptions from background apps. |
 | W20-C | Verified · Scripted input | [Cursor restoration](docs/research/2026-12-20-cursors.md) passed on the physical display. Try quick movements between resize handles, application content and the desktop by hand. |
-| W24 | Next · M3 exit review | Recheck Q4–Q6 on the merged desktop. Separate passes, known workarounds and missing hardware evidence before deciding whether to start M4. |
+| W25 | Next · Browser input | Move a tab across displays. Compare the first key after detachment and reattachment with [single-display results](docs/research/2026-12-20-tab-focus.md). |
+| W24 | Reviewed · M3 open | [Q4–Q6 review](docs/research/2026-12-20-m3-exit.md) lists each remaining limit, owner and retest. |
 | W23 | Verified · HDMI | [Reconnect](docs/research/2026-12-20-display-reconnect.md) kept the prompt and saved both edits. A multi-device dock remains untested. |
 | W22 | Verified with limits | Repeat [keyboard recovery](docs/research/2026-12-20-tab-focus.md) after River or browser updates. Check tab moves between displays by hand. |
 | W21 | Verified with limits | [Cancellation comparison](docs/research/2026-12-20-browser-alt.md) reproduced the Firefox menu. Repeat Shift+Escape by hand and plain Escape after browser or River updates. |
-| W20 | Reviewed · Q4 passed, Q5 and Q6 partial | [M3 checks](docs/research/2026-12-20-m3-checks.md) distinguish first-attempt results, recovery actions and other limits. Include W21–W23 in the exit review. |
+| W20 | Reviewed · Q4 passed, Q5 and Q6 partial | [M3 checks](docs/research/2026-12-20-m3-checks.md) distinguish first-attempt results, recovery actions and other limits. See W24 for the comparison after W21–W23. |
 | W19 | Verified with limits | Repeat [guest shortcuts](docs/research/2026-12-20-guest-desktop.md) with physical keys and a different guest desktop. Keep filtering opt-in. |
 | W18 | Verified · Single display | Repeat the [browser challenge](docs/research/2026-12-20-browser-prompts.md) with physical keys. System authentication remains in M4. |
 | W17 | Verified with limits | [X11 prompt transfer](docs/research/2026-12-20-xwayland-displays.md) and removal passed on [two physical screens](docs/research/2026-12-20-m3-checks.md). Check text quality by eye. |
 | W16 | Verified with limits | [Save As](docs/research/2026-12-20-save-as.md) survived disabling a real HDMI output at 60 and 120 Hz. Try a cable pull during the nested overwrite warning. |
-| W15 | Reviewed · Q5 and Q6 partial | See the [W20 review](docs/research/2026-12-20-m3-checks.md) for follow-up to the [first review](docs/research/2026-12-20-m3-review.md). |
+| W15 | Reviewed · Q5 and Q6 partial | See [W20](docs/research/2026-12-20-m3-checks.md) and [W24](docs/research/2026-12-20-m3-exit.md) for follow-up to the [first review](docs/research/2026-12-20-m3-review.md). |
 | W14 | Built-in display | Repeat the [menu and switcher walkthrough](docs/research/2026-12-20-shell-polish.md) by hand and on a mixed-scale dock. |
 | W13 | Verified with limits | [VNC](docs/research/2026-12-20-viewer-shortcuts.md) and [SPICE](docs/research/2026-12-20-m3-review.md) passed with a second F11 after restore. Repeat with physical keys. See W19 for guest menu behavior. |
 | W12 | Verified · Isolated session | Repeat [X11 switching and placement](docs/research/2026-12-20-xwayland.md) with physical input and mixed displays. |
@@ -98,9 +103,9 @@
 
 ## Resume here
 
-**W24 · Review M3 exit criteria.** Start with `./scripts/check-m3 --full` on the prepared test laptop. Compare the 26 outcomes with the [W20 baseline](docs/research/2026-12-20-m3-checks.md), especially keyboard recovery and any missing documents or dialogs.
+**W25 · Check browser input across displays.** Start with `./scripts/check-apps tabs-firefox` and `./scripts/check-apps tabs-chrome` as [controls](docs/research/2026-12-20-tab-focus.md). Repeat the tab drag onto the second screen and back with offline pages in a [dedicated session](docs/DEVELOPMENT.md). Check the first key in the intended page before clicking or reselecting. Verify both pages retain their edits.
 
-Reconcile the [Q4–Q6 evidence](docs/QUALITY.md) with the [roadmap](ROADMAP.md). Record any remaining exception with its consequence, owner and retest trigger. For Q6, use the [dock procedure](docs/research/2026-12-20-display-reconnect.md) when hardware is available.
+Record the browser window receiving keyboard focus separately from the page receiving text. Compare a failed transfer with a successful one before changing focus policy. For Q6, run the [dock check](docs/research/2026-12-20-display-reconnect.md) when hardware is available.
 
 Read [AGENTS.md](AGENTS.md) and [Build and test](docs/DEVELOPMENT.md). [Prefer real hardware](docs/QUALITY.md) with `EVERGREEN_TEST_RENDER_NODE` set to the intended GPU render node. Use a dedicated account and disposable session for disruptive tests. The primary laptop is also available for development and installing build tools.
 
