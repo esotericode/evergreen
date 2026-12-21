@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! Direct launcher for a disposable River session.
 mod console;
+mod idle;
 mod locker;
 mod notify;
 mod processes;
@@ -32,7 +33,7 @@ use tokio::{
     time::sleep,
 };
 
-const USAGE: &str = "usage: evergreen-session --private [--systemd-scopes] [--test-lock] [--recover-manager] [--smoke | -- PROGRAM [ARG ...]]\n       evergreen-session --test-console [--test-lock]";
+const USAGE: &str = "usage: evergreen-session --private [--systemd-scopes] [--recover-manager] [--smoke | -- PROGRAM [ARG ...]]\n       evergreen-session --private --test-lock [--idle-seconds N] --recover-manager -- PROGRAM [ARG ...]\n       evergreen-session --test-console [--test-lock [--idle-seconds N]]";
 const MAX_PANEL_RESTARTS: usize = 2;
 
 #[derive(Debug, PartialEq)]
@@ -217,6 +218,7 @@ impl Session {
         mode: Mode,
         recover: bool,
         test_lock: bool,
+        idle_ms: Option<u32>,
     ) -> io::Result<()> {
         self.start(children).await?;
         if test_lock {
@@ -225,7 +227,12 @@ impl Session {
             } else {
                 "swaylock"
             };
-            children.locker = Some(locker::Locker::new(self.command(program)));
+            let mut locker = locker::Locker::new(self.command(program));
+            if let Some(ms) = idle_ms {
+                let path = self.display.as_deref().expect("started private display");
+                locker.idle = Some(idle::Monitor::connect(path, ms).await?);
+            }
+            children.locker = Some(locker);
         }
         let mut restore: Option<Layout> = None;
         loop {
@@ -363,6 +370,9 @@ impl Session {
                     if !status.success() {
                         return Err(io::Error::other("could not record console display modes"));
                     }
+                }
+                if let Some(idle) = children.locker.as_mut().and_then(|l| l.idle.as_mut()) {
+                    idle.arm();
                 }
                 self.notify.ready(&status)?;
                 self.launched = true;
@@ -566,6 +576,13 @@ async fn main() -> io::Result<()> {
     if test_lock {
         args.remove(1);
     }
+    let idle_ms = if test_lock && args.get(1).is_some_and(|flag| flag == "--idle-seconds") {
+        let ms = idle::milliseconds(args.get(2))?;
+        args.drain(1..=2);
+        Some(ms)
+    } else {
+        None
+    };
     let (mode, recover) = options(&args)?;
     if test_lock && (scopes || !recover || !matches!(mode, Mode::Console | Mode::Client(_))) {
         return Err(io::Error::other(
@@ -585,7 +602,7 @@ async fn main() -> io::Result<()> {
         _ = interrupt.recv() => Ok(()),
         _ = terminate.recv() => Ok(()),
         _ = hangup.recv() => Ok(()),
-        result = session.run(&mut children, mode, recover, test_lock) => result,
+        result = session.run(&mut children, mode, recover, test_lock, idle_ms) => result,
     };
     if session.launched {
         session.notify.stopping();

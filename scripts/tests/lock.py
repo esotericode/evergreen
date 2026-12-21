@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""L01 through L03. Loaded only by check-apps in a private, offline River session."""
+"""L01 through L04. Loaded only by check-apps in a private, offline River session."""
 
 from contextlib import contextmanager
 import os
@@ -8,7 +8,9 @@ import re
 import select
 import shutil
 import signal
+import socket
 import subprocess as sp
+import time
 
 
 PRIMARY = "HEADLESS-1"
@@ -318,3 +320,99 @@ def exercise(wait, open_window, events, trace, crash, *, replace_manager):
     finally:
         app.kill()
         app.wait(timeout=5)
+
+
+def idle(case, wait, events, crash, trace):
+    # Waits use monotonic time. Assert the absence of a request, not just
+    # absence of a visible lock surface (which can take extra frames).
+    wait("armed", lambda: "idle timer armed for 2000 ms" in events())
+    started = "started Locker "
+    ready = "swaylock confirmed compositor lock"
+
+    def quiet(seconds, count=0):
+        time.sleep(seconds)
+        assert events().count(started) == count, "unexpected lock request"
+
+    def activity():
+        sp.run(["wtype", "-k", "F8"], check=True, timeout=5)
+
+    def confirmed(count=1):
+        wait("locker confirmation", lambda: events().count(ready) == count, 6)
+        wait("River lock", lambda: events().count("River reported lock") == count)
+        color = BLACK if case == "idle-rearm" else bytes.fromhex("14332d")
+        wait("locked output", lambda: covered(PRIMARY, BUILTIN, color, BLACK if color != BLACK else None))
+        assert events().count(started) == count
+
+    def replace():
+        crash("Manager")
+        wait("replacement ready", lambda: events().count("panel=44 restart=0") == 2)
+
+    activity()
+    if case == "idle-failure":
+        wait("bounded attempts", lambda: "automatic locker retry exhausted" in events(), 12)
+        quiet(2.25, 2)
+        assert events().count("missing readiness byte") == 2
+        assert events().count("idle timeout reached") == 1
+        # Only a new idle period can prompt another automatic request.
+        activity()
+        quiet(1.5, 2)
+        wait("fresh request", lambda: events().count(started) == 3)
+        assert events().count("idle timeout reached") == 2
+        assert ready not in events() and "River reported lock" not in events()
+        return
+
+    if case in ("idle-video", "idle-manual"):
+        path = Path("mpv.sock").absolute()
+        with sp.Popen(["mpv", "--no-config", "--no-audio", "--vo=wlshm", "--stop-screensaver=yes",
+                       "--input-ipc-server=" + str(path), "av://lavfi:testsrc=size=320x180:rate=12"],
+                      stdout=sp.DEVNULL) as player:
+            try:
+                wait("visible player", lambda: "panel update count=1 focus=1" in events())
+                wait("Wayland inhibition", lambda: b".create_inhibitor(" in trace.read_bytes())
+                quiet(2.5)
+
+                def released():
+                    return re.search(rb"zwp_idle_inhibitor_v1#\d+\.destroy\(", trace.read_bytes())
+
+                assert not released()
+                if case == "idle-manual":
+                    request()
+                else:
+                    with socket.socket(socket.AF_UNIX) as ipc:
+                        ipc.settimeout(3)
+                        ipc.connect(str(path))
+                        ipc.sendall(b'{"command":["set_property","pause",true]}\n')
+                    wait("inhibitor removed on pause", released)
+                    quiet(1.5)
+                confirmed()
+                assert player.poll() is None
+            finally:
+                player.terminate()
+    else:
+        if case == "idle-activity":
+            for _ in range(3):
+                quiet(.8)
+                activity()
+            quiet(1.5)
+        elif case == "idle-handoff":
+            wait("empty checkpoint", lambda: "checkpoint count=0" in events())
+            quiet(.8)
+            replace()
+            assert events().count("idle timer armed") == 1
+        confirmed()
+        if case == "idle-rearm":
+            wait("frozen layout", lambda: "locked=true" in events())
+            replace()
+            quiet(2.25, 1)
+            Path("/tmp/release-1").touch()
+            wait("River unlock", lambda: "River reported unlock" in events())
+            wait("rearmed", lambda: events().count("idle timer armed") == 2)
+            quiet(1.5, 1)
+            confirmed(2)
+            Path("/tmp/release-2").touch()
+            wait("second unlock", lambda: events().count("River reported unlock") == 2)
+            wait("rearmed again", lambda: events().count("idle timer armed") == 3)
+    expected = 0 if case == "idle-manual" else 2 if case == "idle-rearm" else 1
+    assert events().count("idle timeout reached") == expected
+    assert "idle locking unavailable" not in events()
+    assert "unlock unobserved" not in events()

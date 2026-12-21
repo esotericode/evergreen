@@ -2,8 +2,9 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Start only from a separate, disposable local text login.
 set -euo pipefail
-if [[ $# != 1 && ( $# != 2 || ${2-} != --test-lock ) || ! -t 0 || $EUID == 0 || -n ${DISPLAY-}${WAYLAND_DISPLAY-}${SSH_CONNECTION-} ]]; then
-    echo "Usage from a dedicated local test VT: ./scripts/test-console PATH_TO_BUILD_DIRECTORY [--test-lock]" >&2
+if [[ ! -t 0 || $EUID == 0 || -n ${DISPLAY-}${WAYLAND_DISPLAY-}${SSH_CONNECTION-} ]] ||
+    ! [[ $# == 1 || ( ${2-} == --test-lock && ( $# == 2 || ( $# == 4 && ${3-} == --idle-seconds ) ) ) ]]; then
+    echo "Usage from a dedicated local test VT: ./scripts/test-console PATH_TO_BUILD_DIRECTORY [--test-lock [--idle-seconds N]]" >&2
     exit 2
 fi
 for program in evergreen-session evergreen-wm evergreen-panel; do

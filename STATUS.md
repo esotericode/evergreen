@@ -2,9 +2,11 @@
 
 **2026-12-21 · M4 research · Login and locking**
 
-**L03 · [Supervised manual locking](docs/research/2026-12-21-lock-supervision.md) on `feat/l03-lock-supervisor`, based on `8624ec5`.** Super+L and local password unlock passed on the dedicated laptop, including after a manager restart. KWrite kept the unsaved edit and accepted the first key after both unlocks. The first disposable login reached the system’s failed-attempt limit. The fresh login completed both checks. L04 is next.
+**L04 · [Idle locking](docs/research/2026-12-21-idle-lock.md) verified on `feat/l04-idle-lock`, based on `90b62a0`.** Playback kept both displays awake. Pause resumed the countdown and input reset it. Super+L worked during playback. A real password unlock restored typing in KWrite and the next idle period locked again. L05 covers pre-suspend protection.
 
-**L02 · [Locked manager recovery](docs/research/2026-12-21-locked-recovery.md) merged with W25–W27 and L01 via [PR #28](https://github.com/esotericode/evergreen/pull/28) at `8624ec5`.** Both GitHub checks passed. River 0.5.2 missed unlock between managers. L03 tests recovery from that gap.
+**L03 · [Supervised manual locking](docs/research/2026-12-21-lock-supervision.md) merged via [PR #29](https://github.com/esotericode/evergreen/pull/29) at `90b62a0`.** The PR and main checks passed. Super+L and local password unlock worked on the dedicated laptop, including after a manager restart.
+
+**L02 · [Locked manager recovery](docs/research/2026-12-21-locked-recovery.md) merged with W25–W27 and L01 via [PR #28](https://github.com/esotericode/evergreen/pull/28) at `8624ec5`.** Both GitHub checks passed. River 0.5.2 missed unlock between managers. L03 requests a fresh lock after a missed unlock.
 
 **L01 · [Session lock research](docs/research/2026-12-21-session-lock.md) merged in PR #28.** River kept both screens covered after swaylock stopped. A replacement locker took over.
 
@@ -16,7 +18,7 @@
 
 **W24 · [Exit review](docs/research/2026-12-20-m3-exit.md) merged via [PR #27](https://github.com/esotericode/evergreen/pull/27) at `9f721c2`.** Both GitHub checks passed. See W27 for the follow-up.
 
-**First personal trial.** Notify the maintainer when the [trial checks](docs/research/2026-12-19-login-and-lock.md) pass on the dedicated laptop. Super+L is experimental. Idle and pre-suspend protection are pending. The console still discards the temporary home. Keep Plasma available.
+**First personal trial.** Notify the maintainer when the [trial checks](docs/research/2026-12-19-login-and-lock.md) pass on the dedicated laptop. Manual and idle locking are opt-in experiments. Pre-suspend protection is pending. The console still discards the temporary home. Keep Plasma available.
 
 **W23 · [HDMI reconnect](docs/research/2026-12-20-display-reconnect.md) merged via [PR #26](https://github.com/esotericode/evergreen/pull/26) at `fbb98cc`.** Both GitHub checks passed. Two cable cycles preserved a KWrite save prompt and a nested overwrite warning. Keyboard input and saved contents passed. The external screen returned at 100% after a manual 200% setting. Recheck saved layouts in M4.
 
@@ -77,7 +79,8 @@
 |---|---|---|
 | H01-F | Verified · Single display | [Launch checks](crates/evergreen-session/tests/private.rs) cover stacking and typing without a click. Watch for interruptions from background apps. |
 | W20-C | Verified · Scripted input | [Cursor restoration](docs/research/2026-12-20-cursors.md) passed on the physical display. Try quick movements between resize handles, application content and the desktop by hand. |
-| L04 | Next · Idle locking | Request the supervised lock after inactivity. Verify input resets the timer and exercise idle inhibitors. |
+| L05 | Next · Pre-suspend protection | Check logind sleep coordination and locker failure before attempting a real suspend. |
+| L04 | Opt-in test | [Idle locking](docs/research/2026-12-21-idle-lock.md) with activity, mpv inhibition, Super+L, manager replacement and bounded failures. |
 | L03 | Verified in the opt-in console | [Manual lock](docs/research/2026-12-21-lock-supervision.md) tested with the physical keyboard. Repeat the five private checks after changes to River or swaylock. |
 | L02 | Verified with a gap | [Locked replacement](docs/research/2026-12-21-locked-recovery.md) kept applications alive. A missed unlock needed another lock cycle. |
 | L01 | Evaluated · Partial | [Swaylock and River](docs/research/2026-12-21-session-lock.md) covered both screens. L03 adds authentication evidence. Suspend remains untested. |
@@ -121,13 +124,13 @@
 
 ## Resume here
 
-**L04 · Investigate idle locking.** Use the [login proposal](docs/research/2026-12-19-login-and-lock.md), [L03 supervisor](crates/evergreen-session/src/locker.rs) and [test instructions](docs/DEVELOPMENT.md). In a separate test session, verify that activity resets a short test timeout, a valid idle inhibitor delays locking and its removal lets locking resume. Request one supervised lock per idle period. Confirm a fresh timeout after unlock, including after a manager replacement. Keep the ordinary login and system power settings unchanged. Track pre-suspend protection separately.
+**L05 · Investigate pre-suspend protection.** Start from the [login proposal](docs/research/2026-12-19-login-and-lock.md), [locker](crates/evergreen-session/src/locker.rs) and [test instructions](docs/DEVELOPMENT.md). Check logind’s sleep delay and model the deadline in a private test before sleeping the dedicated laptop. Verify a confirmed lock before releasing a delay, including during playback. Exercise slow or failed locker startup without sleeping. Keep an independent recovery path and verify both displays stay covered on resume.
 
 Keep the [first trial](docs/research/2026-12-19-login-and-lock.md) pending. For the [M3 exceptions](docs/research/2026-12-21-m3-compatibility.md), recheck Q5 on browser or River changes or failed recovery. Repeat Q6 with a monitor and an input device on one dock when available.
 
 Read [AGENTS.md](AGENTS.md) and [Build and test](docs/DEVELOPMENT.md). [Prefer real hardware](docs/QUALITY.md) with `EVERGREEN_TEST_RENDER_NODE` set to the intended GPU render node. Use a dedicated account and disposable session for disruptive tests. The primary laptop is also available for development and installing build tools.
 
-- Run `./scripts/check-session --gtk`, `./scripts/check-f04` and `./scripts/check-f01` as in [CI](.github/workflows/session.yml). Expect 124 unit tests, 83 live session cases (57 without GTK), 32 live panel cases and one permission case. Twenty-two panel cases overlap. Add `--sandbox` to the permission check where supported.
+- Run `./scripts/check-session --gtk`, `./scripts/check-f04` and `./scripts/check-f01` as in [CI](.github/workflows/session.yml). Expect 125 unit tests, 83 live session cases (57 without GTK), 32 live panel cases and one permission case. Twenty-two panel cases overlap. Add `--sandbox` to the permission check where supported.
 - Run [`./scripts/check-m3`](scripts/check-m3) for the 22 browser and editor cases or `./scripts/check-m3 --full` for all 28 on the prepared KVM host. The summary separates recovery from first-attempt results. Reproduce an individual case with `./scripts/check-apps NAME` as below.
 - Run `cargo +stable test --locked -p evergreen-session --test private -- --ignored --nocapture display_reordered gtk_display` for the nine two-output cases, including three manager replacements. Compare the new cases with the [single-display controls](docs/research/2026-12-20-browser-tabs.md) using `./scripts/check-apps tabs-firefox` and `./scripts/check-apps tabs-chrome`.
 - Compare `./scripts/check-apps vm-desktop` and `./scripts/check-apps vm-filter` with [IceWM](docs/research/2026-12-20-guest-desktop.md). Only the first case allows an unexpected guest menu after host workspace switching or restore.
