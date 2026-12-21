@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! Optional logind delay inhibitor for the disposable launcher.
+//! Optional logind delay inhibitor for the session launcher.
 //! Keep the FD in the supervisor until confirmation or session teardown.
 use futures_util::{StreamExt, future::BoxFuture};
-use std::{future::pending, io, time::Duration};
+use std::{future::pending, io, path::PathBuf, time::Duration};
 use tokio::time::{Instant, sleep_until, timeout};
 use zbus::{
     OwnedFd, Proxy,
@@ -11,7 +11,7 @@ use zbus::{
 
 const BUS: &str = "unix:path=/run/dbus/system_bus_socket";
 const SETUP: Duration = Duration::from_secs(5);
-const MISSED: &str = "sleep lock unconfirmed before deadline, ending disposable session";
+const MISSED: &str = "sleep lock unconfirmed before deadline, ending session";
 
 struct Delay {
     _fd: OwnedFd,
@@ -20,12 +20,27 @@ struct Delay {
 
 enum Phase {
     Armed(Delay),
-    Preparing { _delay: Delay, deadline: Instant },
+    Preparing {
+        _delay: Delay,
+        deadline: Instant,
+        backup: Option<Instant>,
+    },
+    Covering {
+        _delay: Delay,
+        deadline: Instant,
+        lock: BoxFuture<'static, io::Result<()>>,
+    },
     Released,
     Rearming(BoxFuture<'static, io::Result<Delay>>),
 }
 
+pub enum Action {
+    Request,
+    ReplaceLocker,
+}
+
 pub struct Guard {
+    display: PathBuf,
     login: Proxy<'static>,
     changes: SignalStream<'static>,
     owners: OwnerChangedStream<'static>,
@@ -59,7 +74,7 @@ async fn acquire(login: Proxy<'static>) -> io::Result<Delay> {
 }
 
 impl Guard {
-    pub async fn connect(console: bool) -> io::Result<Self> {
+    pub async fn connect(console: bool, display: PathBuf) -> io::Result<Self> {
         // A private application test can use only its own fixture socket.
         // The real console never takes an address from the environment.
         let address = if console {
@@ -106,6 +121,7 @@ impl Guard {
                 return Err(io::Error::other("sleep already in progress at startup"));
             }
             Ok(Self {
+                display,
                 login,
                 changes,
                 owners,
@@ -127,12 +143,15 @@ impl Guard {
     }
 
     pub fn preparing(&self) -> bool {
-        matches!(self.phase, Phase::Preparing { .. } | Phase::Released)
+        matches!(
+            self.phase,
+            Phase::Preparing { .. } | Phase::Covering { .. } | Phase::Released
+        )
     }
 
     // All state, including the in-flight Inhibit call, survives cancellation
     // when the launcher needs to handle a child exit or a manager message.
-    pub async fn wait(guard: &mut Option<Self>) -> io::Result<()> {
+    pub async fn wait(guard: &mut Option<Self>, river_locked: bool) -> io::Result<Action> {
         let Some(this) = guard else {
             return pending().await;
         };
@@ -140,7 +159,27 @@ impl Guard {
             tokio::select! {
                 biased;
                 _ = this.owners.next() => return Err(io::Error::other("sleep guard lost logind")),
-                result = advance(&mut this.phase) => this.phase = Phase::Armed(result?),
+                result = advance(&mut this.phase, river_locked) => match result? {
+                    Progress::Renewed(delay) => this.phase = Phase::Armed(delay),
+                    Progress::StartCover => {
+                        let Phase::Preparing { _delay, deadline, .. } = std::mem::replace(&mut this.phase, Phase::Released) else {unreachable!()};
+                        let display = this.display.clone();
+                        this.phase = Phase::Covering { _delay, deadline,
+                            lock: Box::pin(async move {crate::cover::lock(&display).await}) };
+                    }
+                    Progress::Covered => {
+                        this.phase = Phase::Released;
+                        eprintln!("River confirmed emergency cover, requesting a replacement locker");
+                        return Ok(Action::ReplaceLocker);
+                    }
+                    Progress::Refused => {
+                        // The original locker can win the race. Require both
+                        // ordinary confirmations and keep the original deadline.
+                        let Phase::Covering { _delay, deadline, .. } = std::mem::replace(&mut this.phase, Phase::Released) else {unreachable!()};
+                        this.phase = Phase::Preparing { _delay, deadline, backup: None };
+                        return Ok(Action::Request);
+                    }
+                },
                 msg = this.changes.next() => {
                     let msg = msg.ok_or_else(|| io::Error::other("sleep bus disconnected"))?;
                     let active = msg.body().deserialize::<bool>().map_err(io::Error::other)?;
@@ -148,11 +187,12 @@ impl Guard {
                         (Phase::Armed(delay), true) => {
                             let deadline = Instant::now() + delay.budget;
                             let Phase::Armed(delay) = std::mem::replace(&mut this.phase, Phase::Released) else { unreachable!() };
-                            this.phase = Phase::Preparing { _delay: delay, deadline };
+                            let backup = Some(deadline - delay.budget / 3);
+                            this.phase = Phase::Preparing { _delay: delay, deadline, backup };
                             eprintln!("sleep preparation started");
-                            return Ok(());
+                            return Ok(Action::Request);
                         }
-                        (Phase::Preparing { .. }, false) => return Err(io::Error::other("sleep ended without confirmed lock")),
+                        (Phase::Preparing { .. } | Phase::Covering { .. }, false) => return Err(io::Error::other("sleep ended without confirmed lock")),
                         (Phase::Released, false) => {
                             eprintln!("sleep preparation ended, renewing delay");
                             this.phase = Phase::Rearming(Box::pin(acquire(this.login.clone())));
@@ -166,12 +206,37 @@ impl Guard {
     }
 }
 
-async fn advance(phase: &mut Phase) -> io::Result<Delay> {
+enum Progress {
+    Renewed(Delay),
+    StartCover,
+    Covered,
+    Refused,
+}
+
+async fn advance(phase: &mut Phase, river_locked: bool) -> io::Result<Progress> {
     match phase {
-        Phase::Rearming(future) => future.await,
-        Phase::Preparing { deadline, .. } => {
+        Phase::Rearming(future) => future.await.map(Progress::Renewed),
+        Phase::Preparing {
+            deadline, backup, ..
+        } => {
+            if let Some(when) = backup
+                && !river_locked
+            {
+                sleep_until(*when).await;
+                return Ok(Progress::StartCover);
+            }
             sleep_until(*deadline).await;
             Err(io::Error::other(MISSED))
+        }
+        Phase::Covering { deadline, lock, .. } => {
+            let result = tokio::time::timeout_at(*deadline, lock).await;
+            if Instant::now() >= *deadline {
+                return Err(io::Error::other(MISSED));
+            }
+            match result {
+                Ok(Ok(())) => Ok(Progress::Covered),
+                _ => Ok(Progress::Refused),
+            }
         }
         _ => pending().await,
     }

@@ -33,7 +33,7 @@ QUICK = {"quick-dolphin": ("dolphin", "dolphin", None),
 XWAYLAND = ("xwayland", "xwayland-unplug")
 KEYBOARD_TABS = {"tabs-keyboard-firefox": "profiles", "tabs-keyboard-chrome": "chrome"}
 DISPLAY_TABS = {"tabs-display-firefox": "profiles", "tabs-display-chrome": "chrome", **KEYBOARD_TABS}
-TWO_OUTPUTS = ("lock", "lock-unplug", "sleep-lock", "save-as-unplug", "save-as-devices", "xwayland-unplug", *DISPLAY_TABS)
+TWO_OUTPUTS = ("lock", "lock-unplug", "sleep-lock", "sleep-failure", "save-as-unplug", "save-as-devices", "xwayland-unplug", *DISPLAY_TABS)
 TABS = {"tabs-firefox": "profiles", "tabs-chrome": "chrome", "tabs-restore-chrome": "chrome"}
 WORKSPACE = {"workspace-firefox": "profiles", "workspace-chrome": "chrome"}
 SWITCH = {"switch-firefox": "profiles", "switch-chrome": "chrome"}
@@ -44,7 +44,7 @@ SNAP = {"snap-firefox": "profiles", "snap-chrome": "chrome"}
 MAXIMIZE = {"maximize-kwrite": "documents", "maximize-firefox": "profiles",
             "maximize-chrome": "chrome"}
 WALKTHROUGH = {"walkthrough-firefox": "profiles", "walkthrough-chrome": "chrome"}
-SLEEP = ("sleep-lock", "sleep-video", "sleep-delayed", "sleep-cycle",
+SLEEP = ("sleep-lock", "sleep-save", "sleep-deadline", "sleep-video", "sleep-delayed", "sleep-cycle",
          "sleep-failure", "sleep-early", "sleep-lost", "sleep-no-lock")
 IDLE = ("idle-activity", "idle-video", "idle-manual", "idle-rearm", "idle-handoff", "idle-failure")
 LOCKS = ("lock", "lock-manager")
@@ -2677,7 +2677,7 @@ def exercise(case, gpu):
             and Path.cwd() == runtime.parent / "home" and "DISPLAY" not in os.environ)
     wait("initial reservation", lambda: READY in events())
     # Keep the set of attached keyboards under test control in these cases.
-    own_keyboards = case in KEYBOARD_TABS or case in (*LOCK_CYCLES, "lock-normal", "save-as-devices")
+    own_keyboards = case in KEYBOARD_TABS or case in (*LOCK_CYCLES, "lock-normal", "sleep-save", "save-as-devices")
     keyboard = None if own_keyboards else sp.Popen(["wtype", "-"], stdin=sp.PIPE)
     mouse = sp.Popen(["/check/pointer"], stdin=sp.PIPE, stdout=sp.PIPE, text=True)
     if case in ("launch-chrome", "quick-chrome"):
@@ -2690,8 +2690,24 @@ def exercise(case, gpu):
             "--output", "HEADLESS-1", "--pos", "0,0", "--custom-mode", "1280x720@60Hz")
     if case in SLEEP:
         verify_gpu(gpu)
-        runpy.run_path("/check/sleep.py")["exercise"](
-            case, wait, events, crash, PROTOCOL, runpy.run_path("/check/lock.py"), DONE)
+        exercise_sleep = runpy.run_path("/check/sleep.py")["exercise"]
+        lock = runpy.run_path("/check/lock.py")
+        if case == "sleep-save":
+            folder, log = Path("editor").absolute(), Path("editor.log")
+            with switch_keyboard() as key:
+                editor = open_instance("documents", folder, log)
+                wait("editor focus", lambda: enters(log) and panel_state(0, 1))
+                before = enters(log)
+                key("a")
+                exercise_sleep(case, wait, events, crash, PROTOCOL, lock, DONE)
+                wait("input restored", lambda: enters(log) > before and panel_state(0, 1))
+                assert (folder / "Draft.txt").read_text() == "Original\n"
+                key("b", "save")
+                wait("saved across rescue", lambda: (folder / "Draft.txt").read_text() == "abOriginal\n")
+                key("close")
+                assert editor.wait(timeout=10) == 0
+        else:
+            exercise_sleep(case, wait, events, crash, PROTOCOL, lock, DONE)
     elif case in IDLE:
         verify_gpu(gpu)
         runpy.run_path("/check/lock.py")["idle"](case, wait, events, crash, PROTOCOL)
@@ -2855,6 +2871,9 @@ def main(case):
         apps[name] = ("swaylock", "wev")
     for name in (*IDLE, *SLEEP):
         apps[name] = ("swaylock", "mpv") if name in ("idle-video", "idle-manual", "sleep-video") else ("swaylock",)
+    apps["sleep-save"] = ("kwrite",)
+    for name in ("sleep-failure", "sleep-no-lock"):
+        apps[name] = ("swaylock", "wev")
     for name in LOCKS:
         apps[name] = ("swaylock", "wev")
     apps["vm"] = ("kwrite", "remote-viewer", "qemu-system-x86_64", "busybox", "cpio")
@@ -2899,7 +2918,7 @@ set -- -log-level warning -c 'echo "$DISPLAY" > "$XDG_RUNTIME_DIR/x-display"'
         sleep["prepare"](case, runpy.run_path("/check/lock.py")["prepare"])
         cmd.append("--test-lock")
         if case == "sleep-video":
-            cmd.extend(["--idle-seconds", "2"])
+            cmd.extend(["--idle-seconds", str(sleep["VIDEO_IDLE_SECONDS"])])
         cmd.append("--lock-before-sleep")
     elif case in IDLE:
         if case == "idle-rearm":
@@ -2924,7 +2943,7 @@ set -- -log-level warning -c 'echo "$DISPLAY" > "$XDG_RUNTIME_DIR/x-display"'
     if case in QUICK and QUICK[case][2]:
         env["EVERGREEN_QUICK_LAUNCH"] = QUICK[case][2]
     baseline = set(Path("/proc").glob("[0-9]*"))
-    fixture = sleep["fixture"](case, env, wait) if sleep else nullcontext()
+    fixture = sleep["fixture"](case, env, wait, DONE) if sleep else nullcontext()
     with fixture, EVENTS.open("w") as log:
         status = sp.run(cmd, env=env, stderr=log).returncode
     result = events()
@@ -2934,8 +2953,7 @@ set -- -log-level warning -c 'echo "$DISPLAY" > "$XDG_RUNTIME_DIR/x-display"'
     if sleep and case in sleep["FATAL"]:
         assert status == 1 and sleep["FATAL"][case] in result, result[-500:]
         assert "sleep delay released" not in result and "River reported lock" not in result
-        if case == "sleep-failure":
-            assert result.count("started Locker ") == 2 and "missing readiness byte" in result
+        assert "confirmed emergency cover" not in result
     else:
         assert status == int(case in FAILURES), (status, result[-300:])
     assert result.count("started Panel ") == 1 + RESTARTS.get(case, 0)

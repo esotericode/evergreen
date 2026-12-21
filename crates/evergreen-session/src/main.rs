@@ -1,12 +1,14 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! Direct launcher for a disposable River session.
+//! Direct launcher for private, disposable console and dedicated trial sessions.
 mod console;
+mod cover;
 mod idle;
 mod locker;
 mod notify;
 mod processes;
 mod recovery;
 mod sleep;
+mod trial;
 
 use evergreen_state::{layout::Layout, trace_line};
 use processes::{Children, Role};
@@ -34,18 +36,25 @@ use tokio::{
     time::sleep,
 };
 
-const USAGE: &str = "usage: evergreen-session --private [--systemd-scopes] [--recover-manager] [--smoke | -- PROGRAM [ARG ...]]\n       evergreen-session --private --test-lock [--idle-seconds N] [--lock-before-sleep] --recover-manager -- PROGRAM [ARG ...]\n       evergreen-session --test-console [--test-lock [--idle-seconds N] [--lock-before-sleep]]";
+const USAGE: &str = "usage: evergreen-session --private [--systemd-scopes] [--recover-manager] [--smoke | -- PROGRAM [ARG ...]]\n       evergreen-session --private --test-lock [--idle-seconds N] [--lock-before-sleep] --recover-manager -- PROGRAM [ARG ...]\n       evergreen-session --test-console [--test-lock [--idle-seconds N] [--lock-before-sleep]]\n       evergreen-session --trial | --trial-login";
 const MAX_PANEL_RESTARTS: usize = 2;
 
 #[derive(Debug, PartialEq)]
 enum Mode {
     Interactive,
     Console,
+    Trial(console::Login),
     Smoke,
     Client(Vec<OsString>),
 }
 
 fn options(args: &[OsString]) -> io::Result<(Mode, bool)> {
+    if args == ["--trial"] {
+        return Ok((Mode::Trial(console::Login::Text), true));
+    }
+    if args == ["--trial-login"] {
+        return Ok((Mode::Trial(console::Login::Wayland), true));
+    }
     if args == ["--test-console"] {
         return Ok((Mode::Console, true));
     }
@@ -74,6 +83,7 @@ struct Session {
     dir: tempfile::TempDir,
     bin: PathBuf,
     console: bool,
+    trial: Option<trial::Account>,
     scope_runtime: Option<PathBuf>,
     render: Option<PathBuf>,
     display: Option<PathBuf>,
@@ -83,7 +93,8 @@ struct Session {
 }
 
 impl Session {
-    fn new(console: bool, scopes: bool) -> io::Result<Self> {
+    fn new(mode: &Mode, scopes: bool) -> io::Result<Self> {
+        let console = matches!(mode, Mode::Console | Mode::Trial(_));
         let scope_runtime = if scopes {
             let runtime = env::var_os("XDG_RUNTIME_DIR")
                 .map(PathBuf::from)
@@ -102,9 +113,17 @@ impl Session {
         } else {
             None
         };
-        if console {
-            console::check()?;
-        }
+        let trial = match mode {
+            Mode::Trial(login) => {
+                console::check(*login)?;
+                Some(trial::Account::open()?)
+            }
+            Mode::Console => {
+                console::check(console::Login::Text)?;
+                None
+            }
+            _ => None,
+        };
         let render = env::var_os("EVERGREEN_TEST_RENDER_NODE").map(PathBuf::from);
         if let Some(path) = &render {
             let number = path
@@ -122,7 +141,10 @@ impl Session {
             .permissions(fs::Permissions::from_mode(0o700))
             .tempdir_in("/tmp")?;
         eprintln!("session directory {}", dir.path().display());
-        for name in ["home", "run", "tmp"] {
+        if trial.is_none() {
+            fs::create_dir(dir.path().join("home"))?;
+        }
+        for name in ["run", "tmp"] {
             fs::create_dir(dir.path().join(name))?;
         }
         fs::set_permissions(dir.path().join("run"), fs::Permissions::from_mode(0o700))?;
@@ -130,6 +152,7 @@ impl Session {
             dir,
             bin: env::current_exe()?.parent().unwrap().to_owned(),
             console,
+            trial,
             scope_runtime,
             render,
             display: None,
@@ -145,15 +168,19 @@ impl Session {
         cmd.env_clear()
             .env("PATH", env::var_os("PATH").unwrap_or_default())
             .env("LANG", "C.UTF-8")
-            .env("HOME", root.join("home"))
-            .env("XDG_DATA_HOME", root.join("home/.local/share"))
             .env("TMPDIR", root.join("tmp"))
             .env("XDG_RUNTIME_DIR", root.join("run"))
             .env(
                 "DBUS_SESSION_BUS_ADDRESS",
                 format!("unix:path={}/run/bus", root.display()),
-            )
-            .current_dir(root.join("home"));
+            );
+        if let Some(trial) = &self.trial {
+            trial.apply(&mut cmd);
+        } else {
+            cmd.env("HOME", root.join("home"))
+                .env("XDG_DATA_HOME", root.join("home/.local/share"))
+                .current_dir(root.join("home"));
+        }
         if let Some(display) = &self.display {
             cmd.env("WAYLAND_DISPLAY", display)
                 .env("XDG_SESSION_TYPE", "wayland");
@@ -238,7 +265,13 @@ impl Session {
                 locker.idle = Some(idle::Monitor::connect(path, ms).await?);
             }
             if lock.before_sleep {
-                locker.sleep = Some(sleep::Guard::connect(self.console).await?);
+                locker.sleep = Some(
+                    sleep::Guard::connect(
+                        self.console,
+                        self.display.clone().expect("private display"),
+                    )
+                    .await?,
+                );
             }
             children.locker = Some(locker);
         }
@@ -326,7 +359,7 @@ impl Session {
             if env::var_os("EVERGREEN_TEST_RTL").as_deref() == Some(OsStr::new("1")) {
                 panel.arg("--rtl");
             }
-            if self.console {
+            if self.console && self.trial.is_none() {
                 // Only the dedicated login's Evergreen settings persist.
                 // Clients still get a fresh home and a private bus.
                 let root = env::var_os("XDG_CONFIG_HOME")
@@ -368,7 +401,7 @@ impl Session {
                 if let Mode::Client(args) = mode {
                     children.start(Role::Client, self.command(&args[0]).args(&args[1..]))?;
                 }
-                if self.console {
+                if self.console && self.trial.is_none() {
                     let mut probe = tokio::process::Command::from(self.command("wlr-randr"));
                     let status = tokio::time::timeout(
                         Duration::from_secs(5),
@@ -615,7 +648,15 @@ async fn main() -> io::Result<()> {
     let mut interrupt = signal(SignalKind::interrupt())?;
     let mut terminate = signal(SignalKind::terminate())?;
     let mut hangup = signal(SignalKind::hangup())?;
-    let mut session = Session::new(mode == Mode::Console, scopes)?;
+    let lock = if matches!(mode, Mode::Trial(_)) {
+        Some(LockOptions {
+            idle_ms: Some(5 * 60_000),
+            before_sleep: true,
+        })
+    } else {
+        lock
+    };
+    let mut session = Session::new(&mode, scopes)?;
     let mut children = Children::new()?;
     let result = tokio::select! {
         _ = interrupt.recv() => Ok(()),
@@ -634,6 +675,26 @@ async fn main() -> io::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn trial_login_never_accepts_a_private_command_or_test_options() {
+        for (flag, login) in [
+            ("--trial", console::Login::Text),
+            ("--trial-login", console::Login::Wayland),
+        ] {
+            assert_eq!(options(&[flag.into()]).unwrap(), (Mode::Trial(login), true));
+            for arg in [
+                "--private",
+                "--recover-manager",
+                "--smoke",
+                "--test-lock",
+                "--",
+                "other",
+            ] {
+                assert!(options(&[flag.into(), arg.into()]).is_err());
+            }
+        }
+    }
 
     #[test]
     fn area_reports_require_consistent_positive_dimensions() {

@@ -232,9 +232,24 @@ impl Locker {
                     }
                 }
             }
-            result = Guard::wait(&mut self.sleep) => {
-                result?;
-                self.handle(Event::Request);
+            result = Guard::wait(&mut self.sleep, self.river_locked) => {
+                match result? {
+                    crate::sleep::Action::Request => self.handle(Event::Request),
+                    crate::sleep::Action::ReplaceLocker => {
+                        self.policy.retried = false;
+                        self.retry_at = None;
+                        if let Some(active) = &mut self.active {
+                            // Retire its readiness state before killing it. Neither
+                            // the old byte nor the resulting EOF belongs to a new lock.
+                            active.pipe = None;
+                            active.confirmed = false;
+                            // Reaping the stalled locker schedules its one retry.
+                            let _ = kill_process(active.pid, Signal::KILL);
+                        } else {
+                            self.launch();
+                        }
+                    }
+                }
             }
             result = Monitor::wait(&mut self.idle) => {
                 match result {

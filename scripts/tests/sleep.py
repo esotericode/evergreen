@@ -9,29 +9,57 @@ import sys
 import time
 
 
+VIDEO_IDLE_SECONDS = 5
 ROOT = Path("/tmp/login1")
 ADDRESS = "unix:path=" + str(ROOT / "bus")
 SERVICE = "org.freedesktop.login1"
 INTERFACE = SERVICE + ".Manager"
 OBJECT = "/org/freedesktop/login1"
 FATAL = {
-    "sleep-failure": "sleep lock unconfirmed before deadline",
-    "sleep-no-lock": "sleep lock unconfirmed before deadline",
+    "sleep-deadline": "sleep lock unconfirmed before deadline",
     "sleep-early": "sleep ended without confirmed lock",
     "sleep-lost": "sleep guard lost logind",
 }
 
 
 def prepare(case, wrapper):
-    shared = {"sleep-early": "lock-early", "sleep-cycle": "lock-retry", "sleep-failure": "lock-failure"}
-    if case in shared:
+    shared = {"sleep-early": "lock-early", "sleep-cycle": "lock-retry"}
+    real = shutil.which("swaylock")
+    if case == "sleep-save":
+        wrapper("lock-retry")
+        tool = Path("/tmp/swaylock")
+        tool.rename("/tmp/synthetic-lock")
+        tool.write_text("""#!/bin/sh
+if [ ! -e /tmp/replacing ]; then touch /tmp/replacing; exec sleep 30; fi
+exec /tmp/synthetic-lock "$@"
+""")
+        tool.chmod(0o700)
+    elif case == "sleep-deadline":
+        wrapper("lock-early")
+    elif case in shared:
         wrapper(shared[case])
-    elif case in ("sleep-no-lock", "sleep-delayed"):
+    elif case in ("sleep-failure", "sleep-no-lock", "sleep-delayed"):
         # Exercise both halves of the gate in isolation. Either emit the
         # expected byte without locking, or withhold it after River locks.
         tool = Path("/tmp/swaylock")
-        if case == "sleep-no-lock":
-            body = "echo\nexec sleep 30\n"
+        if case == "sleep-failure":
+            # Only attempt two marks the stall. Attempt one can be killed
+            # at any point after its bad byte, including before exec.
+            body = f"""if [ ! -e /tmp/tried ]; then
+    touch /tmp/tried
+    printf '?'
+    exec sleep 30
+fi
+if [ -e /tmp/replacing ]; then exec {real} "$@"; fi
+touch /tmp/replacing
+exec sleep 30
+"""
+        elif case == "sleep-no-lock":
+            body = f"""if [ -e /tmp/replacing ]; then exec {real} "$@"; fi
+touch /tmp/replacing
+echo
+exec sleep 30
+"""
         else:
             body = f"""{shutil.which("swaylock")} "$@" >/tmp/ready-byte &
 pid=$!
@@ -88,7 +116,7 @@ def serve(case):
         if name == "PreparingForSleep":
             return GLib.Variant("b", preparing)
         assert name == "InhibitDelayMaxUSec"
-        return GLib.Variant("t", 2_000_000 if case in ("sleep-failure", "sleep-no-lock") else 5_000_000)
+        return GLib.Variant("t", 3_200_000 if case in ("sleep-failure", "sleep-no-lock", "sleep-save", "sleep-deadline") else 5_000_000)
 
     def tick():
         nonlocal preparing
@@ -114,7 +142,7 @@ def serve(case):
 
 
 @contextmanager
-def fixture(case, env, wait):
+def fixture(case, env, wait, done):
     ROOT.mkdir(mode=0o700)
     env["EVERGREEN_TEST_LOGIN1_SOCKET"] = str(ROOT / "bus")
     with sp.Popen(["dbus-daemon", "--session", "--nofork", "--address=" + ADDRESS]) as bus:
@@ -124,7 +152,7 @@ def fixture(case, env, wait):
                 try:
                     wait("login1 fixture", lambda: (ROOT / "ready").exists())
                     yield
-                    if case != "sleep-lost":
+                    if done.exists() and case != "sleep-lost":
                         wait("final delay released", lambda: (ROOT / f"released-{count(case)}").exists())
                 finally:
                     mock.terminate()
@@ -177,16 +205,25 @@ def exercise(case, wait, events, crash, trace, lock, done):
 
     player = None
     try:
-        if case == "sleep-lock":
+        if case in ("sleep-lock", "sleep-failure"):
             sp.run(["wlr-randr", "--output", lock["EXTERNAL"], "--on", "--custom-mode", "960x600@75Hz",
                     "--scale", "1.25", "--pos", "1280,0"], timeout=5, check=True)
             wait("external ready", lambda: "outputs=2 locked=false" in events())
         if case == "sleep-video":
             player = sp.Popen(["mpv", "--no-config", "--no-audio", "--vo=wlshm", "--stop-screensaver=yes",
                                "av://lavfi:testsrc=size=320x180:rate=12"], stdout=sp.DEVNULL)
+            wait("visible player", lambda: "panel update count=1 focus=1" in events())
             wait("playback inhibitor", lambda: b".create_inhibitor(" in trace.read_bytes())
-            time.sleep(2.3)
+            time.sleep(VIDEO_IDLE_SECONDS + .3)
             assert "started Locker " not in events()
+        if case in ("sleep-failure", "sleep-no-lock"):
+            player = sp.Popen(["wev"], stdout=sp.DEVNULL)
+            wait("visible client", lambda: "panel update count=1 focus=1" in events())
+        if case == "sleep-deadline":
+            import signal as signals
+            import re
+            pid = int(re.search(r"started River (\d+)", events())[1])
+            os.kill(pid, signals.SIGSTOP)
         signal("prepare")
         wait("lock request", lambda: "started Locker " in events())
         if case == "sleep-delayed":
@@ -195,6 +232,33 @@ def exercise(case, wait, events, crash, trace, lock, done):
             assert "swaylock confirmed" not in events()
         if case == "sleep-no-lock":
             wait("readiness alone", lambda: "swaylock confirmed" in events())
+        if case in ("sleep-failure", "sleep-no-lock", "sleep-save"):
+            time.sleep(.25)
+            assert not released(1)
+            wait("emergency release", lambda: released(1))
+            wait("confirmed emergency cover", lambda: "River confirmed emergency cover" in events())
+            assert "sleep delay released after confirmed lock" not in events()
+            assert lock["covered"](lock["PRIMARY"], lock["BUILTIN"], lock["BLACK"])
+            if case == "sleep-failure":
+                assert lock["covered"](lock["EXTERNAL"], (960, 600), lock["BLACK"])
+            signal("resume")
+            wait("renewed", lambda: events().count("sleep delay acquired") == 2)
+            if case == "sleep-save":
+                wait("synthetic replacement", lambda: "swaylock confirmed" in events())
+                assert events().count("started Locker ") == 2 and "River reported unlock" not in events()
+                Path("/tmp/release-1").touch()
+                wait("test unlock", lambda: "River reported unlock" in events())
+                return
+            wait("replacement lock", lambda: lock["covered"](
+                lock["PRIMARY"], lock["BUILTIN"], bytes.fromhex("14332d"), lock["BLACK"]))
+            if case == "sleep-failure":
+                assert events().count("missing readiness byte") == 1
+                wait("external replacement", lambda: lock["covered"](
+                    lock["EXTERNAL"], (960, 600), bytes.fromhex("14332d"), lock["BLACK"]))
+            assert events().count("started Locker ") == (3 if case == "sleep-failure" else 2)
+            assert player.poll() is None and "River reported unlock" not in events()
+            assert "River reported lock" in events()
+            return
         if case in FATAL or case == "sleep-delayed":
             time.sleep(.25)
             assert not released(1)
