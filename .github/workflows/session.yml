@@ -35,3 +35,33 @@ jobs:
               ./scripts/check-f01
               ./scripts/measure-session smoke
             '
+
+  locks:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+      - name: Prepare Arch tools and build the private lock fixtures
+        run: |
+          docker build --tag evergreen-locks --file - . <<'EOF'
+          FROM archlinux:latest
+          RUN pacman -Syu --noconfirm --needed base-devel rustup dbus river grim wlr-randr wev wtype wayland libxkbcommon fontconfig ttf-dejavu python-gobject bubblewrap swaylock kate breeze mpv && useradd --create-home builder
+          WORKDIR /home/builder
+          COPY --chown=builder Cargo.toml Cargo.lock ./
+          COPY --chown=builder crates/ crates/
+          COPY --chown=builder scripts/ scripts/
+          COPY --chown=builder vendor/ vendor/
+          USER builder
+          ENV HOME=/home/builder USER=builder LANG=C.UTF-8 CARGO_PROFILE_DEV_DEBUG=0
+          RUN rustup toolchain install stable --profile minimal && cargo +stable build --locked --workspace --bins --example app-pointer --example app-switch --example lock-cycle
+          EOF
+      - name: Exercise isolated lock, idle and sleep recovery
+        run: |
+          # Bubblewrap needs user namespaces, mounts and a fresh /proc.
+          # Only this offline, unprivileged container gets those options.
+          docker run --rm --network none --cap-drop ALL --security-opt no-new-privileges \
+            --security-opt seccomp=unconfined --security-opt apparmor=unconfined \
+            --security-opt systempaths=unconfined -e CARGO_NET_OFFLINE=true \
+            evergreen-locks bash -ec './scripts/check-apps --locks && ./scripts/check-apps recovery-window'

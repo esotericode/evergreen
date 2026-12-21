@@ -120,7 +120,7 @@ fi
 exec sleep 30
 """
     else:
-        assert case in ("lock-normal", "lock-retry")
+        assert case in ("lock-normal", "lock-menu", "lock-menu-rtl", "lock-menu-keys", "lock-menu-search", "lock-retry")
         # Exercise the launcher's real readiness pipe and exit handling.
         # This synthetic locker releases only its own lock in check-apps.
         body = """#!/usr/bin/python3 -I
@@ -170,7 +170,10 @@ def supervised(case, wait, events, crash):
             wait("tasks hidden", lambda: "panel snapshot count=0 focus=0" in
                  events().rsplit("started Panel ", 1)[1])
             if case == "lock-early":
-                assert "locked=true" not in events() and confirmed not in events()
+                # A pending request freezes the successor's checkpoint even
+                # though the delayed locker has not yet contacted River.
+                wait("inherited hold", lambda: "locked=true" in events().rsplit("started Manager ", 1)[1])
+                assert "River reported lock" not in events() and confirmed not in events()
                 Path("/tmp/proceed").touch()
             wait("confirmed cover", lambda: confirmed in events() and covered(PRIMARY, BUILTIN, color, BLACK))
             assert events().count("started Locker ") == 1
@@ -178,8 +181,15 @@ def supervised(case, wait, events, crash):
             wait("River blanked", lambda: covered(PRIMARY, BUILTIN, BLACK, color))
             wait("locker replaced", lambda: events().count(confirmed) == 2)
             wait("cover restored", lambda: covered(PRIMARY, BUILTIN, color, BLACK))
+            if case == "lock-supervised":
+                # River suppresses shortcuts while locked. Recovery must
+                # work with no user input even after the first replacement.
+                crash("Locker")
+                wait("blank again", lambda: covered(PRIMARY, BUILTIN, BLACK, color))
+                wait("second replacement", lambda: events().count(confirmed) == 3)
+                wait("cover restored again", lambda: covered(PRIMARY, BUILTIN, color, BLACK))
             assert observer.poll() is None
-            assert events().count("started Locker ") == 2
+            assert events().count("started Locker ") == (3 if case == "lock-supervised" else 2)
             assert "River reported unlock" not in events()
             assert "manager recovery matched=" not in events()
             assert "panel update count=1" not in events().rsplit("started Panel ", 1)[1]
@@ -188,8 +198,8 @@ def supervised(case, wait, events, crash):
 
 
 @contextmanager
-def supervised_cycle(wait, events, n):
-    if n == 1:
+def supervised_cycle(wait, events, n, *, shortcut=True):
+    if n == 1 and shortcut:
         request()
     wait("managed readiness", lambda: events().count("swaylock confirmed compositor lock") == n)
     yield

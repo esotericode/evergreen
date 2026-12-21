@@ -28,9 +28,13 @@ The [launcher](../../crates/evergreen-session/src/main.rs) gives applications a 
 
 [Swaylock 1.8.6 on River](2026-12-21-session-lock.md) confirmed locking and covered the built-in and external displays during locker failure and replacement. The test laptop now has swaylock installed. No session entry or PAM policy was changed. A locked manager crash originally ended the private session. [L02](2026-12-21-locked-recovery.md) preserved the editor, with a remaining gap if unlock happens between managers. [L03](2026-12-21-lock-supervision.md) adds an opt-in manual lock and automatically requests a new cycle after a missed unlock. [L04](2026-12-21-idle-lock.md) tests optional idle locking, including video playback and manual override. [L05](2026-12-21-sleep-lock.md) verified a pre-sleep lock and local unlock after one real suspend on the built-in display. A physical external display repeat remains open.
 
-## L06–L07 follow-up · 2026-12-21
+## L06–L09 follow-up · 2026-12-21
 
-The [trial home](2026-12-21-trial-home.md) and [Arch login entry](2026-12-21-trial-entry.md) now support a dedicated account. The launcher script ran under a scripted local Wayland login. Human selection, authentication, reboot and service checks remain open.
+The [trial home](2026-12-21-trial-home.md) and [Arch login entry](2026-12-21-trial-entry.md) now support a dedicated account. Local login, password unlock, cancelled logout and re-entry preserved a document. The first greeter selection unexpectedly launched Plasma. A further Evergreen login verified a fix for a wallet process left behind at logout. The [browser draft](2026-12-21-browser-form.md) passed with a synthetic clipboard and file picker in disposable sessions. The [L09 trial](2026-12-21-trial-status.md) passed both logins, the charger cycle, network access, clipboard, file selection, built-in display suspend, a reboot with a document and bookmark, and a new Plasma login after rollback. The initial greeter issue did not recur. The failed start has scripted coverage. Check external display resume before inviting the maintainer to try personal work.
+
+## L10 follow-up · 2026-12-21
+
+[Menu locking](2026-12-21-menu-lock.md) passed with the pointer and keyboard search on the dedicated account. A subsequent switch to Plasma left the trial open and inactive. No locker was running there when inspected. A return to the inactive login was not tested. Verify the behavior on session changes as well as external display resume before offering a personal trial.
 
 ## When to offer a first personal trial
 

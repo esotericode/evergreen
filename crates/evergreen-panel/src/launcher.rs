@@ -29,6 +29,7 @@ const MUTED: Color = Color::from_rgb8(187, 197, 209);
 pub enum Entry {
     App(Arc<Application>),
     All,
+    Lock,
     Desktop(bool),
     Workspaces,
     Workspace(Workspace),
@@ -43,6 +44,7 @@ impl Entry {
         match self {
             Self::App(app) => &app.name,
             Self::All => "All applications",
+            Self::Lock => "Lock screen",
             Self::Desktop(false) => "Show desktop",
             Self::Desktop(true) => "Restore windows",
             Self::Workspaces => "Workspaces",
@@ -69,6 +71,7 @@ pub struct Launcher {
     offset: f32,
     info: Option<Entry>,
     standalone: bool,
+    lock: bool,
     desktop: Option<bool>,
     workspace: Option<Workspace>,
 }
@@ -88,6 +91,7 @@ impl Default for Launcher {
             offset: 0.,
             info: None,
             standalone: true,
+            lock: false,
             desktop: None,
             workspace: None,
         };
@@ -97,15 +101,25 @@ impl Default for Launcher {
 }
 
 impl Launcher {
-    pub fn open(&mut self, standalone: bool, desktop: Option<bool>, workspace: Option<Workspace>) {
+    pub fn open(
+        &mut self,
+        standalone: bool,
+        desktop: Option<bool>,
+        workspace: Option<Workspace>,
+        lock: bool,
+    ) {
         self.standalone = standalone;
+        self.lock = lock && !standalone;
         self.desktop = desktop;
         self.workspace = workspace;
         self.home();
     }
 
     fn actions(&self) -> Vec<Entry> {
-        let mut items = Vec::with_capacity(5);
+        let mut items = Vec::with_capacity(6);
+        if self.lock {
+            items.push(Entry::Lock);
+        }
         items.extend(self.desktop.map(Entry::Desktop));
         if self.workspace.is_some() {
             items.push(Entry::Workspaces);
@@ -116,6 +130,13 @@ impl Launcher {
         }
         items
     }
+
+    fn exact_lock(&self) -> bool {
+        let query = self.query.trim();
+        self.lock
+            && (query.eq_ignore_ascii_case("lock") || query.eq_ignore_ascii_case("lock screen"))
+    }
+
     fn rebuild(&mut self) {
         self.pressed = None;
         self.hover = None;
@@ -165,9 +186,16 @@ impl Launcher {
             );
         }
         if !query.is_empty() {
+            // "Clock" contains "lock". Keep the supervised command first
+            // even if a desktop file has the very same name.
+            let exact_lock = self.exact_lock();
+            if exact_lock {
+                self.entries.insert(0, Entry::Lock);
+            }
             self.entries.extend(
                 std::iter::once(Entry::All)
                     .chain(self.actions())
+                    .filter(|entry| !exact_lock || entry != &Entry::Lock)
                     .filter(|entry| entry.label().to_lowercase().contains(&query)),
             );
         }
@@ -191,6 +219,8 @@ impl Launcher {
         self.rebuild();
         self.selected = if self.query.is_empty() {
             None
+        } else if self.exact_lock() {
+            Some(Entry::Lock)
         } else if let [only] = &self.entries[..] {
             Some(only.clone())
         } else {
@@ -304,6 +334,7 @@ impl Launcher {
     fn symbol(&self, item: &Entry, size: u32) -> Element<'static, Message> {
         let symbol = match item {
             Entry::All => Symbol::Grid,
+            Entry::Lock => Symbol::Lock,
             Entry::Desktop(false) => Symbol::Desktop,
             Entry::Desktop(true) => Symbol::Restore,
             Entry::Workspaces | Entry::Workspace(_) => Symbol::Workspaces,
@@ -338,7 +369,9 @@ impl Launcher {
         let pressed = Some(item) == self.pressed.as_ref();
         let home = !self.all && self.query.is_empty();
         let terminal = matches!(item, Entry::App(app) if self.catalog.terminal.as_ref()==Some(app));
-        let title = if home && terminal {
+        let title = if home && item == &Entry::Lock {
+            "Lock"
+        } else if home && terminal {
             "Terminal"
         } else {
             item.label()
@@ -374,6 +407,7 @@ impl Launcher {
                 }
             }),
             Entry::Dismiss => Some("Esc"),
+            Entry::Lock if !home => Some("Super+L"),
             Entry::Desktop(_) => Some("Super+D"),
             _ => None,
         };
@@ -410,6 +444,7 @@ impl Launcher {
             .width(Fill)
             .center_y(
                 if home
+                    && item != &Entry::Lock
                     && (self.workspace.is_none()
                         || matches!(item, Entry::App(_) | Entry::All | Entry::Workspace(_)))
                 {
@@ -549,11 +584,24 @@ impl Launcher {
             )
             .push(space::vertical())
             .push(self.item(id, &self.entries[all], dir));
-        let mut desktop = column![section(dir, "DESKTOP")]
+        let mut rest = &self.entries[all + 1..];
+        // Lock uses the heading row so it remains visible without moving
+        // any desktop actions or shrinking the applications list.
+        let heading = if let [lock @ Entry::Lock, rows @ ..] = rest {
+            rest = rows;
+            flow![
+                dir,
+                section(dir, "DESKTOP"),
+                container(self.item(id, lock, dir)).width(94)
+            ]
+            .into()
+        } else {
+            section(dir, "DESKTOP")
+        };
+        let mut desktop = column![heading]
             .width(Fill)
             .align_x(dir.start())
             .height(192);
-        let rest = &self.entries[all + 1..];
         if !self.standalone && self.desktop.is_none() {
             desktop = desktop.push(
                 container(
@@ -754,6 +802,52 @@ mod tests {
     }
 
     #[test]
+    fn only_a_supervised_locker_offers_lock_in_the_menu_and_search() {
+        let mut launcher = Launcher::default();
+        for (standalone, lock) in [(true, false), (true, true), (false, false)] {
+            launcher.open(standalone, None, None, lock);
+            assert!(!launcher.entries.contains(&Entry::Lock));
+            let _ = launcher.edit("lock screen".into());
+            assert!(launcher.entries.is_empty());
+        }
+        launcher.open(false, None, None, true);
+        assert_eq!(&launcher.entries[..2], &[Entry::All, Entry::Lock]);
+        let _ = launcher.navigate(Named::ArrowDown);
+        let _ = launcher.navigate(Named::ArrowDown);
+        assert_eq!(launcher.choice(), Some(Entry::Lock));
+        launcher.home();
+        let _ = launcher.edit("LOCK SCREEN".into());
+        assert_eq!(launcher.choice(), Some(Entry::Lock));
+        launcher.show_all();
+        assert!(!launcher.entries.contains(&Entry::Lock));
+    }
+
+    #[test]
+    fn exact_lock_search_prefers_the_builtin_over_app_names() {
+        let dir = tempfile::tempdir().unwrap();
+        put(dir.path(), "clock", "Clock");
+        put(dir.path(), "duplicate", "Lock Screen");
+        let mut launcher = Launcher::default();
+        let _ = launcher.refresh(read(dir.path()));
+        launcher.open(false, None, None, true);
+        for query in ["lock", " LOCK screen "] {
+            let _ = launcher.edit(query.into());
+            assert_eq!(launcher.entries.first(), Some(&Entry::Lock));
+            assert_eq!(launcher.choice(), Some(Entry::Lock));
+            assert_eq!(
+                launcher
+                    .entries
+                    .iter()
+                    .filter(|e| **e == Entry::Lock)
+                    .count(),
+                1
+            );
+            let _ = launcher.navigate(Named::ArrowDown);
+            assert!(matches!(launcher.choice(), Some(Entry::App(_))));
+        }
+    }
+
+    #[test]
     fn supervised_actions_reach_the_last_row_without_exposing_panel_exit() {
         let dir = tempfile::tempdir().unwrap();
         for id in ["alpha", "beta", "gamma"] {
@@ -767,7 +861,7 @@ mod tests {
         ];
         let mut launcher = Launcher::default();
         let _ = launcher.refresh(catalog);
-        launcher.open(false, Some(false), Some(Workspace::One));
+        launcher.open(false, Some(false), Some(Workspace::One), false);
         assert_eq!(launcher.entries.len(), 9);
         let _ = launcher.navigate(Named::ArrowUp);
         assert_eq!(launcher.choice(), Some(Entry::Dismiss));
@@ -778,7 +872,7 @@ mod tests {
         assert_eq!(launcher.choice(), None);
         let _ = launcher.edit("show desktop".into());
         assert_eq!(launcher.choice(), Some(Entry::Desktop(false)));
-        launcher.open(false, Some(true), Some(Workspace::Two));
+        launcher.open(false, Some(true), Some(Workspace::Two), false);
         let _ = launcher.edit("restore windows".into());
         assert_eq!(launcher.choice(), Some(Entry::Desktop(true)));
     }
@@ -815,7 +909,7 @@ mod tests {
         );
         let catalog = read(dir.path());
         let app = catalog.apps[0].clone();
-        let mut panel = crate::Panel::new(crate::shell::channel().1, true);
+        let mut panel = crate::Panel::new(crate::shell::channel().1, true, false);
         let _ = panel.update(Message::OutputAdded(1));
         // Leave the icon worker task pending until after the edits.
         let _pending = panel.update(Message::Catalog(catalog));

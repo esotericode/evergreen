@@ -2,7 +2,7 @@
 
 **2026-12-21 · [M4](../../ROADMAP.md) · [Q9 and Q10](../QUALITY.md) · Synthetic data only**
 
-The [launcher](../../crates/evergreen-session/src/main.rs) now has a persistent mode for one unprivileged account named `evergreen-trial`. Use `--trial` directly from its active local text login. The graphical counterpart `--trial-login` requires an active local Wayland login. Both refuse extra commands, test flags and an existing display. The [console test](../../scripts/test-console) and `--private` still discard their temporary home.
+The [launcher](../../crates/evergreen-session/src/main.rs) now has a persistent mode for one unprivileged account named `evergreen-trial`. Follow the [updated text login instructions](../DEVELOPMENT.md) and use `exec /usr/lib/evergreen-trial/evergreen-session --trial` from its active local login shell. The graphical counterpart `--trial-login` requires an active local Wayland login. Both refuse extra commands, test flags and an existing display. The [console test](../../scripts/test-console) and `--private` still discard their temporary home.
 
 ## What persists
 
@@ -10,11 +10,11 @@ The [account check](../../crates/evergreen-session/src/trial.rs) looks up the re
 
 Applications start in the home directory and keep their settings, data, state and caches. Absolute [XDG directory](https://specifications.freedesktop.org/basedir-spec/latest/) overrides under the home are honored. Other values fall back to the usual paths there. Use a fresh account without links to personal data. Each session owns a new temporary directory for the Wayland socket, runtime, private D-Bus and temporary files. Cleanup removes that directory. No launcher path treats the trial home as disposable.
 
-The trial enables Super+L, five-minute idle locking, the pre-sleep guard and one manager replacement. It has no test countdown. Press Ctrl+Super+Escape twice to request exit. Applications can ask about unsaved edits. Cancelling such a prompt keeps the session open. A fatal session error can still discard unsaved edits.
+The trial enables Super+L, five-minute idle locking, the pre-sleep guard and [manager recovery](2026-12-21-trial-recovery.md). It has no test countdown. Press Ctrl+Super+Escape twice to request exit. Applications can ask about unsaved edits. Cancelling such a prompt keeps the session open. A fatal session error can still discard unsaved edits.
 
 ## Hardware procedure and result
 
-With independent administration and a timed return to the previous VT available, use a dedicated login, offline test pages and disposable files. For the text path, run the release launcher with `--trial` from the active terminal. The login must own the active seat. Do not start the compositor over SSH.
+With independent administration and a timed return to the previous VT available, use a dedicated login, offline test pages and disposable files. For the text path, replace the active login shell using the `exec` command above. The login must own the active seat. Do not start the compositor over SSH.
 
 1. Preconfigure quick launch for KWrite and both browsers. From a fresh login check the working directory, home, four XDG roots, a new runtime, a Wayland socket and a private bus. Confirm the sleep delay and a 300,000 ms idle timer.
 2. Open a document containing `Original`. Move to the beginning and type `x`. Request logout, dismiss the save prompt with Escape and verify the disk still contains the original. Type `y`, save and compare the full file with `xyOriginal` and its original newline. Close the editor and log out.

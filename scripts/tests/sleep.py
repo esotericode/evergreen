@@ -23,7 +23,7 @@ FATAL = {
 
 
 def prepare(case, wrapper):
-    shared = {"sleep-early": "lock-early", "sleep-cycle": "lock-retry"}
+    shared = {"sleep-early": "lock-early", "sleep-cycle": "lock-retry", "sleep-reauth": "lock-retry"}
     real = shutil.which("swaylock")
     if case == "sleep-save":
         wrapper("lock-retry")
@@ -95,7 +95,10 @@ def serve(case):
     def inhibit(conn, sender, path, iface, method, args, invocation):
         nonlocal count
         assert method == "Inhibit" and args.unpack() == ("sleep", "Evergreen", "Lock before sleep", "delay")
-        assert not preparing
+        if preparing or (ROOT / "refuse").exists():
+            invocation.return_dbus_error("org.freedesktop.login1.OperationInProgress",
+                                         "renewal unavailable")
+            return
         count += 1
         # Each call has a new pipe. HUP independently proves all copies of
         # the inhibitor descriptor were closed, even across child launches.
@@ -161,7 +164,7 @@ def fixture(case, env, wait, done):
 
 
 def count(case):
-    return 1 if case in FATAL else 3 if case in ("sleep-cycle", "sleep-lock") else 2
+    return 1 if case in FATAL else 3 if case in ("sleep-cycle", "sleep-lock", "sleep-renew") else 2
 
 
 def request(command):
@@ -226,6 +229,46 @@ def exercise(case, wait, events, crash, trace, lock, done):
             os.kill(pid, signals.SIGSTOP)
         signal("prepare")
         wait("lock request", lambda: "started Locker " in events())
+        if case in ("sleep-renew", "sleep-reauth"):
+            wait("first confirmed lock", lambda: released(1))
+            refuse = ROOT / "refuse"
+            refuse.touch()
+            signal("resume")
+            wait("repeated refusal", lambda: events().count("sleep delay renewal failed") >= 2)
+            assert events().count("sleep delay acquired") == 1
+            assert "River reported unlock" not in events()
+            if case == "sleep-reauth":
+                # Authenticate during the outage. A new lock must be requested
+                # while the previous delay is still unavailable.
+                Path("/tmp/release-1").touch()
+                wait("relocked", lambda: events().count("River reported lock") == 2
+                     and events().count("swaylock confirmed compositor lock") == 2)
+                refuse.unlink()
+                wait("renewal", lambda: events().count("sleep delay acquired") == 2)
+                assert not released(2) and events().count("River reported unlock") == 1
+                Path("/tmp/release-2").touch()
+                wait("unlock after renewal", lambda: events().count("River reported unlock") == 2)
+            else:
+                color = bytes.fromhex("14332d")
+                assert lock["covered"](lock["PRIMARY"], lock["BUILTIN"], color)
+                refuse.unlink()
+                wait("renewal", lambda: events().count("sleep delay acquired") == 2)
+                assert not released(2)
+                signal("prepare")
+                wait("new delay released", lambda: released(2))
+                refuse.touch()
+                failures = events().count("sleep delay renewal failed")
+                signal("resume")
+                wait("another refusal", lambda: events().count("sleep delay renewal failed") > failures)
+                signal("prepare")
+                wait("second sleep during retry", lambda: "sleep before delay renewal, still locked" in events())
+                refuse.unlink()
+                signal("resume")
+                wait("final delay", lambda: events().count("sleep delay acquired") == 3)
+                assert not released(3) and "River reported unlock" not in events()
+                assert events().count("started Locker ") == 1
+                assert lock["covered"](lock["PRIMARY"], lock["BUILTIN"], color)
+            return
         if case == "sleep-delayed":
             wait("River locked first", lambda: "River reported lock" in events()
                  and Path("/tmp/ready-byte").read_bytes() == b"\n")

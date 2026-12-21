@@ -306,7 +306,9 @@ impl Menu {
             }
             TaskAction::MoveWorkspace(wire::Workspace::One) => "Move to workspace 1",
             TaskAction::MoveWorkspace(wire::Workspace::Two) => "Move to workspace 2",
-            TaskAction::ShowDesktop | TaskAction::SwitchWorkspace(_) => unreachable!(),
+            TaskAction::Lock(_) | TaskAction::ShowDesktop | TaskAction::SwitchWorkspace(_) => {
+                unreachable!()
+            }
         }
     }
 
@@ -521,6 +523,21 @@ impl Tasks {
                 chosen: std::time::Instant::now(),
             });
         }
+    }
+
+    pub fn lock_available(&self) -> bool {
+        self.view
+            .as_ref()
+            .is_some_and(|view| view.state.lock_since.is_some())
+    }
+
+    pub fn request_lock(&self) -> bool {
+        let Some(request) = self.view.as_ref().and_then(View::lock_request) else {
+            return false;
+        };
+        self.sender
+            .as_ref()
+            .is_some_and(|sender| sender.try_send(request).is_ok())
     }
 
     pub fn desktop_target(&self) -> Option<View> {
@@ -1216,6 +1233,7 @@ mod tests {
             state: wire::State {
                 revision,
                 access,
+                lock_since: None,
                 windows: vec![wire::Window {
                     handle: 7,
                     title: "Draft".into(),
@@ -1232,6 +1250,28 @@ mod tests {
             }
             .into(),
         }
+    }
+
+    #[test]
+    fn menu_lock_needs_a_live_channel_but_no_window_or_focus_target() {
+        let mut tasks = Tasks::default();
+        let (send, mut requests) = mpsc::channel(1);
+        tasks.update(Change::Connected(send), None);
+        let mut current = view(7, TaskAccess::OnDemand);
+        tasks.update(Change::View(current.clone()), None);
+        assert!(!tasks.request_lock());
+        let state = Arc::make_mut(&mut current.state);
+        state.windows.clear();
+        state.lock_since = Some(8);
+        state.revision = 8;
+        tasks.update(Change::View(current), None);
+        assert!(tasks.request_lock());
+        assert!(!tasks.request_lock());
+        let request = requests.try_recv().unwrap();
+        assert_eq!(request.handle, 0);
+        assert!(matches!(request.action, TaskAction::Lock(_)));
+        drop(requests);
+        assert!(!tasks.request_lock());
     }
 
     #[test]

@@ -65,6 +65,8 @@ A1 and A2 are both core release checks. Test the Wayland path first. Record any 
 
 **W18 · [Browser sign-in prompts](research/2026-12-20-browser-prompts.md).** Firefox and Chrome showed the HTTP challenge inside the existing browser window. Selecting KWrite let it save an edit. Selecting the browser again showed the pending prompt. One Escape returned typing to the page.
 
+**L08 · [Clipboard and file selection](research/2026-12-21-browser-form.md).** Firefox and Chrome exchanged Unicode text with KWrite, pasted a PNG, cancelled and reopened a file chooser, then downloaded the exact draft. Both GTK and LXQt handled OpenFile. The private sessions also kept the draft through a panel restart under a synthetic lock.
+
 ## What “at home” means
 
 - **One working window, one task.** A browser with many tabs gets one task per top-level window. Prefer a matching desktop entry and application icon when the browser supplies a reliable identity. Fall back to the browser icon if ambiguous. Website titles and favicons are untrusted display data. Never use them to authorize actions or infer a privileged identity.

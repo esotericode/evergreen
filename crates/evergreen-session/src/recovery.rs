@@ -1,14 +1,36 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! Check the display and keep the original manager's last complete layout.
+//! Check the display and keep each manager's last complete layout.
 use evergreen_state::layout::{INVALIDATED, Layout, MAX_SIZE};
 use std::{
     env, io,
     os::{fd::AsFd, unix::net::UnixDatagram},
     path::Path,
-    time::Duration,
+    time::{Duration, Instant},
 };
 use tokio::{io::Interest, net::UnixStream, time::timeout};
 use wayland_client::{Connection, backend::WaylandError, delegate_noop, protocol::wl_callback};
+
+// A burst can indicate a broken build. Isolated crashes in a long-running
+// login must not spend that login's entire recovery budget.
+const WINDOW: Duration = Duration::from_secs(60);
+
+#[derive(Default)]
+pub struct Restarts<const LIMIT: usize> {
+    recent: Vec<Instant>,
+    pub total: usize,
+}
+
+impl<const LIMIT: usize> Restarts<LIMIT> {
+    pub fn allow(&mut self, now: Instant) -> bool {
+        self.recent.retain(|&at| now.duration_since(at) < WINDOW);
+        if self.recent.len() >= LIMIT {
+            return false;
+        }
+        self.recent.push(now);
+        self.total += 1;
+        true
+    }
+}
 
 // A dying compositor can close client sockets before waitpid sees its exit.
 // Check the same path a replacement would use. A successful connect alone
@@ -136,6 +158,24 @@ impl Checkpoints {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn limits_slide_independently_without_resetting_the_restart_count() {
+        let mut manager = Restarts::<1>::default();
+        let mut panel = Restarts::<2>::default();
+        let start = Instant::now();
+        assert!(manager.allow(start));
+        assert!(panel.allow(start));
+        assert!(panel.allow(start + WINDOW / 2));
+        let just_before = start + WINDOW - Duration::from_millis(1);
+        assert!(!panel.allow(just_before));
+        assert!(!manager.allow(just_before));
+        assert!(manager.allow(start + WINDOW));
+        assert!(panel.allow(start + WINDOW));
+        assert!(!panel.allow(start + WINDOW));
+        assert!(panel.allow(start + WINDOW + WINDOW / 2));
+        assert_eq!((manager.total, panel.total), (2, 4));
+    }
 
     #[test]
     fn no_report_or_a_legacy_empty_layout_cannot_enable_recovery() {
