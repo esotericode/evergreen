@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! The launcher runs on one thread. Only it starts and reaps session processes.
+use crate::locker::Locker;
 use rustix::{
     io::Errno,
     process::{self, Pid, Signal, WaitOptions},
@@ -26,6 +27,7 @@ pub enum Role {
 }
 
 pub struct Children {
+    pub locker: Option<Locker>,
     changed: unix::Signal,
     running: Vec<(Pid, Role)>,
 }
@@ -35,6 +37,7 @@ impl Children {
         // Adopt descendants if a session component exits before its helpers.
         process::set_child_subreaper(Some(Pid::INIT))?;
         Ok(Self {
+            locker: None,
             changed: unix::signal(SignalKind::child())?,
             running: Vec::new(),
         })
@@ -69,12 +72,25 @@ impl Children {
     pub async fn exited(&mut self) -> io::Result<(Role, ExitStatus)> {
         loop {
             while let Some((pid, status)) = process::wait(WaitOptions::NOHANG)? {
+                let status = ExitStatus::from_raw(status.as_raw());
+                if let Some(locker) = &mut self.locker
+                    && locker.reaped(pid, status)
+                {
+                    continue;
+                }
                 if let Some(index) = self.running.iter().position(|&(id, _)| id == pid) {
                     let (_, role) = self.running.remove(index);
-                    return Ok((role, ExitStatus::from_raw(status.as_raw())));
+                    return Ok((role, status));
                 }
             }
-            self.changed.recv().await;
+            if let Some(locker) = &mut self.locker {
+                tokio::select! {
+                    _ = self.changed.recv() => {}
+                    _ = locker.step() => {}
+                }
+            } else {
+                self.changed.recv().await;
+            }
         }
     }
 
@@ -141,6 +157,10 @@ impl Children {
         // No wait between identifying and signalling a child, so its PID
         // cannot be reused. Stop clients before withdrawing their services.
         let mut notified = HashSet::new();
+        if let Some(pid) = self.locker.as_ref().and_then(Locker::pid) {
+            send(pid, Signal::TERM)?;
+            notified.insert(pid);
+        }
         for &(pid, _) in self.running.iter().rev() {
             send(pid, Signal::TERM)?;
             notified.insert(pid);

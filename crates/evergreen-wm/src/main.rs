@@ -84,6 +84,7 @@ struct State {
     keys: Bindings,
     private: bool,
     locked: bool,
+    test_lock: bool,
     exit_deadline: Option<std::time::Instant>,
     screens: Vec<Screen>,
     inputs: Vec<Input>,
@@ -482,6 +483,7 @@ impl Dispatch<Manager, ()> for State {
                     &id,
                     state.private,
                     state.panel.is_some(),
+                    state.test_lock,
                     qh,
                 ),
                 seat: id,
@@ -514,11 +516,18 @@ impl Dispatch<Manager, ()> for State {
                 });
             }
             Event::SessionLocked | Event::SessionUnlocked => {
+                state.locked = matches!(event, Event::SessionLocked);
                 for input in &mut state.inputs {
                     input.frame_input.reset();
-                    input.focus.cancel_close_request();
+                    input.focus.lock_changed(state.locked);
                 }
-                state.locked = matches!(event, Event::SessionLocked);
+                if state.test_lock {
+                    state.report(if state.locked {
+                        "locked-v1"
+                    } else {
+                        "unlocked-v1"
+                    });
+                }
                 if state.locked {
                     state.freeze_checkpoint();
                 }
@@ -853,6 +862,7 @@ fn main() -> Result<(), Box<dyn Error>> {
         // River 0.5.2 did not replay session_locked on a replacement bind.
         // Only an explicit session_unlocked may clear an inherited lock.
         locked: restore.as_ref().is_some_and(|layout| layout.locked),
+        test_lock: private && std::env::args().any(|arg| arg == "--test-lock"),
         restore,
         panel,
         next_handle: 0,

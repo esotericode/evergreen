@@ -2,8 +2,8 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Start only from a separate, disposable local text login.
 set -euo pipefail
-if [[ $# != 1 || ! -t 0 || $EUID == 0 || -n ${DISPLAY-}${WAYLAND_DISPLAY-}${SSH_CONNECTION-} ]]; then
-    echo "Usage from a dedicated local test VT: ./scripts/test-console PATH_TO_BUILD_DIRECTORY" >&2
+if [[ $# != 1 && ( $# != 2 || ${2-} != --test-lock ) || ! -t 0 || $EUID == 0 || -n ${DISPLAY-}${WAYLAND_DISPLAY-}${SSH_CONNECTION-} ]]; then
+    echo "Usage from a dedicated local test VT: ./scripts/test-console PATH_TO_BUILD_DIRECTORY [--test-lock]" >&2
     exit 2
 fi
 for program in evergreen-session evergreen-wm evergreen-panel; do
@@ -12,6 +12,10 @@ done
 for program in loginctl wlr-randr river dbus-daemon timeout; do
     command -v "$program" >/dev/null
 done
+if [[ ${2-} == --test-lock && ! -x /usr/bin/swaylock ]]; then
+    echo "Missing /usr/bin/swaylock for --test-lock" >&2
+    exit 1
+fi
 umask 077
 logs=$(mktemp -d "$HOME/evergreen-console.XXXXXXXX")
 echo "Private test log at $logs/session.log"
@@ -23,5 +27,5 @@ echo "Use Ctrl+Super+Escape twice to exit. Automatic shutdown after ten minutes.
     river_version=$(river -version 2>&1)
     printf '%s\n' "$river_version"
     if command -v pacman >/dev/null; then pacman -Q mesa libinput linux-firmware || true; fi
-    timeout --foreground --kill-after=15s 10m "$1/evergreen-session" --test-console
+    timeout --foreground --kill-after=15s 10m "$1/evergreen-session" --test-console "${@:2}"
 ) >"$logs/session.log" 2>&1

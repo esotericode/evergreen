@@ -2,11 +2,13 @@
 
 **2026-12-21 · M4 research · Login and locking**
 
-**L02 · [Locked manager recovery](docs/research/2026-12-21-locked-recovery.md) on `fix/l02-locked-recovery`, based on L01 at `d3f946a`.** One replacement preserved KWrite and the active locker on two physical screens. After a simulated unlock the editor saved both edits, including after losing its display. River 0.5.2 missed unlock between managers. A fresh test lock cycle restored the editor. No personal trial yet.
+**L03 · [Supervised manual locking](docs/research/2026-12-21-lock-supervision.md) on `feat/l03-lock-supervisor`, based on `8624ec5`.** Super+L and local password unlock passed on the dedicated laptop, including after a manager restart. KWrite kept the unsaved edit and accepted the first key after both unlocks. The first disposable login reached the system’s failed-attempt limit. The fresh login completed both checks. L04 is next.
 
-**L01 · [Session lock research](docs/research/2026-12-21-session-lock.md) on `research/l01-session-lock`, based on W27 at `23b3b98`.** River kept both screens covered after swaylock stopped. A replacement locker took over. L02 addresses the original session shutdown on manager loss. No login, lock action or authentication flow is integrated.
+**L02 · [Locked manager recovery](docs/research/2026-12-21-locked-recovery.md) merged with W25–W27 and L01 via [PR #28](https://github.com/esotericode/evergreen/pull/28) at `8624ec5`.** Both GitHub checks passed. River 0.5.2 missed unlock between managers. L03 tests recovery from that gap.
 
-**W27 · [M3 compatibility](docs/research/2026-12-21-m3-compatibility.md) accepted for now with exceptions.** All 28 Intel workflows completed, nine with recovery. Q4 passed. Q5 missed keys and Q6 physical dock removal remain exceptions. Revisit on changed conditions. W25–W27 are included on the L01 branch.
+**L01 · [Session lock research](docs/research/2026-12-21-session-lock.md) merged in PR #28.** River kept both screens covered after swaylock stopped. A replacement locker took over.
+
+**W27 · [M3 compatibility](docs/research/2026-12-21-m3-compatibility.md) accepted for now with exceptions.** All 28 Intel workflows completed, nine with recovery. Q4 passed. Q5 missed keys and Q6 physical dock removal remain exceptions. Revisit on changed conditions. W25–W27 merged in PR #28.
 
 **W26 · [Keyboard checks](docs/research/2026-12-21-tab-keyboard.md) on `test/w26-tab-keyboard`, based on W25 at `c7c87e8`.** After verified tab reattachment, Firefox counted the physical X and Chrome missed it. Super+T then Enter restored typing in Chrome. Both browsers also reproduced their respective misses with a continuously connected virtual keyboard. Focus policy is unchanged. Q5 remains partial.
 
@@ -14,7 +16,7 @@
 
 **W24 · [Exit review](docs/research/2026-12-20-m3-exit.md) merged via [PR #27](https://github.com/esotericode/evergreen/pull/27) at `9f721c2`.** Both GitHub checks passed. See W27 for the follow-up.
 
-**First personal trial.** Notify the maintainer when the [trial checks](docs/research/2026-12-19-login-and-lock.md) pass on the dedicated laptop. The test console still discards the temporary home and has no integrated lock. Keep Plasma available.
+**First personal trial.** Notify the maintainer when the [trial checks](docs/research/2026-12-19-login-and-lock.md) pass on the dedicated laptop. Super+L is experimental. Idle and pre-suspend protection are pending. The console still discards the temporary home. Keep Plasma available.
 
 **W23 · [HDMI reconnect](docs/research/2026-12-20-display-reconnect.md) merged via [PR #26](https://github.com/esotericode/evergreen/pull/26) at `fbb98cc`.** Both GitHub checks passed. Two cable cycles preserved a KWrite save prompt and a nested overwrite warning. Keyboard input and saved contents passed. The external screen returned at 100% after a manual 200% setting. Recheck saved layouts in M4.
 
@@ -66,7 +68,7 @@
 - [Grove and Daybreak](docs/decisions/0004-grove.md) are settled. Use the neutral dark two-column menu and filter only menu entries. [D03 checks](docs/tracking/LOG.md) cover the reference. [Native Q3 checks](docs/research/2026-12-19-applications.md) cover the menu and part of the taskbar.
 - Build the [classic desktop](docs/PRODUCT.md) first. Integrate an existing terminal, file manager and editor. A native graphical terminal is the first optional candidate. No new application is scheduled.
 - [Google Chrome and Firefox](docs/COMPATIBILITY.md) are independent release checks. Use River’s [native client trust model](docs/SECURITY.md) with sandbox and portal support. Test what each path actually enforces.
-- [Login and locking](docs/research/2026-12-19-login-and-lock.md) are M4 work. Start with the existing display manager and evaluate a separate locker. Development sessions have no working lock.
+- [Login and locking](docs/research/2026-12-19-login-and-lock.md) are M4 work. Start with the existing display manager and evaluate a separate locker. Super+L is available only in the opt-in test. Default sessions have no lock.
 - Keep keyboard controls and visible focus in the core desktop. Dedicated accessibility work and [Q7](docs/QUALITY.md) come last, after M0–M5 and all other committed work.
 
 ## Active queue
@@ -75,9 +77,10 @@
 |---|---|---|
 | H01-F | Verified · Single display | [Launch checks](crates/evergreen-session/tests/private.rs) cover stacking and typing without a click. Watch for interruptions from background apps. |
 | W20-C | Verified · Scripted input | [Cursor restoration](docs/research/2026-12-20-cursors.md) passed on the physical display. Try quick movements between resize handles, application content and the desktop by hand. |
-| L03 | Next · Locker supervision | Verify real authentication and recovery across manager changes on a separate test account. |
+| L04 | Next · Idle locking | Request the supervised lock after inactivity. Verify input resets the timer and exercise idle inhibitors. |
+| L03 | Verified in the opt-in console | [Manual lock](docs/research/2026-12-21-lock-supervision.md) tested with the physical keyboard. Repeat the five private checks after changes to River or swaylock. |
 | L02 | Verified with a gap | [Locked replacement](docs/research/2026-12-21-locked-recovery.md) kept applications alive. A missed unlock needed another lock cycle. |
-| L01 | Evaluated · Partial | [Swaylock and River](docs/research/2026-12-21-session-lock.md) covered both screens. Authentication and suspend remain untested. |
+| L01 | Evaluated · Partial | [Swaylock and River](docs/research/2026-12-21-session-lock.md) covered both screens. L03 adds authentication evidence. Suspend remains untested. |
 | W27 | Accepted with exceptions | [Compatibility and device removal](docs/research/2026-12-21-m3-compatibility.md) record Q5 and Q6 retest conditions. |
 | W26 | Verified with limits | [Keyboard comparison](docs/research/2026-12-21-tab-keyboard.md) reproduced Chrome’s missed input on a physical keyboard. |
 | W25 | Verified with limits | [Both browsers](docs/research/2026-12-21-tab-displays.md) opened tabs on the intended display. Retest after browser or River changes. |
@@ -118,13 +121,13 @@
 
 ## Resume here
 
-**L03 · Supervise the locker on the dedicated seat.** Start with the [observed races](docs/research/2026-12-21-locked-recovery.md) and [login proposal](docs/research/2026-12-19-login-and-lock.md). Exercise foreground swaylock, confirmed readiness, refusal and successful authentication with an unprivileged test login. Keep credentials out of Evergreen and all traces. Use independent recovery. Verify that a manager crash before checkpoint delivery or an unlock between managers cannot restore tasks prematurely or leave the user stranded. Test a fresh confirmed lock cycle when needed. Keep idle, suspend and persistent login pending.
+**L04 · Investigate idle locking.** Use the [login proposal](docs/research/2026-12-19-login-and-lock.md), [L03 supervisor](crates/evergreen-session/src/locker.rs) and [test instructions](docs/DEVELOPMENT.md). In a separate test session, verify that activity resets a short test timeout, a valid idle inhibitor delays locking and its removal lets locking resume. Request one supervised lock per idle period. Confirm a fresh timeout after unlock, including after a manager replacement. Keep the ordinary login and system power settings unchanged. Track pre-suspend protection separately.
 
 Keep the [first trial](docs/research/2026-12-19-login-and-lock.md) pending. For the [M3 exceptions](docs/research/2026-12-21-m3-compatibility.md), recheck Q5 on browser or River changes or failed recovery. Repeat Q6 with a monitor and an input device on one dock when available.
 
 Read [AGENTS.md](AGENTS.md) and [Build and test](docs/DEVELOPMENT.md). [Prefer real hardware](docs/QUALITY.md) with `EVERGREEN_TEST_RENDER_NODE` set to the intended GPU render node. Use a dedicated account and disposable session for disruptive tests. The primary laptop is also available for development and installing build tools.
 
-- Run `./scripts/check-session --gtk`, `./scripts/check-f04` and `./scripts/check-f01` as in [CI](.github/workflows/session.yml). Expect 120 unit tests, 83 live session cases (57 without GTK), 32 live panel cases and one permission case. Twenty-two panel cases overlap. Add `--sandbox` to the permission check where supported.
+- Run `./scripts/check-session --gtk`, `./scripts/check-f04` and `./scripts/check-f01` as in [CI](.github/workflows/session.yml). Expect 124 unit tests, 83 live session cases (57 without GTK), 32 live panel cases and one permission case. Twenty-two panel cases overlap. Add `--sandbox` to the permission check where supported.
 - Run [`./scripts/check-m3`](scripts/check-m3) for the 22 browser and editor cases or `./scripts/check-m3 --full` for all 28 on the prepared KVM host. The summary separates recovery from first-attempt results. Reproduce an individual case with `./scripts/check-apps NAME` as below.
 - Run `cargo +stable test --locked -p evergreen-session --test private -- --ignored --nocapture display_reordered gtk_display` for the nine two-output cases, including three manager replacements. Compare the new cases with the [single-display controls](docs/research/2026-12-20-browser-tabs.md) using `./scripts/check-apps tabs-firefox` and `./scripts/check-apps tabs-chrome`.
 - Compare `./scripts/check-apps vm-desktop` and `./scripts/check-apps vm-filter` with [IceWM](docs/research/2026-12-20-guest-desktop.md). Only the first case allows an unexpected guest menu after host workspace switching or restore.

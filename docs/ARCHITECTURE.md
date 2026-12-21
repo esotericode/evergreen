@@ -37,6 +37,8 @@ The [manager](../crates/evergreen-wm/src/shortcuts.rs) binds River’s XKB short
 
 Only the private launcher requests the exit binding. It monitors the manager pipe while supervising children, including during panel restart. The first press sends `confirm-v1`. On confirmation the manager closes windows cooperatively and sends `exit-v1` only once no managed windows remain within the grace period. A new window invalidates the request. The manager checks expiry on the next manage sequence and reports an abandoned close with `cancel-v1`. Lock transitions and seat removal reset pending shortcuts. [S02 results](research/2026-12-18-shortcuts.md) cover the tested paths.
 
+The [opt-in lock test](research/2026-12-21-lock-supervision.md) adds Super+L. The private manager reports `lock-v1` on press and relays River’s actual transitions as `locked-v1` and `unlocked-v1`. The launcher owns a single foreground swaylock and monitors its readiness pipe separately from the manager. The lock process and its PAM helper never receive the private manager or panel channels. A manager restart discards messages from the previous connection. The supervisor carries a pending lock request into the replacement layout even before the first locked checkpoint arrives. Only a River unlock event lets a manager use a locked checkpoint.
+
 ### Floating windows
 
 The [manager](../crates/evergreen-wm/src/main.rs) centers each normal window on first placement and retains its [logical rectangle](../crates/evergreen-wm/src/geometry.rs). It sends bounds when supported and offers one correction if the client overflows the work area. A client can decline. Keep the top left reachable if a minimum size exceeds the available space.

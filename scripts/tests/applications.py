@@ -45,13 +45,14 @@ MAXIMIZE = {"maximize-kwrite": "documents", "maximize-firefox": "profiles",
             "maximize-chrome": "chrome"}
 WALKTHROUGH = {"walkthrough-firefox": "profiles", "walkthrough-chrome": "chrome"}
 LOCKS = ("lock", "lock-manager")
-LOCK_CYCLES = ("lock-resume", "lock-unplug", "lock-changed", "lock-gap")
+LOCK_CYCLES = ("lock-resume", "lock-unplug", "lock-changed", "lock-gap", "lock-retry")
+SUPERVISED = ("lock-normal", "lock-supervised", "lock-early", "lock-retry", "lock-failure")
 FAILURES = {"manager": "Manager", "recover": "Manager", "river": "River",
             "bus": "Bus", "panel-limit": "Panel"}
 RESTARTS = {"lock-manager": 1, "lock": 1, "panel": 1, "panel125": 1, "panel-limit": 2, "recover": 1,
             "documents": 1, "profiles": 1, "chrome": 1, "tray": 2, "reuse": 2,
             "launch-chrome": 1, "launch-firefox": 1, "launch-kwrite": 1}
-RESTARTS.update(dict.fromkeys((*QUICK, *LOCK_CYCLES), 1))
+RESTARTS.update(dict.fromkeys((*QUICK, *LOCK_CYCLES, "lock-supervised", "lock-early"), 1))
 RESTARTS.update(dict.fromkeys(WALKTHROUGH, 2))
 
 
@@ -2612,8 +2613,13 @@ def resume_editor(key, lock, secondary, case):
          in events())
     before = enters(log)
     offset = log.stat().st_size
-    if case == "lock-gap":
-        lock["missed_unlock"](wait, events, PROTOCOL, crash, LAUNCHER, pid("Manager"))
+    if case == "lock-normal":
+        with lock["supervised_cycle"](wait, events, 1):
+            wait("tasks hidden", lambda: panel_state(None, 0))
+            lock["covered"]("HEADLESS-1", (1280, 720), lock["BLACK"])
+    elif case in ("lock-gap", "lock-retry"):
+        lock["missed_unlock"](wait, events, PROTOCOL, crash, LAUNCHER, pid("Manager"),
+                              managed=case == "lock-retry")
     else:
         with lock["cycle"]():
             passive = lock["replace_locked"](wait, events, PROTOCOL, crash, 2 if secondary else 1)
@@ -2632,7 +2638,15 @@ def resume_editor(key, lock, secondary, case):
             assert (folder / "Draft.txt").read_text() == "Original\n"
             passive()
     focus = "false" if changed else "true"
-    wait("unlock match", lambda: f"manager recovery matched=1 live=1 focus={focus}" in events())
+    if case != "lock-normal":
+        wait("unlock match", lambda: f"manager recovery matched=1 live=1 focus={focus}" in events())
+    if case in SUPERVISED:
+        wait("explicit unlock", lambda: "River reported unlock" in events() and "locker exited" in events())
+        # Stay past the supervisor's retry delay to rule out a spurious relock.
+        time.sleep(1)
+        assert "unlock unobserved" not in events().rsplit("River reported unlock", 1)[1]
+        if case == "lock-normal":
+            assert events().count("started Locker ") == 1
     wait("snapped to surviving output", lambda: list(windows(True).values()) == [right])
     if changed:
         wait("no guessed focus", lambda: panel_state(None, 1))
@@ -2659,7 +2673,7 @@ def exercise(case, gpu):
             and Path.cwd() == runtime.parent / "home" and "DISPLAY" not in os.environ)
     wait("initial reservation", lambda: READY in events())
     # Keep the set of attached keyboards under test control in these cases.
-    own_keyboards = case in KEYBOARD_TABS or case in LOCK_CYCLES or case == "save-as-devices"
+    own_keyboards = case in KEYBOARD_TABS or case in (*LOCK_CYCLES, "lock-normal", "save-as-devices")
     keyboard = None if own_keyboards else sp.Popen(["wtype", "-"], stdin=sp.PIPE)
     mouse = sp.Popen(["/check/pointer"], stdin=sp.PIPE, stdout=sp.PIPE, text=True)
     if case in ("launch-chrome", "quick-chrome"):
@@ -2670,11 +2684,15 @@ def exercise(case, gpu):
     if secondary:
         run("wlr-randr", "--output", secondary, "--off",
             "--output", "HEADLESS-1", "--pos", "0,0", "--custom-mode", "1280x720@60Hz")
-    if case in LOCK_CYCLES:
+    if case in (*LOCK_CYCLES, "lock-normal"):
         verify_gpu(gpu)
         lock = runpy.run_path("/check/lock.py")
         with switch_keyboard() as key:
             resume_editor(key, lock, secondary, case)
+    elif case in SUPERVISED:
+        verify_gpu(gpu)
+        lock = runpy.run_path("/check/lock.py")
+        lock["supervised"](case, wait, events, crash)
     elif case in LOCKS:
         verify_gpu(gpu)
         lock = runpy.run_path("/check/lock.py")
@@ -2820,8 +2838,10 @@ def main(case):
     assert os.getpid() <= 3 and Path.cwd() == Path("/home/test")
     apps = {"profiles": ("firefox",), "documents": ("kwrite",), "chrome": ("google-chrome-stable",)}
     apps["save-as"] = apps["save-as-unplug"] = apps["save-as-devices"] = apps["documents"]
-    for name in LOCK_CYCLES:
+    for name in (*LOCK_CYCLES, "lock-normal"):
         apps[name] = apps["documents"]
+    for name in ("lock-supervised", "lock-early", "lock-failure"):
+        apps[name] = ("swaylock", "wev")
     for name in LOCKS:
         apps[name] = ("swaylock", "wev")
     apps["vm"] = ("kwrite", "remote-viewer", "qemu-system-x86_64", "busybox", "cpio")
@@ -2859,8 +2879,11 @@ set -- -log-level warning -c 'echo "$DISPLAY" > "$XDG_RUNTIME_DIR/x-display"'
                        + ' "$@" 2>/tmp/river.log\n')
     wrapper.chmod(0o700)
     cmd = [LAUNCHER, "--private"]
-    replaced = case in ("recover", "lock-manager", *LOCK_CYCLES)
-    if replaced or case == "river":
+    replaced = case in ("recover", "lock-manager", *LOCK_CYCLES, "lock-supervised", "lock-early")
+    if case in SUPERVISED:
+        runpy.run_path("/check/lock.py")["prepare"](case)
+        cmd.append("--test-lock")
+    if replaced or case in ("river", "lock-failure", "lock-normal"):
         cmd.append("--recover-manager")
     gpu = os.environ.get("EVERGREEN_TEST_RENDER_NODE", "")
     cmd.extend(["--", sys.executable, "-I", __file__, case, "client", gpu])

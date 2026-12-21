@@ -60,6 +60,14 @@ impl<T: PartialEq> Focus<T> {
         }
     }
 
+    // River withdraws keyboard focus on lock. Reassert the surviving
+    // target once on unlock, unless an active layer owns the keyboard.
+    pub fn lock_changed(&mut self, locked: bool) {
+        self.cancel_close_request();
+        self.pending = None;
+        self.restore = !locked && !self.layer_active();
+    }
+
     pub fn layer_changed(&mut self, next: LayerFocus) {
         self.cancel_close_request();
         self.layer = next;
@@ -294,6 +302,29 @@ mod tests {
         assert_eq!(focus.take_request(), None);
         focus.mapped([(6, Some(&3))]);
         assert_eq!(focus.take_request(), Some(&6));
+    }
+
+    #[test]
+    fn unlock_restores_once_without_leaking_focus_through_a_layer() {
+        let mut focus = Focus::new(Some(1));
+        focus.take_request();
+        focus.select(2, true);
+        focus.lock_changed(true);
+        assert_eq!(focus.take_request(), None);
+        focus.lock_changed(false);
+        focus.mapped([(3, None)]);
+        assert_eq!(focus.take_request(), Some(&1));
+        assert_eq!(focus.take_request(), None);
+        focus.lock_changed(true);
+        focus.layer_changed(LayerFocus::Exclusive);
+        focus.lock_changed(false);
+        assert_eq!(focus.take_request(), None);
+        focus.layer_changed(LayerFocus::None);
+        assert_eq!(focus.take_request(), Some(&1));
+        focus.lock_changed(true);
+        focus.remove(&1);
+        focus.lock_changed(false);
+        assert_eq!(focus.take_request(), None);
     }
 
     #[test]
