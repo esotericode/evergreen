@@ -253,6 +253,16 @@ impl Session {
         lock: Option<LockOptions>,
     ) -> io::Result<()> {
         self.start(children).await?;
+        if matches!(mode, Mode::Trial(console::Login::Wayland))
+            && let Some(path) = env::var_os("PAM_KWALLET5_LOGIN")
+        {
+            // KDE's PAM module may already have started a wallet daemon.
+            // Complete its environment handoff once the private bus exists.
+            let helper = self.command("/usr/lib/pam_kwallet_init");
+            if let Err(error) = trial::initialize_wallet(helper, Path::new(&path)).await {
+                eprintln!("optional KWallet initialization failed: {error}");
+            }
+        }
         if let Some(lock) = lock {
             let program = if self.console {
                 "/usr/bin/swaylock"

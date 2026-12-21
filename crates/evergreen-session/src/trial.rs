@@ -3,9 +3,10 @@
 //! caller's arbitrary HOME or use it as a cleanup root.
 use std::{
     env, fs, io,
-    os::unix::fs::MetadataExt,
+    os::unix::fs::{FileTypeExt, MetadataExt},
     path::{Path, PathBuf},
-    process::Command,
+    process::{Command, Stdio},
+    time::Duration,
 };
 
 pub struct Account {
@@ -100,10 +101,73 @@ impl Account {
     }
 }
 
+// The distribution helper forwards its environment. Use only a scrubbed
+// session command and the standard PAM socket in this login's runtime.
+// Never pass the PAM variable through to ordinary applications.
+pub async fn initialize_wallet(mut helper: Command, path: &Path) -> io::Result<()> {
+    let uid = rustix::process::getuid().as_raw();
+    let runtime = PathBuf::from(format!("/run/user/{uid}"));
+    check_socket(&runtime, path, uid)?;
+    helper
+        .env("PATH", "/usr/bin")
+        .env("PAM_KWALLET5_LOGIN", path)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null());
+    let mut process = tokio::process::Command::from(helper);
+    let status =
+        tokio::time::timeout(Duration::from_secs(2), process.kill_on_drop(true).status()).await??;
+    if !status.success() {
+        return Err(io::Error::other(format!("helper exited with {status}")));
+    }
+    Ok(())
+}
+
+fn check_socket(runtime: &Path, path: &Path, uid: u32) -> io::Result<()> {
+    // Compare the literal argument. The helper passes it on to socat.
+    if path.as_os_str() != runtime.join("kwallet5.socket").as_os_str() {
+        return Err(io::Error::other("unexpected KWallet socket path"));
+    }
+    let dir = runtime.symlink_metadata()?;
+    let socket = path.symlink_metadata()?;
+    if !dir.is_dir()
+        || dir.uid() != uid
+        || dir.mode() & 0o077 != 0
+        || !socket.file_type().is_socket()
+        || socket.uid() != uid
+    {
+        return Err(io::Error::other(
+            "expected a private user-owned KWallet socket",
+        ));
+    }
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use std::os::unix::fs::{PermissionsExt, symlink};
+
+    #[test]
+    fn wallet_handoff_accepts_only_the_login_socket() {
+        let runtime = tempfile::tempdir().unwrap();
+        let dir = runtime.path();
+        fs::set_permissions(dir, fs::Permissions::from_mode(0o700)).unwrap();
+        let uid = rustix::process::getuid().as_raw();
+        let path = dir.join("kwallet5.socket");
+        let _listener = std::os::unix::net::UnixListener::bind(&path).unwrap();
+        assert!(check_socket(dir, &path, uid).is_ok());
+        assert!(check_socket(dir, &path, uid + 1).is_err());
+        assert!(check_socket(dir, &dir.join("./kwallet5.socket"), uid).is_err());
+        assert!(check_socket(dir, &dir.join("kwallet5.socket,option"), uid).is_err());
+        fs::set_permissions(dir, fs::Permissions::from_mode(0o755)).unwrap();
+        assert!(check_socket(dir, &path, uid).is_err());
+        fs::set_permissions(dir, fs::Permissions::from_mode(0o700)).unwrap();
+        let target = dir.join("other");
+        fs::rename(&path, &target).unwrap();
+        symlink(target, &path).unwrap();
+        assert!(check_socket(dir, &path, uid).is_err());
+    }
 
     #[test]
     fn account_data_outlives_exclusive_session_lease() {
