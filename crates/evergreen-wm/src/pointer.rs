@@ -204,6 +204,10 @@ impl Pointer {
         }
     }
 
+    pub fn operation_edges(&self) -> Option<Edges> {
+        self.drag.as_ref().map(|drag| drag.edges)
+    }
+
     pub fn preview(&self) -> Option<Rect> {
         self.drag.as_ref()?.preview.map(|p| p.outer)
     }
@@ -406,6 +410,7 @@ impl State {
                     pointer.drag = Some(drag);
                 } else {
                     input.seat.op_end();
+                    input.frame_input.update_cursor(None);
                     for key in &pointer.cancel_keys {
                         key.disable();
                     }
@@ -459,6 +464,7 @@ impl State {
             } else {
                 (start, None)
             };
+            input.frame_input.update_cursor(Some(edges));
             input.seat.op_start_pointer();
             for key in &pointer.cancel_keys {
                 key.enable();

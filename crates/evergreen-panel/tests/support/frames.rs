@@ -710,6 +710,87 @@ fn compare(session: &Session, scale: f64) {
     assert!(!session.read("wm").contains("Private test label"));
 }
 
+// Compare the actual cursor against the desktop's initial arrow. Keep the
+// sample on empty desktop so no artwork or cursor theme is hard-coded.
+fn desktop_cursor(session: &Session) -> Vec<u8> {
+    let shot = session
+        .cmd("grim")
+        .args(["-c", "-g", "928,488 64x64", "-t", "ppm", "-"])
+        .output()
+        .unwrap();
+    assert!(shot.status.success(), "grim: {:?}", shot.stderr);
+    shot.stdout
+        .strip_prefix(b"P6\n64 64\n255\n")
+        .unwrap()
+        .to_vec()
+}
+
+#[test]
+#[ignore = "requires private River, grim and wtype"]
+fn cursor_returns_to_arrow_off_the_frame() {
+    with_river(|session| {
+        let _panel = start_panel(session);
+        let _keyboard = super::keep_keyboard(session);
+        let mut d = Driver::new(session);
+        d.point(960, 520);
+        let arrow = desktop_cursor(session);
+        assert!(arrow.iter().any(|&v| v > 0), "missing cursor");
+        d.pair
+            .open_with(&d.queue.handle(), Mode::ServerSide, |window| {
+                window.set_max_size(320, 200);
+            });
+        d.frame(0, " 480 254 320 200");
+
+        // Jump over the border in one motion so no other surface gets
+        // an opportunity to replace a stale shape.
+        for (x, y, sample) in [
+            (802, 456, (802, 456, [38; 3])),
+            (802, 340, (802, 340, [38; 3])),
+            (786, 236, (774, 230, [183, 68, 61])),
+        ] {
+            d.point(x, y);
+            d.pixels(&[sample]);
+            d.point(960, 520);
+            d.until(&format!("arrow after leaving {x}, {y}"), |_| {
+                desktop_cursor(session) == arrow
+            });
+        }
+
+        // A size limit leaves the pointer over bare desktop during the
+        // resize. Keep the diagonal cursor until the operation really ends.
+        for cancel in [false, true] {
+            let mark = session.read("wm").len();
+            d.point(802, 456);
+            d.mouse.button(0x110, true);
+            d.trace(mark, "drag begin resize");
+            d.point(960, 520);
+            d.until("resize cursor during grab", |_| {
+                let image = desktop_cursor(session);
+                image != arrow && image.iter().any(|&v| v > 0)
+            });
+            if cancel {
+                super::press(session, "Escape");
+                d.trace(mark, "drag cancel");
+            }
+            d.mouse.button(0x110, false);
+            if !cancel {
+                d.trace(mark, "drag commit");
+            }
+            d.until("arrow after resize", |_| desktop_cursor(session) == arrow);
+        }
+
+        // The window may disappear while the pointer stays on Close.
+        d.point(786, 236);
+        d.pixels(&[(774, 230, [183, 68, 61])]);
+        let surface = &d.pair.apps[0].surface;
+        surface.attach(None, 0, 0);
+        surface.commit();
+        d.trace(0, "window closed");
+        d.point(960, 520);
+        d.until("arrow after unmap", |_| desktop_cursor(session) == arrow);
+    });
+}
+
 #[test]
 #[ignore = "requires private River, grim and wlr-randr"]
 fn frame_ownership_and_input() {

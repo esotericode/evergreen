@@ -1,0 +1,50 @@
+#!/usr/bin/env bash
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Recheck the M3 application workflows in separate disposable sessions.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+
+cases=(
+    maximize-kwrite maximize-firefox maximize-chrome snap-firefox snap-chrome
+    drag-preview fullscreen-firefox fullscreen-chrome switch-firefox switch-chrome
+    dialog-firefox dialog-chrome tabs-firefox tabs-chrome workspace-firefox
+    workspace-chrome save-as save-as-unplug auth-firefox auth-chrome
+)
+if (( $# == 1 )) && [[ $1 == --full ]]; then
+    # Only request KVM explicitly. The other workflows need no VM access.
+    cases+=(xwayland xwayland-unplug viewer vm vm-desktop vm-filter)
+elif (( $# )); then
+    echo "Usage: ./scripts/check-m3 [--full]" >&2
+    echo "Add --full for XWayland, VNC and KVM guests. See docs/DEVELOPMENT.md." >&2
+    exit 2
+fi
+
+direct=()
+recovered=()
+limited=()
+failed=()
+for name in "${cases[@]}"; do
+    echo "Checking $name"
+    if output=$(./scripts/check-apps "$name" 2>&1) &&
+        grep -q "^PASS $name status=0 " <<<"$output"; then
+        if grep -q '^DEGRADED ' <<<"$output"; then
+            recovered+=("$name")
+        else
+            direct+=("$name")
+        fi
+        # A limitation can occur with or without a recovery action.
+        if grep -q '^LIMIT ' <<<"$output"; then
+            limited+=("$name")
+        fi
+    else
+        failed+=("$name")
+    fi
+    printf '%s\n' "$output"
+done
+
+echo "M3 application checks (${#cases[@]} cases)"
+echo "Without recovery (${#direct[@]}) ${direct[*]}"
+echo "With recovery (${#recovered[@]}) ${recovered[*]}"
+echo "Other observed limits across both groups (${#limited[@]}) ${limited[*]}"
+echo "Failed or incomplete (${#failed[@]}) ${failed[*]}"
+(( ${#failed[@]} == 0 ))
