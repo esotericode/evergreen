@@ -78,7 +78,10 @@ async fn acquire(login: Proxy<'static>) -> io::Result<Delay> {
 }
 
 impl Guard {
-    pub async fn connect(console: bool, display: PathBuf) -> io::Result<Self> {
+    pub async fn connect(
+        console: bool,
+        display: PathBuf,
+    ) -> io::Result<(Self, crate::seat::Watch)> {
         // A private application test can use only its own fixture socket.
         // The real console never takes an address from the environment.
         let address = if console {
@@ -116,6 +119,7 @@ impl Guard {
                 .receive_signal("PrepareForSleep")
                 .await
                 .map_err(io::Error::other)?;
+            let seat = crate::seat::Watch::connect(&login, display.clone()).await?;
             let phase = Phase::Armed(acquire(login.clone()).await?);
             if login
                 .get_property::<bool>("PreparingForSleep")
@@ -124,13 +128,16 @@ impl Guard {
             {
                 return Err(io::Error::other("sleep already in progress at startup"));
             }
-            Ok(Self {
-                display,
-                login,
-                changes,
-                owners,
-                phase,
-            })
+            Ok((
+                Self {
+                    display,
+                    login,
+                    changes,
+                    owners,
+                    phase,
+                },
+                seat,
+            ))
         })
         .await?
     }

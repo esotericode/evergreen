@@ -46,7 +46,9 @@ SNAP = {"snap-firefox": "profiles", "snap-chrome": "chrome"}
 MAXIMIZE = {"maximize-kwrite": "documents", "maximize-firefox": "profiles",
             "maximize-chrome": "chrome"}
 WALKTHROUGH = {"walkthrough-firefox": "profiles", "walkthrough-chrome": "chrome"}
-SLEEP = ("sleep-lock", "sleep-renew", "sleep-reauth", "sleep-save", "sleep-deadline", "sleep-video", "sleep-delayed", "sleep-cycle",
+LOGIN_EDITOR = ("seat-return", "seat-fast", "seat-relock", "sleep-save", "sleep-reauth")
+SLEEP = (*LOGIN_EDITOR, "seat-locked", "seat-delayed", "seat-sleep", "sleep-lock", "sleep-renew",
+         "sleep-deadline", "sleep-video", "sleep-delayed", "sleep-cycle",
          "sleep-failure", "sleep-early", "sleep-lost", "sleep-no-lock")
 IDLE = ("idle-activity", "idle-video", "idle-manual", "idle-rearm", "idle-handoff", "idle-failure")
 LOCKS = ("lock", "lock-manager")
@@ -60,7 +62,7 @@ RESTARTS = {"recovery-window": 5, "lock-manager": 1, "lock": 1, "panel": 1, "pan
             "launch-chrome": 1, "launch-firefox": 1, "launch-kwrite": 1}
 RESTARTS.update(dict.fromkeys((*FORMS, *QUICK, *LOCK_CYCLES, "lock-supervised", "lock-early"), 1))
 RESTARTS.update(dict.fromkeys(WALKTHROUGH, 2))
-RESTARTS.update(dict.fromkeys(("idle-rearm", "idle-handoff", "sleep-lock"), 1))
+RESTARTS.update(dict.fromkeys(("idle-rearm", "idle-handoff", "sleep-lock", "seat-locked"), 1))
 
 
 def wait(label, test, timeout=10):
@@ -2882,7 +2884,7 @@ def exercise(case, gpu):
             and Path.cwd() == runtime.parent / "home" and "DISPLAY" not in os.environ)
     wait("initial reservation", lambda: READY in events())
     # Keep the set of attached keyboards under test control in these cases.
-    own_keyboards = case in FORMS or case in KEYBOARD_TABS or case in (*LOCK_CYCLES, *NORMAL_LOCK, "sleep-save", "sleep-reauth", "save-as-devices")
+    own_keyboards = case in FORMS or case in KEYBOARD_TABS or case in (*LOCK_CYCLES, *NORMAL_LOCK, *LOGIN_EDITOR, "save-as-devices")
     keyboard = None if own_keyboards else sp.Popen(["wtype", "-"], stdin=sp.PIPE)
     mouse = sp.Popen(["/check/pointer"], stdin=sp.PIPE, stdout=sp.PIPE, text=True)
     if case in ("launch-chrome", "quick-chrome"):
@@ -2900,14 +2902,15 @@ def exercise(case, gpu):
         verify_gpu(gpu)
         exercise_sleep = runpy.run_path("/check/sleep.py")["exercise"]
         lock = runpy.run_path("/check/lock.py")
-        if case in ("sleep-save", "sleep-reauth"):
+        if case in LOGIN_EDITOR:
             folder, log = Path("editor").absolute(), Path("editor.log")
             with switch_keyboard() as key:
                 editor = open_instance("documents", folder, log)
                 wait("editor focus", lambda: enters(log) and panel_state(0, 1))
                 before = enters(log)
                 key("a")
-                exercise_sleep(case, wait, events, crash, PROTOCOL, lock, DONE)
+                wait("unsaved draft", lambda: "*" in (attribute(log, "title") or ""))
+                exercise_sleep(case, wait, events, crash, PROTOCOL, lock, DONE, key=key)
                 wait("input restored", lambda: enters(log) > before and panel_state(0, 1))
                 assert (folder / "Draft.txt").read_text() == "Original\n"
                 key("b", "save")
@@ -3120,7 +3123,8 @@ def main(case):
         apps[name] = ("swaylock", "wev")
     for name in (*IDLE, *SLEEP):
         apps[name] = ("swaylock", "mpv") if name in ("idle-video", "idle-manual", "sleep-video") else ("swaylock",)
-    apps["sleep-save"] = apps["sleep-reauth"] = ("kwrite",)
+    for name in LOGIN_EDITOR:
+        apps[name] = ("kwrite",)
     for name in ("sleep-failure", "sleep-no-lock"):
         apps[name] = ("swaylock", "wev")
     for name in LOCKS:
@@ -3164,7 +3168,7 @@ set -- -log-level warning -c 'echo "$DISPLAY" > "$XDG_RUNTIME_DIR/x-display"'
     cmd = [LAUNCHER, "--private"]
     replacements = 2 if case == "recovery-window" else int(case in (
         "recover", "lock-manager", *LOCK_CYCLES, "lock-supervised", "lock-early",
-        "idle-rearm", "idle-handoff", "sleep-lock"))
+        "idle-rearm", "idle-handoff", "sleep-lock", "seat-locked"))
     sleep = runpy.run_path("/check/sleep.py") if case in SLEEP else None
     if sleep:
         sleep["prepare"](case, runpy.run_path("/check/lock.py")["prepare"])

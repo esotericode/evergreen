@@ -39,6 +39,8 @@ The session launcher requests the exit binding in both disposable and trial sess
 
 Both the [opt-in lock test](research/2026-12-21-lock-supervision.md) and the [trial login](research/2026-12-21-trial-entry.md) enable Super+L. The private manager reports `lock-v1` on press and relays River’s actual transitions as `locked-v1` and `unlocked-v1`. The launcher owns a single foreground swaylock and monitors its readiness pipe separately from the manager. The lock process and its PAM helper never receive the private manager or panel channels. A manager restart discards messages from the previous connection. The supervisor carries a pending lock request into the replacement layout even before the first locked checkpoint arrives. Only a River unlock event lets a manager use a locked checkpoint.
 
+The [login monitor](../crates/evergreen-session/src/seat.rs) shares the sleep guard’s login1 connection. It follows the launcher’s own session object. Each transition away from an unlocked seat starts a [compositor lock](research/2026-12-21-session-switch.md) before launching the authenticator. Returning does not cancel pending protection. If the previous locker is still exiting, its replacement request survives until the supervisor reaps it.
+
 ### Floating windows
 
 The [manager](../crates/evergreen-wm/src/main.rs) centers each normal window on first placement and retains its [logical rectangle](../crates/evergreen-wm/src/geometry.rs). It sends bounds when supported and offers one correction if the client overflows the work area. A client can decline. Keep the top left reachable if a minimum size exceeds the available space.

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! A single foreground locker belongs to the launcher, across shell changes.
 //! Its stdout is a fresh readiness pipe. Only River reports an unlock.
-use crate::{idle::Monitor, sleep::Guard};
+use crate::{idle::Monitor, seat, sleep::Guard};
 use evergreen_state::layout::Layout;
 use rustix::process::{Pid, Signal, kill_process};
 use std::{
@@ -62,6 +62,7 @@ impl Policy {
 pub struct Locker {
     pub idle: Option<Monitor>,
     pub sleep: Option<Guard>,
+    pub seat: Option<seat::Watch>,
     river_locked: bool,
     command: Command,
     events: mpsc::Receiver<Event>,
@@ -88,6 +89,7 @@ impl Locker {
             command,
             idle: None,
             sleep: None,
+            seat: None,
             river_locked: false,
             events: mpsc::channel(1).1,
             active: None,
@@ -172,6 +174,9 @@ impl Locker {
             }
             Event::Locked => {
                 self.river_locked = true;
+                if let Some(seat) = &mut self.seat {
+                    seat.locked();
+                }
                 self.policy.covered = true;
                 // The manager's lock report can arrive after the child died.
                 if self.active.is_none() && self.retry_at.is_none() && !self.policy.inherited {
@@ -184,6 +189,9 @@ impl Locker {
             }
             Event::Unlocked => {
                 self.river_locked = false;
+                if let Some(seat) = &mut self.seat {
+                    seat.unlocked();
+                }
                 self.policy = Policy::default();
                 self.retry_at = None;
                 eprintln!("River reported unlock");
@@ -206,16 +214,36 @@ impl Locker {
     pub async fn step(&mut self) -> io::Result<()> {
         // Unlock may race a pending sleep request while the old process
         // is still exiting. Request a new cycle once it has been reaped.
-        if self.sleep.as_ref().is_some_and(Guard::needs_lock)
+        if (self.sleep.as_ref().is_some_and(Guard::needs_lock)
+            || self.seat.as_ref().is_some_and(seat::Watch::needs_lock))
             && !self.policy.requested
             && self.active.is_none()
         {
             self.handle(Event::Request);
         }
+        let away = self.seat.as_ref().is_some_and(seat::Watch::away);
         tokio::select! {
             biased;
             event = next_event(&mut self.events) => self.handle(event),
-            result = readiness(&mut self.active) => {
+            result = seat::Watch::wait(&mut self.seat, self.river_locked) => {
+                match result? {
+                    seat::Action::Request => self.handle(Event::Request),
+                    seat::Action::Covered => {
+                        // A previous locker may still be exiting after an
+                        // unlock. Keep the new request through its reap.
+                        self.policy.requested = true;
+                        self.policy.covered = true;
+                        self.handle(Event::Request);
+                    }
+                    seat::Action::Away => {} // Re-evaluate the readiness timeout.
+                    seat::Action::Returned => {
+                        if let Some(active) = &mut self.active {
+                            active.deadline = Instant::now() + Duration::from_secs(5);
+                        }
+                    }
+                }
+            }
+            result = readiness(&mut self.active, away) => {
                 if let Some(active) = &mut self.active {
                     active.pipe = None;
                 }
@@ -294,11 +322,15 @@ async fn next_event(events: &mut mpsc::Receiver<Event>) -> Event {
     }
 }
 
-async fn readiness(active: &mut Option<Active>) -> io::Result<u8> {
+async fn readiness(active: &mut Option<Active>, away: bool) -> io::Result<u8> {
     if let Some(active) = active
         && let Some(pipe) = &mut active.pipe
     {
-        tokio::time::timeout_at(active.deadline, pipe.read_u8()).await?
+        if away {
+            pipe.read_u8().await
+        } else {
+            tokio::time::timeout_at(active.deadline, pipe.read_u8()).await?
+        }
     } else {
         pending().await
     }
