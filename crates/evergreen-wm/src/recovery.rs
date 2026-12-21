@@ -64,7 +64,7 @@ impl State {
             && self
                 .clients
                 .iter()
-                .all(|c| c.identifier.is_some() && c.frame.rect.is_some())
+                .all(|c| c.identifier.is_some() && c.frame.rect.is_some() && !c.awaiting_focus)
     }
 
     // A display can move under an unchanged window. Compare the output

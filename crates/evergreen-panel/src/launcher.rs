@@ -627,7 +627,13 @@ impl Launcher {
         body.into()
     }
 
-    pub fn view(&self, id: window::Id, launching: bool, dir: Direction) -> Element<'_, Message> {
+    pub fn view<'a>(
+        &'a self,
+        id: window::Id,
+        launching: bool,
+        dir: Direction,
+        lost_focus: &'a std::cell::Cell<bool>,
+    ) -> Element<'a, Message> {
         let content = if let Some(page) = &self.info {
             self.information(id, page, dir)
         } else if self.all || !self.query.is_empty() {
@@ -638,7 +644,7 @@ impl Launcher {
         container(column![
             content,
             space::vertical(),
-            search::field(id, &self.query, dir)
+            search::field(id, &self.query, dir, lost_focus)
         ])
         // The taller navigation header grows upwards. Keep search and the
         // first result at the same height on every page.

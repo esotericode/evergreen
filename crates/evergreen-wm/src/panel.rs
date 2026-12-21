@@ -217,7 +217,8 @@ impl State {
         } else {
             &self.clients[..]
         };
-        let mut windows = visible.iter().filter(|c| !c.parked).filter_map(|c| {
+        // Publish a new task together with its first focus decision.
+        let mut windows = visible.iter().filter(|c| c.task_ready()).filter_map(|c| {
             let rect = c.fullscreen.or(c.frame.rect)?;
             Some(wire::Window {
                 handle: c.handle,

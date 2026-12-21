@@ -60,6 +60,7 @@ struct Client {
     window: Window,
     node: Node,
     proposed: bool,
+    awaiting_focus: bool,
     frame: Floating,
     location: Option<outputs::Location>,
     fullscreen: Option<Rect>,
@@ -101,6 +102,10 @@ struct State {
 }
 
 impl Client {
+    fn task_ready(&self) -> bool {
+        !self.parked && self.frame.rect.is_some() && !self.awaiting_focus
+    }
+
     fn visible(&self) -> bool {
         !self.parked && self.visibility == Visibility::Visible
     }
@@ -153,10 +158,13 @@ impl Client {
         area: Option<Rect>,
         fullscreen: Option<&Screen>,
     ) {
-        let requested = self
-            .fullscreen_request
-            .take()
-            .unwrap_or(self.fullscreen.is_some());
+        // Preserve an initial fullscreen request until we can give the
+        // window focus. A proposed size alone is not a displayed frame.
+        let requested = !self.awaiting_focus
+            && self
+                .fullscreen_request
+                .take()
+                .unwrap_or(self.fullscreen.is_some());
         if requested
             && self.visible()
             && let Some(screen) = fullscreen
@@ -209,7 +217,13 @@ impl Client {
         } else if let Some(target) = placement {
             self.offer_placement(target);
         } else if !self.proposed {
-            let (width, height) = self.frame.rect.map_or((0, 0), |r| (r.width, r.height));
+            // Offer the usual restore size when starting fullscreen so the
+            // first, unfocused configure does not change the exit geometry.
+            let initial = match (self.fullscreen_request, content) {
+                (Some(true), Some(area)) => Some(self.frame.restore_target(area)),
+                _ => self.frame.rect,
+            };
+            let (width, height) = initial.map_or((0, 0), |r| (r.width, r.height));
             self.window.propose_dimensions(width, height);
         } else if let Some((width, height)) = self.frame.take_fit_request() {
             self.window.propose_dimensions(width, height);
@@ -226,7 +240,7 @@ impl Client {
         let handle = self.parent?;
         clients
             .iter()
-            .find(|c| c.handle == handle && c.visible())
+            .find(|c| c.handle == handle && c.visible() && c.frame.rect.is_some())
             .map(|c| &c.window)
     }
 }
@@ -246,17 +260,20 @@ impl State {
             self.workspaces
                 .follow_parents(&mut self.clients, &mut self.inputs);
         }
+        // River announces windows before they can display anything. Decide
+        // focus once, in the first manage sequence after actual placement.
+        let mut allow_focus = false;
         if restored_order.is_none()
             && !self.locked
             && let [input] = self.inputs.as_mut_slice()
             && !input.pointer.busy()
+            && !input.focus.layer_active()
         {
-            // Parent events follow window creation. Decide only when River
-            // has delivered the whole batch, before processing shortcuts.
+            allow_focus = true;
             let new_windows = self
                 .clients
                 .iter()
-                .filter(|c| !c.proposed && !c.parked)
+                .filter(|c| c.awaiting_focus && c.visible() && c.frame.rect.is_some())
                 .filter_map(|c| {
                     // A dialog of a minimized parent is still a dialog.
                     let parent = match c.parent {
@@ -266,6 +283,10 @@ impl State {
                     Some((c.window.clone(), parent))
                 });
             input.focus.mapped(new_windows);
+        }
+        // Do not replay a launch suppressed by a layer, drag or recovery.
+        for client in &mut self.clients {
+            client.awaiting_focus &= allow_focus && client.visible() && client.frame.rect.is_none();
         }
         self.manage_shortcuts();
         self.manage_panel();
@@ -461,6 +482,7 @@ impl Dispatch<Manager, ()> for State {
                     node: id.get_node(qh, ()),
                     window: id,
                     proposed: false,
+                    awaiting_focus: true,
                     frame: Floating::default(),
                     location: None,
                     fullscreen: None,
@@ -493,12 +515,11 @@ impl Dispatch<Manager, ()> for State {
                 // The launcher may attach a new panel as soon as it sees
                 // the area report. Publish the recovered view first.
                 state.report_area();
-                // Size proposals belong to the next manage sequence.
-                if state
-                    .clients
-                    .iter()
-                    .any(|c| c.fullscreen.is_none() && c.frame.fit_request().is_some())
-                {
+                // Focus and size requests both require a manage sequence.
+                if state.clients.iter().any(|c| {
+                    (c.awaiting_focus && c.frame.rect.is_some())
+                        || (c.fullscreen.is_none() && c.frame.fit_request().is_some())
+                }) {
                     manager.manage_dirty();
                 }
             }

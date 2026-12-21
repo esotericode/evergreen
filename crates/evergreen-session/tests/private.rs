@@ -168,6 +168,17 @@ impl Run {
         assert!(result.success(), "{program}: {}", self.read("events"));
     }
 
+    // A panel update can precede the Wayland keyboard enter. Require a
+    // fresh enter on the intended client after the popup has taken focus.
+    fn expect_keyboard_return(&mut self, client: &str, dismiss: impl FnOnce(&Self)) {
+        let log = self.root().join("home").join(client);
+        let log = log.to_str().unwrap();
+        let enter = "wl_keyboard] enter:";
+        let before = self.read(log).matches(enter).count();
+        dismiss(self);
+        self.expect_count(log, enter, before + 1);
+    }
+
     // wtype can exit before the receiving client has logged its key.
     // Send once, then wait for the target and reject wrong-focus delivery.
     fn type_in(&mut self, key: &str, target: &str, others: &[&str]) {
@@ -1241,13 +1252,29 @@ fn gtk_fullscreen_yields_to_launcher_and_recovery_restores_the_snapped_window() 
     );
     run.expect("client", "size 400 260");
     expect_buttons(&run, 0, 1);
+    // Keep a keyboard on the seat between wtype invocations. Hotplugging
+    // the only keyboard can change focus while the launcher is opening.
+    let keyboard = evergreen_test_support::keyboard::Keys::new(&run.socket());
     run.keys(&["-k", "F11"]);
     run.expect("client", "size 1280 720");
-    run.keys(&["-M", "alt", "-k", "F1", "-m", "alt"]);
+    // GTK reports layout before the new buffer covers the bar. The
+    // undecorated, empty window has one fill across the whole screen.
+    expect_frame(&run, "fullscreen GTK content over the bar", |pixels| {
+        let at = |x: usize, y: usize| (y * 1280 + x) * 3;
+        let middle = at(640, 360);
+        [320, 500].into_iter().all(|x| {
+            let bar = at(x, 687);
+            pixels[bar..bar + 3] == pixels[middle..middle + 3]
+        })
+    });
+    run.expect_new_event("count=1 focus=0", |run| {
+        run.keys(&["-M", "alt", "-k", "F1", "-m", "alt"]);
+    });
     expect_launcher(&run, true);
     run.expect_count("client", "size 400 260", 2);
-    run.keys(&["-k", "Escape"]);
+    run.expect_new_event("count=1 focus=1", |run| run.keys(&["-k", "Escape"]));
     expect_buttons(&run, 0, 1);
+    drop(keyboard);
     run.keys(&["-M", "logo", "-k", "Right", "-m", "logo"]);
     run.expect("client", "size 640 676");
     run.expect("events", "right=1");
@@ -1514,6 +1541,11 @@ fn workspace_menus_can_send_a_minimized_task_and_return_from_an_empty_desktop() 
         run.keys(&["workspaces"]);
         expect_launcher_row(run, 466);
         run.keys(&["-k", "Return"]);
+        // On the way back, the search result and Workspace 1 share a
+        // highlight position. Observe Workspace 2 before moving up.
+        if direction == "Up" {
+            expect_launcher_row(run, 498);
+        }
         run.keys(&["-k", direction]);
         expect_launcher_row(run, row);
         run.keys(&["-k", "Return"]);
@@ -2700,8 +2732,9 @@ fn panel_state_keyboard_tasks_scale_and_menu() {
             run.keys(&["-k", "Home", "-k", "Menu"]);
         }
         expect_keyboard_popup(&run, scale, true);
-        run.keys(&["-k", "Escape"]);
-        run.expect_count("events", "count=2 focus=2", i + 2);
+        // Scale changes can publish several revisions with the same
+        // active task. Wait for this dismissal before starting the next.
+        run.expect_keyboard_return("second", |run| run.keys(&["-k", "Escape"]));
     }
     assert!(!run.read("events").contains("panel action"));
     assert_eq!(run.read("events").matches("started Panel ").count(), 1);
@@ -2807,7 +2840,9 @@ fn panel_state_keyboard_tasks_overflow_and_target_loss() {
         expect_task_list(&run, start);
         run.keys(&["-k", "Menu"]);
         expect_popup_with_ring(&run, 2., true, 100.);
-        run.keys(&["-k", "Up", "-k", "Up", "-k", "Return"]);
+        run.expect_keyboard_return("window5", |run| {
+            run.keys(&["-k", "Up", "-k", "Up", "-k", "Return"]);
+        });
         run.expect_count("events", &focus, previous + 1);
         run.type_in(
             key,
@@ -2822,8 +2857,9 @@ fn panel_state_keyboard_tasks_overflow_and_target_loss() {
     // Compressed buttons are at least 112 logical pixels wide before rounding.
     expect_popup_with_ring(&run, 2., true, 100.);
     run.keys(&["-k", "Up"]); // highlight Close, without confirming
-    let home = run.root().join("home");
-    fs::write(home.join("remove"), "").unwrap();
+    run.expect_keyboard_return("window5", |run| {
+        fs::write(run.root().join("home/remove"), "").unwrap();
+    });
     run.expect("events", "count=4 focus=4");
     run.keys(&["-k", "Return", "-k", "z"]);
     run.expect_key("z", "window5", &["window2", "window3", "window4"]);
@@ -3430,14 +3466,18 @@ fn gtk_task_overflow_with_tray_and_mixed_titles() {
     run.expect("events", "count=8 focus=7");
     run.keys(&["-k", "z"]);
     run.expect("client", "typed in document 7");
-    run.keys(TASK_KEYS);
+    // Keep the same device through selection and confirmation. Complete
+    // the Page Up release before checking the highlighted row.
+    let mut keys = evergreen_test_support::keyboard::Keys::new(&run.socket());
+    keys.chord(64, 20); // Super+T
     expect_task_list(&run, 3);
-    run.keys(&["-k", "Page_Up"]);
+    keys.chord(0, 104); // Page Up
     expect_task_list(&run, 1);
-    run.keys(&["-k", "Return"]);
+    keys.chord(0, 28); // Enter
     run.expect("events", "count=8 focus=2");
     run.keys(&["-k", "z"]);
     run.expect("client", "typed in document 2");
+    drop(keys);
     let (x, y) = find_status(&run, 0, 2, true);
     press_at(&mut mouse, x, y, 0x110);
     run.expect("client", "activated /Icon0");
@@ -3832,11 +3872,23 @@ fn snap_survives_minimize_manager_replacement_and_rescaling() {
         "events",
         "checkpoint count=1 focused=false maximized=0 left=0 right=1",
     );
+    // Leave the old button so returning to it generates a real enter.
+    mouse.move_to(640, 360);
     run.stop_component("Manager");
     run.expect("events", "manager recovery matched=1 live=1 focus=false");
     run.expect_count("events", "ready 1280x720 work=1280x676 panel=44", 2);
     expect_tasks(&run, None, 1, &[0]);
-    press_at(&mut mouse, 320, 698, 0x110);
+    // The replacement panel can show its first frame before it has
+    // received the pointer. Verify the new button sees the hover.
+    mouse.move_to(320, 698);
+    expect_frame(&run, "restored task hover", |pixels| {
+        (681..685).any(|y| {
+            let at = (y * 1280 + 320) * 3;
+            pixels[at..at + 3] == [207, 217, 228]
+        })
+    });
+    mouse.button(0x110, true);
+    mouse.button(0x110, false);
     expect_buttons(&run, 0, 1);
     // Position matters even though both halves have the same size.
     let enter = "wl_pointer] enter:";

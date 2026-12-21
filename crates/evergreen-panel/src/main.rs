@@ -115,6 +115,7 @@ enum Message {
 
 #[derive(Default)]
 struct Menu {
+    lost_focus: std::cell::Cell<bool>,
     popup: Option<window::Id>,
     show: Option<Task<Message>>,
     backgrounds: Vec<window::Id>,
@@ -638,7 +639,16 @@ impl Panel {
                     return cleanup;
                 }
             }
-            Message::Toggle if self.menu.popup.is_some() => return self.dismiss(),
+            Message::Toggle if self.menu.popup.is_some() => {
+                // Widget updates run before the asynchronous focus subscription.
+                // An outside click may have already dismissed this launcher.
+                let reopen = self.menu.lost_focus.get();
+                let close = self.dismiss();
+                if reopen {
+                    return Task::batch([close, self.open_menu(None, 6)]);
+                }
+                return close;
+            }
             Message::Toggle => return self.open_menu(None, 6),
             Message::TaskMenu(request) if self.menu.popup.is_none() => {
                 return tasks::locate(request, self.direction, self.bar_width);
@@ -843,7 +853,12 @@ impl Panel {
             if let Some(menu) = &self.menu.task {
                 return self.tasks.menu(id, menu, dir);
             }
-            return self.launcher.view(id, self.launch == Launch::Running, dir);
+            return self.launcher.view(
+                id,
+                self.launch == Launch::Running,
+                dir,
+                &self.menu.lost_focus,
+            );
         }
         if Some(id) != self.bar {
             return self.outside(iced::widget::Space::new().width(Fill).height(Fill).into());

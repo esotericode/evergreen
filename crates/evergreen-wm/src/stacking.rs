@@ -84,7 +84,7 @@ impl<'a> Visible<'a> {
     fn new(clients: &'a [Client], focus: &Focus<Window>) -> Self {
         let clients: HashMap<_, _> = clients
             .iter()
-            .filter(|c| c.visible())
+            .filter(|c| c.visible() && c.task_ready())
             .map(|c| (c.handle, c))
             .collect();
         let ids: HashMap<_, _> = clients
@@ -121,7 +121,7 @@ impl<'a> Visible<'a> {
 pub fn arrange(clients: &[Client], focus: &Focus<Window>, links_changed: bool) {
     let active = focus
         .focused_window()
-        .and_then(|w| clients.iter().find(|c| c.window == *w));
+        .and_then(|w| clients.iter().find(|c| c.window == *w && c.task_ready()));
     if !links_changed
         && let Some(client) = active
         && client.parent.is_none()
@@ -155,7 +155,7 @@ pub fn switch_order(clients: &[Client], focus: &Focus<Window>) -> Vec<u64> {
         &visible.tree,
         clients
             .iter()
-            .filter(|c| !c.parked)
+            .filter(|c| c.task_ready())
             .map(|c| (c.handle, c.visible())),
     )
 }
