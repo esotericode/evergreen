@@ -241,7 +241,7 @@ EVERGREEN_TEST_RENDER_NODE=/dev/dri/renderD128 ./scripts/check-apps
 
 Choose the correct render node. The GPU check requires readable per-process DRM engine times. Omit the variable for a software run. The isolated processes see system programs in `/usr/bin`. If you keep test tools outside `/usr`, set `EVERGREEN_TEST_TOOLS` to a dedicated prefix containing only those tools under `bin` and their private libraries. The script mounts it read-only at `/tools`.
 
-Run `./scripts/check-apps --locks` for the [33 lock, idle and sleep cases](research/2026-12-21-trial-recovery.md). Install the dependencies through L05 below, including KWrite and mpv. The runner stops at the first failure. Run one named case to investigate.
+Run `./scripts/check-apps --locks` for the [33 lock, idle and sleep cases](research/2026-12-21-trial-recovery.md). Install the dependencies through L05 below, including KWrite, the Arch `breeze` package for its Alt+F1 checks and mpv. The runner stops at the first failure. Run one named case to investigate.
 
 For [L01](research/2026-12-21-session-lock.md), install swaylock with `--ready-fd`, wev, Grim, wlr-randr and wtype alongside the private session tools. Both commands run in isolated sessions. They require no password and end their own sessions without unlocking.
 
@@ -274,7 +274,7 @@ For [L03](research/2026-12-21-lock-supervision.md), keep the same dependencies. 
 ./scripts/check-apps lock-failure
 ```
 
-For the [L10 menu control](research/2026-12-21-menu-lock.md), use the same setup. Expect one locker, task hiding and a saved KWrite edit on each run. The pointer cases also drag off Lock before clicking it.
+For the [L10 menu control](research/2026-12-21-menu-lock.md), install `breeze` for KWrite’s Alt+F1 cases. The icon package alone is insufficient. [Without the style](research/2026-12-21-trial-recovery.md), the first letter after unlock can miss the document. The runner also checks Super+L and the standard pointer case with optional Qt styles hidden. Expect one locker, task hiding and a saved KWrite edit on each run. The pointer cases also drag off Lock before clicking it.
 
 ```sh
 ./scripts/check-apps lock-menu

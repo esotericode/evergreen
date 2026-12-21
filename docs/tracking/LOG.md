@@ -841,3 +841,10 @@ Use a second entry for additional work on the same ID. Evidence should let anoth
 - Evidence — [Diagnostic results](../research/2026-12-21-trial-recovery.md) did not reproduce the original failure on either renderer. After the change both the keyboard and search checks passed three times apiece on software and Intel, and the eight other editor lock cases passed on both. A separate temporary probe on each kept one client covered across two manager replacements 61 seconds apart followed by two locker losses. Three more runs each of `lock-supervised`, `lock-early`, `sleep-renew` and `sleep-reauth` passed on Intel. Firefox and Chrome passed both GTK and LXQt form tests on Intel after installing the initially missing LXQt provider. Removed the temporary provider and both added dependencies afterward.
 - Remaining — The old failure log did not record which edit was wrong. No physical keyboard or seat change in this run.
 - Resume — Check the latest two CI jobs. On another failure inspect the first unmet input condition and the synthetic draft. Continue with L11 after review.
+
+### 2026-12-21 · L10-R · Isolate KWrite’s Alt+F1 behavior across Qt styles
+
+- State — The [second run](https://github.com/esotericode/evergreen/actions/runs/50859188503) reproduced a missing second edit despite keyboard delivery. Added Breeze to the [lock job](../../.github/workflows/session.yml). Kept direct Super+L and pointer lock checks on minimal Qt through isolated mounts in [check-apps](../../scripts/check-apps).
+- Evidence — [Style comparisons](../research/2026-12-21-trial-recovery.md) reproduced the loss on software and Intel without Breeze. The final five direct and menu cases passed on both renderers with the same file assertion. Workflow lint and documentation checks passed.
+- Remaining — No physical test of the minimal style. Use Super+L or click Lock in that configuration. This change does not alter user applications.
+- Resume — Check both jobs in [PR #32](https://github.com/esotericode/evergreen/pull/32) and continue with the L11 return test.

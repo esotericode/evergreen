@@ -35,3 +35,18 @@ The [workflow](../../.github/workflows/session.yml) builds the lock fixtures as 
 The [first CI run](https://github.com/esotericode/evergreen/actions/runs/50857394324) passed the Arch job. The new job reached `lock-menu-keys` and timed out waiting for the exact saved draft. It saw unlock and panel focus. The log lacked the saved bytes and could not establish which key was lost or misplaced. Eight single-core diagnostic repeats on each renderer saved the expected draft. Treat the original cause as unconfirmed.
 
 The [editor check](../../scripts/tests/applications.py) could count an earlier keyboard enter when the menu closed before lock. It now checks KWrite’s modified title before locking, waits for keyboard leave before menu navigation and records its focus baseline while locked. It requires a new enter after that baseline and delivery of the B key release before sending Save. A mismatch reports the disposable draft. The unchanged expectation is exactly `abOriginal` and one newline. No retry or timing allowance was added.
+
+## KWrite without the Breeze widget style
+
+The [second CI run](https://github.com/esotericode/evergreen/actions/runs/50859188503) narrowed the symptom. With Alt+F1 and menu navigation, KWrite had an unsaved edit, received a fresh keyboard enter and received the B key release. Ctrl+S saved only `aOriginal` and a newline. This rules out the earlier focus-count explanation for that failure.
+
+The CI image installed KWrite 26.12.0 and Qt 6.12.1 with Breeze icons alone. Both test machines had the Breeze widget style too. In a temporary copy of the private runner, hide `/usr/lib/qt6/plugins/styles` with a Bubblewrap tmpfs, then expose one style at a time using a read-only bind. Keep the same KWrite and same keyboard.
+
+| Isolated setup | Result on both software and Intel |
+|---|---|
+| No optional Qt styles | Both Alt+F1 cases saved only the first edit. Escape before B did not help the navigation case. |
+| Union only | Alt+F1 navigation saved only the first edit. |
+| Breeze only | Alt+F1 navigation saved both edits. |
+| No optional Qt styles, Super+L or pointer lock | Both edits saved. |
+
+The test image now includes `breeze` for the two keyboard launcher cases. On software both also passed with only Breeze exposed and extra platform themes hidden. The runner hides optional styles for `lock-normal` and `lock-menu` so that direct and pointer locking stay covered in a minimal environment. The desktop does not force a widget style on applications. This is a [compatibility limitation](../LIMITS.md). The precise internal cause and physical minimal-style behavior remain unverified.

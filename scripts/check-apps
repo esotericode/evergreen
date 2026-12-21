@@ -49,6 +49,11 @@ fi
 if [[ ${cases[0]} == vm-desktop || ${cases[0]} == vm-filter ]]; then
     args+=(--ro-bind scripts/tests/guest.py /check/guest.py)
 fi
+# Qt's fallback style can keep keyboard navigation in KWrite's menu
+# after Alt+F1. Exercise the direct and pointer paths without Breeze too.
+if [[ ( ${cases[0]} == lock-normal || ${cases[0]} == lock-menu ) && -d /usr/lib/qt6/plugins/styles ]]; then
+    args+=(--tmpfs /usr/lib/qt6/plugins/styles)
+fi
 if [[ ${cases[0]} == sleep-* ]]; then
     args+=(--ro-bind scripts/tests/sleep.py /check/sleep.py)
 fi
