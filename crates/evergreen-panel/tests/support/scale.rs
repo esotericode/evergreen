@@ -57,11 +57,11 @@ fn menu_first_buffer_tracks_the_bar() {
         );
         session.area(1280, 676);
         for (factor, height, size) in [
-            ("1", 44, (480, 264)),
-            ("1.25", 55, (600, 330)),
-            ("2", 88, (960, 528)),
-            ("2", 88, (960, 528)),
-            ("1", 44, (480, 264)),
+            ("1", 44, (496, 360)),
+            ("1.25", 55, (620, 450)),
+            ("2", 88, (992, 536)),
+            ("2", 88, (992, 536)),
+            ("1", 44, (496, 360)),
         ] {
             session.run("wlr-randr", &["--output", "HEADLESS-1", "--scale", factor]);
             wait_for("bar at the new scale", || {

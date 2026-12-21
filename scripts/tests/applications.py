@@ -461,7 +461,7 @@ def walkthrough(case, mouse, gpu, tray_log):
         run("wtype", "-M", "alt", "-k", "F1", "-m", "alt")
         wait("launcher with stalled tray", lambda: screenshot(scale)(13, 70, 35))
         run("wtype", "kwrite")
-        wait("selected menu result", lambda: screenshot(scale)(21, 254, (45, 58, 72)))
+        wait("selected menu result", lambda: screenshot(scale)(21, first_result(scale), (45, 58, 72)))
         run("wtype", "-k", "Escape", "-k", "Escape")
         wait("focus after search", lambda: enters(logs[first]) > before)
         save(first, "a")
@@ -1655,14 +1655,20 @@ def terminal(case, mouse, gpu):
     assert "count=2" not in events()
 
 
+def first_result(scale):
+    # Logical distance from the bottom of the 1280×720 output. The menu
+    # switches to a shorter page on the 640×360 logical desktop.
+    return 254 if scale == 2 else 334
+
+
 def launch_from_menu(case, mouse, scale):
     label, _, _ = LAUNCH[case]
     run("wtype", "-M", "alt", "-k", "F1", "-m", "alt")
     wait("launcher", lambda: screenshot(scale)(13, 70, 35))
     run("wtype", label)
-    wait("unique application", lambda: screenshot(scale)(21, 254, (45, 58, 72)))
+    wait("unique application", lambda: screenshot(scale)(21, first_result(scale), (45, 58, 72)))
     if case == "launch-kwrite":
-        pointer(mouse, 70, 720 / scale - 254, scale)
+        pointer(mouse, 70, 720 / scale - first_result(scale), scale)
     else:
         run("wtype", "-k", "Return")
 
@@ -1820,9 +1826,9 @@ def reuse(mouse, gpu):
 
 def search_frame():
     # Top result, its icon and the empty-state magnifier on HEADLESS-1.
-    header = b"P6\n256 64\n255\n"
-    shot = sp.check_output(["grim", "-g", "18,450 256x64", "-t", "ppm", "-"], timeout=4)
-    assert shot.startswith(header) and len(shot) == len(header) + 256 * 64 * 3
+    header = b"P6\n256 112\n255\n"
+    shot = sp.check_output(["grim", "-g", "18,366 256x112", "-t", "ppm", "-"], timeout=4)
+    assert shot.startswith(header) and len(shot) == len(header) + 256 * 112 * 3
     pixels = shot[len(header):]
 
     def region(x, y, w, h):
@@ -1830,11 +1836,11 @@ def search_frame():
         start = stride * y + 3 * x
         return b"".join(pixels[i:i + 3 * w] for i in range(start, start + h * stride, stride))
 
-    if sum(v > 150 for v in region(214, 23, 28, 31)[::3]) > 12:
+    if sum(v > 150 for v in region(222, 75, 28, 32)[::3]) > 12:
         return "miss"
-    if any(v > 150 for v in region(36, 8, 120, 16)[::3]):
-        if region(3, 16, 1, 1) == bytes((45, 58, 72)):
-            return "icon" if bytes((17, 207, 131)) in region(6, 4, 29, 24) else "selected"
+    if any(v > 150 for v in region(40, 12, 120, 16)[::3]):
+        if region(3, 20, 1, 1) == bytes((45, 58, 72)):
+            return "icon" if bytes((17, 207, 131)) in region(6, 8, 29, 24) else "selected"
         return "row"
     return None
 
@@ -2800,18 +2806,18 @@ def resume_editor(key, lock, secondary, case, mouse):
             pointer(mouse, x(50), 698, 1)
             wait("launcher shown", lambda: screenshot(1)(x(13), 70, 35))
             # Leaving while pressed must disarm the lock action.
-            pointer(mouse, x(420), 434, 1, dx=x(310) - x(420))
+            pointer(mouse, x(450), 344, 1, dx=x(310) - x(450))
             key(*["previous-entry"] * 6)
-            wait("menu still interactive", lambda: screenshot(1)(x(384), 286, (45, 58, 72)))
+            wait("menu still interactive", lambda: screenshot(1)(x(414), 376, (45, 58, 72)))
             assert "started Locker " not in events()
-            pointer(mouse, x(420), 434, 1)
+            pointer(mouse, x(450), 344, 1)
         elif case == "lock-menu-search":
             key("lock-query")
-            wait("lock result selected", lambda: screenshot(1)(28, 260, (45, 58, 72)))
+            wait("lock result selected", lambda: screenshot(1)(22, first_result(1), (45, 58, 72)))
             key("enter")
         elif case == "lock-menu-keys":
             key(*["previous-entry"] * 6)
-            wait("lock highlighted", lambda: screenshot(1)(384, 286, (45, 58, 72)))
+            wait("lock highlighted", lambda: screenshot(1)(414, 376, (45, 58, 72)))
             key("enter")
         with lock["supervised_cycle"](wait, events, 1, shortcut=case == "lock-normal"):
             if case != "lock-normal":
