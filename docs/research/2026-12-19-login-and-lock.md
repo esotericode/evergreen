@@ -17,3 +17,22 @@ Start by evaluating [swaylock](https://github.com/swaywm/swaylock) with the syst
 - Test denied and delayed locks, failed authentication, locker death, panel and manager restarts, user switching, monitor changes and suspend/resume on dedicated hardware. Verify that private content never appears before successful authentication, and exercise recovery independently.
 
 A later Rust locker could use the [Grove design](../design/README.md) with a wallpaper, clock, date, avatar and password prompt. Evaluate fingerprint unlock where the device and system authentication policy support it. These are candidates for review. No locker, greeter or biometric provider has been selected.
+
+## Test laptop inventory · 2026-12-20
+
+After the W24 reboot, Plasma Login Manager 6.8.4, systemd-logind 262.3, NetworkManager 1.58.1 and UPower 1.91.6 were active. The Wayland session directory listed Plasma and River. Neither swaylock nor swayidle was installed. Recheck with `systemctl is-active display-manager systemd-logind NetworkManager upower`, `pacman -Q plasma-login-manager swaylock swayidle` and `ls /usr/share/wayland-sessions`. An active service still needs to be tested from Evergreen.
+
+The [launcher](../../crates/evergreen-session/src/main.rs) gives applications a temporary home, runtime directory and private bus in both test modes. The console panel can save Evergreen preferences separately. Add a distinct login path in M4 and keep the test modes isolated. Verify that ending a trial never removes its account's files.
+
+## When to offer a first personal trial
+
+**Proposed checkpoint · 2026-12-20.** Notify the maintainer as soon as a short, repeatable work session is ready on the dedicated laptop. Keep Plasma selectable and use a separate trial account. Start with copies of non-sensitive files and a fresh browser profile. The [console test](../../scripts/test-console) remains disposable and expires after ten minutes.
+
+Before the invitation, verify the following on that laptop using synthetic data.
+
+- Choose Evergreen at login. Save a document and a local browser bookmark. Sign out, reboot and verify both survive. Check that cancelling logout keeps an unsaved edit.
+- Exercise a failed start and a normal logout. Confirm the login screen returns, Plasma still starts and no test processes remain.
+- Check network access, the file picker, clipboard and battery status during the trial workflow. Verify a usable way to suspend and resume.
+- Test manual, idle and pre-suspend locking, including the external display and the failure cases above. Verify that the session stays covered through resume until unlock.
+
+Include the tested build, known input limitations and steps to return to Plasma in the invitation. This is a narrower trial than [M4 acceptance](../../ROADMAP.md). Keep the everyday desktop available until longer sessions and recovery have been exercised.

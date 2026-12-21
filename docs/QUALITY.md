@@ -12,7 +12,7 @@ Repeat the [M3 check-in](research/2026-12-20-shell-polish.md) at 100%, 125% and 
 
 ## Acceptance cases
 
-For Q4–Q6, combine the [M3 application checks](../scripts/check-m3) with the session and panel suites and the [physical display walkthrough](research/2026-12-20-m3-checks.md). Report a workflow that needed recovery separately from one that worked on the first attempt. Record the effect on the user even when the final saved file is correct.
+For Q4–Q6, combine the [M3 application checks](../scripts/check-m3) with the session and panel suites and the [physical display walkthrough](research/2026-12-20-m3-checks.md). Report a workflow that needed recovery separately from one that worked on the first attempt. Record the effect on the user even when the final saved file is correct. Compare against the [W24 results and open cases](research/2026-12-20-m3-exit.md).
 
 Keep these IDs stable so tests, regressions and progress entries can refer to them. Each case describes a group of behaviors. Mark partial coverage honestly. A passing unit test establishes only the policy it exercises.
 
