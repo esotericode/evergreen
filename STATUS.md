@@ -2,7 +2,9 @@
 
 **2026-12-21 · M4 research · Login and locking**
 
-**L04 · [Idle locking](docs/research/2026-12-21-idle-lock.md) verified on `feat/l04-idle-lock`, based on `90b62a0`.** Playback kept both displays awake. Pause resumed the countdown and input reset it. Super+L worked during playback. A real password unlock restored typing in KWrite and the next idle period locked again. L05 covers pre-suspend protection.
+**L05 · [Lock before sleep](docs/research/2026-12-21-sleep-lock.md) on `feat/l05-sleep-lock`, based on `7ba6daf`.** One real suspend on the built-in display returned to the locker. KWrite kept its unsaved edit and accepted the first letter after unlock. Two displays passed in simulation. Physical HDMI resume is open.
+
+**L04 · [Idle locking](docs/research/2026-12-21-idle-lock.md) merged via [PR #30](https://github.com/esotericode/evergreen/pull/30) at `7ba6daf`.** An initial GTK fullscreen focus timeout did not recur in 20 Intel repeats. The PR rerun and main workflow passed.
 
 **L03 · [Supervised manual locking](docs/research/2026-12-21-lock-supervision.md) merged via [PR #29](https://github.com/esotericode/evergreen/pull/29) at `90b62a0`.** The PR and main checks passed. Super+L and local password unlock worked on the dedicated laptop, including after a manager restart.
 
@@ -18,7 +20,7 @@
 
 **W24 · [Exit review](docs/research/2026-12-20-m3-exit.md) merged via [PR #27](https://github.com/esotericode/evergreen/pull/27) at `9f721c2`.** Both GitHub checks passed. See W27 for the follow-up.
 
-**First personal trial.** Notify the maintainer when the [trial checks](docs/research/2026-12-19-login-and-lock.md) pass on the dedicated laptop. Manual and idle locking are opt-in experiments. Pre-suspend protection is pending. The console still discards the temporary home. Keep Plasma available.
+**First personal trial.** Notify the maintainer when the [trial checks](docs/research/2026-12-19-login-and-lock.md) pass on the dedicated laptop. Locking still requires opt-in test flags. The disposable console removes its temporary home on exit. Keep Plasma available.
 
 **W23 · [HDMI reconnect](docs/research/2026-12-20-display-reconnect.md) merged via [PR #26](https://github.com/esotericode/evergreen/pull/26) at `fbb98cc`.** Both GitHub checks passed. Two cable cycles preserved a KWrite save prompt and a nested overwrite warning. Keyboard input and saved contents passed. The external screen returned at 100% after a manual 200% setting. Recheck saved layouts in M4.
 
@@ -79,11 +81,12 @@
 |---|---|---|
 | H01-F | Verified · Single display | [Launch checks](crates/evergreen-session/tests/private.rs) cover stacking and typing without a click. Watch for interruptions from background apps. |
 | W20-C | Verified · Scripted input | [Cursor restoration](docs/research/2026-12-20-cursors.md) passed on the physical display. Try quick movements between resize handles, application content and the desktop by hand. |
-| L05 | Next · Pre-suspend protection | Check logind sleep coordination and locker failure before attempting a real suspend. |
+| L06 | Next · Persistent test login | Separate the trial account’s files from temporary launcher state. Check clean exit and failed startup before adding a login menu entry. |
+| L05 | Verified on the built-in display | [Sleep delay and resume](docs/research/2026-12-21-sleep-lock.md) need a physical HDMI repeat. Unconfirmed locking can end the disposable test session. |
 | L04 | Opt-in test | [Idle locking](docs/research/2026-12-21-idle-lock.md) with activity, mpv inhibition, Super+L, manager replacement and bounded failures. |
 | L03 | Verified in the opt-in console | [Manual lock](docs/research/2026-12-21-lock-supervision.md) tested with the physical keyboard. Repeat the five private checks after changes to River or swaylock. |
 | L02 | Verified with a gap | [Locked replacement](docs/research/2026-12-21-locked-recovery.md) kept applications alive. A missed unlock needed another lock cycle. |
-| L01 | Evaluated · Partial | [Swaylock and River](docs/research/2026-12-21-session-lock.md) covered both screens. L03 adds authentication evidence. Suspend remains untested. |
+| L01 | Evaluated · Partial | [Swaylock and River](docs/research/2026-12-21-session-lock.md) covered both screens. L03 and L05 add authentication and suspend evidence. |
 | W27 | Accepted with exceptions | [Compatibility and device removal](docs/research/2026-12-21-m3-compatibility.md) record Q5 and Q6 retest conditions. |
 | W26 | Verified with limits | [Keyboard comparison](docs/research/2026-12-21-tab-keyboard.md) reproduced Chrome’s missed input on a physical keyboard. |
 | W25 | Verified with limits | [Both browsers](docs/research/2026-12-21-tab-displays.md) opened tabs on the intended display. Retest after browser or River changes. |
@@ -124,9 +127,9 @@
 
 ## Resume here
 
-**L05 · Investigate pre-suspend protection.** Start from the [login proposal](docs/research/2026-12-19-login-and-lock.md), [locker](crates/evergreen-session/src/locker.rs) and [test instructions](docs/DEVELOPMENT.md). Check logind’s sleep delay and model the deadline in a private test before sleeping the dedicated laptop. Verify a confirmed lock before releasing a delay, including during playback. Exercise slow or failed locker startup without sleeping. Keep an independent recovery path and verify both displays stay covered on resume.
+**L06 · Define a persistent login for a dedicated trial account.** Follow the [trial checklist](docs/research/2026-12-19-login-and-lock.md). Inspect [launcher startup and cleanup](crates/evergreen-session/src/main.rs) and the [console guard](crates/evergreen-session/src/console.rs). Test a separate persistent home with synthetic files across a normal exit and a failed start. Leave the disposable modes intact and keep them out of the login menu. Revisit the sleep guard’s forced exit before using it with persistent work.
 
-Keep the [first trial](docs/research/2026-12-19-login-and-lock.md) pending. For the [M3 exceptions](docs/research/2026-12-21-m3-compatibility.md), recheck Q5 on browser or River changes or failed recovery. Repeat Q6 with a monitor and an input device on one dock when available.
+Keep the [first trial](docs/research/2026-12-19-login-and-lock.md) pending. With a second display available, repeat [L05](docs/research/2026-12-21-sleep-lock.md) through wake and cable removal. For the [M3 exceptions](docs/research/2026-12-21-m3-compatibility.md), recheck Q5 on browser or River changes or failed recovery. Repeat Q6 with a monitor and an input device on one dock when available.
 
 Read [AGENTS.md](AGENTS.md) and [Build and test](docs/DEVELOPMENT.md). [Prefer real hardware](docs/QUALITY.md) with `EVERGREEN_TEST_RENDER_NODE` set to the intended GPU render node. Use a dedicated account and disposable session for disruptive tests. The primary laptop is also available for development and installing build tools.
 

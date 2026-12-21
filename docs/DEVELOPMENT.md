@@ -231,7 +231,7 @@ EVERGREEN_TERMINAL_DESKTOP=org.kde.konsole.desktop "$session" --private
 
 The three automated `launcher_terminal` cases create disposable desktop entries. They need no installed terminal. To check a real installation, run `./scripts/check-apps alacritty` or `./scripts/check-apps konsole` with the isolation tools below. Set `EVERGREEN_TEST_RENDER_NODE` for GPU rendering. Each test expects the chosen terminal to open from the menu and again with Super+3. It must receive typing, exit and leave an empty bar after each launch. See [results and limits](research/2026-12-19-terminal.md).
 
-### Check real applications and session cleanup · S09, B01–B07, B14–B19, W01–W27 and L01–L04
+### Check real applications and session cleanup · S09, B01–B07, B14–B19, W01–W27 and L01–L05
 
 On an Arch host, install Firefox, KWrite (provided by `kate`), Python 3 and Bubblewrap alongside the launcher tools above. Use an ordinary account with unprivileged user namespaces and Linux PID descriptors. The [script](../scripts/check-apps) builds the locked debug binaries. It expects the usual Cargo output layout under `target` or `CARGO_TARGET_DIR`.
 
@@ -288,6 +288,21 @@ For [L04](research/2026-12-21-idle-lock.md), add mpv with Wayland shared memory 
 Expect input to postpone locking and playing video to inhibit it. Pause to resume the timeout. Super+L must still work while playing. The other cases check a fresh interval after a synthetic unlock, a running timer across manager replacement and bounded retry after failed startup.
 
 For the physical check, use the dedicated login and precautions above. Run `./scripts/test-console target/release --test-lock --idle-seconds 20`. In a disposable document, type a letter, wait for both displays to lock, unlock locally, type a second letter without clicking and save. Leave the computer untouched for another full interval. Verify the second lock and the saved file. Omit `--idle-seconds` for manual locking alone. The default launcher leaves idle locking off.
+
+For [L05](research/2026-12-21-sleep-lock.md), add PyGObject with Gio. The private tests use an isolated mock login1 service and never suspend the host.
+
+```sh
+./scripts/check-apps sleep-lock
+./scripts/check-apps sleep-video
+./scripts/check-apps sleep-delayed
+./scripts/check-apps sleep-cycle
+./scripts/check-apps sleep-failure
+./scripts/check-apps sleep-early
+./scripts/check-apps sleep-lost
+./scripts/check-apps sleep-no-lock
+```
+
+Check the expected failures in the report. For a real suspend, first save work in every session on the dedicated machine. Arrange an independent wake and return path. Use a disposable local login as for L03. Run `./scripts/test-console target/release --test-lock --lock-before-sleep`. A lost sleep guard or failed confirmation can end this test session and discard unsaved files. Keep tracing off. Verify an Evergreen sleep delay with `systemd-inhibit --list`. Follow the [physical procedure](research/2026-12-21-sleep-lock.md). Do not exercise failure injection during physical sleep.
 
 For the [M3 review](research/2026-12-21-m3-compatibility.md), use [`./scripts/check-m3`](../scripts/check-m3). It runs 22 placement, browser and editor workflows with the same renderer setting and offline isolation. Install the prerequisites for both browsers, the GTK chooser and the editor below. Use `./scripts/check-m3 --full` on a prepared KVM host to add the two XWayland, one VNC and three VM cases. Only the VM cases expose `/dev/kvm`.
 

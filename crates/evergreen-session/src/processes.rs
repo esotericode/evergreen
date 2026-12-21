@@ -86,7 +86,7 @@ impl Children {
             if let Some(locker) = &mut self.locker {
                 tokio::select! {
                     _ = self.changed.recv() => {}
-                    _ = locker.step() => {}
+                    result = locker.step() => result?,
                 }
             } else {
                 self.changed.recv().await;

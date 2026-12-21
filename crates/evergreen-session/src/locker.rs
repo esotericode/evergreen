@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! A single foreground locker belongs to the launcher, across shell changes.
 //! Its stdout is a fresh readiness pipe. Only River reports an unlock.
-use crate::idle::Monitor;
+use crate::{idle::Monitor, sleep::Guard};
 use evergreen_state::layout::Layout;
 use rustix::process::{Pid, Signal, kill_process};
 use std::{
@@ -32,6 +32,7 @@ struct Active {
     pid: Pid,
     pipe: Option<ChildStdout>,
     deadline: Instant,
+    confirmed: bool,
 }
 
 #[derive(Default)]
@@ -60,6 +61,8 @@ impl Policy {
 
 pub struct Locker {
     pub idle: Option<Monitor>,
+    pub sleep: Option<Guard>,
+    river_locked: bool,
     command: Command,
     events: mpsc::Receiver<Event>,
     active: Option<Active>,
@@ -84,6 +87,8 @@ impl Locker {
         Self {
             command,
             idle: None,
+            sleep: None,
+            river_locked: false,
             events: mpsc::channel(1).1,
             active: None,
             policy: Policy::default(),
@@ -130,6 +135,7 @@ impl Locker {
             pid,
             pipe,
             deadline: Instant::now() + Duration::from_secs(5),
+            confirmed: false,
         });
         eprintln!("started Locker {}", pid.as_raw_pid());
     }
@@ -167,12 +173,14 @@ impl Locker {
                 self.launch();
             }
             Event::Locked => {
+                self.river_locked = true;
                 if let Some(idle) = &mut self.idle {
                     idle.pause();
                 }
                 eprintln!("River reported lock");
             }
             Event::Unlocked => {
+                self.river_locked = false;
                 self.policy = Policy::default();
                 self.retry_at = None;
                 eprintln!("River reported unlock");
@@ -192,7 +200,15 @@ impl Locker {
         }
     }
 
-    pub async fn step(&mut self) {
+    pub async fn step(&mut self) -> io::Result<()> {
+        // Unlock may race a pending sleep request while the old process
+        // is still exiting. Request a new cycle once it has been reaped.
+        if self.sleep.as_ref().is_some_and(Guard::preparing)
+            && !self.policy.requested
+            && self.active.is_none()
+        {
+            self.handle(Event::Request);
+        }
         tokio::select! {
             biased;
             event = next_event(&mut self.events) => self.handle(event),
@@ -202,6 +218,7 @@ impl Locker {
                 }
                 match result {
                     Ok(b'\n') if self.policy.requested => {
+                        self.active.as_mut().expect("locker readiness").confirmed = true;
                         eprintln!("swaylock confirmed compositor lock");
                     }
                     Ok(b'\n') => {}
@@ -214,6 +231,10 @@ impl Locker {
                         }
                     }
                 }
+            }
+            result = Guard::wait(&mut self.sleep) => {
+                result?;
+                self.handle(Event::Request);
             }
             result = Monitor::wait(&mut self.idle) => {
                 match result {
@@ -235,6 +256,14 @@ impl Locker {
                 }
             }
         }
+        if let Some(guard) = &mut self.sleep
+            && self.river_locked
+            && self.policy.requested
+            && self.active.as_ref().is_some_and(|locker| locker.confirmed)
+        {
+            guard.confirm()?;
+        }
+        Ok(())
     }
 }
 

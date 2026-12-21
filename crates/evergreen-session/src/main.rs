@@ -6,6 +6,7 @@ mod locker;
 mod notify;
 mod processes;
 mod recovery;
+mod sleep;
 
 use evergreen_state::{layout::Layout, trace_line};
 use processes::{Children, Role};
@@ -33,7 +34,7 @@ use tokio::{
     time::sleep,
 };
 
-const USAGE: &str = "usage: evergreen-session --private [--systemd-scopes] [--recover-manager] [--smoke | -- PROGRAM [ARG ...]]\n       evergreen-session --private --test-lock [--idle-seconds N] --recover-manager -- PROGRAM [ARG ...]\n       evergreen-session --test-console [--test-lock [--idle-seconds N]]";
+const USAGE: &str = "usage: evergreen-session --private [--systemd-scopes] [--recover-manager] [--smoke | -- PROGRAM [ARG ...]]\n       evergreen-session --private --test-lock [--idle-seconds N] [--lock-before-sleep] --recover-manager -- PROGRAM [ARG ...]\n       evergreen-session --test-console [--test-lock [--idle-seconds N] [--lock-before-sleep]]";
 const MAX_PANEL_RESTARTS: usize = 2;
 
 #[derive(Debug, PartialEq)]
@@ -62,6 +63,11 @@ fn options(args: &[OsString]) -> io::Result<(Mode, bool)> {
         }
     }
     Err(io::Error::new(io::ErrorKind::InvalidInput, USAGE))
+}
+
+struct LockOptions {
+    idle_ms: Option<u32>,
+    before_sleep: bool,
 }
 
 struct Session {
@@ -217,20 +223,22 @@ impl Session {
         children: &mut Children,
         mode: Mode,
         recover: bool,
-        test_lock: bool,
-        idle_ms: Option<u32>,
+        lock: Option<LockOptions>,
     ) -> io::Result<()> {
         self.start(children).await?;
-        if test_lock {
+        if let Some(lock) = lock {
             let program = if self.console {
                 "/usr/bin/swaylock"
             } else {
                 "swaylock"
             };
             let mut locker = locker::Locker::new(self.command(program));
-            if let Some(ms) = idle_ms {
+            if let Some(ms) = lock.idle_ms {
                 let path = self.display.as_deref().expect("started private display");
                 locker.idle = Some(idle::Monitor::connect(path, ms).await?);
+            }
+            if lock.before_sleep {
+                locker.sleep = Some(sleep::Guard::connect(self.console).await?);
             }
             children.locker = Some(locker);
         }
@@ -583,6 +591,17 @@ async fn main() -> io::Result<()> {
     } else {
         None
     };
+    let before_sleep = test_lock
+        && args
+            .get(1)
+            .is_some_and(|flag| flag == "--lock-before-sleep");
+    if before_sleep {
+        args.remove(1);
+    }
+    let lock = test_lock.then_some(LockOptions {
+        idle_ms,
+        before_sleep,
+    });
     let (mode, recover) = options(&args)?;
     if test_lock && (scopes || !recover || !matches!(mode, Mode::Console | Mode::Client(_))) {
         return Err(io::Error::other(
@@ -602,7 +621,7 @@ async fn main() -> io::Result<()> {
         _ = interrupt.recv() => Ok(()),
         _ = terminate.recv() => Ok(()),
         _ = hangup.recv() => Ok(()),
-        result = session.run(&mut children, mode, recover, test_lock, idle_ms) => result,
+        result = session.run(&mut children, mode, recover, lock) => result,
     };
     if session.launched {
         session.notify.stopping();
