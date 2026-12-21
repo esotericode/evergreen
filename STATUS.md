@@ -2,9 +2,11 @@
 
 **2026-12-20 · M3 · Make window management predictable**
 
-**W22 · [Keyboard focus after tab moves](docs/research/2026-12-20-tab-focus.md) on `test/w22-tab-focus` above W21.** Super+T then Enter restored typing without hiding Chrome after reattachment. It also helped a detached Firefox page on software rendering. Chrome still lost the first key on return. All nine scripted display runs completed. Q5 and Q6 remain open.
+**W22-R · [Launcher and first-frame focus](docs/research/2026-12-20-review-focus.md) on `fix/w22-review-focus` above `8f538b7`.** One click reopens a dismissed launcher. Windows waiting for their first frame leave typing and Alt+Tab with visible tasks. All 18 scripted reopen checks passed on the built-in display. The four reported cases passed ten times each under CPU load. The final run under load passed all 82 session and 32 panel tests. Watch for a repeat of the earlier GTK overflow selection failure. Q5 and Q6 remain open.
 
-**W21 · [Browser keyboard focus](docs/research/2026-12-20-browser-alt.md) on `test/w21-browser-alt`.** Physical keyboard checks confirmed that cancelling Alt+Tab in windowed Firefox needs a second Escape. Chrome and fullscreen Firefox took the first letter. Shift+Escape while holding Alt avoided the menu with scripted input. Standalone Alt still works. No desktop shortcut changed.
+**W22 · [Keyboard focus after tab moves](docs/research/2026-12-20-tab-focus.md) merged with W21 via [PR #24](https://github.com/esotericode/evergreen/pull/24) at `8f538b7`.** Super+T then Enter restored typing without hiding Chrome after reattachment. It also helped a detached Firefox page on software rendering. Chrome still lost the first key on return. All nine scripted display runs completed. Q5 and Q6 remain open.
+
+**W21 · [Browser keyboard focus](docs/research/2026-12-20-browser-alt.md) merged in PR #24.** Physical keyboard checks confirmed that cancelling Alt+Tab in windowed Firefox needs a second Escape. Chrome and fullscreen Firefox took the first letter. Shift+Escape while holding Alt avoided the menu with scripted input. Standalone Alt still works. No desktop shortcut changed.
 
 **W20-C · Merged with W20 via [PR #23](https://github.com/esotericode/evergreen/pull/23) at `7439e57`.** Both GitHub checks passed. [Cursor restoration](docs/research/2026-12-20-cursors.md) returns the arrow on leaving a frame and keeps the resize cursor until release or cancellation. Verified on the built-in display with KWrite, Firefox and Chrome using a scripted pointer.
 
@@ -99,7 +101,7 @@ For Q6, follow the [physical display procedure](docs/research/2026-12-20-m3-chec
 
 Read [AGENTS.md](AGENTS.md) and [Build and test](docs/DEVELOPMENT.md). [Prefer real hardware](docs/QUALITY.md) with `EVERGREEN_TEST_RENDER_NODE` set to the intended GPU render node. Use a dedicated account and disposable session for disruptive tests. The primary laptop is also available for development and installing build tools.
 
-- Run `./scripts/check-session --gtk`, `./scripts/check-f04` and `./scripts/check-f01` as in [CI](.github/workflows/session.yml). Expect 120 unit tests, 82 live session cases (57 without GTK), 31 live panel cases and one permission case. Twenty-one panel cases overlap. Add `--sandbox` to the permission check where supported.
+- Run `./scripts/check-session --gtk`, `./scripts/check-f04` and `./scripts/check-f01` as in [CI](.github/workflows/session.yml). Expect 120 unit tests, 82 live session cases (57 without GTK), 32 live panel cases and one permission case. Twenty-two panel cases overlap. Add `--sandbox` to the permission check where supported.
 - Run [`./scripts/check-m3`](scripts/check-m3) for the 20 browser and editor cases or `./scripts/check-m3 --full` for all 26 on the prepared KVM host. The summary separates recovery from first-attempt results. Reproduce an individual case with `./scripts/check-apps NAME` as below.
 - Run `cargo +stable test --locked -p evergreen-session --test private -- --ignored --nocapture display_reordered gtk_display` for the eight two-output cases, including three manager replacements. Check [tabs and popups](docs/research/2026-12-20-browser-tabs.md) separately with `./scripts/check-apps tabs-firefox` and `./scripts/check-apps tabs-chrome`.
 - Compare `./scripts/check-apps vm-desktop` and `./scripts/check-apps vm-filter` with [IceWM](docs/research/2026-12-20-guest-desktop.md). Only the first case allows an unexpected guest menu after host workspace switching or restore.

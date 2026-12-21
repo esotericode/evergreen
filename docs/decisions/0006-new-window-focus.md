@@ -26,7 +26,7 @@ The maintainer chose immediate use of new independent windows and accepted the r
 
 ## Consequences, migration and recovery
 
-The manager applies the rule when a window first appears. No setting or data migration is needed. If a launch reuses an existing window, [D05](0001-compositor.md) still applies. Use the taskbar or Super+T and Enter to select it or return to interrupted work.
+The manager applies the rule when a window first appears. [W22-R](../research/2026-12-20-review-focus.md) checks that a window waiting for its first buffer cannot take focus or block Alt+Tab. No setting or data migration is needed. If a launch reuses an existing window, [D05](0001-compositor.md) still applies. Use the taskbar or Super+T and Enter to select it or return to interrupted work.
 
 ## Revisit when
 

@@ -469,7 +469,7 @@ fn outside_click_dismisses_menu_and_focuses_clicked_window() {
         let _keyboard = keep_keyboard(session);
         let _original = open_client(session, "original");
         session.expect("original", "activated");
-        let _panel = start_panel(session);
+        let panel = start_panel(session);
         let (conn, pointer) = launcher_pointer(session, "original", 1280, 720);
         open_menu(session, &conn, &pointer, 2);
         press(session, "e");
@@ -482,8 +482,14 @@ fn outside_click_dismisses_menu_and_focuses_clicked_window() {
         conn.roundtrip().unwrap();
         session.expect("second", "wl_pointer] enter:");
         assert_menu_active(session);
+        // Queue the outside press and the next launcher click in one
+        // dispatch, as when the panel falls behind under load.
+        use rustix::process::{Pid, Signal, kill_process};
+        let pid = Pid::from_child(&panel.0);
+        kill_process(pid, Signal::STOP).unwrap();
         click(&conn, &pointer, 5);
         session.expect("second", "wl_pointer] button:");
+        session.expect("second", "wl_keyboard] enter:");
         press(session, "z");
         session.expect("second", "utf8: 'z'");
         session.expect("wm", "layer-focus None");
@@ -495,7 +501,17 @@ fn outside_click_dismisses_menu_and_focuses_clicked_window() {
         pointer.motion_absolute(7, 62, 698, 1280, 720);
         pointer.frame();
         conn.roundtrip().unwrap();
-        open_menu(session, &conn, &pointer, 8);
+        let start = session.read("wm").len();
+        click(&conn, &pointer, 8);
+        let reopened = session.read("panel").len();
+        kill_process(pid, Signal::CONT).unwrap();
+        session.expect_after("wm", start, "layer-focus OnDemand");
+        press(session, "r");
+        session.expect_after("panel", reopened, "menu input accepted");
+        // A deliberate toggle must still close the newly focused menu.
+        let start = session.read("wm").len();
+        click(&conn, &pointer, 10);
+        session.expect_after("wm", start, "layer-focus None");
     });
 }
 

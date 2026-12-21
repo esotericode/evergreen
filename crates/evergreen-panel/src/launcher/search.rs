@@ -13,8 +13,14 @@ use iced::{
     window,
 };
 
-pub fn field(id: window::Id, query: &str, dir: Direction) -> Element<'static, Message> {
+pub fn field<'a>(
+    id: window::Id,
+    query: &str,
+    dir: Direction,
+    lost_focus: &'a std::cell::Cell<bool>,
+) -> Element<'a, Message> {
     let field = Element::new(Search {
+        lost_focus,
         id,
         dir,
         input: input(id, query, dir),
@@ -52,13 +58,14 @@ fn input(id: window::Id, query: &str, dir: Direction) -> TextInput<'static, Mess
         .on_submit(Message::Submit(id))
 }
 
-struct Search {
+struct Search<'a> {
+    lost_focus: &'a std::cell::Cell<bool>,
     dir: Direction,
     id: window::Id,
     input: TextInput<'static, Message>,
 }
 
-impl Widget<Message, Theme, Renderer> for Search {
+impl Widget<Message, Theme, Renderer> for Search<'_> {
     fn update(
         &mut self,
         tree: &mut Tree,
@@ -70,6 +77,10 @@ impl Widget<Message, Theme, Renderer> for Search {
         shell: &mut Shell<'_, Message>,
         viewport: &Rectangle,
     ) {
+        if matches!(event, Event::Window(window::Event::Unfocused)) {
+            // Record this in the same input batch as the bar's button event.
+            self.lost_focus.set(true);
+        }
         if let Event::Keyboard(keyboard::Event::KeyPressed {
             key: keyboard::Key::Named(keyboard::key::Named::Escape),
             repeat,

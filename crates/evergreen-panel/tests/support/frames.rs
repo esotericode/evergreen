@@ -14,7 +14,8 @@ use wayland_client::{
     Connection, Dispatch, EventQueue, QueueHandle, WEnum, delegate_noop,
     globals::{GlobalListContents, registry_queue_init},
     protocol::{
-        wl_buffer, wl_compositor, wl_pointer, wl_registry, wl_seat, wl_shm, wl_shm_pool, wl_surface,
+        wl_buffer, wl_compositor, wl_keyboard, wl_pointer, wl_registry, wl_seat, wl_shm,
+        wl_shm_pool, wl_surface,
     },
 };
 use wayland_protocols::xdg::{
@@ -46,6 +47,8 @@ struct App {
     active: bool,
     closes: usize,
     presses: usize,
+    hold: bool,
+    waiting: bool,
 }
 
 struct Pair {
@@ -57,6 +60,8 @@ struct Pair {
     seat: wl_seat::WlSeat,
     apps: Vec<App>,
     over: Option<usize>,
+    keyboard: Option<usize>,
+    typed: Option<usize>,
     position: (f64, f64),
 }
 
@@ -78,6 +83,8 @@ impl Pair {
                 seat,
                 apps: vec![],
                 over: None,
+                keyboard: None,
+                typed: None,
                 position: (0., 0.),
             },
             queue,
@@ -116,6 +123,8 @@ impl Pair {
             active: false,
             closes: 0,
             presses: 0,
+            hold: false,
+            waiting: false,
         });
     }
 }
@@ -256,8 +265,18 @@ impl Dispatch<xdg_surface::XdgSurface, usize> for Pair {
         let xdg_surface::Event::Configure { serial } = event else {
             return;
         };
-        let app = &state.apps[*index];
         xdg.ack_configure(serial);
+        if state.apps[*index].hold {
+            state.apps[*index].waiting = true;
+            return;
+        }
+        state.draw(*index, qh);
+    }
+}
+
+impl Pair {
+    fn draw(&self, index: usize, qh: &QueueHandle<Self>) {
+        let app = &self.apps[index];
         let (w, h) = (app.width, app.height);
         let pixel = |[r, g, b]: [u8; 3]| [b, g, r, 255];
         let mut pixels = pixel(CONTENT).repeat((w * h) as usize);
@@ -280,13 +299,37 @@ impl Dispatch<xdg_surface::XdgSurface, usize> for Pair {
         }
         let mut file = tempfile::tempfile().unwrap();
         file.write_all(&pixels).unwrap();
-        let pool = state.shm.create_pool(file.as_fd(), w * h * 4, qh, ());
+        let pool = self.shm.create_pool(file.as_fd(), w * h * 4, qh, ());
         let buffer = pool.create_buffer(0, w, h, w * 4, wl_shm::Format::Argb8888, qh, ());
         app.surface.attach(Some(&buffer), 0, 0);
         app.surface.damage(0, 0, w, h);
         app.surface.commit();
         buffer.destroy();
         pool.destroy();
+    }
+}
+
+impl Dispatch<wl_keyboard::WlKeyboard, ()> for Pair {
+    fn event(
+        state: &mut Self,
+        _: &wl_keyboard::WlKeyboard,
+        event: wl_keyboard::Event,
+        _: &(),
+        _: &Connection,
+        _: &QueueHandle<Self>,
+    ) {
+        match event {
+            wl_keyboard::Event::Enter { surface, .. } => {
+                state.keyboard = state.apps.iter().position(|a| a.surface == surface);
+            }
+            wl_keyboard::Event::Leave { .. } => state.keyboard = None,
+            wl_keyboard::Event::Key {
+                key: 44,
+                state: WEnum::Value(wl_keyboard::KeyState::Pressed),
+                ..
+            } => state.typed = state.keyboard,
+            _ => {}
+        }
     }
 }
 
@@ -443,7 +486,10 @@ impl<'a> Driver<'a> {
             assert!(shot.status.success(), "grim: {:?}", shot.stderr);
             let mut parts = shot.stdout.splitn(4, |&b| b == b'\n');
             assert_eq!(parts.next(), Some(&b"P6"[..]));
-            assert_eq!(parts.next(), Some(format!("{width} 720").as_bytes()));
+            // A capture can still use the previous scale while River applies it.
+            if parts.next() != Some(format!("{width} 720").as_bytes()) {
+                return false;
+            }
             assert_eq!(parts.next(), Some(&b"255"[..]));
             let data = parts.next().unwrap();
             let pixel = |v: i32| ((v as f64 + 0.5) * scale) as usize;
@@ -941,6 +987,52 @@ fn maximize_restore_and_cancel_a_title_pull() {
             assert!(!d.pair.apps[0].maximized);
         });
     }
+}
+
+#[test]
+#[ignore = "requires private River and a panel"]
+fn stalled_first_frame_keeps_keyboard_and_switching_on_displayed_windows() {
+    with_river(|session| {
+        let _panel = start_panel(session);
+        let mut keys = evergreen_test_support::keyboard::Keys::new(&session.socket);
+        let mut d = Driver::new(session);
+        let qh = d.queue.handle();
+        d.pair.seat.get_keyboard(&qh, ());
+        for index in 0..2 {
+            d.pair.open(&qh, Mode::ServerSide);
+            d.until("visible window focused", |p| {
+                p.keyboard == Some(index) && p.apps[index].active
+            });
+        }
+
+        // Accept the configure, but withhold the first buffer indefinitely.
+        d.pair.open(&qh, Mode::ServerSide);
+        d.pair.apps[2].hold = true;
+        d.until("third configure", |p| p.apps[2].waiting);
+        keys.chord(0, 44); // Z
+        d.until("visible window received Z", |p| p.typed == Some(1));
+        assert!(!d.pair.apps[2].active);
+        for (reverse, target) in [(false, 0), (true, 1)] {
+            keys.tab(reverse);
+            keys.release();
+            d.until("switch between visible tasks", |p| {
+                p.keyboard == Some(target) && p.apps[target].active
+            });
+            assert!(!d.pair.apps[2].active);
+        }
+
+        // A late first buffer is still a normal launch.
+        d.pair.apps[2].hold = false;
+        d.pair.draw(2, &qh);
+        d.until("newly drawn task focused", |p| {
+            p.keyboard == Some(2) && p.apps[2].active
+        });
+        keys.tab(false);
+        keys.release();
+        d.until("previous task remained most recent", |p| {
+            p.keyboard == Some(1)
+        });
+    });
 }
 
 #[test]

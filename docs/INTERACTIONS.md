@@ -77,7 +77,7 @@ Up and Down cycle through entries. Page Up and Page Down move by five rows. In t
 
 An arrow marks each entry that opens another page. The [page header](research/2026-12-20-shell-polish.md) keeps Back at the start, the title centered and any count at the far end. Click the arrow or the word **Back** to return directly to the two columns and type again. Search stays in place.
 
-Escape clears a filter first. With an empty field it returns from All applications, Workspaces, Keyboard shortcuts or About to the home page. On the home page it closes the menu. A click outside dismisses the menu from any page.
+Escape clears a filter first. With an empty field it returns from All applications, Workspaces, Keyboard shortcuts or About to the home page. On the home page it closes the menu. A click outside dismisses the menu from any page. The next click on Evergreen reopens it, even when both clicks arrive together.
 
 **Full menu target.** Open a compact menu directly above the Evergreen button. Keep the account and lock control at the top. In left-to-right layouts, show Favorites and All applications on the left, Places and System on the right. Align **Search menu** and the power controls along the bottom. Mirror the layout for right-to-left text.
 
@@ -95,7 +95,7 @@ Typing filters only entries available through this menu, including applications 
 
 ## Launchers, tray and dismissal
 
-- A [new independent window](decisions/0006-new-window-focus.md) comes to the front and receives typing, even when a background application opened it. An open menu or a drag keeps control. Closing the new window normally returns you to the last visible window you used.
+- A [new independent window](decisions/0006-new-window-focus.md) comes to the front and receives typing once it has a [first frame](research/2026-12-20-review-focus.md), even when a background application opened it. While it is still blank, typing stays with the current task and Alt+Tab skips the waiting window. An open menu or a drag keeps control. Closing the new window normally returns you to the last visible window you used.
 - A dialog can come forward with its active parent. Background dialogs normally stay behind your work. After you choose Close on a task or confirm session exit, the first [prompt from a window asked to close](research/2026-12-19-close-focus.md) can come forward. Selecting another window takes priority.
 - Quick launch invokes the application’s desktop entry. An application may [reuse a window](research/2026-12-19-application-reuse.md) in the background. If it stays minimized or behind another window, click its task or select it with Super+T and Enter. A launch request does not identify that window. Keep launchers separate from task buttons and follow the [activation and recovery rules](decisions/0001-compositor.md) for launches, links and notification clicks.
 - Click a [status item](research/2026-12-19-tray.md) to activate it. If the menu is open the first click dismisses the menu. Releasing over a replacement item cancels the action.

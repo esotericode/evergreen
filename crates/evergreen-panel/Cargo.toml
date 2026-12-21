@@ -24,6 +24,7 @@ unicode-segmentation = "1.14"
 unicode-width = "0.2"
 
 [dev-dependencies]
+rustix = { version = "1", features = ["process"] }
 evergreen-test-support = { path = "../evergreen-test-support" }
 tempfile = "3"
 wayland-client = "0.31"
