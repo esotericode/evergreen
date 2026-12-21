@@ -155,10 +155,25 @@ impl FrameInput {
 
     pub fn reset(&mut self) {
         self.surface = None;
-        self.hit = None;
+        if self.hit.take().is_some() {
+            self.update_cursor(None);
+        }
         self.pressed = None;
         self.close = None;
         self.title_press = None;
+    }
+
+    // River remembers the manager's last shape for every gap between
+    // surfaces. A pointer operation also clears client focus, so keep the
+    // chosen resize cursor through that leave until release or cancellation.
+    pub fn update_cursor(&self, operation: Option<Edges>) {
+        if let Some(cursor) = &self.cursor {
+            let hit = match operation {
+                Some(edges) => (!edges.is_empty()).then_some(Hit::Edge(edges)),
+                None => self.hit,
+            };
+            cursor.set_shape(self.serial, hit.map_or(Shape::Default, Hit::cursor));
+        }
     }
 
     pub fn forget_title_press(&mut self) {
@@ -253,7 +268,7 @@ impl Dispatch<WlPointer, ()> for State {
             return;
         };
         let device = &mut input.frame_input;
-        let was_close = device.hit == Some(Hit::Close);
+        let previous_hit = device.hit;
         let coords = match event {
             Event::Enter {
                 serial,
@@ -341,18 +356,12 @@ impl Dispatch<WlPointer, ()> for State {
         };
         if let Some((x, y)) = coords {
             device.position = (x.floor() as i32, y.floor() as i32);
-            let hit = device.target(&state.clients).map(|(_, hit)| hit);
-            if hit != device.hit {
-                device.hit = hit;
-                if let Some(cursor) = &device.cursor {
-                    cursor.set_shape(
-                        device.serial,
-                        hit.map(Hit::cursor).unwrap_or(Shape::Default),
-                    );
-                }
-            }
+            device.hit = device.target(&state.clients).map(|(_, hit)| hit);
         }
-        if was_close != (device.hit == Some(Hit::Close)) {
+        if previous_hit != device.hit {
+            device.update_cursor(input.pointer.operation_edges());
+        }
+        if (previous_hit == Some(Hit::Close)) != (device.hit == Some(Hit::Close)) {
             state.decorations.manager.manage_dirty();
         }
     }

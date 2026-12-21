@@ -2,6 +2,8 @@
 
 **2026-12-20 · M3 · Make window management predictable**
 
+**W20-C · [Cursor restoration](docs/research/2026-12-20-cursors.md) on `fix/w20-context-cursors` above W20.** Leaving a frame now restores the desktop arrow. A resize keeps its cursor until release or cancellation. Verified on the built-in display with KWrite, Firefox and Chrome using a scripted pointer. The branch includes the W20 review below.
+
 **W20 · [M3 review](docs/research/2026-12-20-m3-checks.md) on `test/w20-m3-review`.** All 26 application workflows completed with both Intel and software rendering. Six needed recovery. Hands-on checks confirmed pull, snap, Alt+Tab and a focused save prompt after a real HDMI unplug. Scripted input verified edits after dismissal and recovery on two physical screens. Q5 and Q6 remain open.
 
 **W19 · Merged via [PR #22](https://github.com/esotericode/evergreen/pull/22) at `f1a8812`.** Both GitHub checks passed. Host workspace switches and Super+Down can open [IceWM’s Start menu](docs/research/2026-12-20-guest-desktop.md) inside Remote Viewer. Escape dismisses it. Filtering left Super in the viewer kept the menu closed at 100%, 125% and 200%. F10 still opened it deliberately. KWrite received the next key after disconnect.
@@ -50,6 +52,7 @@
 | ID | State | Next outcome |
 |---|---|---|
 | H01-F | Verified · Single display | [Launch checks](crates/evergreen-session/tests/private.rs) cover stacking and typing without a click. Watch for interruptions from background apps. |
+| W20-C | Verified · Scripted input | [Cursor restoration](docs/research/2026-12-20-cursors.md) passed on the physical display. Try quick movements between resize handles, application content and the desktop by hand. |
 | W21 | Next · Browser keyboard focus | Check the first key after cancelling Alt+Tab in windowed Firefox. Compare Chrome and preserve standalone Alt. |
 | W20 | Reviewed · Q4 passed, Q5 and Q6 partial | [M3 checks](docs/research/2026-12-20-m3-checks.md) distinguish first-attempt results, recovery actions and other limits. Check a live cable reconnect and dock removal. |
 | W19 | Verified with limits | Repeat [guest shortcuts](docs/research/2026-12-20-guest-desktop.md) with physical keys and a different guest desktop. Keep filtering opt-in. |
@@ -90,7 +93,7 @@ For Q6, use the [physical display procedure](docs/research/2026-12-20-m3-checks.
 
 Read [AGENTS.md](AGENTS.md) and [Build and test](docs/DEVELOPMENT.md). [Prefer real hardware](docs/QUALITY.md) with `EVERGREEN_TEST_RENDER_NODE` set to the intended GPU render node. Use a dedicated account and disposable session for disruptive tests. The primary laptop is also available for development and installing build tools.
 
-- Run `./scripts/check-session --gtk`, `./scripts/check-f04` and `./scripts/check-f01` as in [CI](.github/workflows/session.yml). Expect 120 unit tests, 82 live session cases (57 without GTK), 30 live panel cases and one permission case. Twenty panel cases overlap. Add `--sandbox` to the permission check where supported.
+- Run `./scripts/check-session --gtk`, `./scripts/check-f04` and `./scripts/check-f01` as in [CI](.github/workflows/session.yml). Expect 120 unit tests, 82 live session cases (57 without GTK), 31 live panel cases and one permission case. Twenty-one panel cases overlap. Add `--sandbox` to the permission check where supported.
 - Run [`./scripts/check-m3`](scripts/check-m3) for the 20 browser and editor cases or `./scripts/check-m3 --full` for all 26 on the prepared KVM host. The summary separates recovery from first-attempt results. Reproduce an individual case with `./scripts/check-apps NAME` as below.
 - Run `cargo +stable test --locked -p evergreen-session --test private -- --ignored --nocapture display_reordered gtk_display` for the eight two-output cases, including three manager replacements. Check [tabs and popups](docs/research/2026-12-20-browser-tabs.md) separately with `./scripts/check-apps tabs-firefox` and `./scripts/check-apps tabs-chrome`.
 - Compare `./scripts/check-apps vm-desktop` and `./scripts/check-apps vm-filter` with [IceWM](docs/research/2026-12-20-guest-desktop.md). Only the first case allows an unexpected guest menu after host workspace switching or restore.
