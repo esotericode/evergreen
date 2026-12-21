@@ -1,10 +1,12 @@
 # Current status and handoff
 
-**2026-12-21 · M4 research · Login and locking**
+**2026-12-21 · M4 · Trial services**
 
-**L06–L07 · `feat/l06-l07-trial-login` from L05 at `a778da6`.** The [trial home](docs/research/2026-12-21-trial-home.md) kept a KWrite file and both browsers’ bookmarks across logout and startup failure. The [Wayland package](docs/research/2026-12-21-trial-entry.md) ran through Plasma’s script on a physical seat and was removed. Greeter selection, authentication and reboot remain open.
+**L08 · [Clipboard and browser forms](docs/research/2026-12-21-browser-form.md) checked on `test/l08-clipboard-files`.** Firefox and Chrome exchanged text with KWrite, pasted an image and downloaded the exact draft on the laptop display. Both GTK and LXQt handled file selection in the isolated tests.
 
-**L05 · [Lock before sleep](docs/research/2026-12-21-sleep-lock.md) on `feat/l05-sleep-lock`, based on `7ba6daf`.** One real suspend on the built-in display returned to the locker. KWrite kept its unsaved edit and accepted the first letter after unlock. Two displays passed in simulation. Physical HDMI resume is open.
+**L05–L07 · Merged in [PR #31](https://github.com/esotericode/evergreen/pull/31) at `e2a4ce3`.** Both CI runs passed. Two [real greeter logins](docs/research/2026-12-21-trial-entry.md) preserved an edit across unlock, cancelled logout and re-entry. Each left a KWallet process. The L08 branch completes KDE’s optional startup handoff. The third Evergreen logout left no trial processes.
+
+**L05 · [Lock before sleep](docs/research/2026-12-21-sleep-lock.md).** One physical suspend returned to the locker on the built-in screen. KWrite kept its unsaved edit and accepted the next letter after unlock. Physical HDMI resume is open.
 
 **L04 · [Idle locking](docs/research/2026-12-21-idle-lock.md) merged via [PR #30](https://github.com/esotericode/evergreen/pull/30) at `7ba6daf`.** An initial GTK fullscreen focus timeout did not recur in 20 Intel repeats. The PR rerun and main workflow passed.
 
@@ -83,7 +85,9 @@
 |---|---|---|
 | H01-F | Verified · Single display | [Launch checks](crates/evergreen-session/tests/private.rs) cover stacking and typing without a click. Watch for interruptions from background apps. |
 | W20-C | Verified · Scripted input | [Cursor restoration](docs/research/2026-12-20-cursors.md) passed on the physical display. Try quick movements between resize handles, application content and the desktop by hand. |
-| L07 | Partial · Login entry | Verify [selection and rollback](docs/research/2026-12-21-trial-entry.md) with a person at the greeter. Automated startup, isolation and package removal passed. |
+| L09 | Next · Trial services | Check network and battery status on the dedicated account, including unavailable services. |
+| L08 | Checked · Native clients | [Browser drafts](docs/research/2026-12-21-browser-form.md) survived a panel restart under a test lock. Sandboxed document access and the SaveFile portal remain open. |
+| L07 | Partial · Login entry | [Login and rollback](docs/research/2026-12-21-trial-entry.md) worked. Recheck the first session choice, reboot persistence and a new Plasma login after removal. |
 | L06 | Checked · Synthetic files | [Saved data](docs/research/2026-12-21-trial-home.md) survived restart. Verified emergency lock recovery in simulation. |
 | L05 | Verified on the built-in display | [Sleep delay and resume](docs/research/2026-12-21-sleep-lock.md) need a physical HDMI repeat. |
 | L04 | Opt-in test | [Idle locking](docs/research/2026-12-21-idle-lock.md) with activity, mpv inhibition, Super+L, manager replacement and bounded failures. |
@@ -130,13 +134,15 @@
 
 ## Resume here
 
-**L07 · Verify the greeter with a person present.** Follow the [Arch procedure](docs/research/2026-12-21-trial-entry.md) on the dedicated laptop. Check login, unlock, logout, reboot, persistent files and a fresh Plasma login. The entry and temporary account have been removed. Without an operator, continue the [trial service checks](docs/research/2026-12-19-login-and-lock.md) with synthetic data, starting with the clipboard and file picker. For a safe regression run `./scripts/check-apps sleep-save` and `./scripts/check-apps sleep-failure`. Expect a saved edit and both screens covered through locker replacement.
+**L09 · Network and battery status.** Start with [service integration](docs/ARCHITECTURE.md) and `crates/evergreen-session`. On the dedicated laptop compare read-only NetworkManager and UPower observations from a trial session with the host. Use isolated tests for missing services and recovery. Keep the remote connection up. Run `./scripts/check-apps form-firefox` and `./scripts/check-apps form-chrome` for the offline draft regression. Expect a verified clipboard round trip and download.
+
+The [trial entry](docs/research/2026-12-21-trial-entry.md) and temporary account were removed. With an operator and all work saved, recheck the first session selection, a reboot with a document and bookmark, and a fresh Plasma login after rollback.
 
 Keep the [first trial](docs/research/2026-12-19-login-and-lock.md) pending. With a second display available, repeat [L05](docs/research/2026-12-21-sleep-lock.md) through wake and cable removal. For the [M3 exceptions](docs/research/2026-12-21-m3-compatibility.md), recheck Q5 on browser or River changes or failed recovery. Repeat Q6 with a monitor and an input device on one dock when available.
 
 Read [AGENTS.md](AGENTS.md) and [Build and test](docs/DEVELOPMENT.md). [Prefer real hardware](docs/QUALITY.md) with `EVERGREEN_TEST_RENDER_NODE` set to the intended GPU render node. Use a dedicated account and disposable session for disruptive tests. The primary laptop is also available for development and installing build tools.
 
-- Run `./scripts/check-session --gtk`, `./scripts/check-f04` and `./scripts/check-f01` as in [CI](.github/workflows/session.yml). Expect 129 unit tests, 83 live session cases (57 without GTK), 32 live panel cases and one permission case. Twenty-two panel cases overlap. Add `--sandbox` to the permission check where supported.
+- Run `./scripts/check-session --gtk`, `./scripts/check-f04` and `./scripts/check-f01` as in [CI](.github/workflows/session.yml). Expect 130 unit tests, 83 live session cases (57 without GTK), 32 live panel cases and one permission case. Twenty-two panel cases overlap. Add `--sandbox` to the permission check where supported.
 - Run [`./scripts/check-m3`](scripts/check-m3) for the 22 browser and editor cases or `./scripts/check-m3 --full` for all 28 on the prepared KVM host. The summary separates recovery from first-attempt results. Reproduce an individual case with `./scripts/check-apps NAME` as below.
 - Run `cargo +stable test --locked -p evergreen-session --test private -- --ignored --nocapture display_reordered gtk_display` for the nine two-output cases, including three manager replacements. Compare the new cases with the [single-display controls](docs/research/2026-12-20-browser-tabs.md) using `./scripts/check-apps tabs-firefox` and `./scripts/check-apps tabs-chrome`.
 - Compare `./scripts/check-apps vm-desktop` and `./scripts/check-apps vm-filter` with [IceWM](docs/research/2026-12-20-guest-desktop.md). Only the first case allows an unexpected guest menu after host workspace switching or restore.

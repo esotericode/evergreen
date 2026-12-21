@@ -19,6 +19,12 @@ fn main() {
             "c" => keys.chord(0, 46),
             "r" => keys.chord(0, 19),
             "enter" => keys.chord(0, 28),
+            "all" => keys.chord(4, 30),   // Ctrl+A
+            "copy" => keys.chord(4, 46),  // Ctrl+C
+            "paste" => keys.chord(4, 47), // Ctrl+V
+            "path" => keys.chord(4, 38),  // Ctrl+L
+            "slash" => keys.chord(0, 53),
+            "m" => keys.chord(0, 50),
             "save" => keys.chord(4, 31),        // Ctrl+S
             "save-as" => keys.chord(4 | 1, 31), // Ctrl+Shift+S
             "close" => keys.chord(8, 62),       // Alt+F4

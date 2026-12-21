@@ -1,0 +1,72 @@
+<!doctype html>
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+<meta charset="utf-8">
+<title>Local form</title>
+<style>textarea:focus { border: 6px solid #216954; }</style>
+<h1>Evergreen · Offline form</h1>
+<label>Draft<br><textarea rows="6" cols="48" autofocus></textarea></label>
+<p><label>Attach a file (F8) <input type="file"></label></p>
+<a download="Draft.txt">Download draft (F9)</a>
+<script>
+const draft = document.querySelector("textarea");
+const file = document.querySelector("input");
+const download = document.querySelector("a");
+const pasted = "a\nbCafé — 東京 🌲\nSecond line";
+const report = state => document.title = "Form " + state;
+draft.onclick = () => { if (!draft.value) report("clicked"); };
+draft.oninput = () => {
+    if (draft.value === "a") report("first letter");
+    if (draft.value === "a\nb") report("typed");
+    if (draft.value === pasted) report("text");
+    if (draft.value === pasted + "x") report("returned");
+    if (draft.value === pasted + "xz") report("resumed");
+};
+draft.onpaste = async event => {
+    const image = event.clipboardData.files[0];
+    if (!image) {
+        report("formats " + Array.from(event.clipboardData.types).join("-"));
+        return;
+    }
+    report("decoding");
+    event.preventDefault();
+    const bitmap = await createImageBitmap(image);
+    const ctx = document.createElement("canvas").getContext("2d");
+    ctx.drawImage(bitmap, 0, 0);
+    const pixels = ctx.getImageData(0, 0, 2, 1).data.join();
+    report(bitmap.width === 2 && bitmap.height === 1 && pixels === "255,0,0,255,0,0,255,255"
+        && draft.value === pasted ? "image" : "bad image");
+};
+file.oncancel = () => report(!file.files.length && draft.value === pasted ? "cancelled" : "bad cancel");
+file.onchange = async () => {
+    const item = file.files[0];
+    report(file.files.length === 1 && item.name === "qqq" && await item.text() === "Attachment ✓\n"
+        && draft.value === pasted + "x" ? "attached" : "bad file");
+};
+draft.onkeydown = event => {
+    if (event.key === "r" && draft.value === pasted + "xz") {
+        event.preventDefault();
+        report("after download");
+    }
+    if (event.key === "F8") {
+        event.preventDefault();
+        file.click();
+    }
+    if (event.key === "F9") {
+        event.preventDefault();
+        download.href = URL.createObjectURL(new Blob([draft.value], {type:"text/plain"}));
+        download.click();
+    }
+};
+// A fresh browser can still be presenting the tab when load fires.
+window.addEventListener("pageshow", () => {
+    function ready() {
+        if (document.hidden || !document.hasFocus()) return requestAnimationFrame(ready);
+        draft.focus();
+        requestAnimationFrame(() => {
+            if (document.hasFocus() && document.activeElement === draft) report("ready");
+            else requestAnimationFrame(ready);
+        });
+    }
+    requestAnimationFrame(ready);
+}, {once: true});
+</script>

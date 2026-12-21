@@ -38,6 +38,8 @@ TABS = {"tabs-firefox": "profiles", "tabs-chrome": "chrome", "tabs-restore-chrom
 WORKSPACE = {"workspace-firefox": "profiles", "workspace-chrome": "chrome"}
 SWITCH = {"switch-firefox": "profiles", "switch-chrome": "chrome"}
 AUTH = {"auth-firefox": "profiles", "auth-chrome": "chrome"}
+FORMS = {"form-firefox": "profiles", "form-chrome": "chrome",
+         "form-lxqt-firefox": "profiles", "form-lxqt-chrome": "chrome"}
 DIALOGS = {"dialog-firefox": "profiles", "dialog-chrome": "chrome"}
 FULLSCREEN = {"fullscreen-firefox": "profiles", "fullscreen-chrome": "chrome"}
 SNAP = {"snap-firefox": "profiles", "snap-chrome": "chrome"}
@@ -55,7 +57,7 @@ FAILURES = {"manager": "Manager", "recover": "Manager", "river": "River",
 RESTARTS = {"lock-manager": 1, "lock": 1, "panel": 1, "panel125": 1, "panel-limit": 2, "recover": 1,
             "documents": 1, "profiles": 1, "chrome": 1, "tray": 2, "reuse": 2,
             "launch-chrome": 1, "launch-firefox": 1, "launch-kwrite": 1}
-RESTARTS.update(dict.fromkeys((*QUICK, *LOCK_CYCLES, "lock-supervised", "lock-early"), 1))
+RESTARTS.update(dict.fromkeys((*FORMS, *QUICK, *LOCK_CYCLES, "lock-supervised", "lock-early"), 1))
 RESTARTS.update(dict.fromkeys(WALKTHROUGH, 2))
 RESTARTS.update(dict.fromkeys(("idle-rearm", "idle-handoff", "sleep-lock"), 1))
 
@@ -1082,6 +1084,169 @@ def authentication(case, mouse, gpu, key):
     wait("editor after browser closes", lambda: buttons(1, 0, count=1))
     key("close")
     assert editor.wait(timeout=10) == 0
+
+
+@contextmanager
+def picker_calls():
+    # Only method headers, on this launcher's disposable D-Bus.
+    trace = Path("picker.log")
+    with trace.open("w") as output:
+        monitor = sp.Popen([
+            "stdbuf", "-oL", "dbus-monitor", "--session", "--profile",
+            "type=method_call,interface=org.freedesktop.portal.FileChooser,member=OpenFile",
+            "type=method_call,interface=org.freedesktop.impl.portal.FileChooser,member=OpenFile",
+        ], stdout=output)
+    try:
+        wait("picker monitor", lambda: "NameLost" in trace.read_text())
+        yield trace
+    finally:
+        monitor.terminate()
+        monitor.wait(timeout=5)
+
+
+def browser_form(case, key, fixtures=Path("/check"), *, mouse=None, picker="gtk"):
+    # The host and real users' clipboards stay outside this disposable session.
+    private = mouse is not None  # Only the private 1280x720 case owns a lock fixture.
+    home = Path.cwd()
+    assert home.parent.parent == Path("/tmp") and home.parent.name.startswith("evergreen-session-")
+    downloads = home / "Downloads"
+    downloads.mkdir()
+    config = home / ".config"
+    config.mkdir(exist_ok=True)
+    portals = config / "xdg-desktop-portal"
+    portals.mkdir()
+    (portals / "portals.conf").write_text(
+        f"[preferred]\ndefault=gtk\norg.freedesktop.impl.portal.FileChooser={picker}\n")
+    (config / "user-dirs.dirs").write_text('XDG_DOWNLOAD_DIR="$HOME/Downloads"\n')
+    with Path("/tmp/qqq").open("x") as attachment:
+        attachment.write("Attachment ✓\n")
+    doc = home / "editor"
+    doc.mkdir()
+    source = doc / "Draft.txt"
+    source.write_text("Café — 東京 🌲\nSecond line")
+    edit_log, log, picture_log = map(Path, ("editor.log", "browser.log", "image.log"))
+
+    def stage(name):
+        try:
+            wait("form " + name, lambda: "Form " + name in (attribute(log, "title") or ""), 14)
+        except AssertionError:
+            print("Last form title", attribute(log, "title"), flush=True)
+            raise
+        print("Form", name, flush=True)
+
+    def copy(trace):
+        start = trace.stat().st_size
+        key("copy")
+        wait("clipboard offered", lambda: re.search(
+            rb"wl_data_device#\d+\.set_selection\(wl_data_source#", trace.read_bytes()[start:]))
+
+    editor = open_instance("documents", doc, edit_log)
+    wait("editor ready", lambda: enters(edit_log) and panel_state(0, 1))
+    key("all")
+    copy(edit_log)
+    browser = open_browser(case, home / "profile", log, (fixtures / "form.html").as_uri())
+    stage("ready")
+    wait("browser focused", lambda: enters(log) and panel_state(1, 2))
+    if private:
+        # Find the field itself. Browser toolbar heights vary by profile.
+        def field():
+            frame = sp.check_output(["grim", "-t", "ppm", "-"], timeout=5)
+            pixels = frame.removeprefix(b"P6\n1280 720\n255\n")
+            assert len(pixels) == 1280 * 720 * 3
+            start = pixels.find(bytes.fromhex("216954") * 80)
+            if start >= 0:
+                y, x = divmod(start // 3, 1280)
+                return x + 40, y + 25
+
+        pointer(mouse, *wait("focused draft painted", field), 1)
+        stage("clicked")
+    key("a")
+    stage("first letter")
+    key("enter", "b")
+    stage("typed")
+    key("paste")
+    stage("text")
+
+    if private:
+        _, browser_id = windows(True)
+    picture = open_window(picture_log, [sys.executable, "-I", fixtures / "image-clipboard.py"],
+                          GDK_BACKEND="wayland")
+    wait("image source", lambda: enters(picture_log) and panel_state(2, 3))
+    copy(picture_log)
+    before = enters(log)
+    key("next", "release")
+    wait("back to form", lambda: enters(log) > before and panel_state(1, 3))
+    wait("PNG offer", lambda: b'.offer("image/png")' in log.read_bytes())
+    key("paste")
+    stage("image")
+    picture.terminate()
+    picture.wait(timeout=5)
+    wait("image source closed", lambda: panel_state(1, 2))
+
+    with picker_calls() as calls:
+        for cancel in (True, False):
+            start = PROTOCOL.stat().st_size if private else 0
+            before = enters(log)
+            key("f8")
+            wait("file picker", lambda: panel_state(2, 3))
+            if private:
+                wait("chooser parent", lambda: f".parent({browser_id})".encode() in PROTOCOL.read_bytes()[start:])
+            if cancel:
+                key("cancel")
+            else:
+                key("path", "slash", "t", "m", "p", "slash", "q", "q", "q", "enter")
+            wait("focus back from picker", lambda: enters(log) > before and panel_state(1, 2))
+            stage("cancelled" if cancel else "attached")
+            if cancel:
+                key("x")
+                stage("returned")
+
+        backend = "org.freedesktop.impl.portal.desktop." + picker
+        owner = sp.check_output([
+            "dbus-send", "--session", "--print-reply=literal", "--dest=org.freedesktop.DBus",
+            "/org/freedesktop/DBus", "org.freedesktop.DBus.GetNameOwner", f"string:{backend}",
+        ], text=True, timeout=5).strip()
+        messages = [line.split() for line in calls.read_text().splitlines() if line.startswith("mc")]
+        portal = "org.freedesktop.portal.FileChooser"
+        implementation = "org.freedesktop.impl.portal.FileChooser"
+        assert [m[-2] for m in messages] == [portal, implementation] * 2, messages
+        assert owner.startswith(":") and all(m[4] in (backend, owner) for m in messages[1::2]), messages
+        print("Verified both OpenFile calls via", picker, flush=True)
+    if private:
+        lock = runpy.run_path("/check/lock.py")
+        before = enters(log)
+        with lock["cycle"]():
+            wait("locked", lambda: panel_state(None, 0))
+            crash("Panel")
+            wait("panel replacement", lambda: "panel=44 restart=1" in events())
+            lock["covered"]("HEADLESS-1", (1280, 720), lock["BLACK"])
+        wait("draft after unlock", lambda: enters(log) > before and panel_state(1, 2))
+    key("position-z")
+    stage("resumed")
+    expected = ("a\nb" + source.read_text() + "xz").encode()
+    key("all")
+    copy(log)
+    before = enters(edit_log)
+    key("next", "release")
+    wait("editor resumed", lambda: enters(edit_log) > before and panel_state(0, 2))
+    key("all", "paste", "save")
+    wait("round trip into KWrite", lambda: source.read_bytes() in (expected, expected + b"\n"))
+    print("Verified clipboard round trip", flush=True)
+    before = enters(log)
+    key("close")
+    assert editor.wait(timeout=8) == 0
+    wait("browser surviving", lambda: enters(log) > before and panel_state(0, 1))
+    key("f9")
+    target = downloads / "Draft.txt"
+    wait("exact saved download", lambda: target.exists() and target.read_bytes() == expected, 15)
+    wait("only the finished download", lambda: list(downloads.iterdir()) == [target])
+    print("Verified download", flush=True)
+    # Dismiss transient download UI and prove the page can receive input
+    # again before closing. A file can be complete before the UI settles.
+    key("cancel", "r")
+    stage("after download")
+    key("close")
+    assert browser.wait(timeout=10) == 0
 
 
 def dialogs(case, mouse, gpu):
@@ -2677,7 +2842,7 @@ def exercise(case, gpu):
             and Path.cwd() == runtime.parent / "home" and "DISPLAY" not in os.environ)
     wait("initial reservation", lambda: READY in events())
     # Keep the set of attached keyboards under test control in these cases.
-    own_keyboards = case in KEYBOARD_TABS or case in (*LOCK_CYCLES, "lock-normal", "sleep-save", "save-as-devices")
+    own_keyboards = case in FORMS or case in KEYBOARD_TABS or case in (*LOCK_CYCLES, "lock-normal", "sleep-save", "save-as-devices")
     keyboard = None if own_keyboards else sp.Popen(["wtype", "-"], stdin=sp.PIPE)
     mouse = sp.Popen(["/check/pointer"], stdin=sp.PIPE, stdout=sp.PIPE, text=True)
     if case in ("launch-chrome", "quick-chrome"):
@@ -2756,6 +2921,10 @@ def exercise(case, gpu):
     elif case in AUTH:
         with switch_keyboard() as key:
             authentication(AUTH[case], mouse, gpu, key)
+    elif case in FORMS:
+        verify_gpu(gpu)
+        with switch_keyboard() as key:
+            browser_form(FORMS[case], key, mouse=mouse, picker="lxqt" if "-lxqt-" in case else "gtk")
     elif case in DIALOGS:
         dialogs(DIALOGS[case], mouse, gpu)
     elif case in FULLSCREEN:
@@ -2886,10 +3055,12 @@ def main(case):
     apps["tray"] = apps["resize-title"] = apps["drag-preview"] = apps["documents"]
     for name, target in (MAXIMIZE | FULLSCREEN).items():
         apps[name] = apps[target]
-    for name, browser in (WALKTHROUGH | SNAP | DIALOGS | AUTH | SWITCH | WORKSPACE | TABS | DISPLAY_TABS).items():
+    for name, browser in (WALKTHROUGH | SNAP | DIALOGS | FORMS | AUTH | SWITCH | WORKSPACE | TABS | DISPLAY_TABS).items():
         apps[name] = apps["documents"] + apps[browser]
     if case in WORKSPACE:
         apps[case] += ("gio",)
+    if case in FORMS:
+        apps[case] += ("dbus-monitor", "dbus-send", "stdbuf")
     apps.update({name: (name,) for name in TERMINALS})
     apps.update({name: (tool,) for name, (_, tool, _) in LAUNCH.items()})
     apps.update({name: (tool,) for name, (tool, _, _) in QUICK.items()})
