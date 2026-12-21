@@ -6,7 +6,7 @@
 
 **L14 · [Lock guidance](docs/research/2026-12-19-login-and-lock.md) checked on the same branch.** The packaged screen explains how to type. Both lock paths passed on the physical display. Local password entry on this version is still pending.
 
-**L13 · [First personal trial](docs/research/2026-12-21-hdmi-resume.md) complete.** Positive overall feedback with a request for better visual consistency. The dedicated account, its home and installed 0.1.0-1 remain intact.
+**L13 · [First personal trial](docs/research/2026-12-21-hdmi-resume.md) complete.** Positive overall feedback with a request for better visual consistency. Preserve the dedicated account and its home.
 
 **L12 · [External display resume](docs/research/2026-12-21-hdmi-resume.md) merged in [PR #34](https://github.com/esotericode/evergreen/pull/34) at `59eb508`.** The PR and [main checks](https://github.com/esotericode/evergreen/actions/runs/50895016025) passed. Both displays stayed covered on wake and through HDMI removal and reconnect. All 41 isolated cases passed with software and Intel rendering.
 
@@ -153,7 +153,7 @@
 
 **L16 · Suggested next step for [M4](ROADMAP.md).** Start [Q8](docs/QUALITY.md) with [Daybreak](docs/design/README.md) on a fresh disposable profile. Check the menu, keyboard focus and bar against a real wallpaper on two outputs. Keep desktop items separate from menu search.
 
-**Trial upgrade pending.** Leave the personal session and files alone. After a clean sign-out, follow the [package guide](docs/research/2026-12-21-trial-entry.md) to upgrade to 0.1.0-2. Verify a local unlock and typing without a click with an operator. Keep Plasma available. For isolated checks, run `./scripts/check-apps sleep-prompt` and `./scripts/check-apps sleep-prompt-fallback`. Expect one confirmed lock and a renewed delay.
+**L14–L15 · Trial upgrade installed.** The dedicated laptop has [0.1.0-2](docs/research/2026-12-21-trial-entry.md) from `8ecf63b`. Package integrity, session entries and a private startup check passed. A rollback package is available. Keep automation separate from the personal login. On the next operator run, verify the new menu and a local unlock followed by typing without a click. Keep Plasma available.
 
 For the [M3 exceptions](docs/research/2026-12-21-m3-compatibility.md), recheck Q5 on browser or River changes or failed recovery. Repeat Q6 with a monitor and an input device on one dock when available.
 
