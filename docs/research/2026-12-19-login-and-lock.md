@@ -28,6 +28,10 @@ The [launcher](../../crates/evergreen-session/src/main.rs) gives applications a 
 
 [Swaylock 1.8.6 on River](2026-12-21-session-lock.md) confirmed locking and covered the built-in and external displays during locker failure and replacement. The test laptop now has swaylock installed. No session entry or PAM policy was changed. A locked manager crash originally ended the private session. [L02](2026-12-21-locked-recovery.md) preserved the editor, with a remaining gap if unlock happens between managers. [L03](2026-12-21-lock-supervision.md) adds an opt-in manual lock and automatically requests a new cycle after a missed unlock. [L04](2026-12-21-idle-lock.md) tests optional idle locking, including video playback and manual override. [L05](2026-12-21-sleep-lock.md) verified a pre-sleep lock and local unlock after one real suspend on the built-in display. A physical external display repeat remains open.
 
+## L06–L07 follow-up · 2026-12-21
+
+The [trial home](2026-12-21-trial-home.md) and [Arch login entry](2026-12-21-trial-entry.md) now support a dedicated account. The launcher script ran under a scripted local Wayland login. Human selection, authentication, reboot and service checks remain open.
+
 ## When to offer a first personal trial
 
 **Proposed checkpoint · 2026-12-20.** Notify the maintainer as soon as a short, repeatable work session is ready on the dedicated laptop. Keep Plasma selectable and use a separate trial account. Start with copies of non-sensitive files and a fresh browser profile. The [console test](../../scripts/test-console) remains disposable and expires after ten minutes.
