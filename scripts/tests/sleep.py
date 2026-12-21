@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Private login1 fixture. No system bus or power operation in these tests."""
 from contextlib import contextmanager
+import json
 import os
 import shutil
 from pathlib import Path
@@ -27,7 +28,7 @@ FATAL = {
 def prepare(case, wrapper):
     shared = {"sleep-early": "lock-early", "sleep-cycle": "lock-retry", "sleep-reauth": "lock-retry"}
     real = shutil.which("swaylock")
-    if case in ("seat-return", "seat-fast", "seat-relock"):
+    if case in ("seat-return", "seat-fast", "seat-relock", "sleep-draft"):
         wrapper("lock-retry")
         if case == "seat-relock":
             # Authentication finishes away from the seat, but the process
@@ -293,6 +294,45 @@ def exercise_seat(case, wait, events, crash, signal, lock, key):
     wait("authenticated return", lambda: "River reported unlock" in events())
 
 
+def resume_displays(wait, events, signal, released, lock, key):
+    """Unplug and reconnect while locked, once with swaylock and once with a test draft."""
+    primary, external = lock["PRIMARY"], lock["EXTERNAL"]
+    black = lock["BLACK"]
+    color = black if key is not None else bytes.fromhex("14332d")
+
+    def covered(size=None):
+        assert lock["covered"](primary, lock["BUILTIN"], color)
+        if size:
+            # On a new output, River may supply black before swaylock draws.
+            previous = None if color == black else black
+            wait("external cover", lambda: lock["covered"](external, size, color, previous))
+        assert events().count("started Locker ") == 1 and "River reported unlock" not in events()
+
+    signal("prepare")
+    wait("delay released", lambda: released(1))
+    assert "sleep delay released after confirmed lock" in events()
+    assert "River reported lock" in events() and "swaylock confirmed compositor lock" in events()
+    covered((1280, 720))
+    signal("resume")
+    wait("renewed delay", lambda: events().count("sleep delay acquired") == 2)
+    covered((1280, 720))
+    sp.run(["wlr-randr", "--output", external, "--off"], check=True, timeout=5)
+    # The recovery checkpoint is deliberately frozen until unlock.
+    wait("external disabled", lambda: [o["name"] for o in json.loads(
+        sp.check_output(["wlr-randr", "--json"], timeout=5)) if o["enabled"]] == [primary])
+    covered()
+    if key is not None:
+        key("x")
+    sp.run(["wlr-randr", "--output", external, "--on", "--custom-mode", "1600x900@60Hz",
+            "--scale", "2", "--pos", "1280,0"], check=True, timeout=5)
+    covered((1600, 900))
+    assert not released(2)
+    if key is not None:
+        key("x")
+        Path("/tmp/release-1").touch()
+        wait("explicit unlock", lambda: "River reported unlock" in events())
+
+
 def exercise(case, wait, events, crash, trace, lock, done, *, key=None):
     def released(n):
         return (ROOT / f"released-{n}").exists()
@@ -320,6 +360,10 @@ def exercise(case, wait, events, crash, trace, lock, done, *, key=None):
             assert lock["covered"](lock["EXTERNAL"], (960, 600), color)
 
     assert "sleep delay acquired" in events() and not released(1)
+    if case in ("sleep-replug", "sleep-draft"):
+        assert (key is not None) == (case == "sleep-draft")
+        resume_displays(wait, events, signal, released, lock, key)
+        return
     if case == "seat-sleep":
         # A black seat cover should not release the sleep delay while
         # the foreground locker has yet to take over authentication.

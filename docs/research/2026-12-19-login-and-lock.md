@@ -54,3 +54,7 @@ Before the invitation, verify the following on that laptop using synthetic data.
 - Test manual, idle and pre-suspend locking, including the external display and the failure cases above. Verify that the session stays covered through resume until unlock.
 
 Include the tested build, known input limitations and steps to return to Plasma in the invitation. This is a narrower trial than [M4 acceptance](../../ROADMAP.md). Keep the everyday desktop available until longer sessions and recovery have been exercised.
+
+## L12 follow-up · 2026-12-21
+
+[External display resume and a cable change while locked](2026-12-21-hdmi-resume.md) passed with a real greeter login. Together with the L06–L11 checks above, this supports a short personal trial with copies of non-sensitive files on this laptop. Keep explicit locking before switching. See the [trial instructions](2026-12-21-hdmi-resume.md) for the tested build, limits and return to Plasma.
