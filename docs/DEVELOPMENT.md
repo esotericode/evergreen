@@ -231,7 +231,7 @@ EVERGREEN_TERMINAL_DESKTOP=org.kde.konsole.desktop "$session" --private
 
 The three automated `launcher_terminal` cases create disposable desktop entries. They need no installed terminal. To check a real installation, run `./scripts/check-apps alacritty` or `./scripts/check-apps konsole` with the isolation tools below. Set `EVERGREEN_TEST_RENDER_NODE` for GPU rendering. Each test expects the chosen terminal to open from the menu and again with Super+3. It must receive typing, exit and leave an empty bar after each launch. See [results and limits](research/2026-12-19-terminal.md).
 
-### Check real applications and session cleanup · S09, B01–B07, B14–B19 and W01–W20
+### Check real applications and session cleanup · S09, B01–B07, B14–B19, W01–W27 and L01
 
 On an Arch host, install Firefox, KWrite (provided by `kate`), Python 3 and Bubblewrap alongside the launcher tools above. Use an ordinary account with unprivileged user namespaces and Linux PID descriptors. The [script](../scripts/check-apps) builds the locked debug binaries. It expects the usual Cargo output layout under `target` or `CARGO_TARGET_DIR`.
 
@@ -240,6 +240,16 @@ EVERGREEN_TEST_RENDER_NODE=/dev/dri/renderD128 ./scripts/check-apps
 ```
 
 Choose the correct render node. The GPU check requires readable per-process DRM engine times. Omit the variable for a software run. The isolated processes see system programs in `/usr/bin`. If you keep test tools outside `/usr`, set `EVERGREEN_TEST_TOOLS` to a dedicated prefix containing only those tools under `bin` and their private libraries. The script mounts it read-only at `/tools`.
+
+For [L01](research/2026-12-21-session-lock.md), install swaylock with `--ready-fd`, wev, Grim, wlr-randr and wtype alongside the private session tools. Both commands run in isolated sessions. They require no password and end their own sessions without unlocking.
+
+```sh
+./scripts/check-apps lock
+./scripts/check-apps lock-manager
+```
+
+- `lock` checks confirmation, a second display with the locker paused, panel restart, denial of a competing request, locker loss and replacement. Expect status 0.
+- `lock-manager` enables manager recovery, waits for a valid layout, locks and stops the manager. Expect `DEGRADED` and launcher status 1 for the missing checkpoint. The test command succeeds only when it reproduces that shutdown and verifies cleanup.
 
 For the [M3 review](research/2026-12-21-m3-compatibility.md), use [`./scripts/check-m3`](../scripts/check-m3). It runs 22 placement, browser and editor workflows with the same renderer setting and offline isolation. Install the prerequisites for both browsers, the GTK chooser and the editor below. Use `./scripts/check-m3 --full` on a prepared KVM host to add the two XWayland, one VNC and three VM cases. Only the VM cases expose `/dev/kvm`.
 

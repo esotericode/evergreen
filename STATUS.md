@@ -1,16 +1,18 @@
 # Current status and handoff
 
-**2026-12-21 · M3 · Make window management predictable**
+**2026-12-21 · M4 research · Login and locking**
 
-**W27 · [Compatibility review](docs/research/2026-12-21-m3-compatibility.md) on `test/w27-m3-compatibility`, based on W26 at `04bd5cd`.** Of 28 Intel workflows, 19 worked directly and nine needed recovery. All finished. Q4 passed. M3 stays open for Q5 input and Q6 physical dock coverage. Removing and reconnecting a virtual keyboard and display passed three times per laptop. W25–W27 are on the branch.
+**L01 · [Session lock research](docs/research/2026-12-21-session-lock.md) on `research/l01-session-lock`, based on W27 at `23b3b98`.** River kept the laptop and 4K HDMI display covered after swaylock stopped. A replacement locker took over. The private panel restart passed. A manager crash during lock ended the session on both laptops. No login, lock action or authentication flow is integrated.
+
+**W27 · [M3 compatibility](docs/research/2026-12-21-m3-compatibility.md) accepted for now with exceptions.** All 28 Intel workflows completed, nine with recovery. Q4 passed. Q5 missed keys and Q6 physical dock removal remain exceptions. Revisit on changed conditions. W25–W27 are included on the L01 branch.
 
 **W26 · [Keyboard checks](docs/research/2026-12-21-tab-keyboard.md) on `test/w26-tab-keyboard`, based on W25 at `c7c87e8`.** After verified tab reattachment, Firefox counted the physical X and Chrome missed it. Super+T then Enter restored typing in Chrome. Both browsers also reproduced their respective misses with a continuously connected virtual keyboard. Focus policy is unchanged. Q5 remains partial.
 
 **W25 · [Tabs across displays](docs/research/2026-12-21-tab-displays.md) on `test/w25-tabs-across-displays`.** New independent windows open on the display under the pointer, including keyboard launches. Dialogs stay with their owner. All eight physical tab drops opened on the intended display. Chrome still missed the first key after reattachment. One detached Firefox page missed it. Super+T then Enter restored typing.
 
-**W24 · [Exit review](docs/research/2026-12-20-m3-exit.md) merged via [PR #27](https://github.com/esotericode/evergreen/pull/27) at `9f721c2`.** Both GitHub checks passed. M3 stays open. Q4 passed. Q5 has missed browser input. Q6 still needs a dock test.
+**W24 · [Exit review](docs/research/2026-12-20-m3-exit.md) merged via [PR #27](https://github.com/esotericode/evergreen/pull/27) at `9f721c2`.** Both GitHub checks passed. See W27 for the follow-up.
 
-**First personal trial.** Notify the maintainer when the [trial checks](docs/research/2026-12-19-login-and-lock.md) pass on the dedicated laptop. The console has no lock and discards the temporary home used by applications. Keep Plasma available.
+**First personal trial.** Notify the maintainer when the [trial checks](docs/research/2026-12-19-login-and-lock.md) pass on the dedicated laptop. The test console still discards the temporary home and has no integrated lock. Keep Plasma available.
 
 **W23 · [HDMI reconnect](docs/research/2026-12-20-display-reconnect.md) merged via [PR #26](https://github.com/esotericode/evergreen/pull/26) at `fbb98cc`.** Both GitHub checks passed. Two cable cycles preserved a KWrite save prompt and a nested overwrite warning. Keyboard input and saved contents passed. The external screen returned at 100% after a manual 200% setting. Recheck saved layouts in M4.
 
@@ -71,8 +73,9 @@
 |---|---|---|
 | H01-F | Verified · Single display | [Launch checks](crates/evergreen-session/tests/private.rs) cover stacking and typing without a click. Watch for interruptions from background apps. |
 | W20-C | Verified · Scripted input | [Cursor restoration](docs/research/2026-12-20-cursors.md) passed on the physical display. Try quick movements between resize handles, application content and the desktop by hand. |
-| L01 | Next · Service research | Evaluate the [session locker proposal](docs/research/2026-12-19-login-and-lock.md) in a private session before M4 integration. |
-| W27 | Reviewed · M3 open | [Compatibility and device removal](docs/research/2026-12-21-m3-compatibility.md) record Q5 and Q6 retest conditions. |
+| L02 | Next · Locked session recovery | Investigate preserving live applications after manager loss without exposing tasks or restoring stale focus during lock. |
+| L01 | Evaluated · Partial | [Swaylock and River](docs/research/2026-12-21-session-lock.md) covered both screens. Authentication and suspend remain untested. |
+| W27 | Accepted with exceptions | [Compatibility and device removal](docs/research/2026-12-21-m3-compatibility.md) record Q5 and Q6 retest conditions. |
 | W26 | Verified with limits | [Keyboard comparison](docs/research/2026-12-21-tab-keyboard.md) reproduced Chrome’s missed input on a physical keyboard. |
 | W25 | Verified with limits | [Both browsers](docs/research/2026-12-21-tab-displays.md) opened tabs on the intended display. Retest after browser or River changes. |
 | W24 | Reviewed · M3 open | [Q4–Q6 review](docs/research/2026-12-20-m3-exit.md) lists each remaining limit, owner and retest. |
@@ -112,9 +115,9 @@
 
 ## Resume here
 
-**L01 · Evaluate session locking in isolation.** Use the [locker proposal](docs/research/2026-12-19-login-and-lock.md) and [trust requirements](docs/SECURITY.md). Start with a disposable two-output [private session](docs/DEVELOPMENT.md) on the Intel laptop. Check compositor confirmation and coverage when an output is added or the locker exits unexpectedly. Keep an independent way to end the test. Record what still needs a dedicated login before recommending a provider.
+**L02 · Investigate manager loss while locked.** Run `./scripts/check-apps lock` and `./scripts/check-apps lock-manager` as in [Build and test](docs/DEVELOPMENT.md). The second currently expects a degraded shutdown. Trace [checkpoint invalidation](crates/evergreen-wm/src/panel.rs), [restore](crates/evergreen-wm/src/recovery.rs) and [launcher recovery](crates/evergreen-session/src/recovery.rs). Test whether one replacement can preserve a disposable editor and keep the task list hidden until River confirms unlock. Include output loss while locked. Keep the independent recovery path.
 
-The [roadmap](ROADMAP.md) allows service research ahead of M4 integration. Keep the [M3 exceptions](docs/research/2026-12-21-m3-compatibility.md) open. Recheck Q5 when browser or River behavior changes or recovery fails. For Q6, repeat the [dock procedure](docs/research/2026-12-20-display-reconnect.md) when one external monitor and a keyboard or mouse can share a dock.
+Keep the [first trial](docs/research/2026-12-19-login-and-lock.md) pending. For the [M3 exceptions](docs/research/2026-12-21-m3-compatibility.md), recheck Q5 on browser or River changes or failed recovery. Repeat Q6 with a monitor and an input device on one dock when available.
 
 Read [AGENTS.md](AGENTS.md) and [Build and test](docs/DEVELOPMENT.md). [Prefer real hardware](docs/QUALITY.md) with `EVERGREEN_TEST_RENDER_NODE` set to the intended GPU render node. Use a dedicated account and disposable session for disruptive tests. The primary laptop is also available for development and installing build tools.
 

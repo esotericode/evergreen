@@ -33,7 +33,7 @@ QUICK = {"quick-dolphin": ("dolphin", "dolphin", None),
 XWAYLAND = ("xwayland", "xwayland-unplug")
 KEYBOARD_TABS = {"tabs-keyboard-firefox": "profiles", "tabs-keyboard-chrome": "chrome"}
 DISPLAY_TABS = {"tabs-display-firefox": "profiles", "tabs-display-chrome": "chrome", **KEYBOARD_TABS}
-TWO_OUTPUTS = ("save-as-unplug", "save-as-devices", "xwayland-unplug", *DISPLAY_TABS)
+TWO_OUTPUTS = ("lock", "save-as-unplug", "save-as-devices", "xwayland-unplug", *DISPLAY_TABS)
 TABS = {"tabs-firefox": "profiles", "tabs-chrome": "chrome", "tabs-restore-chrome": "chrome"}
 WORKSPACE = {"workspace-firefox": "profiles", "workspace-chrome": "chrome"}
 SWITCH = {"switch-firefox": "profiles", "switch-chrome": "chrome"}
@@ -44,9 +44,10 @@ SNAP = {"snap-firefox": "profiles", "snap-chrome": "chrome"}
 MAXIMIZE = {"maximize-kwrite": "documents", "maximize-firefox": "profiles",
             "maximize-chrome": "chrome"}
 WALKTHROUGH = {"walkthrough-firefox": "profiles", "walkthrough-chrome": "chrome"}
-FAILURES = {"manager": "Manager", "recover": "Manager", "river": "River",
+LOCKS = ("lock", "lock-manager")
+FAILURES = {"manager": "Manager", "recover": "Manager", "lock-manager": "Manager", "river": "River",
             "bus": "Bus", "panel-limit": "Panel"}
-RESTARTS = {"panel": 1, "panel125": 1, "panel-limit": 2, "recover": 1,
+RESTARTS = {"lock": 1, "panel": 1, "panel125": 1, "panel-limit": 2, "recover": 1,
             "documents": 1, "profiles": 1, "chrome": 1, "tray": 2, "reuse": 2,
             "launch-chrome": 1, "launch-firefox": 1, "launch-kwrite": 1}
 RESTARTS.update({case: 1 for case in QUICK})
@@ -82,6 +83,19 @@ def crash(role):
         signal.pidfd_send_signal(fd, signal.SIGKILL)
     finally:
         os.close(fd)
+
+
+def fatal_crash(role):
+    # The launcher may terminate its client as soon as it detects the loss.
+    # Record success only after actually sending the requested signal.
+    signal.pthread_sigmask(signal.SIG_BLOCK, {signal.SIGTERM})
+    crash(role)
+    DONE.touch()
+    signal.pthread_sigmask(signal.SIG_UNBLOCK, {signal.SIGTERM})
+    # A fatal failure must end the session even with a waiting client.
+    time.sleep(15)
+    DONE.unlink()
+    raise AssertionError("session still running")
 
 
 def run(*args):
@@ -2586,7 +2600,12 @@ def exercise(case, gpu):
     if secondary:
         run("wlr-randr", "--output", secondary, "--off",
             "--output", "HEADLESS-1", "--pos", "0,0", "--custom-mode", "1280x720@60Hz")
-    if case in ("save-as", "save-as-unplug", "save-as-devices"):
+    if case in LOCKS:
+        verify_gpu(gpu)
+        lock = runpy.run_path("/check/lock.py")
+        lock["exercise"](wait, open_window, events, PROTOCOL, crash,
+                         lose_manager=fatal_crash if case == "lock-manager" else None)
+    elif case in ("save-as", "save-as-unplug", "save-as-devices"):
         with switch_keyboard() as key:
             save_as(mouse, gpu, key, secondary=secondary, cycle_keyboard=case == "save-as-devices")
     elif case in ("viewer", "vm", "vm-desktop", "vm-filter"):
@@ -2706,16 +2725,7 @@ def recovery(case, gpu, keyboard, mouse):
         print("recovered", attempt + 1, flush=True)
 
     if case in FAILURES:
-        # The launcher may terminate its client as soon as it detects the loss.
-        # Record success only after actually sending the requested signal.
-        signal.pthread_sigmask(signal.SIG_BLOCK, {signal.SIGTERM})
-        crash(FAILURES[case])
-        DONE.touch()
-        signal.pthread_sigmask(signal.SIG_UNBLOCK, {signal.SIGTERM})
-        # A fatal failure must end the session even with a waiting client.
-        time.sleep(15)
-        DONE.unlink()
-        raise AssertionError("session still running")
+        fatal_crash(FAILURES[case])
 
     toggle_second(mouse, logs, scale, minimize=True)
     toggle_second(mouse, logs, scale, minimize=False)
@@ -2735,6 +2745,8 @@ def main(case):
     assert os.getpid() <= 3 and Path.cwd() == Path("/home/test")
     apps = {"profiles": ("firefox",), "documents": ("kwrite",), "chrome": ("google-chrome-stable",)}
     apps["save-as"] = apps["save-as-unplug"] = apps["save-as-devices"] = apps["documents"]
+    for name in LOCKS:
+        apps[name] = ("swaylock", "wev")
     apps["vm"] = ("kwrite", "remote-viewer", "qemu-system-x86_64", "busybox", "cpio")
     apps["vm-desktop"] = apps["vm-filter"] = apps["vm"] + (
         "icewm", "xterm", "xprop", "xwininfo", "xkbcomp", "ldd", "zstd")
@@ -2770,7 +2782,7 @@ set -- -log-level warning -c 'echo "$DISPLAY" > "$XDG_RUNTIME_DIR/x-display"'
                        + ' "$@" 2>/tmp/river.log\n')
     wrapper.chmod(0o700)
     cmd = [LAUNCHER, "--private"]
-    if case in ("recover", "river"):
+    if case in ("recover", "river", "lock-manager"):
         cmd.append("--recover-manager")
     gpu = os.environ.get("EVERGREEN_TEST_RENDER_NODE", "")
     cmd.extend(["--", sys.executable, "-I", __file__, case, "client", gpu])
@@ -2795,7 +2807,10 @@ set -- -log-level warning -c 'echo "$DISPLAY" > "$XDG_RUNTIME_DIR/x-display"'
     assert result.count("started Manager ") == (2 if case == "recover" else 1)
     assert result.count("started River ") == result.count("started Bus ") == 1
     assert result.count("manager lost, starting one replacement") == int(case == "recover")
-    if case in FAILURES:
+    if case == "lock-manager":
+        assert "no usable manager checkpoint" in result.splitlines()[-1]
+        print("DEGRADED Manager loss while locked ended the private session")
+    elif case in FAILURES:
         role = FAILURES[case]
         reason = result.splitlines()[-1]
         assert (f"{role} exited" in reason
