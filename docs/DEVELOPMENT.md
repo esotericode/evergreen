@@ -343,6 +343,8 @@ Both checks simulate wake, disable the external output while locked and re-enabl
 
 For [persistent files](research/2026-12-21-trial-home.md) use only the dedicated `evergreen-trial` account. From the top-level shell on its own active text console, run `exec /usr/lib/evergreen-trial/evergreen-session --trial` after building and installing the [local Arch package](research/2026-12-21-trial-entry.md). The launcher must replace the login shell so that even a failed session cannot drop back to that prompt. The package also provides a separate Wayland session entry. Never point the login menu at `scripts/test-console` or `--private`. Check the package removal steps before installation.
 
+For the [L13 personal trial](research/2026-12-21-hdmi-resume.md), keep the dedicated login and its home across sessions. Sign in through the existing greeter. Use an isolated session or a different machine for automated testing. Before updating the package, arrange a normal logout from Evergreen so that a restarted component cannot load a different build mid-session.
+
 For [L09](research/2026-12-21-trial-status.md) the trial login reads NetworkManager and UPower. To test service transitions without touching either daemon, run `./scripts/check-session --gtk`. In addition to the River cases this exercises both providers on a temporary D-Bus. Expect independent readings to recover when a service returns.
 
 For [L08](research/2026-12-21-browser-form.md) add GTK 4 with PyGObject, KWrite, both browsers, `dbus-monitor`, `dbus-send`, `stdbuf`, `xdg-desktop-portal` and `xdg-desktop-portal-gtk`. The second pair also needs `xdg-desktop-portal-lxqt`. Use the disposable session only. Its synthetic clipboard, private bus and lock fixture must stay separate from real logins.

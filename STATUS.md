@@ -2,7 +2,9 @@
 
 **2026-12-21 · M4 · Trial services**
 
-**L12 · [External display resume](docs/research/2026-12-21-hdmi-resume.md) verified on `test/l12-hdmi-resume`.** The laptop and 4K monitor stayed covered on wake and through HDMI removal and reconnect. The original KWrite draft returned snapped right on the laptop and saved both edits after unlock. All 41 isolated cases passed with software and Intel rendering.
+**L13 · [First personal trial](docs/research/2026-12-21-hdmi-resume.md) in progress.** The dedicated laptop has a persistent `evergreen-trial` login and the removable Arch package. The maintainer signed in and opened Dolphin with Super+1. Leave the login, home and running session intact. See [handoff](docs/tracking/LOG.md).
+
+**L12 · [External display resume](docs/research/2026-12-21-hdmi-resume.md) merged in [PR #34](https://github.com/esotericode/evergreen/pull/34) at `59eb508`.** The PR and [main checks](https://github.com/esotericode/evergreen/actions/runs/50895016025) passed. Both displays stayed covered on wake and through HDMI removal and reconnect. All 41 isolated cases passed with software and Intel rendering.
 
 **L11 · [Login switching](docs/research/2026-12-21-session-switch.md) merged in [PR #33](https://github.com/esotericode/evergreen/pull/33) at `ee6fbfb`.** Both PR and [main checks](https://github.com/esotericode/evergreen/actions/runs/50891678620) passed. Two physical unlocks preserved the KWrite draft. A rapid return preceded lock confirmation. Keep locking explicitly before switching.
 
@@ -28,7 +30,7 @@
 
 **W24 · [Exit review](docs/research/2026-12-20-m3-exit.md) merged via [PR #27](https://github.com/esotericode/evergreen/pull/27) at `9f721c2`.** Both GitHub checks passed. See W27 for the follow-up.
 
-**First personal trial.** The [entry checks](docs/research/2026-12-19-login-and-lock.md) support a short session on the dedicated laptop using copies of non-sensitive files and a fresh browser profile. Keep Plasma available. Save often. A failed lock confirmation can still cost unsaved work.
+**Trial scope.** Use copies of non-sensitive files and a fresh browser profile. Keep Plasma available. Save often. A failed lock confirmation can still cost unsaved work.
 
 **W23 · [HDMI reconnect](docs/research/2026-12-20-display-reconnect.md) merged via [PR #26](https://github.com/esotericode/evergreen/pull/26) at `fbb98cc`.** Both GitHub checks passed. Two cable cycles preserved a KWrite save prompt and a nested overwrite warning. Keyboard input and saved contents passed. The external screen returned at 100% after a manual 200% setting. Recheck saved layouts in M4.
 
@@ -89,7 +91,7 @@
 |---|---|---|
 | H01-F | Verified · Single display | [Launch checks](crates/evergreen-session/tests/private.rs) cover stacking and typing without a click. Watch for interruptions from background apps. |
 | W20-C | Verified · Scripted input | [Cursor restoration](docs/research/2026-12-20-cursors.md) passed on the physical display. Try quick movements between resize handles, application content and the desktop by hand. |
-| L13 | Next · First short trial | Follow the [trial guide](docs/research/2026-12-21-hdmi-resume.md) on the dedicated laptop when the maintainer is ready. |
+| L13 | In use · Dedicated account | [First short trial](docs/research/2026-12-21-hdmi-resume.md). Login and Dolphin verified. Collect feedback on normal use. |
 | L12 | Verified on one laptop | [Two displays through sleep and HDMI reconnect](docs/research/2026-12-21-hdmi-resume.md). Check dock behavior separately. |
 | L11 | Checked with limits · Local login switches | [Six isolated checks and a physical return](docs/research/2026-12-21-session-switch.md). No first-frame or first-key guarantee during immediate reactivation. |
 | L10-R | Checked · Recovery review | [Guard renewal, repeated locker loss and crash limits](docs/research/2026-12-21-trial-recovery.md). Use the updated text login command. |
@@ -143,7 +145,7 @@
 
 ## Resume here
 
-**L13 · [First short trial](docs/research/2026-12-21-hdmi-resume.md).** Use the [removable Arch entry](docs/research/2026-12-21-trial-entry.md) with a dedicated login. Check editing, browsing, lock, saved data and a clean return to Plasma. Record any surprises and the build used. M4 remains open.
+**L13 · [First short trial](docs/research/2026-12-21-hdmi-resume.md).** Collect the maintainer’s observations on editing, browsing, locking, saved files and logout. The account now holds user data. Use isolated sessions for automation. Coordinate before any physical test that interrupts use. Reproduce issues with synthetic data and keep private files out of reports. M4 remains open.
 
 Before another physical run, use `./scripts/check-apps sleep-replug` and `./scripts/check-apps sleep-draft`. Expect one locker, both outputs covered, no leaked keystrokes and an exact saved draft. Keep swaylock. Revisit its [typing prompt](docs/research/2026-12-19-login-and-lock.md) during polish.
 

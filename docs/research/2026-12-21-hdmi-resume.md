@@ -49,11 +49,21 @@ This was one observed wake with a cable change after resume. It does not establi
 
 ## First short trial
 
-Use the dedicated test laptop and a separate `evergreen-trial` login. This build uses the binaries at `ee6fbfb`. Keep Plasma installed and available. Have an administrator follow the [Arch setup and rollback steps](2026-12-21-trial-entry.md) for a fresh session. Use a fresh browser profile and copies of non-sensitive documents. Start with a short editing and browsing session. Save often. Losing lock confirmation, logind or the compositor can still cost unsaved work.
+Use the dedicated test laptop and a separate `evergreen-trial` login. The physical L12 check used the binaries at `ee6fbfb`. The installed L13 build is recorded below. Keep Plasma installed and available. Have an administrator follow the [Arch setup and rollback steps](2026-12-21-trial-entry.md) for a fresh session. Use a fresh browser profile and copies of non-sensitive documents. Start with a short editing and browsing session. Save often. Losing lock confirmation, logind or the compositor can still cost unsaved work.
 
 - Choose the trial account first and then **Evergreen (Trial)** at the greeter. Confirm the Evergreen taskbar appears.
 - Before switching away, press Super+L and wait for green on every display. The [rapid login switch](2026-12-21-session-switch.md) can return before protection is confirmed. Type the local password and press Enter to unlock.
 - After [reattaching a Chrome tab](2026-12-21-tab-displays.md), check the first keystroke. Use Super+T, select the task and press Enter if focus needs restoring. In windowed Firefox, cancelling Alt+Tab can need one more Escape. With a minimal Qt setup, prefer Super+L or click Lock over Alt+F1 in KWrite.
-- To finish, save, hold Ctrl and the Windows key, tap Escape twice within three seconds and handle any save prompts. Unlock the earlier Plasma login or choose the usual account and **Plasma** at the greeter. Arrange removal of the temporary login only after keeping any results you need.
+- To finish, save, hold Ctrl and the Windows key, tap Escape twice within three seconds and handle any save prompts. Unlock the earlier Plasma login or choose the usual account and **Plasma** at the greeter. Signing out of a persistent trial keeps the home and files. Select the trial account and session again to continue.
 
 This trial does not establish readiness for daily use, private accounts, long sessions or general distribution.
+
+## L13 · First login on the dedicated laptop · 2026-12-21
+
+The [Arch package](2026-12-21-trial-entry.md) was built from `a3d3790`, whose tree matches the merge at `59eb508`. L12 changed tests and documentation only. Checked the installed binaries against the release build and validated the session entry. The original display manager stayed up and the existing Plasma and River entries retained their checksums.
+
+Set up a fresh, unprivileged `evergreen-trial` account with a private home and no imported profiles. The operator set a password locally. Kept the default quick launch slots. Super+1 opens Dolphin, Super+2 opens Firefox and Super+3 opens the selected terminal. Plain text files use KWrite in this account. Open **Documents → Welcome to Evergreen.txt** for shortcuts and a place to jot down feedback.
+
+The operator signed in through the greeter and opened Dolphin with Super+1. Verified the installed launcher, manager, panel and active sleep delay. Plasma remained logged in and locked. This check covers initial setup. Editing, browsing, locking and signing back in during ordinary use remain for the maintainer to evaluate.
+
+This account now belongs to the maintainer. Preserve its home, browser profiles and files. Keep fault injection and input automation out of this login. For follow-up work, record the application, action and observed behavior, then reproduce with disposable data.
