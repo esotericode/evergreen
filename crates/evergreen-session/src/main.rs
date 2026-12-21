@@ -365,6 +365,9 @@ impl Session {
                 panel.env("ICED_BACKEND", "tiny-skia");
             }
             panel.arg("--panel-state");
+            if self.trial.is_some() {
+                panel.arg("--system-status");
+            }
             // Exercise the panel layout independently of installed locales.
             if env::var_os("EVERGREEN_TEST_RTL").as_deref() == Some(OsStr::new("1")) {
                 panel.arg("--rtl");

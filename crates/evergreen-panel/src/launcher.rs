@@ -815,7 +815,7 @@ mod tests {
         );
         let catalog = read(dir.path());
         let app = catalog.apps[0].clone();
-        let mut panel = crate::Panel::new(crate::shell::channel().1, true);
+        let mut panel = crate::Panel::new(crate::shell::channel().1, true, false);
         let _ = panel.update(Message::OutputAdded(1));
         // Leave the icon worker task pending until after the edits.
         let _pending = panel.update(Message::Catalog(catalog));

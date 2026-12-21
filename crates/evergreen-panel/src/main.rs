@@ -4,6 +4,7 @@ mod clock;
 mod direction;
 mod launcher;
 mod quick;
+mod status;
 mod tasks;
 mod tray;
 use applications::{Application, Catalog};
@@ -37,14 +38,16 @@ const QUERY: &str = "menu-search";
 
 fn main() -> Result<(), iced_exwlshell::Error> {
     let endpoint = tasks::endpoint();
+    let system = endpoint.is_some() && std::env::args().any(|arg| arg == "--system-status");
     let (shell_broadcast, events) = shell::channel();
     daemon(
         move || {
             (
-                Panel::new(events.clone(), endpoint.is_none()),
+                Panel::new(events.clone(), endpoint.is_none(), system),
                 Task::batch([
                     tasks::start(endpoint.as_ref()),
                     tray::start(endpoint.is_some()),
+                    status::start(system),
                 ]),
             )
         },
@@ -98,6 +101,7 @@ enum Message {
     ClearError(window::Id),
     Escape(window::Id),
     Tick(String),
+    Status(status::Update),
     Tasks(tasks::Change),
     Tray(tray::Change),
     TrayMore,
@@ -148,6 +152,7 @@ struct Panel {
     direction: Direction,
     menu: Menu,
     clock: String,
+    status: Option<status::Status>,
     trace: bool,
     tasks: tasks::Tasks,
     tray: tray::Tray,
@@ -158,7 +163,7 @@ struct Panel {
 }
 
 impl Panel {
-    fn new(events: ShellReceiver, standalone: bool) -> Self {
+    fn new(events: ShellReceiver, standalone: bool, system: bool) -> Self {
         Self {
             events,
             outputs: Vec::new(),
@@ -172,6 +177,7 @@ impl Panel {
             },
             menu: Menu::default(),
             clock: clock::display(),
+            status: system.then(status::Status::default),
             tasks: tasks::Tasks::default(),
             tray: tray::Tray::default(),
             launcher: Launcher::default(),
@@ -829,6 +835,11 @@ impl Panel {
                 }
             }
             Message::Tick(value) => self.clock = value,
+            Message::Status(update) => {
+                if let Some(status) = &mut self.status {
+                    status.update(update);
+                }
+            }
             _ => {}
         }
         Task::none()
@@ -924,6 +935,9 @@ impl Panel {
                     self.menu.tray.as_ref(),
                     dir,
                 ),
+                self.status
+                    .as_ref()
+                    .map(|s| s.view(self.bar_width < 1000, dir)),
                 container(text(&self.clock).size(14)).padding([0, if compact { 7 } else { 10 }]),
                 self.tasks.desktop(dir)
             ]
@@ -998,7 +1012,7 @@ mod tests {
     use super::*;
     #[test]
     fn output_changes_keep_one_bar_and_discard_a_lost_menu() {
-        let mut panel = Panel::new(shell::channel().1, true);
+        let mut panel = Panel::new(shell::channel().1, true, false);
         let _ = panel.update(Message::OutputAdded(7));
         let _ = panel.update(Message::Toggle);
         let _ = panel.update(Message::Search(panel.menu.popup.unwrap(), "close".into()));
@@ -1020,7 +1034,7 @@ mod tests {
 
     #[test]
     fn escape_clears_before_closing() {
-        let mut panel = Panel::new(shell::channel().1, true);
+        let mut panel = Panel::new(shell::channel().1, true, false);
         let _ = panel.update(Message::OutputAdded(1));
         let _ = panel.update(Message::Toggle);
         let _ = panel.update(Message::Search(panel.menu.popup.unwrap(), "close".into()));

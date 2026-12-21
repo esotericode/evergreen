@@ -1,6 +1,6 @@
 # L07 · A removable Wayland login entry
 
-**2026-12-21 · [M4](../../ROADMAP.md) · Scripted seat and local login verified · Reboot pending**
+**2026-12-21 · [M4](../../ROADMAP.md) · Scripted seat, local login and reboot verified on the built-in screen**
 
 The local Arch [package](../../packaging/arch/PKGBUILD) installs a [session entry](../../packaging/arch/evergreen-trial.desktop) alongside Plasma and River. The entry is visible system-wide. Choose **Evergreen (Trial)** only for the unprivileged `evergreen-trial` account. Selecting it as another user should fail startup and may change the greeter’s remembered session. Keep a working Plasma login and an independent administration path.
 
@@ -55,12 +55,12 @@ On this system [KDE’s PAM module](https://raw.githubusercontent.com/KDE/kwalle
 
 Rebuilt and reinstalled the package with the fix. A new temporary account signed into Evergreen through the same greeter. The wallet daemon owned both `org.kde.ksecretd` and `org.freedesktop.secrets` on the private bus. After normal logout the process and login session disappeared without administrator intervention. No processes remained under the test account. This verifies the lifecycle on one patched login. Wallet contents and password reuse were outside the test.
 
-Removed the temporary account and package. Both original session entry checksums and the display-manager PID matched. The operator returned to the original Plasma session. A fresh Plasma login **after rollback**, a reboot and the full service checklist remain open.
+Removed the temporary account and package. Both original session entry checksums and the display-manager PID matched. The operator returned to the original Plasma session. The [L09 repeat](2026-12-21-trial-status.md) started Evergreen on the first attempt with another fresh account. A document and Firefox bookmark survived a real reboot. The operator signed in again, checked both, then logged out. After removing the package, a fresh Plasma login worked. Both logouts left no trial processes. The earlier unexpected Plasma selection remains unexplained.
 
 ## Repeat and extend the hands-on checks
 
 1. Arrange a local operator, an independent return path and a dedicated test account with a locally set temporary password. Use no personal files. Disable input and protocol tracing. Save work in other sessions before logging out or rebooting.
-2. Verify that Plasma remains selectable. At the existing greeter select **Evergreen (Trial)** for the trial account. Open a synthetic document, press Super+L and unlock locally. Check the first typed letter without clicking. Check the automatic lock after five idle minutes.
+2. Verify that Plasma remains selectable. At the existing greeter select the trial account first, then **Evergreen (Trial)**. Open a synthetic document, press Super+L and unlock locally. Check the first typed letter without clicking. Check the automatic lock after five idle minutes.
 3. Repeat the cancel, save and bookmark procedure. Request logout with Ctrl+Super+Escape twice. Verify return to the greeter and a clean new Plasma login. Reboot only when safe. Re-enter Evergreen and verify the same saved file, bookmarks and preferences. Check that neither startup failure nor rollback prevents a fresh Plasma login.
 4. Follow the [remaining trial checks](2026-12-19-login-and-lock.md) for network access, clipboard, file picker, power status and physical suspend with HDMI. An unconfirmed sleep lock can still end the session. Do not use this trial for valuable work.
 
