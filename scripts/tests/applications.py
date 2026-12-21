@@ -621,26 +621,31 @@ def switch_windows(case, mouse, gpu, key):
         matches = screenshot(1)
         return matches(421, 334, (134, 191, 249)) == visible
 
-    def choose(reverse=False, cancel=False):
+    def choose(reverse=False, cancel=None):
         key("back" if reverse else "next")
         wait("visible Alt+Tab selection", lambda: overlay(True))
         if cancel:
+            if cancel == "Shift+Escape":
+                key("alt-shift")
             key("cancel")
             wait("Escape removed the switcher before release", lambda: overlay(False))
         key("release")
         wait("switcher dismissed", lambda: overlay(False))
 
     def page_key():
-        run("wtype", "-k", "z")
+        key("position-z")
         wait("page received typing", lambda: "Draft ready" in attribute(browser_log, "title"))
-        run("wtype", "-k", "r")
+        reset_page()
+
+    def reset_page():
+        key("r")
         wait("page reset", lambda: "Draft ready" not in attribute(browser_log, "title"))
 
     run("wtype", "-k", "F11")
     wait("fullscreen page", lambda: windows(True)[browser_id][-2:] == (1280, 720)
          and screenshot(1)(640, 18, (40, 120, 160)))
     before = enters(browser_log)
-    choose(cancel=True)
+    choose(cancel="Escape")
     assert screenshot(1)(640, 18, (40, 120, 160)) and enters(browser_log) == before
     page_key()
     choose()
@@ -667,26 +672,64 @@ def switch_windows(case, mouse, gpu, key):
 
     before = enters(browser_log)
     top = wait("windowed page", page_top)
-    choose(cancel=True)
-    wait("editor still minimized", lambda: buttons(1, 1, minimized=0))
 
-    # Firefox can interpret the unconsumed Alt press and release as
-    # opening its own menu. Record that separately from a lost key.
-    run("wtype", "-k", "z")
+    def delivered(start):
+        # Firefox can bind multiple keyboards. Collapse duplicate reports of
+        # one event by serial. Only inspect this disposable browser's trace.
+        trace = browser_log.read_bytes()[start:]
+        assert not re.search(rb"wl_keyboard#\d+\.leave\(", trace), "browser lost focus"
+        events = re.findall(rb"wl_keyboard#\d+\.key\((\d+), \d+, (\d+), ([01])\)", trace)
+        return [(int(code), int(down)) for _, code, down in dict.fromkeys(events)]
 
-    def response():
-        if "Draft ready" in attribute(browser_log, "title"):
-            return "page"
-        if case == "profiles" and (page_top() or 0) > top + 15:
-            return "menu"
-        return None
+    # Calibrate against a real standalone Alt press and release. An
+    # unresponsive page or arbitrary changed toolbar is not a menu result.
+    start = browser_log.stat().st_size
+    key("alt", "release")
+    alt = [(56, 1), (56, 0)]  # Left Alt down and up.
+    wait("standalone Alt reached browser", lambda: delivered(start) == alt)
+    menu_top = None
+    if case == "profiles":
+        def menu():
+            row = page_top()
+            return row if row and row > top + 15 else None
 
-    if wait("page key or visible Firefox menu bar", response) == "menu":
-        print("DEGRADED Firefox menu bar after Alt+Tab cancellation, second Escape required", flush=True)
-        run("wtype", "-k", "Escape")
-        wait("page after Escape", lambda: page_top() == top)
-        page_key()
-    assert enters(browser_log) == before, "browser focus moved during cancellation"
+        menu_top = wait("standalone Alt showed Firefox menu", menu)
+        print(f"Standalone Alt moved the page from row {top} to {menu_top}", flush=True)
+        key("cancel")
+        wait("standalone Alt menu dismissed", lambda: page_top() == top)
+    page_key()
+
+    # Keep the same keyboard through the switch and the first page key.
+    # A delivered Z can still be consumed by the browser's own menu.
+    for reverse, cancel in [(False, "Escape"), (False, "Shift+Escape"), (True, "Escape")]:
+        action = ("Alt+Shift+Tab" if reverse else "Alt+Tab") + " then " + cancel
+        start = browser_log.stat().st_size
+        choose(reverse=reverse, cancel=cancel)
+        wait("editor still minimized", lambda: buttons(1, 1, minimized=0))
+        key("position-z")
+        wait("browser got Z release", lambda: (44, 0) in delivered(start))
+        keys = delivered(start)
+        # Linux keycodes for Escape, Tab and Z on the same US keyboard.
+        assert not any(code in (1, 15) for code, _ in keys), (action, keys)
+        assert keys[-2:] == [(44, 1), (44, 0)] and keys.count((44, 1)) == 1, (action, keys)
+
+        def response():
+            if "Draft ready" in attribute(browser_log, "title"):
+                return "page"
+            if menu_top is not None and page_top() == menu_top:
+                return "menu"
+            return None
+
+        if wait("page key or visible Firefox menu bar", response) == "menu":
+            assert not reverse and cancel == "Escape" and keys[:-2] == alt, (action, keys)
+            print("DEGRADED Firefox menu bar after Alt+Tab cancellation, second Escape required", flush=True)
+            key("cancel")
+            wait("page after Escape", lambda: page_top() == top)
+            page_key()
+        else:
+            print(f"{action} delivered the first page key", flush=True)
+            reset_page()
+        assert enters(browser_log) == before, "browser focus moved during cancellation"
     choose()
     wait("editor restored", lambda: buttons(1, 0))
     run("wtype", "-k", "b", "-M", "ctrl", "-k", "s", "-m", "ctrl")

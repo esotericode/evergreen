@@ -690,3 +690,17 @@ Use a second entry for additional work on the same ID. Evidence should let anoth
 - Evidence — [Procedure and results](../research/2026-12-20-cursors.md). The old manager left a stuck cursor on both renderers and on the physical display. The fix passed ten extra repetitions per renderer, plus KWrite at 100%, 125% and 200% and both browsers at 100% and 125% on the built-in display. Both laptops passed formatting, Clippy, locked builds, 120 unit tests, 82 live session cases, 31 live panel cases, one permission case and measurement smoke. Twenty-one panel cases overlap. The test laptop used the sandbox check.
 - Remaining — Scripted pointer movement. Test touchpad feel by hand. The two browsers need more than half the display at 200%. This covers returning to the desktop. Applications control their own cursor while the pointer remains inside.
 - Resume — W21. Compare Alt+Tab cancellation and standalone Alt with real keys in Firefox and Chrome. See [STATUS](../../STATUS.md).
+
+### 2026-12-20 · W20 and W20-C · Merge
+
+- State — Merged the M3 review runner and desktop cursor fix via [PR #23](https://github.com/esotericode/evergreen/pull/23) into main at `7439e57`. The tree matches `12e8921`. Updated [STATUS](../../STATUS.md). No decision changed.
+- Evidence — [PR check](https://github.com/esotericode/evergreen/actions/runs/50700343356) and [main check](https://github.com/esotericode/evergreen/actions/runs/50700843157) passed. Repeated the cursor case on both renderers after merge.
+- Remaining — [Q5 and Q6](../research/2026-12-20-m3-checks.md) remain partial. The [cursor check](../research/2026-12-20-cursors.md) still needs a hands-on pass.
+- Resume — W21. Compare browser input with the physical keyboard and the existing scripted checks.
+
+### 2026-12-20 · W21 · Browser keyboard focus after cancellation
+
+- State — On `test/w21-browser-alt` above `7439e57`, extended the [switching checks](../../scripts/tests/applications.py), [virtual keyboard](../../crates/evergreen-test-support/src/keyboard.rs) and [test commands](../../crates/evergreen-test-support/examples/app-switch.rs). Added a [local counter page](../../scripts/tests/alt.html) and updated the handoff, development, interaction, compatibility, quality and limits guides. Desktop behavior and the [compositor decision](../decisions/0001-compositor.md) are unchanged.
+- Evidence — [Method, versions and results](../research/2026-12-20-browser-alt.md). Physical keys confirmed the windowed Firefox menu and the first letter reaching Chrome and fullscreen Firefox. Four runs per browser on each renderer agreed. Two negative controls failed as expected. Shift+Escape delivered the first letter in all 18 scripted trials on the built-in display across 100%, 125% and 200%. Both laptops passed formatting, Clippy, locked builds, 120 unit tests, 82 live session cases, 31 panel cases, the permission case and measurement smoke. The test laptop used sandboxed permissions.
+- Remaining — Plain Escape in windowed Firefox still requires a second Escape after releasing Alt. The browser receives the first key while the menu is active. Shift+Escape needs a hands-on check on the target layout. Q5 and Q6 remain partial.
+- Resume — W22. Compare the first key after returning a detached tab in Chrome and Firefox. Test explicit keyboard recovery alongside the existing minimize and restore control. Keep live tab following deferred.
