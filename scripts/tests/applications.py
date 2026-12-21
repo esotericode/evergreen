@@ -754,14 +754,18 @@ def fits_frame(rect, left, right, bottom):
             and x + w + 4 <= right and y + h + 4 <= bottom)
 
 
-def active_title(rect):
+def screen_tone(x, y, tone):
     # Use global logical coordinates even when the displays have different scales.
-    _, x, y, w, _ = rect
-    region = f"{x + w - 44},{y - 19} 3x3"
+    region = f"{x},{y} 3x3"
     data = sp.check_output(["grim", "-g", region, "-s", "1", "-t", "ppm", "-"], timeout=5)
     assert data.startswith(b"P6\n3 3\n255\n")
+    return all(abs(channel - tone) <= 2 for channel in data[-15:-12])
+
+
+def active_title(rect):
     # Center pixel of the RGB crop, just to the left of the close button.
-    return all(abs(channel - 26) <= 2 for channel in data[-15:-12])
+    _, x, y, w, _ = rect
+    return screen_tone(x + w - 44, y - 19, 26)
 
 
 def unplug_dialogs(secondary, family, width, height, *, count, workspace, shrink=False):
@@ -800,6 +804,36 @@ def unplug_dialogs(secondary, family, width, height, *, count, workspace, shrink
     return moved, restored
 
 
+def reconnect_save_as(secondary, width, restored, confirmation):
+    # The survivor's old frame and focus could pass every check before the
+    # manager even sees the new output. Require a fresh render at the new size.
+    assert secondary == "HEADLESS-2"
+    start = PROTOCOL.stat().st_size
+    run("wlr-randr", "--output", secondary, "--on", "--custom-mode", "1920x1080@120Hz",
+        "--scale", "2", "--pos", f"{width},0")
+
+    def rendered_pair():
+        with PROTOCOL.open("rb") as stream:
+            stream.seek(start)
+            return re.search(rb"river_output_v1#\d+\.dimensions\(960, 540\).*?"
+                             rb"river_window_manager_v1#\d+\.render_finish\(\)", stream.read(), re.S)
+
+    wait("manager rendered the reconnected output", rendered_pair)
+    outputs = json.loads(sp.check_output(["wlr-randr", "--json"], timeout=5))
+    (output,) = [o for o in outputs if o["name"] == secondary and o["enabled"]]
+    (mode,) = [m for m in output["modes"] if m["current"]]
+    assert (mode["width"], mode["height"], mode["refresh"], output["scale"]) == (1920, 1080, 120, 2)
+    assert output["position"] == {"x": width, "y": 0}
+    # Fourth task highlighted on the surviving bar, blank desktop at the
+    # same height above the bottom of the newly attached output.
+    wait("one bar with overwrite selected", lambda: screen_tone(875, 687, 62)
+         and screen_tone(width + 320, 540 - 33, 0))
+    frames = windows(True, handles=restored)
+    assert frames == restored, ("reconnect displaced Save As", restored, frames)
+    assert panel_state(3, 4) and active_title(frames[confirmation]), "overwrite lost focus"
+    print("Reconnect at 2x and 120 Hz preserved all three frames and overwrite focus", flush=True)
+
+
 def save_as(mouse, gpu, key, width=1280, height=720, *, secondary=None):
     # Identical basenames, different files and separate KWrite processes.
     other, source = Path("other").absolute(), Path("source").absolute()
@@ -814,13 +848,18 @@ def save_as(mouse, gpu, key, width=1280, height=720, *, secondary=None):
     existing = source / "existing.txt"
     existing.write_text("Keep\n")
 
-    def focus(label, active, count, action):
+    def focus(label, active, count, action, *, reconnected=False):
         # The chooser and its confirmation share the editor's Wayland
         # connection. Require a new keyboard enter and the right active task.
         log = other_log if active == 0 else source_log
         before = enters(log)
         action()
         wait(label, lambda: enters(log) > before and panel_state(active, count))
+        if reconnected:
+            # The chooser must get the keyboard back while both outputs
+            # are still active. Then return to the single-output capture.
+            wait("chooser active after reconnect", lambda: screen_tone(685, 687, 62))
+            run("wlr-randr", "--output", secondary, "--off")
         # The fixed pixel samples only cover the first three buttons.
         if count <= 3:
             wait(label + " on taskbar", lambda: buttons(1, active, count=count))
@@ -848,9 +887,11 @@ def save_as(mouse, gpu, key, width=1280, height=720, *, secondary=None):
             focus("away from overwrite", 0, 4, switch)
             focus("overwrite resumed", 3, 4, switch)
             if secondary:
-                unplug_dialogs(secondary, (owner, chooser, confirmation), width, height,
-                               count=4, workspace="One")
-            focus("overwrite declined", 2, 3, lambda: key("cancel"))
+                _, restored = unplug_dialogs(secondary, (owner, chooser, confirmation),
+                                             width, height, count=4, workspace="One")
+                reconnect_save_as(secondary, width, restored, confirmation)
+            focus("overwrite declined", 2, 3, lambda: key("cancel"),
+                  reconnected=secondary is not None)
             assert existing.read_text() == "Keep\n"
 
         # The pending filename must survive a switch and a real edit elsewhere.

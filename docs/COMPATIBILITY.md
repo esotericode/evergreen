@@ -49,7 +49,9 @@ A1 and A2 are both core release checks. Test the Wayland path first. Record any 
 
 **W08 and W22 · [Tabs and popups](research/2026-12-20-browser-tabs.md).** Both native browsers detached a tab on release and accepted it back after workspace and scale changes. Firefox took the first key after reattachment. Chrome lost it. During detachment, a Firefox page sometimes lacked focus with software rendering. [Super+T then Enter](research/2026-12-20-tab-focus.md) restored typing in both cases. The context menu stayed with its owner and the separate popup window got a task.
 
-**W09 · [Two displays](research/2026-12-20-display-changes.md).** Both browsers returned to the built-in panel maximized and accepted typing after removal of their virtual fullscreen display. A later reconnection preserved a right snap. Repeat with a physical external monitor.
+**W09 · [Two displays](research/2026-12-20-display-changes.md).** Both browsers returned to the built-in panel maximized and accepted typing after removal of their virtual fullscreen display. A later reconnection preserved a right snap. Repeat the browser cases on a physical external monitor.
+
+**W23 · [HDMI reconnect](research/2026-12-20-display-reconnect.md).** KWrite’s save prompt stayed active on the laptop after the 4K screen reconnected. Escape returned typing to the document. A separate Save As check preserved an overwrite warning and only changed the new copy. The 4K monitor returned at 100% after a manual 200% setting. A multi-device dock remains untested.
 
 **W10 · [Manager replacement](research/2026-12-20-display-recovery.md).** Firefox and Chrome each kept their position opposite KWrite and accepted typing after manager loss. Alt+Tab returned to the editor with its unsaved text intact. A browser on the other workspace stayed there through replacement.
 
