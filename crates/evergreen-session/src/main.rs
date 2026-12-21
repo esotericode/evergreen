@@ -7,6 +7,7 @@ mod locker;
 mod notify;
 mod processes;
 mod recovery;
+mod seat;
 mod sleep;
 mod trial;
 
@@ -280,13 +281,13 @@ impl Session {
                 locker.idle = Some(idle::Monitor::connect(path, ms).await?);
             }
             if lock.before_sleep {
-                locker.sleep = Some(
-                    sleep::Guard::connect(
-                        self.console,
-                        self.display.clone().expect("private display"),
-                    )
-                    .await?,
-                );
+                let (sleep, seat) = sleep::Guard::connect(
+                    self.console,
+                    self.display.clone().expect("private display"),
+                )
+                .await?;
+                locker.sleep = Some(sleep);
+                locker.seat = Some(seat);
             }
             children.locker = Some(locker);
         }

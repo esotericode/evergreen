@@ -2,13 +2,9 @@
 
 **2026-12-21 · M4 · Trial services**
 
-**L10-R · [Trial recovery](docs/research/2026-12-21-trial-recovery.md) on `fix/trial-recovery` from L10 at `ee8714e`.** Reproduced both failures. Repeated locker loss and refused sleep renewal recovered on Intel and software. Restart limits now age out after a minute. The text trial requires `exec` from the login shell. The hosted menu case exposed a [KWrite Alt+F1 limitation](docs/LIMITS.md) without Breeze. Super+L and pointer lock worked in both configurations. Check both jobs on [PR #32](https://github.com/esotericode/evergreen/pull/32) before merging.
+**L11 · [Local login switching](docs/research/2026-12-21-session-switch.md) on `feat/l11-session-switch` from `5635995`.** Both physical unlocks preserved focus and the exact KWrite draft. Replaced swaylock twice while away. A rapid return preceded lock confirmation. Keep locking explicitly before switching. The temporary account and package are removed.
 
-**L10 · [Menu lock](docs/research/2026-12-21-menu-lock.md) on `feat/l10-menu-lock` from L09 at `a4b2b4b`.** Lock and keyboard search both preserved KWrite focus and edits through password unlock on the laptop. All 24 final headless menu runs passed. The private panel channel is now EVGW 12. Rebuild all components together.
-
-**L09 · [Trial network and power](docs/research/2026-12-21-trial-status.md) verified on `feat/l09-trial-status` based on L08 at `0856eca`.** The panel followed charger changes and recovered after sleep. A KWrite document and Firefox bookmark survived a real reboot. Clipboard, file selection and web access worked after login. Removed the trial account and package, then verified a fresh Plasma login.
-
-**L08 · [Clipboard and browser forms](docs/research/2026-12-21-browser-form.md) checked on `test/l08-clipboard-files`.** Firefox and Chrome exchanged text with KWrite, pasted an image and downloaded the exact draft on the laptop display. Both GTK and LXQt handled file selection in the isolated tests.
+**L08–L10 and L10-R · Merged in [PR #32](https://github.com/esotericode/evergreen/pull/32) at `5635995`.** Both [post-merge jobs](https://github.com/esotericode/evergreen/actions/runs/50863112006) passed. Includes the wallet handoff, [browser forms](docs/research/2026-12-21-browser-form.md), [power and network status](docs/research/2026-12-21-trial-status.md), [menu lock](docs/research/2026-12-21-menu-lock.md) and [trial recovery](docs/research/2026-12-21-trial-recovery.md). Keep all EVGW 12 components together. See [KWrite’s Alt+F1 limitation](docs/LIMITS.md).
 
 **L05–L07 · Merged in [PR #31](https://github.com/esotericode/evergreen/pull/31) at `e2a4ce3`.** Both CI runs passed. Two [real greeter logins](docs/research/2026-12-21-trial-entry.md) preserved an edit across unlock, cancelled logout and re-entry. Each left a KWallet process. The L08 branch completes KDE’s optional startup handoff. The third Evergreen logout left no trial processes.
 
@@ -91,7 +87,8 @@
 |---|---|---|
 | H01-F | Verified · Single display | [Launch checks](crates/evergreen-session/tests/private.rs) cover stacking and typing without a click. Watch for interruptions from background apps. |
 | W20-C | Verified · Scripted input | [Cursor restoration](docs/research/2026-12-20-cursors.md) passed on the physical display. Try quick movements between resize handles, application content and the desktop by hand. |
-| L11 | Next · Local login switches | Verify coverage before an inactive trial can receive input again. Check rapid return, locker loss and an existing lock. |
+| L12 | Next · External display resume | Use the removable trial entry and an operator for [HDMI suspend and wake](docs/research/2026-12-21-sleep-lock.md). |
+| L11 | Checked with limits · Local login switches | [Six isolated checks and a physical return](docs/research/2026-12-21-session-switch.md). No first-frame or first-key guarantee during immediate reactivation. |
 | L10-R | Checked · Recovery review | [Guard renewal, repeated locker loss and crash limits](docs/research/2026-12-21-trial-recovery.md). Use the updated text login command. |
 | L10 | Checked · Menu lock | [Button, navigation and search](docs/research/2026-12-21-menu-lock.md) share the Super+L path. The physical test used one output. |
 | L09 | Checked · Trial services | The [read-only indicators](docs/research/2026-12-21-trial-status.md) recovered from simulated loss of each service. Network and power controls remain open. |
@@ -143,16 +140,16 @@
 
 ## Resume here
 
-**L11 · [Session switching](docs/research/2026-12-21-menu-lock.md).** Returning to Plasma left Evergreen running on another virtual terminal with no trial locker observed. We did not test switching back. Inspect `crates/evergreen-session/src/console.rs` and `locker.rs`. Start with isolated activation changes, then a controlled return on the dedicated seat with an operator. Require coverage before any desktop content or input is available. Run `./scripts/check-apps lock-supervised` and `./scripts/check-apps lock-menu` as controls.
+**L12 · [HDMI resume](docs/research/2026-12-21-sleep-lock.md).** Start with `./scripts/check-apps seat-sleep` and `./scripts/check-apps sleep-lock`. Expect one supervised locker through wake, a fresh delay and no unlock. Review `crates/evergreen-session/src/{seat,sleep,locker}.rs`.
 
-With HDMI available, also use the [removable Arch entry](docs/research/2026-12-21-trial-entry.md) to verify both outputs stay covered through wake and cable removal. Arrange an operator and save all open work before suspending. The temporary login and package were removed.
+When a monitor and operator are available, use the [removable Arch entry](docs/research/2026-12-21-trial-entry.md). Save other work before suspending. Check both displays through wake, cable removal while locked and local unlock. Verify a disposable document, keyboard focus and normal logout. Keep swaylock. Revisit its [typing prompt](docs/research/2026-12-19-login-and-lock.md) during polish.
 
-Keep the [first personal trial](docs/research/2026-12-19-login-and-lock.md) pending for session switching and [HDMI resume](docs/research/2026-12-21-sleep-lock.md). For the [M3 exceptions](docs/research/2026-12-21-m3-compatibility.md), recheck Q5 on browser or River changes or failed recovery. Repeat Q6 with a monitor and an input device on one dock when available.
+Keep the [first personal trial](docs/research/2026-12-19-login-and-lock.md) pending for HDMI resume and review of the rapid return limitation. For the [M3 exceptions](docs/research/2026-12-21-m3-compatibility.md), recheck Q5 on browser or River changes or failed recovery. Repeat Q6 with a monitor and an input device on one dock when available.
 
 Read [AGENTS.md](AGENTS.md) and [Build and test](docs/DEVELOPMENT.md). [Prefer real hardware](docs/QUALITY.md) with `EVERGREEN_TEST_RENDER_NODE` set to the intended GPU render node. Use a dedicated account and disposable session for disruptive tests. The primary laptop is also available for development and installing build tools.
 
 - Run `./scripts/check-session --gtk`, `./scripts/check-f04` and `./scripts/check-f01` as in [CI](.github/workflows/session.yml). Expect 140 unit tests, one private provider test, 83 live session cases (57 without GTK), 32 live panel cases and one permission case. Twenty-two panel cases overlap. Add `--sandbox` to the permission check where supported.
-- Run `./scripts/check-apps --locks` for 33 isolated lock, idle and sleep checks. Run `./scripts/check-apps recovery-window` for two manager replacements and three panel restarts over a minute.
+- Run `./scripts/check-apps --locks` for 39 isolated lock, idle, sleep and login switch checks. Run `./scripts/check-apps recovery-window` for two manager replacements and three panel restarts over a minute.
 - Run [`./scripts/check-m3`](scripts/check-m3) for the 22 browser and editor cases or `./scripts/check-m3 --full` for all 28 on the prepared KVM host. The summary separates recovery from first-attempt results. Reproduce an individual case with `./scripts/check-apps NAME` as below.
 - Run `cargo +stable test --locked -p evergreen-session --test private -- --ignored --nocapture display_reordered gtk_display` for the nine two-output cases, including three manager replacements. Compare the new cases with the [single-display controls](docs/research/2026-12-20-browser-tabs.md) using `./scripts/check-apps tabs-firefox` and `./scripts/check-apps tabs-chrome`.
 - Compare `./scripts/check-apps vm-desktop` and `./scripts/check-apps vm-filter` with [IceWM](docs/research/2026-12-20-guest-desktop.md). Only the first case allows an unexpected guest menu after host workspace switching or restore.

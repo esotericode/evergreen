@@ -14,7 +14,9 @@ ROOT = Path("/tmp/login1")
 ADDRESS = "unix:path=" + str(ROOT / "bus")
 SERVICE = "org.freedesktop.login1"
 INTERFACE = SERVICE + ".Manager"
+SESSION = SERVICE + ".Session"
 OBJECT = "/org/freedesktop/login1"
+PATH = OBJECT + "/session/_314"
 FATAL = {
     "sleep-deadline": "sleep lock unconfirmed before deadline",
     "sleep-early": "sleep ended without confirmed lock",
@@ -25,7 +27,19 @@ FATAL = {
 def prepare(case, wrapper):
     shared = {"sleep-early": "lock-early", "sleep-cycle": "lock-retry", "sleep-reauth": "lock-retry"}
     real = shutil.which("swaylock")
-    if case == "sleep-save":
+    if case in ("seat-return", "seat-fast", "seat-relock"):
+        wrapper("lock-retry")
+        if case == "seat-relock":
+            # Authentication finishes away from the seat, but the process
+            # holding the launcher's child slot outlives the return.
+            with Path("/tmp/swaylock").open("a") as tool:
+                tool.write("""
+while n == 1 and not Path('/tmp/retire').exists():
+    time.sleep(.02)
+""")
+    elif case in ("seat-delayed", "seat-sleep"):
+        wrapper("lock-early")
+    elif case == "sleep-save":
         wrapper("lock-retry")
         tool = Path("/tmp/swaylock")
         tool.rename("/tmp/synthetic-lock")
@@ -79,6 +93,9 @@ def serve(case):
         ADDRESS, flags.AUTHENTICATION_CLIENT | flags.MESSAGE_BUS_CONNECTION, None, None)
     interface = Gio.DBusNodeInfo.new_for_xml(f"""
     <node><interface name="{INTERFACE}">
+        <method name="GetSessionByPID">
+            <arg type="u" direction="in"/><arg type="o" direction="out"/>
+        </method>
         <method name="Inhibit">
             <arg type="s" direction="in"/><arg type="s" direction="in"/>
             <arg type="s" direction="in"/><arg type="s" direction="in"/>
@@ -87,13 +104,21 @@ def serve(case):
         <property name="InhibitDelayMaxUSec" type="t" access="read"/>
         <property name="PreparingForSleep" type="b" access="read"/>
         <signal name="PrepareForSleep"><arg type="b"/></signal>
+    </interface><interface name="{SESSION}">
+        <property name="Active" type="b" access="read"/>
+        <signal name="Lock"/><signal name="Unlock"/>
     </interface></node>""")
+    active = True
     count = 0
     preparing = False
     loop = GLib.MainLoop()
 
     def inhibit(conn, sender, path, iface, method, args, invocation):
         nonlocal count
+        if method == "GetSessionByPID":
+            assert args.unpack() == (0,)
+            invocation.return_value(GLib.Variant("(o)", (PATH,)))
+            return
         assert method == "Inhibit" and args.unpack() == ("sleep", "Evergreen", "Lock before sleep", "delay")
         if preparing or (ROOT / "refuse").exists():
             invocation.return_dbus_error("org.freedesktop.login1.OperationInProgress",
@@ -116,10 +141,19 @@ def serve(case):
         invocation.return_value_with_unix_fd_list(GLib.Variant("(h)", (index,)), fds)
 
     def prop(conn, sender, path, iface, name):
+        if name == "Active":
+            return GLib.Variant("b", active)
         if name == "PreparingForSleep":
             return GLib.Variant("b", preparing)
         assert name == "InhibitDelayMaxUSec"
         return GLib.Variant("t", 3_200_000 if case in ("sleep-failure", "sleep-no-lock", "sleep-save", "sleep-deadline") else 5_000_000)
+
+    def activate(value, path=PATH):
+        nonlocal active
+        if path == PATH:
+            active = value
+        bus.emit_signal(None, path, "org.freedesktop.DBus.Properties", "PropertiesChanged",
+                        GLib.Variant("(sa{sv}as)", (SESSION, {"Active": GLib.Variant("b", value)}, [])))
 
     def tick():
         nonlocal preparing
@@ -130,12 +164,25 @@ def serve(case):
             if command == "exit":
                 loop.quit()
                 return False
+            if command in ("away", "back", "rapid", "other"):
+                if command == "other":
+                    activate(False, PATH + "1")
+                    bus.emit_signal(None, PATH + "1", SESSION, "Lock", None)
+                else:
+                    activate(command == "back")
+                    if command == "rapid":
+                        activate(True)
+                return True
+            if command in ("Lock", "Unlock"):
+                bus.emit_signal(None, PATH, SESSION, command, None)
+                return True
             preparing = command == "prepare"
             bus.emit_signal(None, OBJECT, INTERFACE, "PrepareForSleep",
                             GLib.Variant("(b)", (preparing,)))
         return True
 
     bus.register_object(OBJECT, interface.interfaces[0], inhibit, prop, None)
+    bus.register_object(PATH, interface.interfaces[1], None, prop, None)
     reply = bus.call_sync("org.freedesktop.DBus", "/org/freedesktop/DBus", "org.freedesktop.DBus",
                           "RequestName", GLib.Variant("(su)", (SERVICE, 4)), None, 0, 2000, None)
     assert reply.unpack() == (1,)
@@ -164,7 +211,9 @@ def fixture(case, env, wait, done):
 
 
 def count(case):
-    return 1 if case in FATAL else 3 if case in ("sleep-cycle", "sleep-lock", "sleep-renew") else 2
+    if case in FATAL or (case.startswith("seat-") and case != "seat-sleep"):
+        return 1
+    return 3 if case in ("sleep-cycle", "sleep-lock", "sleep-renew") else 2
 
 
 def request(command):
@@ -173,7 +222,78 @@ def request(command):
     temp.rename(ROOT / "request")
 
 
-def exercise(case, wait, events, crash, trace, lock, done):
+def exercise_seat(case, wait, events, crash, signal, lock, key):
+    confirmed = "swaylock confirmed compositor lock"
+    green = bytes.fromhex("14332d")
+    black = lock["BLACK"]
+
+    def covered(color):
+        return lock["covered"](lock["PRIMARY"], lock["BUILTIN"], color, None if color == black else black)
+
+    signal("other")
+    time.sleep(.15)
+    assert "local login inactive" not in events() and "started Locker " not in events()
+    if case == "seat-locked":
+        signal("Lock")
+        wait("login lock", lambda: confirmed in events() and covered(green))
+        signal("away")
+        wait("seat left", lambda: "local login inactive" in events())
+        wait("layout frozen", lambda: "outputs=1 locked=true" in events())
+        crash("Manager")
+        wait("replacement", lambda: events().count("panel=44 restart=0") == 2)
+        assert events().count("started Locker ") == 1
+        assert "River confirmed seat cover" not in events()
+        crash("Locker")
+        wait("replacement while away", lambda: events().count(confirmed) == 2 and covered(green))
+        signal("back")
+        wait("return", lambda: "local login active again" in events())
+        assert "River reported unlock" not in events() and covered(green)
+        return
+
+    if case == "seat-relock":
+        signal("Lock")
+        wait("initial lock", lambda: confirmed in events() and "River reported lock" in events())
+        signal("away")
+        wait("away", lambda: "local login inactive" in events())
+        Path("/tmp/release-1").touch()
+        wait("relock", lambda: "River confirmed seat cover" in events() and covered(black))
+        signal("back")
+        wait("active", lambda: "local login active again" in events())
+        assert "locker exited" not in events() and covered(black)
+        Path("/tmp/retire").touch()
+        wait("second locker ready", lambda: events().count(confirmed) == 2)
+        key("x")
+        assert covered(black) and events().count("River reported unlock") == 1
+        Path("/tmp/release-2").touch()
+        wait("second unlock", lambda: events().count("River reported unlock") == 2)
+        return
+
+    signal("rapid" if case == "seat-fast" else "away")
+    wait("compositor cover", lambda: "River confirmed seat cover" in events())
+    wait("locker started", lambda: "started Locker " in events())
+    if case == "seat-delayed":
+        assert confirmed not in events() and covered(black)
+        signal("back")
+        wait("active", lambda: "local login active again" in events())
+        assert covered(black) and "River reported unlock" not in events()
+        Path("/tmp/proceed").touch()
+        wait("locker took over", lambda: confirmed in events() and covered(green))
+        assert events().count("started Locker ") == 1
+        return
+
+    wait("replacement ready", lambda: confirmed in events() and covered(black))
+    if case != "seat-fast":
+        signal("back")
+    wait("return", lambda: "local login active again" in events())
+    signal("Unlock")
+    key("x")
+    assert "River reported unlock" not in events() and covered(black)
+    assert events().count("started Locker ") == 1
+    Path("/tmp/release-1").touch()
+    wait("authenticated return", lambda: "River reported unlock" in events())
+
+
+def exercise(case, wait, events, crash, trace, lock, done, *, key=None):
     def released(n):
         return (ROOT / f"released-{n}").exists()
 
@@ -200,6 +320,25 @@ def exercise(case, wait, events, crash, trace, lock, done):
             assert lock["covered"](lock["EXTERNAL"], (960, 600), color)
 
     assert "sleep delay acquired" in events() and not released(1)
+    if case == "seat-sleep":
+        # A black seat cover should not release the sleep delay while
+        # the foreground locker has yet to take over authentication.
+        signal("away")
+        wait("covered", lambda: "River confirmed seat cover" in events() and "started Locker " in events())
+        signal("prepare")
+        wait("preparing", lambda: "sleep preparation started" in events())
+        assert not released(1) and "sleep delay released" not in events()
+        Path("/tmp/proceed").touch()
+        confirm(1, 1)
+        signal("back")
+        wait("return", lambda: "local login active again" in events())
+        assert events().count("started Locker ") == 1 and "River reported unlock" not in events()
+        assert lock["covered"](lock["PRIMARY"], lock["BUILTIN"], bytes.fromhex("14332d"))
+        return
+    if case.startswith("seat-"):
+        exercise_seat(case, wait, events, crash, signal, lock, key)
+        assert not released(1) and "sleep preparation started" not in events()
+        return
     if case == "sleep-lost":
         done.touch()
         signal("exit")
