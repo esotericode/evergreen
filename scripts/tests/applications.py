@@ -33,7 +33,7 @@ QUICK = {"quick-dolphin": ("dolphin", "dolphin", None),
 XWAYLAND = ("xwayland", "xwayland-unplug")
 KEYBOARD_TABS = {"tabs-keyboard-firefox": "profiles", "tabs-keyboard-chrome": "chrome"}
 DISPLAY_TABS = {"tabs-display-firefox": "profiles", "tabs-display-chrome": "chrome", **KEYBOARD_TABS}
-TWO_OUTPUTS = ("lock", "lock-unplug", "sleep-lock", "sleep-replug", "sleep-draft", "sleep-failure", "save-as-unplug", "save-as-devices", "xwayland-unplug", *DISPLAY_TABS)
+TWO_OUTPUTS = ("lock", "lock-unplug", "sleep-lock", "sleep-prompt", "sleep-replug", "sleep-draft", "sleep-failure", "save-as-unplug", "save-as-devices", "xwayland-unplug", *DISPLAY_TABS)
 TABS = {"tabs-firefox": "profiles", "tabs-chrome": "chrome", "tabs-restore-chrome": "chrome"}
 WORKSPACE = {"workspace-firefox": "profiles", "workspace-chrome": "chrome"}
 SWITCH = {"switch-firefox": "profiles", "switch-chrome": "chrome"}
@@ -48,6 +48,7 @@ MAXIMIZE = {"maximize-kwrite": "documents", "maximize-firefox": "profiles",
 WALKTHROUGH = {"walkthrough-firefox": "profiles", "walkthrough-chrome": "chrome"}
 LOGIN_EDITOR = ("seat-return", "seat-fast", "seat-relock", "sleep-save", "sleep-reauth", "sleep-draft")
 SLEEP = (*LOGIN_EDITOR, "seat-locked", "seat-delayed", "seat-sleep", "sleep-lock", "sleep-replug", "sleep-renew",
+         "sleep-prompt", "sleep-prompt-fallback",
          "sleep-deadline", "sleep-video", "sleep-delayed", "sleep-cycle",
          "sleep-failure", "sleep-early", "sleep-lost", "sleep-no-lock")
 IDLE = ("idle-activity", "idle-video", "idle-manual", "idle-rearm", "idle-handoff", "idle-failure")

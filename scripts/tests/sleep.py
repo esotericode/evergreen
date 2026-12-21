@@ -333,6 +333,71 @@ def resume_displays(wait, events, signal, released, lock, key):
         wait("explicit unlock", lambda: "River reported unlock" in events())
 
 
+def exercise_prompt(case, wait, events, signal, released, lock):
+    primary, external = lock["PRIMARY"], lock["EXTERNAL"]
+    green = bytes.fromhex("14332d")
+    signal("prepare")
+    wait("locked for sleep", lambda: released(1))
+    assert "sleep delay released after confirmed lock" in events()
+    assert "swaylock confirmed compositor lock" in events() and "River reported lock" in events()
+    signal("resume")
+    wait("fresh delay", lambda: events().count("sleep delay acquired") == 2)
+    assert not released(2)
+
+    def sample(output, size, *, new=False):
+        pixels = lock["frame"](output, size)
+        width, height = size
+        if new and pixels == lock["BLACK"] * (width * height):
+            return False  # A new output may still be blanked by River.
+        # The area outside the prompt must be solid, including the taskbar.
+        row = width * 3
+        margin = (width // 2 - min(size) // 4) * 3
+        border = green * (margin // 3)
+        for y in range(height):
+            line = pixels[y * row:(y + 1) * row]
+            assert line.startswith(border) and line.endswith(border), (output, y)
+        assert pixels[:height // 4 * row] == green * (width * (height // 4))
+        assert pixels[-(height // 4 * row):] == green * (width * (height // 4))
+        return pixels
+
+    def prompt(output, size, *, new=False):
+        pixels = sample(output, size, new=new)
+        if not pixels:
+            return False
+        width, height = size
+
+        def band(top, bottom):
+            return pixels[(height * top // 100) * width * 3:(height * bottom // 100) * width * 3]
+
+        # Fractional scaling blends the ink with the background. Count light
+        # pixels separately from the darker native ring and check the gaps.
+        for top, bottom, minimum in [(30, 36, 400), (46, 54, 25), (63, 70, 200)]:
+            assert sum(g > 190 for g in band(top, bottom)[1::3]) > minimum, (output, top)
+        for gap in (band(36, 37), band(63, 64)):
+            assert gap == green * (len(gap) // 3), (output, "indicator overlap")
+        return pixels
+
+    if case == "sleep-prompt-fallback":
+        pixels = sample(primary, lock["BUILTIN"])
+        assert pixels.count(green) > 0.99 * 1280 * 720
+        assert "Failed to load background image" in events() or "Failed to read background image" in events()
+    else:
+        initial = prompt(primary, lock["BUILTIN"])
+        for mode, scale in [("1280x720", "2"), ("960x600", "1.25")]:
+            size = tuple(map(int, mode.split("x")))
+            sp.run(["wlr-randr", "--output", external, "--on", "--custom-mode", mode + "@60Hz",
+                    "--scale", scale, "--pos", "1280,0"], check=True, timeout=5)
+            wait("prompt on new output", lambda: prompt(external, size, new=True))
+            sp.run(["wlr-randr", "--output", external, "--off"], check=True, timeout=5)
+        # Only synthetic input in the isolated session. Never submit to PAM.
+        sp.run(["wtype", "-k", "x"], check=True, timeout=5)
+        wait("key feedback", lambda: bytes.fromhex("affada") in prompt(primary, lock["BUILTIN"]))
+        sp.run(["wtype", "-k", "Escape"], check=True, timeout=5)
+        wait("cleared", lambda: bytes.fromhex("233f39") in sample(primary, lock["BUILTIN"]))
+        wait("idle prompt restored", lambda: sample(primary, lock["BUILTIN"]) == initial)
+    assert events().count("started Locker ") == 1 and "River reported unlock" not in events()
+
+
 def exercise(case, wait, events, crash, trace, lock, done, *, key=None):
     def released(n):
         return (ROOT / f"released-{n}").exists()
@@ -360,6 +425,9 @@ def exercise(case, wait, events, crash, trace, lock, done, *, key=None):
             assert lock["covered"](lock["EXTERNAL"], (960, 600), color)
 
     assert "sleep delay acquired" in events() and not released(1)
+    if case in ("sleep-prompt", "sleep-prompt-fallback"):
+        exercise_prompt(case, wait, events, signal, released, lock)
+        return
     if case in ("sleep-replug", "sleep-draft"):
         assert (key is not None) == (case == "sleep-draft")
         resume_displays(wait, events, signal, released, lock, key)

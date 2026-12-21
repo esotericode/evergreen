@@ -8,19 +8,19 @@ The existing display manager owns authentication and virtual terminal (VT) selec
 
 ## Build and inspect
 
-Use a reviewed checkout on an Arch x86-64 test system. Follow the [toolchain guide](../DEVELOPMENT.md) and install `base-devel`, `desktop-file-utils` and the runtime dependencies listed in the package. The graphics driver must support Vulkan. Build as an ordinary user on the test machine. The package uses the current checkout, including local edits and the vendored dependency. The trial version is fixed, so record the commit separately.
+Use a reviewed checkout on an Arch x86-64 test system. Follow the [toolchain guide](../DEVELOPMENT.md) and install `base-devel`, `desktop-file-utils`, `librsvg` and the runtime dependencies listed in the package. The graphics driver must support Vulkan. Build as an ordinary user on the test machine. The package uses the current checkout, including local edits and the vendored dependency. The trial version is fixed, so record the commit separately.
 
 ```sh
 git status --short --branch
 git rev-parse HEAD
 out=$(mktemp -d "$HOME/evergreen-package.XXXXXXXX")
 (cd packaging/arch && PKGDEST="$out" BUILDDIR="$out" makepkg --clean)
-pkg="$out/evergreen-trial-0.1.0-1-x86_64.pkg.tar.zst"
+pkg="$out/evergreen-trial-0.1.0-2-x86_64.pkg.tar.zst"
 pacman -Qip "$pkg"
 pacman -Qlp "$pkg"
 ```
 
-Keep the value of `out` for the rollback check after reboot. Expect only three binaries under `/usr/lib/evergreen-trial` and one entry under `/usr/share/wayland-sessions`. Check for an existing installation and record the current session entries before proceeding. Leave any existing package or conflicting files in place until their owner is known. The package creates no account, changes no PAM rules and installs no background service.
+Keep the value of `out` for the rollback check after reboot. Release 2 adds the [lock instruction](../../packaging/arch/lock-prompt.svg). Expect three binaries and `lock-prompt.png` under `/usr/lib/evergreen-trial` and one entry under `/usr/share/wayland-sessions`. The original L07 checks used release 1. Check for an existing installation and record the current session entries before proceeding. Leave any existing package or conflicting files in place until their owner is known. For an upgrade, first sign out of Evergreen and keep a copy of the previous package for rollback. The package creates no account, changes no PAM rules and installs no background service.
 
 ```sh
 sha256sum /usr/share/wayland-sessions/*.desktop >"$out/before"

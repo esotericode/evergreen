@@ -241,7 +241,9 @@ EVERGREEN_TEST_RENDER_NODE=/dev/dri/renderD128 ./scripts/check-apps
 
 Choose the correct render node. The GPU check requires readable per-process DRM engine times. Omit the variable for a software run. The isolated processes see system programs in `/usr/bin`. If you keep test tools outside `/usr`, set `EVERGREEN_TEST_TOOLS` to a dedicated prefix containing only those tools under `bin` and their private libraries. The script mounts it read-only at `/tools`.
 
-Run `./scripts/check-apps --locks` for the 41 isolated cases covering locking, idle, sleep and [login switching](research/2026-12-21-session-switch.md). Install the dependencies through L05 below, including KWrite, the Arch `breeze` package for its Alt+F1 checks and mpv. The runner stops at the first failure. Run one named case to investigate.
+Run `./scripts/check-apps --locks` for the 43 isolated cases covering locking, idle, sleep and [login switching](research/2026-12-21-session-switch.md). Install the dependencies through L05 below, including KWrite, the Arch `breeze` package for its Alt+F1 checks and mpv. The runner stops at the first failure. Run one named case to investigate.
+
+The [packaged lock screen](research/2026-12-21-trial-entry.md) checks also require `rsvg-convert` (Arch `librsvg`) and DejaVu Sans. Run `./scripts/check-apps sleep-prompt` for the actual swaylock indicator, a synthetic key and Escape, and an added display at two scales. Run `./scripts/check-apps sleep-prompt-fallback` with intentionally unreadable artwork. Both use a private sleep service and check lock confirmation and delay renewal. Neither submits a password. Direct development builds without `lock-prompt.png` beside the launcher retain the solid green screen.
 
 For [L01](research/2026-12-21-session-lock.md), install swaylock with `--ready-fd`, wev, Grim, wlr-randr and wtype alongside the private session tools. Both commands run in isolated sessions. They require no password and end their own sessions without unlocking.
 
