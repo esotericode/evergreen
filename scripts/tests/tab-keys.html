@@ -1,0 +1,61 @@
+<!doctype html>
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Move me</title>
+<style>
+  body { margin: 0; background: #152631; color: #eff6fa; font: 17px/1.45 system-ui, sans-serif }
+  main { max-width: 39rem; margin: 4vh auto; padding: 0 1.75rem }
+  h1 { margin: .25em 0; font-size: 1.7rem }
+  b, #browser { color: #91e8c1 }
+  output { display: block; background: #263f4b; border-left: 5px solid #91e8c1;
+           padding: .75rem; font-size: 1.35rem; font-weight: 600; white-space: pre-wrap }
+  li { margin: .75em 0 }
+  .stay { background: #243129 }
+  .stay output { background: #35483d }
+</style>
+</head>
+<body>
+<main>
+  <b id="browser"></b>
+  <h1 id="name">Move me</h1>
+  <output id="counts"></output>
+  <section id="steps">
+    <ol>
+      <li>Drag this tab onto the other display. Release and press <b>Z</b> once without clicking.</li>
+      <li>Drag this tab back beside <b>Stay here</b>. Once both tabs share one strip and the extra window has closed, press <b>X</b> once without clicking.</li>
+      <li>Check both counts. If X stayed at zero, press <b>Super+T</b>, check the selected browser and press <b>Enter</b>. Then press <b>R</b> once.</li>
+    </ol>
+    <p>Leave the tabs open. The numbers only count these three letters on this page.</p>
+  </section>
+  <p id="anchor" hidden>Leave this window in place. Bring <b>Move me</b> back to this tab strip.</p>
+</main>
+<script>
+  const stay = location.search === "?stay";
+  const label = stay ? "Stay here" : "Move me";
+  const counts = {z: 0, x: 0, r: 0};
+  document.getElementById("browser").textContent =
+    navigator.userAgent.includes("Firefox/") ? "Firefox" :
+    navigator.userAgent.includes("Chrome/") ? "Chrome" : "Browser";
+  document.getElementById("name").textContent = label;
+  document.getElementById("steps").hidden = stay;
+  document.getElementById("anchor").hidden = !stay;
+  document.body.classList.toggle("stay", stay);
+  function display() {
+    const tally = Object.keys(counts).map(key => key.toUpperCase() + "  " + counts[key]);
+    document.title = label + " · " + tally.join(" ");
+    document.getElementById("counts").textContent = tally.join("      ");
+  }
+  display();
+  window.addEventListener("keydown", event => {
+    const key = event.key.toLowerCase();
+    if (!event.repeat && !event.altKey && !event.ctrlKey && !event.metaKey && Object.hasOwn(counts, key)) {
+      counts[key]++;
+      display();
+    }
+  });
+</script>
+</body>
+</html>

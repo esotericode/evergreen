@@ -25,6 +25,8 @@ Only the explicit [console](research/2026-12-20-m3-review.md) and [graphical VM 
 
 Also test shell and service clients. Distinguish Wayland access from broader isolation among processes running under the same account. Avoid any claim of universal capture prevention or detection. Report unexpected behavior without silently loosening isolation.
 
+The [L01 study](research/2026-12-21-session-lock.md) verified sampled display coverage and client failure behavior. [L02](research/2026-12-21-locked-recovery.md) kept a locked editor alive through one manager crash. Recovery state, panel readiness and locker exit are insufficient to establish lock or unlock. A replacement with a locked checkpoint waits for River’s unlock event. An unlock during the handoff can be missed. Resolve that gap with the trusted locker before relying on automatic recovery. Keep protocol and keyboard tracing confined to isolated synthetic tests. Do not collect credentials or keyboard traces in an authentication test.
+
 ## Design review checklist
 
 | Boundary | Expected behavior and negative test |

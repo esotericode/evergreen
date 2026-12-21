@@ -780,6 +780,37 @@ fn visible_document(run: &Run, left: bool, alone: bool, dialog: bool) {
     );
 }
 
+#[test]
+#[ignore = "requires private River, GTK 4, PyGObject, grim, wtype and wlr-randr"]
+fn gtk_display_new_document_uses_pointer_but_prompt_stays_with_owner() {
+    // Wait for both displays and the pointer before mapping the first window.
+    let mut run = two_displays(&[
+        "--",
+        "sh",
+        "-ec",
+        r#"sleep infinity | wtype - &
+           until test -e open-document; do sleep .02; done
+           exec python3 -u -c "$1" displays"#,
+        "gtk",
+        include_str!("fixtures/document.py"),
+    ]);
+    let mut mouse = Mouse::new(&run.socket());
+    mouse.move_to(220, 290); // Left of the bar's output.
+    File::create(run.root().join("home/open-document")).unwrap();
+    run.expect("client", "owner focused 0");
+    visible_document(&run, true, false, false);
+    mouse.move_to(1000, 290);
+    run.keys(&["-M", "alt", "-k", "F4", "-m", "alt"]);
+    run.expect("client", "dialog focused 1");
+    visible_document(&run, true, false, true);
+    run.keys(&["-k", "Escape"]);
+    run.expect("client", "owner focused 1");
+    run.keys(&["-k", "z"]);
+    run.expect("client", "owner received key 1");
+    kill_process(Pid::from_child(&run.child), Signal::INT).unwrap();
+    run.finish(true);
+}
+
 fn recover_display_document(remove: bool) {
     let mut run = display_document(true);
     let manager = run.pid("Manager");

@@ -1,0 +1,221 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""L01 and L02. Loaded only by check-apps in a private, offline River session."""
+
+from contextlib import contextmanager
+import os
+from pathlib import Path
+import re
+import select
+import signal
+import subprocess as sp
+
+
+PRIMARY = "HEADLESS-1"
+EXTERNAL = "HEADLESS-2"
+BUILTIN = (1280, 720)
+BLACK = bytes(3)
+FIRST = bytes.fromhex("216954")
+REPLACEMENT = bytes.fromhex("114477")
+
+
+@contextmanager
+def locker(color, *, denied=False):
+    # A process, a readable pipe (EOF included) and a confirmed lock are
+    # three different states. Keep swaylock in the foreground throughout.
+    read, write = os.pipe()
+    with os.fdopen(read, "rb", buffering=0) as ready:
+        with os.fdopen(write, "wb") as pipe:
+            proc = sp.Popen(["swaylock", "--config", "/dev/null", "--no-unlock-indicator",
+                             "--color", color.hex(), "--ready-fd", str(write)],
+                            pass_fds=(pipe.fileno(),))
+        try:
+            assert select.select([ready], [], [], 5)[0], "locker readiness timed out"
+            message = ready.read(1)
+            if denied:
+                assert message == b"" and proc.wait(timeout=5) != 0, "duplicate lock accepted"
+            else:
+                assert message == b"\n" and proc.poll() is None, "locker did not confirm"
+            yield proc
+        finally:
+            if proc.poll() is None:
+                proc.kill()
+            proc.wait(timeout=5)
+
+
+def frame(output, size):
+    # Match the whole output, including where the panel and window were.
+    ppm = sp.check_output(["grim", "-t", "ppm", "-o", output, "-"], timeout=5)
+    width, height = size
+    header = f"P6\n{width} {height}\n255\n".encode()
+    assert ppm.startswith(header) and len(ppm) == len(header) + width * height * 3, output
+    return ppm[len(header):]
+
+
+def covered(output, size, color, previous=None):
+    pixels = frame(output, size)
+    if previous is not None and pixels == previous * (len(pixels) // 3):
+        return False
+    # Never retry unexpected pixels. Only the known previous cover may linger.
+    assert pixels == color * (len(pixels) // 3), f"unexpected pixels on {output}"
+    return True
+
+
+@contextmanager
+def cycle():
+    # This test client owns only its own lock in an isolated headless session.
+    # No password prompt or attempt to authenticate a real user.
+    proc = sp.Popen(["/check/lock-cycle"], stdin=sp.PIPE, stdout=sp.PIPE, text=True)
+    try:
+        assert select.select([proc.stdout], [], [], 5)[0] and proc.stdout.readline() == "locked\n"
+        yield
+        print("finish", file=proc.stdin, flush=True)
+        assert proc.wait(timeout=5) == 0
+    finally:
+        if proc.poll() is None:
+            proc.kill()
+        proc.wait(timeout=5)
+
+
+def replace_locked(wait, events, trace, crash, outputs):
+    wait("tasks hidden", lambda: "panel update count=0 focus=0" in events())
+    wait("frozen checkpoint", lambda: f"outputs={outputs} locked=true" in
+         events().rsplit("checkpoint count=", 1)[-1])
+    offset = trace.stat().st_size
+    crash("Manager")
+    wait("replacement while locked", lambda: events().count("panel=44 restart=0") == 2)
+    wait("new panel empty", lambda: "panel snapshot count=0 focus=0" in events().rsplit("started Panel ", 1)[1])
+
+    def passive():
+        assert "manager recovery matched=" not in events()
+        panel = events().rsplit("started Panel ", 1)[1]
+        assert not re.search(r"panel (?:snapshot|update) count=[1-9]", panel)
+        with trace.open("rb") as stream:
+            stream.seek(offset)
+            assert not re.search(rb"\.(?:focus_window|session_unlocked)\(", stream.read())
+
+    passive()
+    return passive
+
+
+def missed_unlock(wait, events, trace, crash, launcher, manager):
+    # Pause only this offline session's supervisor. Let River process
+    # unlock after losing the manager but before it can be replaced.
+    parent = os.getppid()
+    assert Path(f"/proc/{parent}/exe").samefile(launcher)
+    fd = os.pidfd_open(parent)
+    try:
+        with cycle():
+            wait("frozen checkpoint", lambda: "outputs=1 locked=true" in events())
+            signal.pidfd_send_signal(fd, signal.SIGSTOP)
+            wait("paused launcher", lambda: "T (stopped)" in Path(f"/proc/{parent}/status").read_text())
+            crash("Manager")
+            wait("manager exit", lambda: "Z (zombie)" in Path(f"/proc/{manager}/status").read_text())
+            sp.check_output(["wlr-randr", "--json"], timeout=5)
+            offset = trace.stat().st_size
+    finally:
+        signal.pidfd_send_signal(fd, signal.SIGCONT)
+        os.close(fd)
+    wait("replacement after unlock", lambda: events().count("panel=44 restart=0") == 2)
+    with trace.open("rb") as stream:
+        stream.seek(offset)
+        if b".session_unlocked(" in stream.read():
+            return
+    assert "manager recovery matched=" not in events()
+    assert "panel snapshot count=0 focus=0" in events().rsplit("started Panel ", 1)[1]
+    print("DEGRADED Missed unlock between managers. Repeating the lock cycle.", flush=True)
+    with cycle():
+        wait("new lock event", lambda: b".session_locked(" in trace.read_bytes()[offset:])
+        covered(PRIMARY, BUILTIN, BLACK)
+
+
+def exercise(wait, open_window, events, trace, crash, *, replace_manager):
+    assert os.environ["WAYLAND_DISPLAY"].startswith("/tmp/evergreen-session-")
+    log = Path("observer.log")
+    app = open_window(log, ["wev"])
+
+    def send_probe():
+        # Synthetic function key only. Never type a password or submit to PAM.
+        offset = trace.stat().st_size
+        sp.run(["wtype", "-k", "F8"], check=True, timeout=5)
+        with trace.open("rb") as stream:
+            stream.seek(offset)
+            assert re.search(rb"zwp_virtual_keyboard_v1#\d+\.key\(\d+, \d+, 0\)", stream.read()), "probe missing"
+
+    def change(*args):
+        sp.run(["wlr-randr", "--output", EXTERNAL, *args], check=True, timeout=5)
+
+    def history():
+        with trace.open("rb") as stream:
+            stream.seek(start)
+            return stream.read()
+
+    def isolated():
+        send_probe()
+        assert app.poll() is None, "observer exited"
+        lines = log.read_bytes()[before_lock:]
+        assert not re.search(rb"wl_keyboard#\d+\.(enter|key)\(", lines), "input returned to app"
+        assert b".session_unlocked()" not in history(), "manager saw unlock"
+
+    try:
+        wait("observer focus", lambda: re.search(rb"wl_keyboard#\d+\.enter\(", log.read_bytes()))
+        send_probe()
+        wait("observer received key release", lambda: re.search(
+            rb"wl_keyboard#\d+\.key\(\d+, \d+, \d+, 0\)", log.read_bytes()))
+        assert len(set(frame(PRIMARY, BUILTIN))) > 1, "missing visible desktop"
+        if replace_manager:
+            wait("unlocked checkpoint", lambda: "checkpoint count=1 focused=true" in events())
+        start = trace.stat().st_size
+        before_lock = log.stat().st_size
+        with locker(FIRST) as active:
+            assert re.search(rb"ext_session_lock_v1#\d+\.locked\(\)", history())
+            wait("manager lock", lambda: b".session_locked()" in history())
+            wait("observer lost focus", lambda: re.search(
+                rb"wl_keyboard#\d+\.leave\(", log.read_bytes()[before_lock:]))
+            wait("primary covered", lambda: covered(PRIMARY, BUILTIN, FIRST, BLACK))
+            isolated()
+            if replace_manager:
+                passive = replace_locked(wait, events, trace, crash, 1)
+                assert active.poll() is None
+                covered(PRIMARY, BUILTIN, FIRST)
+                isolated()
+                passive()
+                return
+
+            # Hold the client still so the compositor has to cover the added
+            # output itself. Resume it only after checking both displays.
+            active.send_signal(signal.SIGSTOP)
+            status = Path(f"/proc/{active.pid}/status")
+            wait("paused locker", lambda: "T (stopped)" in status.read_text())
+            change("--on", "--custom-mode", "960x600@75Hz", "--scale", "1.25", "--pos", "1280,0")
+            covered(PRIMARY, BUILTIN, FIRST)
+            covered(EXTERNAL, (960, 600), BLACK)
+            active.send_signal(signal.SIGCONT)
+            wait("new lock surface", lambda: covered(EXTERNAL, (960, 600), FIRST, BLACK))
+            crash("Panel")
+            wait("panel restarted", lambda: "panel=44 restart=1" in events())
+            with locker(REPLACEMENT, denied=True):
+                assert re.search(rb"ext_session_lock_v1#\d+\.finished\(\)", history())
+            covered(PRIMARY, BUILTIN, FIRST)
+            covered(EXTERNAL, (960, 600), FIRST)
+            isolated()
+            print("Confirmed lock, late display, panel restart and duplicate denial", flush=True)
+            active.kill()
+            assert active.wait(timeout=5) == -signal.SIGKILL
+
+        wait("primary blank", lambda: covered(PRIMARY, BUILTIN, BLACK, FIRST))
+        wait("secondary blank", lambda: covered(EXTERNAL, (960, 600), BLACK, FIRST))
+        isolated()
+        change("--off")
+        change("--on", "--custom-mode", "1280x720@120Hz", "--scale", "2", "--pos", "1280,0")
+        covered(EXTERNAL, BUILTIN, BLACK)
+        covered(PRIMARY, BUILTIN, BLACK)
+        with locker(REPLACEMENT) as replacement:
+            assert len(re.findall(rb"ext_session_lock_v1#\d+\.locked\(\)", history())) == 2
+            for output in (PRIMARY, EXTERNAL):
+                wait("replacement cover", lambda: covered(output, BUILTIN, REPLACEMENT, BLACK))
+            isolated()
+            assert replacement.poll() is None
+            print("Blank after locker death, reconnect covered, replacement confirmed", flush=True)
+    finally:
+        app.kill()
+        app.wait(timeout=5)

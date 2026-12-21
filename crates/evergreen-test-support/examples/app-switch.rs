@@ -26,13 +26,28 @@ fn main() {
             "restore" => keys.chord(64, 108),   // Super+Down
             "workspace" => keys.chord(64, 109), // Super+Page Down
             "send" => keys.chord(64 | 1, 109),  // Super+Shift+Page Down
+            // Move a dialog group to the next output with Super+Shift+Right.
+            "send-right" => keys.chord(64 | 1, 106),
             "f8" => keys.chord(0, 66),
             "f9" => keys.chord(0, 67),
             "f10" => keys.chord(0, 68),
             "fullscreen" => keys.chord(0, 87),
             "send-key" => keys.chord(0, 88), // F12
             layout @ ("us" | "de") => keys.layout(layout),
-            "position-z" => keys.chord(0, 44),
+            // Browser tab checks use one keyboard across both data drags.
+            "position-z" | "z" => keys.chord(0, 44),
+            "q" => keys.chord(0, 16),
+            "t" => keys.chord(0, 20),
+            "y" => keys.chord(0, 21),
+            "u" => keys.chord(0, 22),
+            "p" => keys.chord(0, 25),
+            "s" => keys.chord(0, 31),
+            "x" => keys.chord(0, 45),
+            "v" => keys.chord(0, 47),
+            "left" => keys.chord(64, 105),
+            "up" => keys.chord(64, 103),
+            "select-task" => keys.chord(64, 20), // Super+T
+            "close-tab" => keys.chord(4, 17),    // Ctrl+W
             _ => panic!("unknown switch command"),
         }
         println!("sent");

@@ -99,11 +99,29 @@ impl State {
         let Some(primary) = Screen::primary(&self.screens) else {
             return;
         };
+        // River reports the pointer in logical desktop coordinates. A tab
+        // torn off over another display arrives as an ordinary new window.
+        let initial = match self.inputs.as_slice() {
+            [input] if !self.locked && !input.pointer.busy() => input
+                .pointer
+                .position
+                .and_then(|pos| {
+                    self.screens
+                        .iter()
+                        .find(|s| s.area.is_some() && s.contains(pos))
+                })
+                .unwrap_or(primary),
+            _ => primary,
+        };
         let mut displaced = Vec::new();
         for client in &mut self.clients {
             let previous = client.screen(&self.screens);
             let lost = previous.is_none() && client.location.is_some();
-            let screen = previous.unwrap_or(primary);
+            let screen = if client.location.is_none() && client.parent.is_none() {
+                initial
+            } else {
+                previous.unwrap_or(primary)
+            };
             if client
                 .location
                 .as_ref()

@@ -24,6 +24,10 @@ After the W24 reboot, Plasma Login Manager 6.8.4, systemd-logind 262.3, NetworkM
 
 The [launcher](../../crates/evergreen-session/src/main.rs) gives applications a temporary home, runtime directory and private bus in both test modes. The console panel can save Evergreen preferences separately. Add a distinct login path in M4 and keep the test modes isolated. Verify that ending a trial never removes its account's files.
 
+## L01 follow-up · 2026-12-21
+
+[Swaylock 1.8.6 on River](2026-12-21-session-lock.md) confirmed locking and covered the built-in and external displays during locker failure and replacement. The test laptop now has swaylock installed. No session entry or PAM policy was changed. A locked manager crash originally ended the private session. [L02](2026-12-21-locked-recovery.md) preserved the editor, with a remaining gap if unlock happens between managers. Test trusted locker supervision, authentication and suspend before a persistent trial.
+
 ## When to offer a first personal trial
 
 **Proposed checkpoint · 2026-12-20.** Notify the maintainer as soon as a short, repeatable work session is ready on the dedicated laptop. Keep Plasma selectable and use a separate trial account. Start with copies of non-sensitive files and a fresh browser profile. The [console test](../../scripts/test-console) remains disposable and expires after ten minutes.

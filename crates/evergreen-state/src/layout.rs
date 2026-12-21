@@ -4,9 +4,9 @@ use super::{MAX_WINDOWS, Workspace, invalid};
 use serde::{Deserialize, Serialize};
 use std::{collections::BTreeMap, io, sync::Arc};
 
-// Version 9 stores normal coordinates relative to a live wl_output.
-const VERSION: &[u8] = b"EVGL\0\0\0\x09";
-pub const INVALIDATED: &[u8] = b"EVGI\0\0\0\x09";
+// Version 10 carries the lock state with the last complete layout.
+const VERSION: &[u8] = b"EVGL\0\0\0\x0a";
+pub const INVALIDATED: &[u8] = b"EVGI\0\0\0\x0a";
 // Budget for escaped identifiers, four i32s and a compact placement tag.
 pub const MAX_SIZE: usize = 192 * 1024;
 
@@ -29,6 +29,8 @@ pub type SavedWindow = (Arc<str>, [i32; 4], Placement, Workspace, usize);
 #[derive(Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Layout {
+    /// Wait for River's session_unlocked event before using this checkpoint.
+    pub locked: bool,
     pub workspace: Workspace,
     /// Registry global names valid only in this running compositor.
     pub outputs: Vec<u32>,
@@ -122,9 +124,10 @@ mod tests {
             Workspace::Two,
             1,
         ));
+        layout.locked = true;
         let mut packet = layout.encode().unwrap();
         assert!(Layout::decode(&packet).unwrap() == layout);
-        packet[7] = 8;
+        packet[7] = 9;
         assert!(Layout::decode(&packet).is_err());
         for outputs in [vec![4, 4], vec![4], vec![4, 0], vec![]] {
             layout.outputs = outputs;
