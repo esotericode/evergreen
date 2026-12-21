@@ -34,6 +34,13 @@ fn main() {
             "send" => keys.chord(64 | 1, 109),  // Super+Shift+Page Down
             // Move a dialog group to the next output with Super+Shift+Right.
             "send-right" => keys.chord(64 | 1, 106),
+            "menu" => keys.chord(8, 59), // Alt+F1
+            "previous-entry" => keys.chord(0, 103),
+            "lock-query" => {
+                for code in [38, 24, 46, 37] {
+                    keys.chord(0, code);
+                }
+            }
             "f8" => keys.chord(0, 66),
             "f9" => keys.chord(0, 67),
             "f10" => keys.chord(0, 68),

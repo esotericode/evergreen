@@ -364,6 +364,7 @@ impl Panel {
                     .filter(|v| tasks::desktop_enabled(v))
                     .map(|v| v.state.showing_desktop),
                 self.menu.desktop.as_ref().map(|v| v.state.workspace),
+                self.tasks.lock_available(),
             );
             (LayerSize::px(480, 264), 6, "evergreen-menu")
         };
@@ -735,6 +736,12 @@ impl Panel {
                 match entry {
                     Entry::Exit => return iced::exit(),
                     Entry::Dismiss => return self.dismiss(),
+                    Entry::Lock => {
+                        // Keep the menu open if the request could not be queued.
+                        if self.tasks.request_lock() {
+                            return self.dismiss();
+                        }
+                    }
                     Entry::All => {
                         self.launcher.show_all();
                         return self.focus_search();

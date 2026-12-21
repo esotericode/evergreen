@@ -120,7 +120,7 @@ fi
 exec sleep 30
 """
     else:
-        assert case in ("lock-normal", "lock-retry")
+        assert case in ("lock-normal", "lock-menu", "lock-menu-rtl", "lock-menu-keys", "lock-menu-search", "lock-retry")
         # Exercise the launcher's real readiness pipe and exit handling.
         # This synthetic locker releases only its own lock in check-apps.
         body = """#!/usr/bin/python3 -I
@@ -188,8 +188,8 @@ def supervised(case, wait, events, crash):
 
 
 @contextmanager
-def supervised_cycle(wait, events, n):
-    if n == 1:
+def supervised_cycle(wait, events, n, *, shortcut=True):
+    if n == 1 and shortcut:
         request()
     wait("managed readiness", lambda: events().count("swaylock confirmed compositor lock") == n)
     yield

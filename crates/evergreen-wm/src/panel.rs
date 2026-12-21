@@ -251,6 +251,7 @@ impl State {
             revision: 0,
             windows: windows.by_ref().take(wire::MAX_WINDOWS).collect(),
             access: self.task_access(),
+            lock_since: None,
             overflow: windows.next().is_some(),
             showing_desktop: desktop::active(visible),
             switcher: self
@@ -261,6 +262,9 @@ impl State {
         };
         let last = panel.views.borrow().clone();
         view.revision = last.revision;
+        if self.test_lock && !self.locked {
+            view.lock_since = Some(last.lock_since.unwrap_or(last.revision + 1));
+        }
         let changed = view != *last;
         if changed {
             view.revision += 1;
@@ -296,19 +300,30 @@ impl State {
 
     pub fn manage_panel(&mut self) {
         let mut allowed = self.task_access() == wire::TaskAccess::Available;
-        let Some(panel) = &mut self.panel else {
-            return;
-        };
         for _ in 0..4 {
+            let Some(panel) = &mut self.panel else {
+                return;
+            };
             let Ok(Request { command, reply }) = panel.actions.try_recv() else {
                 break;
             };
             let state = panel.views.borrow();
+            let generation = panel.generation.load(Ordering::Acquire);
+            if matches!(command.action, TaskAction::Lock(_)) {
+                let current = !reply.is_closed() && command.current_lock(generation, &state);
+                drop(state);
+                let accepted = current && self.request_lock();
+                let _ = reply.send(accepted);
+                if accepted {
+                    return;
+                }
+                continue;
+            }
             let valid = allowed
                 && state.workspace == self.workspaces.current
                 && state.access == wire::TaskAccess::Available
                 && !reply.is_closed()
-                && command.generation == panel.generation.load(Ordering::Acquire)
+                && command.generation == generation
                 && (self.press_since..=state.revision).contains(&command.revision);
             // These operations depend on the entire ordering. A window may
             // already have changed in this manage batch, before publication.
@@ -387,7 +402,8 @@ impl State {
                     client.show();
                 }
                 match command.action {
-                    TaskAction::ShowDesktop
+                    TaskAction::Lock(_)
+                    | TaskAction::ShowDesktop
                     | TaskAction::MoveTo(_)
                     | TaskAction::SwitchWorkspace(_)
                     | TaskAction::MoveWorkspace(_) => unreachable!(),

@@ -29,7 +29,7 @@ pub fn trace_line(message: std::fmt::Arguments<'_>) {
     let _ = io::stderr().write_all(format!("{message}\n").as_bytes());
 }
 
-const HEADER: &[u8; 8] = b"EVGW\0\0\0\x0b";
+const HEADER: &[u8; 8] = b"EVGW\0\0\0\x0c";
 const MAX_BYTES: usize = 4 * 1024 * 1024;
 pub const MAX_WINDOWS: usize = 1024;
 
@@ -166,6 +166,8 @@ pub struct State {
     pub revision: u64,
     pub windows: Vec<Window>,
     pub access: TaskAccess,
+    /// First revision in this unlocked interval, only with a supervised locker.
+    pub lock_since: Option<u64>,
     pub overflow: bool,
     pub showing_desktop: bool,
     pub switcher: Option<Switcher>,
@@ -202,6 +204,7 @@ pub enum TaskAction {
     MoveTo(u64),
     /// A session action. Window handles start at one, so zero is reserved.
     ShowDesktop,
+    Lock(Duration),
     SwitchWorkspace(Workspace),
     MoveWorkspace(Workspace),
 }
@@ -216,6 +219,23 @@ pub struct TaskRequest {
 }
 
 impl TaskRequest {
+    /// A session lock has no window target. It can arrive just before or
+    /// after the launcher returns focus. Count suspend time toward expiry.
+    pub fn current_lock(&self, generation: u64, state: &State) -> bool {
+        self.current_lock_at(generation, state, boottime())
+    }
+
+    fn current_lock_at(&self, generation: u64, state: &State, now: Duration) -> bool {
+        self.handle == 0
+            && generation != 0
+            && self.generation == generation
+            && state
+                .lock_since
+                .is_some_and(|first| (first..=state.revision).contains(&self.revision))
+            && matches!(self.action, TaskAction::Lock(at)
+                if now.checked_sub(at).is_some_and(|age| age < Duration::from_secs(1)))
+    }
+
     pub fn with_action(self, action: TaskAction) -> Self {
         Self { action, ..self }
     }
@@ -247,18 +267,18 @@ pub struct PanelShortcut {
     pressed: Duration,
 }
 
-impl PanelShortcut {
-    fn now() -> Duration {
-        use rustix::time::{ClockId, clock_gettime};
-        clock_gettime(ClockId::Boottime).try_into().unwrap()
-    }
+fn boottime() -> Duration {
+    use rustix::time::{ClockId, clock_gettime};
+    clock_gettime(ClockId::Boottime).try_into().unwrap()
+}
 
+impl PanelShortcut {
     pub fn new(target: PanelTarget, generation: u64, revision: u64) -> Self {
         Self {
             target,
             generation,
             revision,
-            pressed: Self::now(),
+            pressed: boottime(),
         }
     }
 
@@ -270,7 +290,7 @@ impl PanelShortcut {
         self.generation == view.generation
             && self.revision == view.state.revision
             && view.state.access == TaskAccess::Available
-            && Self::now()
+            && boottime()
                 .checked_sub(self.pressed)
                 .is_some_and(|age| age < Duration::from_secs(1))
     }
@@ -342,6 +362,12 @@ impl View {
         Ok(Self { generation, state })
     }
 
+    pub fn lock_request(&self) -> Option<TaskRequest> {
+        self.state
+            .lock_since
+            .map(|_| self.action(0).with_action(TaskAction::Lock(boottime())))
+    }
+
     pub fn desktop_request(&self) -> TaskRequest {
         self.action(0).with_action(TaskAction::ShowDesktop)
     }
@@ -359,6 +385,38 @@ impl View {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn menu_lock_requires_a_recent_request_from_this_unlocked_session() {
+        let mut view = View {
+            generation: 7,
+            state: state(5),
+        };
+        assert!(view.lock_request().is_none());
+        Arc::make_mut(&mut view.state).lock_since = Some(3);
+        let req = view.lock_request().unwrap();
+        let TaskAction::Lock(at) = req.action else {
+            panic!("expected lock")
+        };
+        let mut current = (*view.state).clone();
+        current.access = TaskAccess::OnDemand;
+        assert!(req.current_lock_at(7, &current, at));
+        current.access = TaskAccess::Available;
+        current.revision += 1;
+        assert!(req.current_lock_at(7, &current, at + Duration::from_millis(999)));
+        assert!(!req.current_lock_at(7, &current, at + Duration::from_secs(1)));
+        assert!(!req.current_lock_at(8, &current, at));
+        assert!(!TaskRequest { handle: 1, ..req }.current_lock_at(7, &current, at));
+        assert!(!TaskRequest { revision: 9, ..req }.current_lock_at(7, &current, at));
+        assert!(
+            !req.with_action(TaskAction::ShowDesktop)
+                .current_lock_at(7, &current, at)
+        );
+        current.lock_since = None;
+        assert!(!req.current_lock_at(7, &current, at));
+        current.lock_since = Some(current.revision);
+        assert!(!req.current_lock_at(7, &current, at));
+    }
 
     #[test]
     fn descriptor_is_connected_and_close_on_exec() {
@@ -384,7 +442,7 @@ mod tests {
     #[tokio::test(flavor = "current_thread")]
     async fn incompatible_version_and_malformed_messages_fail() {
         let (mut a, mut b) = tokio::io::duplex(64);
-        b.write_all(b"EVGW\0\0\0\x0a").await.unwrap();
+        b.write_all(b"EVGW\0\0\0\x0b").await.unwrap();
         assert_eq!(
             handshake(&mut a).await.unwrap_err().kind(),
             io::ErrorKind::InvalidData

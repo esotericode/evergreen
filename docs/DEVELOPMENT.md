@@ -89,7 +89,7 @@ Install `wev`, `wtype`, `grim`, `wlr-randr`, `dbus-send`, coreutils and a POSIX 
 EVERGREEN_TEST_RENDER_NODE=/dev/dri/renderD128 ./scripts/check-session
 ```
 
-Omit the variable for software rendering. That path also selects Cairo and disables Vulkan for GTK clients on the private Pixman output. The script checks formatting, Clippy, the locked build, 132 unit tests, one private provider test, 57 [live session cases](../crates/evergreen-session/tests/private.rs) and 22 panel cases covering a stalled first frame, cursor changes, dialog stacking, fullscreen, focus during a drag, Alt+F4, move, resize, maximize, restore, snapping, both types of frame, title changes, stale panel requests and manager replacement.
+Omit the variable for software rendering. That path also selects Cairo and disables Vulkan for GTK clients on the private Pixman output. The script checks formatting, Clippy, the locked build, 136 unit tests, one private provider test, 57 [live session cases](../crates/evergreen-session/tests/private.rs) and 22 panel cases covering a stalled first frame, cursor changes, dialog stacking, fullscreen, focus during a drag, Alt+F4, move, resize, maximize, restore, snapping, both types of frame, title changes, stale panel requests and manager replacement.
 
 For a focused [menu and switcher check](research/2026-12-20-shell-polish.md), run `cargo +stable test --locked -p evergreen-session --test private -- --ignored --nocapture launcher_back alt_tab workspace_menu mirrored_launcher launcher_applications_narrow launcher_terminal_navigation`. Expect nine passes. The Back case clicks the arrow and label separately, checks the home columns and repeats a search without reopening the menu.
 
@@ -151,7 +151,7 @@ Press Super+D or click the last 12 logical pixels at the right end of the bar, i
 
 ### Choose and test quick launch shortcuts · B07
 
-Build the manager, session and panel together for private channel version 11 and recovery version 10. Copy or edit the [TOML defaults](../crates/evergreen-panel/defaults.toml) at `$XDG_CONFIG_HOME/evergreen/settings.toml`, falling back to `$HOME/.config/evergreen/settings.toml`. Use the dedicated account’s path for the console test. For `--private`, use the disposable home under the printed session directory. Its settings disappear when the session ends. Create the directory if missing.
+Build the manager, session and panel together for private channel version 12 and recovery version 10. Copy or edit the [TOML defaults](../crates/evergreen-panel/defaults.toml) at `$XDG_CONFIG_HOME/evergreen/settings.toml`, falling back to `$HOME/.config/evergreen/settings.toml`. Use the dedicated account’s path for the console test. For `--private`, use the disposable home under the printed session directory. Its settings disappear when the session ends. Create the directory if missing.
 
 ```toml
 terminal = "Alacritty.desktop"
@@ -231,7 +231,7 @@ EVERGREEN_TERMINAL_DESKTOP=org.kde.konsole.desktop "$session" --private
 
 The three automated `launcher_terminal` cases create disposable desktop entries. They need no installed terminal. To check a real installation, run `./scripts/check-apps alacritty` or `./scripts/check-apps konsole` with the isolation tools below. Set `EVERGREEN_TEST_RENDER_NODE` for GPU rendering. Each test expects the chosen terminal to open from the menu and again with Super+3. It must receive typing, exit and leave an empty bar after each launch. See [results and limits](research/2026-12-19-terminal.md).
 
-### Check real applications and session cleanup · S09, B01–B07, B14–B19, W01–W27 and L01–L08
+### Check real applications and session cleanup · S09, B01–B07, B14–B19, W01–W27 and L01–L10
 
 On an Arch host, install Firefox, KWrite (provided by `kate`), Python 3 and Bubblewrap alongside the launcher tools above. Use an ordinary account with unprivileged user namespaces and Linux PID descriptors. The [script](../scripts/check-apps) builds the locked debug binaries. It expects the usual Cargo output layout under `target` or `CARGO_TARGET_DIR`.
 
@@ -270,6 +270,15 @@ For [L03](research/2026-12-21-lock-supervision.md), keep the same dependencies. 
 ./scripts/check-apps lock-early
 ./scripts/check-apps lock-retry
 ./scripts/check-apps lock-failure
+```
+
+For the [L10 menu control](research/2026-12-21-menu-lock.md), use the same setup. Expect one locker, task hiding and a saved KWrite edit on each run. The pointer cases also drag off Lock before clicking it.
+
+```sh
+./scripts/check-apps lock-menu
+./scripts/check-apps lock-menu-rtl
+./scripts/check-apps lock-menu-keys
+./scripts/check-apps lock-menu-search
 ```
 
 The physical authentication procedure is separate. On a dedicated test login with a disposable password, run `./scripts/test-console target/release --test-lock` from its local text console. Use the release build of all three binaries and the distribution’s `/usr/bin/swaylock`. Have a second way to end the session. Keep input and protocol tracing off. Press Super+L, verify both displays are covered, verify an ordinary successful unlock first. Test rejection separately with a fresh disposable login and respect the system’s failed-attempt policy. Follow the [L03 checklist](research/2026-12-21-lock-supervision.md). The ten-minute limit applies even under lock.
@@ -484,7 +493,7 @@ EVERGREEN_TEST_RENDER_NODE=/dev/dri/renderD128 ./scripts/check-f04
 
 Run `./scripts/check-f04` without the variable to compare Pixman and tiny-skia. On the prepared laptop the local wrappers are `../evergreen-dev/test-f04` and `../evergreen-dev/test-f04 --arch` respectively. They supply the tools and caches for this checkout. The [script](../scripts/check-f04) itself has no dependency on those wrappers.
 
-The script checks formatting and Clippy, builds the workspace and runs 132 unit tests. It then runs 32 live tests covering [launcher and first-frame focus](research/2026-12-20-review-focus.md), [cursor restoration](research/2026-12-20-cursors.md), [free movement](research/2026-12-20-free-drag.md), fullscreen, dialogs, launch focus, drag previews, snapping, maximize and restore, manager replacement, panel state, both frame types, floating windows, a shrinking display, Alt+F4, panel space, composition, outside clicks, focus return, loss of the previous window, panel restart and display removal. Each test starts its own headless River, private runtime directory, temporary home and D-Bus session. It discovers the socket inside that directory and clears inherited display variables before launching clients. The composition test writes a [temporary Fcitx profile](../crates/evergreen-panel/tests/fixtures/fcitx5-profile) and selects Hangul on the private bus.
+The script checks formatting and Clippy, builds the workspace and runs 136 unit tests. It then runs 32 live tests covering [launcher and first-frame focus](research/2026-12-20-review-focus.md), [cursor restoration](research/2026-12-20-cursors.md), [free movement](research/2026-12-20-free-drag.md), fullscreen, dialogs, launch focus, drag previews, snapping, maximize and restore, manager replacement, panel state, both frame types, floating windows, a shrinking display, Alt+F4, panel space, composition, outside clicks, focus return, loss of the previous window, panel restart and display removal. Each test starts its own headless River, private runtime directory, temporary home and D-Bus session. It discovers the socket inside that directory and clears inherited display variables before launching clients. The composition test writes a [temporary Fcitx profile](../crates/evergreen-panel/tests/fixtures/fcitx5-profile) and selects Hangul on the private bus.
 
 The tests use virtual outputs even when the renderer is hardware accelerated. Child processes are stopped on normal return or test failure. No display manager configuration is needed. River 0.5.2 logs an [inactive text input diagnostic](research/2026-12-18-composition.md) on menu dismissal with Fcitx. Check that all 30 tests pass, including reopening the menu and accepting a task press across a title change.
 

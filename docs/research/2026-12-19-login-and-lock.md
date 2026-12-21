@@ -32,6 +32,10 @@ The [launcher](../../crates/evergreen-session/src/main.rs) gives applications a 
 
 The [trial home](2026-12-21-trial-home.md) and [Arch login entry](2026-12-21-trial-entry.md) now support a dedicated account. Local login, password unlock, cancelled logout and re-entry preserved a document. The first greeter selection unexpectedly launched Plasma. A further Evergreen login verified a fix for a wallet process left behind at logout. The [browser draft](2026-12-21-browser-form.md) passed with a synthetic clipboard and file picker in disposable sessions. The [L09 trial](2026-12-21-trial-status.md) passed both logins, the charger cycle, network access, clipboard, file selection, built-in display suspend, a reboot with a document and bookmark, and a new Plasma login after rollback. The initial greeter issue did not recur. The failed start has scripted coverage. Check external display resume before inviting the maintainer to try personal work.
 
+## L10 follow-up · 2026-12-21
+
+[Menu locking](2026-12-21-menu-lock.md) passed with the pointer and keyboard search on the dedicated account. A subsequent switch to Plasma left the trial open and inactive. No locker was running there when inspected. A return to the inactive login was not tested. Verify the behavior on session changes as well as external display resume before offering a personal trial.
+
 ## When to offer a first personal trial
 
 **Proposed checkpoint · 2026-12-20.** Notify the maintainer as soon as a short, repeatable work session is ready on the dedicated laptop. Keep Plasma selectable and use a separate trial account. Start with copies of non-sensitive files and a fresh browser profile. The [console test](../../scripts/test-console) remains disposable and expires after ten minutes.

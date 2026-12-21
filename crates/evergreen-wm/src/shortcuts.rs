@@ -268,8 +268,7 @@ impl Dispatch<Binding, ()> for State {
                     keys.panel_target = Some(*target);
                 }
             } else if keys.lock.as_ref() == Some(binding) && matches!(event, Event::Pressed) {
-                keys.reset();
-                state.report("lock-v1");
+                state.request_lock();
             } else if keys.exit.as_ref() == Some(binding) {
                 match event {
                     Event::Pressed => match keys.guard.press(Instant::now()) {
@@ -293,6 +292,16 @@ impl State {
         if let Some(sender) = &self.reports {
             let _ = sender.try_send(message.to_owned());
         }
+    }
+
+    pub(super) fn request_lock(&mut self) -> bool {
+        if !self.test_lock || self.locked {
+            return false;
+        }
+        self.reset_shortcuts();
+        self.reports
+            .as_ref()
+            .is_some_and(|sender| sender.try_send("lock-v1".into()).is_ok())
     }
 
     pub fn reset_shortcuts(&mut self) {
