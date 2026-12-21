@@ -1,8 +1,10 @@
 # Current status and handoff
 
-**2026-12-20 · M3 · Make window management predictable**
+**2026-12-21 · M3 · Make window management predictable**
 
-**W24 · [Exit review](docs/research/2026-12-20-m3-exit.md) on `review/w24-m3-exit`.** M3 stays open. Q4 passed. Q5 remains open because pages can miss the first key after tab moves or cancelling Alt+Tab in Firefox. Q6 still needs a dock test. On physical displays, both browsers kept their snap and accepted typing when HDMI returned at 4K.
+**W25 · [Tabs across displays](docs/research/2026-12-21-tab-displays.md) on `test/w25-tabs-across-displays`.** New independent windows open on the display under the pointer, including keyboard launches. Dialogs stay with their owner. All eight physical tab drops opened on the intended display. Chrome still missed the first key after reattachment. One detached Firefox page missed it. Super+T then Enter restored typing.
+
+**W24 · [Exit review](docs/research/2026-12-20-m3-exit.md) merged via [PR #27](https://github.com/esotericode/evergreen/pull/27) at `9f721c2`.** Both GitHub checks passed. M3 stays open. Q4 passed. Q5 has missed browser input. Q6 still needs a dock test.
 
 **First personal trial.** Notify the maintainer when the [trial checks](docs/research/2026-12-19-login-and-lock.md) pass on the dedicated laptop. The console has no lock and discards the temporary home used by applications. Keep Plasma available.
 
@@ -65,7 +67,8 @@
 |---|---|---|
 | H01-F | Verified · Single display | [Launch checks](crates/evergreen-session/tests/private.rs) cover stacking and typing without a click. Watch for interruptions from background apps. |
 | W20-C | Verified · Scripted input | [Cursor restoration](docs/research/2026-12-20-cursors.md) passed on the physical display. Try quick movements between resize handles, application content and the desktop by hand. |
-| W25 | Next · Browser input | Move a tab across displays. Compare the first key after detachment and reattachment with [single-display results](docs/research/2026-12-20-tab-focus.md). |
+| W26 | Next · Browser keyboard | Compare the first key after moving tabs with a continuously connected keyboard and the current per-key driver. |
+| W25 | Verified with limits | [Both browsers](docs/research/2026-12-21-tab-displays.md) opened tabs on the intended display. Retest after browser or River changes. |
 | W24 | Reviewed · M3 open | [Q4–Q6 review](docs/research/2026-12-20-m3-exit.md) lists each remaining limit, owner and retest. |
 | W23 | Verified · HDMI | [Reconnect](docs/research/2026-12-20-display-reconnect.md) kept the prompt and saved both edits. A multi-device dock remains untested. |
 | W22 | Verified with limits | Repeat [keyboard recovery](docs/research/2026-12-20-tab-focus.md) after River or browser updates. Check tab moves between displays by hand. |
@@ -103,15 +106,15 @@
 
 ## Resume here
 
-**W25 · Check browser input across displays.** Start with `./scripts/check-apps tabs-firefox` and `./scripts/check-apps tabs-chrome` as [controls](docs/research/2026-12-20-tab-focus.md). Repeat the tab drag onto the second screen and back with offline pages in a [dedicated session](docs/DEVELOPMENT.md). Check the first key in the intended page before clicking or reselecting. Verify both pages retain their edits.
+**W26 · Check first-key delivery with a persistent keyboard.** Compare `./scripts/check-apps tabs-display-firefox` and `./scripts/check-apps tabs-display-chrome` with the same [tab moves](docs/research/2026-12-21-tab-displays.md) using one [standard keyboard](crates/evergreen-test-support/examples/app-switch.rs) throughout. The current tab checks invoke wtype per key. Start with the same output geometry, browsers and idle conditions.
 
-Record the browser window receiving keyboard focus separately from the page receiving text. Compare a failed transfer with a successful one before changing focus policy. For Q6, run the [dock check](docs/research/2026-12-20-display-reconnect.md) when hardware is available.
+Check the keyboard surface, the first letter in the page and both retained edits before drawing conclusions. Repeat with physical keys when available. For Q6, run the [dock check](docs/research/2026-12-20-display-reconnect.md) when hardware is available.
 
 Read [AGENTS.md](AGENTS.md) and [Build and test](docs/DEVELOPMENT.md). [Prefer real hardware](docs/QUALITY.md) with `EVERGREEN_TEST_RENDER_NODE` set to the intended GPU render node. Use a dedicated account and disposable session for disruptive tests. The primary laptop is also available for development and installing build tools.
 
-- Run `./scripts/check-session --gtk`, `./scripts/check-f04` and `./scripts/check-f01` as in [CI](.github/workflows/session.yml). Expect 120 unit tests, 82 live session cases (57 without GTK), 32 live panel cases and one permission case. Twenty-two panel cases overlap. Add `--sandbox` to the permission check where supported.
-- Run [`./scripts/check-m3`](scripts/check-m3) for the 20 browser and editor cases or `./scripts/check-m3 --full` for all 26 on the prepared KVM host. The summary separates recovery from first-attempt results. Reproduce an individual case with `./scripts/check-apps NAME` as below.
-- Run `cargo +stable test --locked -p evergreen-session --test private -- --ignored --nocapture display_reordered gtk_display` for the eight two-output cases, including three manager replacements. Check [tabs and popups](docs/research/2026-12-20-browser-tabs.md) separately with `./scripts/check-apps tabs-firefox` and `./scripts/check-apps tabs-chrome`.
+- Run `./scripts/check-session --gtk`, `./scripts/check-f04` and `./scripts/check-f01` as in [CI](.github/workflows/session.yml). Expect 120 unit tests, 83 live session cases (57 without GTK), 32 live panel cases and one permission case. Twenty-two panel cases overlap. Add `--sandbox` to the permission check where supported.
+- Run [`./scripts/check-m3`](scripts/check-m3) for the 22 browser and editor cases or `./scripts/check-m3 --full` for all 28 on the prepared KVM host. The summary separates recovery from first-attempt results. Reproduce an individual case with `./scripts/check-apps NAME` as below.
+- Run `cargo +stable test --locked -p evergreen-session --test private -- --ignored --nocapture display_reordered gtk_display` for the nine two-output cases, including three manager replacements. Compare the new cases with the [single-display controls](docs/research/2026-12-20-browser-tabs.md) using `./scripts/check-apps tabs-firefox` and `./scripts/check-apps tabs-chrome`.
 - Compare `./scripts/check-apps vm-desktop` and `./scripts/check-apps vm-filter` with [IceWM](docs/research/2026-12-20-guest-desktop.md). Only the first case allows an unexpected guest menu after host workspace switching or restore.
 - Run `./scripts/check-apps viewer` for [VNC](docs/research/2026-12-20-viewer-shortcuts.md) and `./scripts/check-apps vm` for [Linux over SPICE](docs/research/2026-12-20-m3-review.md). Expect keyboard input to return to KWrite after a fullscreen disconnect.
 - Run `./scripts/check-apps xwayland` and `./scripts/check-apps xwayland-unplug` with xterm, XWayland and KWrite. Expect [both editors](docs/research/2026-12-20-xwayland.md) to save the intended text and the X11 socket to disappear at shutdown.

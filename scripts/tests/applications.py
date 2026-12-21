@@ -31,7 +31,8 @@ QUICK = {"quick-dolphin": ("dolphin", "dolphin", None),
          "quick-chrome": ("google-chrome-stable", "google-chrome", ":google-chrome.desktop:"),
          "quick-kwrite": ("kwrite", "kwrite", ":org.kde.kwrite.desktop:")}
 XWAYLAND = ("xwayland", "xwayland-unplug")
-UNPLUG = ("save-as-unplug", "xwayland-unplug")
+DISPLAY_TABS = {"tabs-display-firefox": "profiles", "tabs-display-chrome": "chrome"}
+TWO_OUTPUTS = ("save-as-unplug", "xwayland-unplug", *DISPLAY_TABS)
 TABS = {"tabs-firefox": "profiles", "tabs-chrome": "chrome", "tabs-restore-chrome": "chrome"}
 WORKSPACE = {"workspace-firefox": "profiles", "workspace-chrome": "chrome"}
 SWITCH = {"switch-firefox": "profiles", "switch-chrome": "chrome"}
@@ -759,7 +760,8 @@ def screen_tone(x, y, tone):
     region = f"{x},{y} 3x3"
     data = sp.check_output(["grim", "-g", region, "-s", "1", "-t", "ppm", "-"], timeout=5)
     assert data.startswith(b"P6\n3 3\n255\n")
-    return all(abs(channel - tone) <= 2 for channel in data[-15:-12])
+    color = (tone,) * 3 if isinstance(tone, int) else tone
+    return all(abs(channel - target) <= 2 for channel, target in zip(data[-15:-12], color))
 
 
 def active_title(rect):
@@ -1677,7 +1679,27 @@ def search(gpu):
                   flush=True)
 
 
-def browser_tabs(case, mouse, gpu, *, restore=False):
+def tab_layout(secondary):
+    # The physical walkthrough uses the same checks at different resolutions.
+    if not secondary:
+        return 1280, 720, 0, 0
+
+    def logical(output):
+        mode, = (m for m in output["modes"] if m["current"])
+        return tuple(round(mode[d] / output["scale"]) for d in ("width", "height"))
+
+    outputs = json.loads(sp.check_output(["wlr-randr", "--json"], timeout=5))
+    left, right = sorted((o for o in outputs if o["enabled"]), key=lambda o: o["position"]["x"])
+    width, height = logical(left)
+    assert left["position"] == {"x": 0, "y": 0}
+    assert right["name"] == secondary and right["position"] == {"x": width, "y": 0}
+    if secondary == "HEADLESS-2":
+        assert logical(left) == logical(right) == (1280, 720)
+        assert left["scale"] == 1 and right["scale"] == 1.25
+    return width, height, *logical(right)
+
+
+def browser_tabs(case, mouse, gpu, *, restore=False, secondary=None):
     # A key changes only the page that received it. Check the title on the
     # specific River window, even when both pages share a browser process.
     page = Path("tabs.html").absolute()
@@ -1702,6 +1724,17 @@ def browser_tabs(case, mouse, gpu, *, restore=False):
     };
     </script></body>""")
 
+    width, height, other_width, other_height = tab_layout(secondary)
+
+    def coords(x, y):
+        # app-pointer uses 1280 x 720 units over the entire logical desktop.
+        return round(x * 1280 / (width + other_width)), round(y * 720 / max(height, other_height))
+
+    def tasks(active, count=2):
+        if not secondary:
+            return buttons(1, active, count=count)
+        return panel_state(active, count) and screen_tone((320, 500, 685)[active], height - 33, 62)
+
     def key(name):
         run("wtype", "-s", "100", "-k", name)
 
@@ -1721,6 +1754,16 @@ def browser_tabs(case, mouse, gpu, *, restore=False):
             rf'(river_window_v1#\d+)\.title\("{title} ', trace(offset)))
         return match[1]
 
+    def check_alpha_keyboard():
+        # Both windows share a connection. Match the last keyboard enter
+        # to the surface of the window that last published Alpha's title.
+        client = trace(0, log)
+        owner = re.findall(r'(xdg_toplevel#\d+)\.set_title\("Alpha ', client)[-1]
+        xdg = re.findall(rf"(xdg_surface#\d+)\.get_toplevel\(new id {owner}\)", client)[-1]
+        surface = re.findall(rf"\.get_xdg_surface\(new id {xdg}, (wl_surface#\d+)\)", client)[-1]
+        target = re.findall(r"wl_keyboard#\d+\.enter\(\d+, (wl_surface#\d+),", client)[-1]
+        assert target == surface, (target, surface)
+
     def ready(check):
         # Give known focus gaps time to resolve before probing a lost key.
         deadline = time.monotonic() + 2
@@ -1734,7 +1777,7 @@ def browser_tabs(case, mouse, gpu, *, restore=False):
         # A detached window can own the keyboard before its web content
         # is ready. Look for the focused page's fill before the first key.
         color = {"Alpha": (40, 98, 134), "Beta": (43, 130, 94)}[label]
-        return screenshot(1)(x, 315, color)
+        return screen_tone(x, height - 315, color)
 
     def visible(label, x):
         wait(f"focused {label} page", lambda: focused(label, x))
@@ -1749,11 +1792,12 @@ def browser_tabs(case, mouse, gpu, *, restore=False):
         # without minimizing the browser or activating another application.
         before = enters(log)
         shortcut("t")
-        wait("current browser task outlined", lambda: screenshot(1)(
-            (320, 500, 685)[index], 37, (136, 202, 255)))
+        # Sample the center of a 3x3 crop on the one-pixel outline.
+        wait("current browser task outlined", lambda: screen_tone(
+            (320, 500, 685)[index] - 1, height - 38, (136, 202, 255)))
         key("Return")
         wait("keyboard back in browser", lambda: enters(log) > before)
-        wait("browser still active", lambda: buttons(1, index, count=index + 1))
+        wait("browser still active", lambda: tasks(index, count=index + 1))
 
     def drag(start, end, y):
         def tell(*args):
@@ -1763,11 +1807,11 @@ def browser_tabs(case, mouse, gpu, *, restore=False):
         # Cross the tab tear-off threshold gradually. Wait for a real
         # Wayland data drag before dropping, even on a loaded machine.
         offset = PROTOCOL.stat().st_size
-        tell(start, 20, start, 20, "hold")
+        tell(*coords(start, 20), *coords(start, 20), "hold")
         try:
             time.sleep(.15)
             for i in range(1, 28):
-                tell("move", round(start + (end - start) * i / 27), round(20 + (y - 20) * i / 27))
+                tell("move", *coords(start + (end - start) * i / 27, 20 + (y - 20) * i / 27))
                 time.sleep(.027)
             wait("browser tab drag", lambda: ".start_drag(" in trace(offset))
             time.sleep(.25)
@@ -1775,25 +1819,33 @@ def browser_tabs(case, mouse, gpu, *, restore=False):
         finally:
             tell("release")
 
+    if secondary:
+        # Start both clients on the bar display even if the pointer was
+        # left on the external monitor by a previous physical run.
+        pointer(mouse, *coords(100, 180), 1)
+    start = PROTOCOL.stat().st_size
     editor_log, log = Path("editor.log"), Path("browser.log")
     editor = open_instance("documents", Path("editor").absolute(), editor_log)
-    wait("editor ready", lambda: enters(editor_log) and buttons(1, 0, count=1))
+    wait("editor ready", lambda: enters(editor_log) and tasks(0, count=1))
     shortcut("Right")
-    wait("editor snapped right", lambda: next(iter(windows(True).values()))[1] > 600)
+    wait("editor snapped right", lambda: next(iter(windows(True, start).values()))[1] >= width // 2)
 
     browser = open_browser(case, Path("browser").absolute(), log, page.as_uri())
     wait("local page ready", lambda: enters(log) and "Alpha" in (attribute(log, "title") or ""), 22)
-    original = titled(0, "Alpha")
-    wait("browser task", lambda: buttons(1, 1))
+    original = titled(start, "Alpha")
+    wait("browser task", lambda: tasks(1))
     shortcut("Left")
-    wait("browser snapped left", lambda: windows(True).get(original, (None,))[1:4] == (0, 0, 640))
+    wait("browser snapped left", lambda: windows(True, start).get(original, (None,))[1:4] == (0, 0, width // 2))
     offset = PROTOCOL.stat().st_size
     visible("Alpha", 240)
     key("t")
     assert titled(offset, "Beta") == original
-    wait("two tabs, one browser task", lambda: buttons(1, 1))
+    wait("two tabs, one browser task", lambda: tasks(1))
     visible("Beta", 240)
-    pointer(mouse, 100, 20, 1)
+    if secondary:
+        type_in(original, "Beta", "x")
+        offset = PROTOCOL.stat().st_size
+    pointer(mouse, *coords(100, 20), 1)
     assert titled(offset, "Alpha") == original
     visible("Alpha", 240)
     assert ".get_node(new id river_node_v1" not in trace(offset)
@@ -1802,56 +1854,73 @@ def browser_tabs(case, mouse, gpu, *, restore=False):
     time.sleep(.5)
     offset = PROTOCOL.stat().st_size
     before = enters(log)
-    held = drag(100, 930, 210)
+    held = drag(100, width + other_width // 2 if secondary else 930, 210)
     detached = wait("new top-level window", lambda: re.search(
         r"(river_window_v1#\d+)\.get_node\(", trace(offset)))[1]
     wait("detached Alpha", lambda: detached + '.title("Alpha ' in trace(offset))
     assert detached != original
-    wait("new active task", lambda: buttons(1, 2, count=3))
+    wait("new active task", lambda: tasks(2, count=3))
     print("Separate window during drag" if detached + ".get_node(" in held
           else "LIMIT Separate window on release", flush=True)
     wait("detached keyboard focus", lambda: enters(log) > before)
+    check_alpha_keyboard()
+    _, x, y, w, h = wait("detached placement", lambda: windows(True, start).get(detached))
+    if secondary:
+        assert width <= x and x + w <= width + other_width and 0 <= y and y + h <= other_height, (
+            "detached tab outside drop display", x, y, w, h)
+        print("Detached window on second display", x, y, w, h, flush=True)
+    sample = x + w // 2
     # In Firefox the new window can get the keyboard while the page
     # stays blurred. Require evidence of both before trying recovery.
-    if case == "profiles" and not ready(lambda: focused("Alpha", 640)):
-        assert screenshot(1)(640, 315, 68), "expected the blurred test page"
+    if case == "profiles" and not ready(lambda: focused("Alpha", sample)):
+        assert screen_tone(sample, height - 315, 68), "expected the blurred test page"
         first, client = PROTOCOL.stat().st_size, log.stat().st_size
         key("q")
         wait("Firefox received key release", lambda: re.search(
             r"wl_keyboard#\d+\.key\(\d+, \d+, \d+, 0\)", trace(client, log)))
-        assert buttons(1, 2, count=3) and screenshot(1)(640, 315, 68)
+        assert tasks(2, count=3) and screen_tone(sample, height - 315, 68)
         reselect(2)
         assert '.title("Alpha q ' not in trace(first), "page received the probe key"
         print("DEGRADED Firefox detached page stayed blurred. Needed Super+T, Enter.", flush=True)
-    visible("Alpha", 640)
+    visible("Alpha", sample)
     type_in(detached, "Alpha", "z")
-    send("Page_Down")
-    wait("original left on workspace 1", lambda: buttons(1, 1))
-    visible("Beta", 240)
-    type_in(original, "Beta", "x")
-    shortcut("Page_Down")
-    wait("detached alone on workspace 2", lambda: buttons(1, 0, count=1))
-    scale_output(1.25)
-    wait("detached at 125%", lambda: buttons(1.25, 0, count=1))
-    type_in(detached, "Alpha", "y")
-    scale_output(1)
-    wait("scale restored", lambda: buttons(1, 0, count=1))
-    shortcut("Right")
-    wait("detached snapped right", lambda: windows(True).get(detached, (None,))[1:4] == (640, 0, 640))
-    send("Page_Up")
-    wait("empty workspace", lambda: buttons(1, None, count=0))
-    shortcut("Page_Up")
-    wait("detached back on workspace 1", lambda: buttons(1, 2, count=3))
-
-    visible("Alpha", 970)
+    if secondary:
+        shortcut("Up")
+        wait("maximized on second display", lambda:
+             windows(True, start)[detached][1:] == (width, 0, other_width, other_height))
+        visible("Alpha", width + other_width // 2)
+        type_in(detached, "Alpha", "y")
+        tab_x = width + 100
+    else:
+        send("Page_Down")
+        wait("original left on workspace 1", lambda: tasks(1))
+        visible("Beta", 240)
+        type_in(original, "Beta", "x")
+        shortcut("Page_Down")
+        wait("detached alone on workspace 2", lambda: tasks(0, count=1))
+        scale_output(1.25)
+        wait("detached at 125%", lambda: buttons(1.25, 0, count=1))
+        type_in(detached, "Alpha", "y")
+        scale_output(1)
+        wait("scale restored", lambda: tasks(0, count=1))
+        shortcut("Right")
+        wait("detached snapped right", lambda: windows(True, start).get(detached, (None,))[1:4] == (640, 0, 640))
+        send("Page_Up")
+        wait("empty workspace", lambda: tasks(None, count=0))
+        shortcut("Page_Up")
+        wait("detached back on workspace 1", lambda: tasks(2, count=3))
+        visible("Alpha", 970)
+        tab_x = 740
     offset = PROTOCOL.stat().st_size
     before, other = enters(log), enters(editor_log)
     client_offset = log.stat().st_size
-    held = drag(740, 102, 18)
+    held = drag(tab_x, 102, 18)
     wait("tab dropped", lambda: ".drop()" in trace(offset))
     wait("detached closed", lambda: detached + ".closed()" in trace(offset))
     assert titled(offset, "Alpha y") == original
-    wait("one browser task after reattachment", lambda: buttons(1, 1))
+    if secondary:
+        assert windows(True, start, handles=[original])[original][1:4] == (0, 0, width // 2)
+    wait("one browser task after reattachment", lambda: tasks(1))
     # Chrome can close the dragged window while the button is down.
     # Check a single letter before doing anything that could repair focus.
     closed_early = detached + ".closed()" in held
@@ -1867,6 +1936,7 @@ def browser_tabs(case, mouse, gpu, *, restore=False):
         print("DEGRADED Chrome lost keyboard focus on reattach. First key undelivered.", flush=True)
     else:
         wait("browser keyboard focus", lambda: enters(log) > before)
+        check_alpha_keyboard()
         visible("Alpha", 240)
         type_in(original, "Alpha", "q")
 
@@ -1876,17 +1946,18 @@ def browser_tabs(case, mouse, gpu, *, restore=False):
         wait("browser minimized", lambda: buttons(1, 0, minimized=1))
         before = enters(log)
         pointer(mouse, 500, 698, 1)
-        wait("original restored", lambda: buttons(1, 1))
+        wait("original restored", lambda: tasks(1))
         wait("restored keyboard focus", lambda: enters(log) > before)
     else:
         reselect(1)
         assert enters(editor_log) == other, "editor gained focus during selection"
+    check_alpha_keyboard()
     visible("Alpha", 240)
     type_in(original, "Alpha", "r")
 
     offset = PROTOCOL.stat().st_size
     client_offset = log.stat().st_size
-    pointer(mouse, 210, 291, 1, button="right")
+    pointer(mouse, *coords(210, 291), 1, button="right")
     popup = wait("context menu", lambda: re.search(r"(xdg_popup#\d+)\.configure\(",
                  trace(client_offset, log)))[1]
     # Check the popup's parent on the browser connection. Clients can
@@ -1895,7 +1966,7 @@ def browser_tabs(case, mouse, gpu, *, restore=False):
     owner = re.search(r'(xdg_toplevel#\d+)\.set_title\("Alpha r ', client)[1]
     parent = re.search(rf"(xdg_surface#\d+)\.get_toplevel\(new id {owner}\)", client)[1]
     assert f".get_popup(new id {popup}, {parent}," in client
-    assert buttons(1, 1)
+    assert tasks(1)
     key("Escape")
     wait("context menu dismissed", lambda: popup + ".destroy()" in trace(client_offset, log))
     assert ".get_node(new id river_node_v1" not in trace(offset)
@@ -1907,10 +1978,10 @@ def browser_tabs(case, mouse, gpu, *, restore=False):
     key("p")
     auxiliary = titled(offset, "Gamma")
     assert auxiliary != original
-    wait("popup window active", lambda: buttons(1, 2, count=3))
+    wait("popup window active", lambda: tasks(2, count=3))
     type_in(auxiliary, "Gamma", "v")
     run("wtype", "-M", "alt", "-k", "F4", "-m", "alt")
-    wait("auxiliary closed", lambda: auxiliary + ".closed()" in trace(offset) and buttons(1, 1))
+    wait("auxiliary closed", lambda: auxiliary + ".closed()" in trace(offset) and tasks(1))
     visible("Alpha", 240)
     type_in(original, "Alpha", "u")
     # Closing just the returned tab must reveal the surviving Beta page.
@@ -1919,11 +1990,11 @@ def browser_tabs(case, mouse, gpu, *, restore=False):
     assert titled(offset, "Beta x") == original
     visible("Beta", 240)
     type_in(original, "Beta", "b")
-    assert buttons(1, 1)
+    assert tasks(1)
     verify_gpu(gpu)
     browser.terminate()
     browser.wait(timeout=10)
-    wait("editor alone", lambda: buttons(1, 0, count=1))
+    wait("editor alone", lambda: tasks(0, count=1))
     run("wtype", "-M", "alt", "-k", "F4", "-m", "alt")
     assert editor.wait(timeout=10) == 0
 
@@ -2453,7 +2524,7 @@ def exercise(case, gpu):
         profile = Path(".config/google-chrome")
         profile.mkdir(parents=True, exist_ok=True)
         (profile / "First Run").touch()
-    secondary = "HEADLESS-2" if case in UNPLUG else None
+    secondary = "HEADLESS-2" if case in TWO_OUTPUTS else None
     if secondary:
         run("wlr-randr", "--output", secondary, "--off",
             "--output", "HEADLESS-1", "--pos", "0,0", "--custom-mode", "1280x720@60Hz")
@@ -2470,6 +2541,10 @@ def exercise(case, gpu):
         search(gpu)
     elif case in SNAP:
         snap_pair(SNAP[case], gpu)
+    elif case in DISPLAY_TABS:
+        run("wlr-randr", "--output", secondary, "--on", "--custom-mode", "1600x900@75Hz",
+            "--scale", "1.25", "--pos", "1280,0")
+        browser_tabs(DISPLAY_TABS[case], mouse, gpu, secondary=secondary)
     elif case in TABS:
         browser_tabs(TABS[case], mouse, gpu, restore=case == "tabs-restore-chrome")
     elif case in WORKSPACE:
@@ -2606,7 +2681,7 @@ def main(case):
     apps["tray"] = apps["resize-title"] = apps["drag-preview"] = apps["documents"]
     for name, target in (MAXIMIZE | FULLSCREEN).items():
         apps[name] = apps[target]
-    for name, browser in (WALKTHROUGH | SNAP | DIALOGS | AUTH | SWITCH | WORKSPACE | TABS).items():
+    for name, browser in (WALKTHROUGH | SNAP | DIALOGS | AUTH | SWITCH | WORKSPACE | TABS | DISPLAY_TABS).items():
         apps[name] = apps["documents"] + apps[browser]
     if case in WORKSPACE:
         apps[case] += ("gio",)
@@ -2636,7 +2711,7 @@ set -- -log-level warning -c 'echo "$DISPLAY" > "$XDG_RUNTIME_DIR/x-display"'
     gpu = os.environ.get("EVERGREEN_TEST_RENDER_NODE", "")
     cmd.extend(["--", sys.executable, "-I", __file__, case, "client", gpu])
     env = dict(os.environ, PATH="/tmp:" + os.environ["PATH"], EVERGREEN_TEST_TRACE_STATE="1")
-    if case in UNPLUG:
+    if case in TWO_OUTPUTS:
         env["EVERGREEN_TEST_OUTPUTS"] = "2"
     if case in TERMINALS:
         env["EVERGREEN_TERMINAL_DESKTOP"] = TERMINALS[case]
