@@ -12,7 +12,7 @@ mod trial;
 
 use evergreen_state::{layout::Layout, trace_line};
 use processes::{Children, Role};
-use recovery::Checkpoints;
+use recovery::{Checkpoints, Restarts};
 use std::{
     env,
     ffi::{OsStr, OsString},
@@ -26,7 +26,7 @@ use std::{
     },
     path::{Path, PathBuf},
     process::Command,
-    time::Duration,
+    time::{Duration, Instant},
 };
 use tokio::{
     io::{AsyncBufReadExt, BufReader, Lines},
@@ -37,7 +37,6 @@ use tokio::{
 };
 
 const USAGE: &str = "usage: evergreen-session --private [--systemd-scopes] [--recover-manager] [--smoke | -- PROGRAM [ARG ...]]\n       evergreen-session --private --test-lock [--idle-seconds N] [--lock-before-sleep] --recover-manager -- PROGRAM [ARG ...]\n       evergreen-session --test-console [--test-lock [--idle-seconds N] [--lock-before-sleep]]\n       evergreen-session --trial | --trial-login";
-const MAX_PANEL_RESTARTS: usize = 2;
 
 #[derive(Debug, PartialEq)]
 enum Mode {
@@ -88,7 +87,7 @@ struct Session {
     render: Option<PathBuf>,
     display: Option<PathBuf>,
     launched: bool,
-    panel_restarts: usize,
+    panel_restarts: Restarts<2>,
     notify: notify::Notify,
 }
 
@@ -115,6 +114,12 @@ impl Session {
         };
         let trial = match mode {
             Mode::Trial(login) => {
+                if *login == console::Login::Text {
+                    console::require_login_shell(
+                        rustix::process::getpid(),
+                        rustix::termios::tcgetsid(io::stdin())?,
+                    )?;
+                }
                 console::check(*login)?;
                 Some(trial::Account::open()?)
             }
@@ -157,7 +162,7 @@ impl Session {
             render,
             display: None,
             launched: false,
-            panel_restarts: 0,
+            panel_restarts: Restarts::default(),
             notify: notify::Notify::from_env()?,
         })
     }
@@ -285,6 +290,7 @@ impl Session {
             }
             children.locker = Some(locker);
         }
+        let mut manager_restarts = Restarts::<1>::default();
         let mut restore: Option<Layout> = None;
         loop {
             let (supervisor, control) = UnixDatagram::pair()?;
@@ -295,11 +301,11 @@ impl Session {
                 manager.arg("--test-lock");
                 locker.bind(restore.as_mut())
             });
-            let save = recover && restore.is_none();
             if let Some(layout) = &restore {
                 supervisor.send(&layout.encode()?)?;
                 manager.arg("--restore");
-            } else if save {
+            }
+            if recover {
                 manager.arg("--checkpoint");
             }
             let reports = children
@@ -313,17 +319,16 @@ impl Session {
             let (tx, rx) = watch::channel(None);
             let outcome = tokio::select! {
                 result = watch_manager(reports, tx, lock) => result,
-                result = checkpoints.collect(&supervisor), if save => return result,
+                result = checkpoints.collect(&supervisor), if recover => return result,
                 result = self.run_panel(children, &mode, rx, &supervisor) => result.map(|_| End::Finished),
             };
             // Only manager loss after a successful initial launch qualifies.
-            // Other service failures, a second crash and startup errors still
-            // unwind the entire private session.
+            // Replacements must keep checkpointing for later failures.
             children.check_core()?;
             match outcome {
                 Ok(End::Finished) => return Ok(()),
                 Err(error) if children.running(Role::Manager) => return Err(error),
-                _ if save && self.launched => {}
+                _ if recover && self.launched && manager_restarts.allow(Instant::now()) => {}
                 Err(error) => return Err(error),
                 Ok(End::ManagerLost) => return Err(io::Error::other("manager report pipe closed")),
             }
@@ -355,7 +360,8 @@ impl Session {
         children
             .during("manager readiness", area(&mut reports, false))
             .await?;
-        for attempt in self.panel_restarts..=MAX_PANEL_RESTARTS {
+        loop {
+            let attempt = self.panel_restarts.total;
             let mut panel = self.command(self.bin.join("evergreen-panel"));
             if self.console || self.render.is_some() {
                 panel
@@ -453,9 +459,8 @@ impl Session {
             };
             match role {
                 Role::Panel | Role::Client if status.success() => return Ok(()),
-                Role::Panel if attempt < MAX_PANEL_RESTARTS => {
+                Role::Panel if self.panel_restarts.allow(Instant::now()) => {
                     self.before_replacement(children).await?;
-                    self.panel_restarts += 1;
                     self.notify.status("Replacing panel");
                     trace_line(format_args!("panel failed ({status}), restarting"));
                     children
@@ -465,7 +470,6 @@ impl Session {
                 _ => return Err(io::Error::other(format!("{role:?} exited: {status}"))),
             }
         }
-        unreachable!()
     }
 }
 

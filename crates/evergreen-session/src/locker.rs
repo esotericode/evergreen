@@ -40,7 +40,10 @@ struct Policy {
     // Set before spawning, even if the manager hasn't saved its lock yet.
     requested: bool,
     inherited: bool,
-    retried: bool,
+    retries: u32,
+    // Once River has locked, there may be no working keyboard shortcut
+    // until a replacement locker authenticates the user.
+    covered: bool,
 }
 
 impl Policy {
@@ -50,12 +53,9 @@ impl Policy {
         self.requested = layout.locked;
     }
 
-    fn retry(&mut self) -> bool {
-        if self.requested && !self.retried {
-            self.retried = true;
-            return true;
-        }
-        false
+    fn retry_delay(&self) -> Option<Duration> {
+        (self.requested && (self.covered || self.retries == 0))
+            .then(|| Duration::from_millis(750 << self.retries.min(4)))
     }
 }
 
@@ -143,12 +143,10 @@ impl Locker {
     fn failed(&mut self) {
         // A normal process exit may beat the manager's unlock report.
         // Give the report time to arrive. Expiry can only request a new lock.
-        if self.policy.requested {
-            if self.policy.retried {
-                eprintln!("lock state unresolved, automatic locker retry exhausted");
-            } else {
-                self.retry_at = Some(Instant::now() + Duration::from_millis(750));
-            }
+        if let Some(delay) = self.policy.retry_delay() {
+            self.retry_at = Some(Instant::now() + delay);
+        } else if self.policy.requested {
+            eprintln!("lock state unresolved, automatic locker retry exhausted");
         }
     }
 
@@ -169,11 +167,16 @@ impl Locker {
     fn handle(&mut self, event: Event) {
         match event {
             Event::Request if self.active.is_none() && self.retry_at.is_none() => {
-                self.policy.retried = false;
+                self.policy.retries = 0;
                 self.launch();
             }
             Event::Locked => {
                 self.river_locked = true;
+                self.policy.covered = true;
+                // The manager's lock report can arrive after the child died.
+                if self.active.is_none() && self.retry_at.is_none() && !self.policy.inherited {
+                    self.failed();
+                }
                 if let Some(idle) = &mut self.idle {
                     idle.pause();
                 }
@@ -203,7 +206,7 @@ impl Locker {
     pub async fn step(&mut self) -> io::Result<()> {
         // Unlock may race a pending sleep request while the old process
         // is still exiting. Request a new cycle once it has been reaped.
-        if self.sleep.as_ref().is_some_and(Guard::preparing)
+        if self.sleep.as_ref().is_some_and(Guard::needs_lock)
             && !self.policy.requested
             && self.active.is_none()
         {
@@ -225,7 +228,7 @@ impl Locker {
                     _ => {
                         eprintln!("lock unconfirmed, missing readiness byte");
                         // Only the subreaper removes this PID. Keep a hung
-                        // startup from blocking the one replacement attempt.
+                        // startup from blocking the next replacement attempt.
                         if let Some(pid) = self.pid() {
                             let _ = kill_process(pid, Signal::KILL);
                         }
@@ -236,14 +239,15 @@ impl Locker {
                 match result? {
                     crate::sleep::Action::Request => self.handle(Event::Request),
                     crate::sleep::Action::ReplaceLocker => {
-                        self.policy.retried = false;
+                        self.policy.covered = true;
+                        self.policy.retries = 0;
                         self.retry_at = None;
                         if let Some(active) = &mut self.active {
                             // Retire its readiness state before killing it. Neither
                             // the old byte nor the resulting EOF belongs to a new lock.
                             active.pipe = None;
                             active.confirmed = false;
-                            // Reaping the stalled locker schedules its one retry.
+                            // Reaping schedules its replacement.
                             let _ = kill_process(active.pid, Signal::KILL);
                         } else {
                             self.launch();
@@ -265,7 +269,8 @@ impl Locker {
             }
             _ = retry(self.retry_at) => {
                 self.retry_at = None;
-                if self.active.is_none() && self.policy.retry() {
+                if self.active.is_none() && self.policy.requested {
+                    self.policy.retries = self.policy.retries.saturating_add(1);
                     eprintln!("unlock unobserved, requesting a fresh lock");
                     self.launch();
                 }
@@ -320,8 +325,9 @@ mod tests {
         let mut layout = Layout::default();
         policy.handoff(&mut layout);
         assert!(layout.locked && policy.inherited);
-        assert!(policy.retry());
-        assert!(!policy.retry());
+        assert_eq!(policy.retry_delay(), Some(Duration::from_millis(750)));
+        policy.retries = 1;
+        assert_eq!(policy.retry_delay(), None);
     }
 
     #[test]
@@ -341,7 +347,7 @@ mod tests {
         assert!(locker.retry_at.is_some());
         locker.handle(Event::Unlocked);
         assert!(locker.retry_at.is_none());
-        assert!(!locker.policy.retry());
+        assert_eq!(locker.policy.retry_delay(), None);
     }
 
     #[test]
@@ -349,6 +355,24 @@ mod tests {
         let mut policy = Policy::default();
         let mut layout = Layout::default();
         policy.handoff(&mut layout);
-        assert!(!layout.locked && !policy.inherited && !policy.retry());
+        assert!(!layout.locked && !policy.inherited && policy.retry_delay().is_none());
+    }
+
+    #[test]
+    fn late_lock_report_restarts_bounded_backoff_and_unlock_cancels_it() {
+        let mut locker = Locker::new(Command::new("unused"));
+        locker.policy.requested = true;
+        locker.policy.retries = 1;
+        locker.failed();
+        assert!(locker.retry_at.is_none());
+        locker.handle(Event::Locked);
+        assert!(locker.retry_at.is_some());
+        for (count, ms) in [(1, 1500), (2, 3000), (4, 12000), (u32::MAX, 12000)] {
+            locker.policy.retries = count;
+            assert_eq!(locker.policy.retry_delay(), Some(Duration::from_millis(ms)));
+        }
+        locker.handle(Event::Unlocked);
+        assert!(locker.retry_at.is_none());
+        assert!(locker.policy.retry_delay().is_none());
     }
 }

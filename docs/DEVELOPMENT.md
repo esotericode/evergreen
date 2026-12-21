@@ -40,17 +40,17 @@ Set `EVERGREEN_TEST_OUTPUTS=2` for a private session with [two virtual displays]
 - Use `"$session" --private -- wev` to run a trusted foreground client. Arguments after `--` go directly to the program. Use a name on PATH or an absolute path. It starts in a disposable home with standard input closed to the terminal. Finishing the command ends the session. An unsuccessful exit reports failure.
 - Use only synthetic data. The private home, runtime directory, Wayland socket and session bus keep the test separate from the login desktop. Programs still have the operator’s [native permissions](SECURITY.md). Shutdown stops the whole test tree and removes the temporary home, including any files saved there.
 
-A clean panel exit also ends the session. After an abnormal panel exit, the launcher waits for its reservation to disappear and tries to restore it. The provisional limit is two restarts per run. By default, failure to start, a third panel crash or loss of River, the manager or the private bus ends the test with an error. See the [recovery evidence and limits](research/2026-12-18-session.md).
+A clean panel exit also ends the session. After an abnormal panel exit, the launcher waits for its reservation to disappear and tries to restore it. The limit is two panel restarts in any 60 seconds. By default, failure to start, a third panel crash within that interval or loss of River, the manager or the private bus ends the test with an error. See the [recovery evidence and limits](research/2026-12-18-session.md).
 
 Before announcing either kind of replacement, the launcher [checks the private display](../crates/evergreen-session/src/recovery.rs). River must answer a Wayland sync request within two seconds. A disconnected or unresponsive display ends the session. This check runs only during recovery.
 
-To opt into [one manager replacement](research/2026-12-18-manager-recovery.md) with live windows, run
+To opt into [manager replacement](research/2026-12-18-manager-recovery.md) with live windows, run
 
 ```sh
 EVERGREEN_TEST_RENDER_NODE=/dev/dri/renderD128 "$session" --private --recover-manager -- wev
 ```
 
-Use a disposable session only. The replacement needs a valid checkpoint. [An empty desktop qualifies](research/2026-12-19-recovery-review.md). Restoring existing windows relies on matching River identifiers. A window on a [missing display](research/2026-12-20-display-recovery.md) returns to a surviving one. The dedicated test console already enables one manager replacement. If the window set changed, click a surviving task to choose where to type. A second manager failure ends the run. No application is relaunched. See the targeted tests below to exercise failure without manually signalling processes.
+Use a disposable session only. The replacement needs a valid checkpoint. [An empty desktop qualifies](research/2026-12-19-recovery-review.md). Restoring existing windows relies on matching River identifiers. A window on a [missing display](research/2026-12-20-display-recovery.md) returns to a surviving one. The dedicated test console and trial enable manager recovery. If the window set changed, click a surviving task to choose where to type. A second manager failure within 60 seconds ends the run. Run `./scripts/check-apps recovery-window` to exercise both restart limits and a fresh checkpoint across a real minute. No application is relaunched. See the targeted tests below to exercise failure without manually signalling processes.
 
 ### Test a dedicated local console · H01
 
@@ -89,7 +89,7 @@ Install `wev`, `wtype`, `grim`, `wlr-randr`, `dbus-send`, coreutils and a POSIX 
 EVERGREEN_TEST_RENDER_NODE=/dev/dri/renderD128 ./scripts/check-session
 ```
 
-Omit the variable for software rendering. That path also selects Cairo and disables Vulkan for GTK clients on the private Pixman output. The script checks formatting, Clippy, the locked build, 136 unit tests, one private provider test, 57 [live session cases](../crates/evergreen-session/tests/private.rs) and 22 panel cases covering a stalled first frame, cursor changes, dialog stacking, fullscreen, focus during a drag, Alt+F4, move, resize, maximize, restore, snapping, both types of frame, title changes, stale panel requests and manager replacement.
+Omit the variable for software rendering. That path also selects Cairo and disables Vulkan for GTK clients on the private Pixman output. The script checks formatting, Clippy, the locked build, 140 unit tests, one private provider test, 57 [live session cases](../crates/evergreen-session/tests/private.rs) and 22 panel cases covering a stalled first frame, cursor changes, dialog stacking, fullscreen, focus during a drag, Alt+F4, move, resize, maximize, restore, snapping, both types of frame, title changes, stale panel requests and manager replacement.
 
 For a focused [menu and switcher check](research/2026-12-20-shell-polish.md), run `cargo +stable test --locked -p evergreen-session --test private -- --ignored --nocapture launcher_back alt_tab workspace_menu mirrored_launcher launcher_applications_narrow launcher_terminal_navigation`. Expect nine passes. The Back case clicks the arrow and label separately, checks the home columns and repeats a search without reopening the menu.
 
@@ -101,7 +101,7 @@ Five of the twenty-six extra cases focus on a [Gio tray service](../crates/everg
 EVERGREEN_TEST_RENDER_NODE=/dev/dri/renderD128 ./scripts/check-session --gtk
 ```
 
-Use a work branch for changes. Open a pull request and wait for the private session job to pass on the current revision before merging into main. The [GitHub workflow](../.github/workflows/session.yml) runs this extended check with software rendering as an ordinary user on Arch Linux for pull requests and pushes to main. It also runs `./scripts/check-f04`, `./scripts/check-f01` and the short S08 measurement check. Hardware rendering, the optional sandbox and the isolated systemd check remain separate.
+Use a work branch for changes. Open a pull request and wait for the private session job to pass on the current revision before merging into main. The [GitHub workflow](../.github/workflows/session.yml) runs this extended check with software rendering as an ordinary user on Arch Linux for pull requests and pushes to main. It also runs `./scripts/check-f04`, `./scripts/check-f01` and the short S08 measurement check. The separate locks job runs `./scripts/check-apps --locks` and `./scripts/check-apps recovery-window` with software rendering. Hardware rendering, the optional F01 sandbox and the isolated systemd check remain separate.
 
 ### Test crowded tasks · B11
 
@@ -241,6 +241,8 @@ EVERGREEN_TEST_RENDER_NODE=/dev/dri/renderD128 ./scripts/check-apps
 
 Choose the correct render node. The GPU check requires readable per-process DRM engine times. Omit the variable for a software run. The isolated processes see system programs in `/usr/bin`. If you keep test tools outside `/usr`, set `EVERGREEN_TEST_TOOLS` to a dedicated prefix containing only those tools under `bin` and their private libraries. The script mounts it read-only at `/tools`.
 
+Run `./scripts/check-apps --locks` for the [33 lock, idle and sleep cases](research/2026-12-21-trial-recovery.md). Install the dependencies through L05 below, including KWrite and mpv. The runner stops at the first failure. Run one named case to investigate.
+
 For [L01](research/2026-12-21-session-lock.md), install swaylock with `--ready-fd`, wev, Grim, wlr-randr and wtype alongside the private session tools. Both commands run in isolated sessions. They require no password and end their own sessions without unlocking.
 
 ```sh
@@ -283,7 +285,7 @@ For the [L10 menu control](research/2026-12-21-menu-lock.md), use the same setup
 
 The physical authentication procedure is separate. On a dedicated test login with a disposable password, run `./scripts/test-console target/release --test-lock` from its local text console. Use the release build of all three binaries and the distribution’s `/usr/bin/swaylock`. Have a second way to end the session. Keep input and protocol tracing off. Press Super+L, verify both displays are covered, verify an ordinary successful unlock first. Test rejection separately with a fresh disposable login and respect the system’s failed-attempt policy. Follow the [L03 checklist](research/2026-12-21-lock-supervision.md). The ten-minute limit applies even under lock.
 
-For [L04](research/2026-12-21-idle-lock.md), add mpv with Wayland shared memory output and the lavfi test source. Run the following cases separately from CI. Each uses a two-second timeout in an offline River session.
+For [L04](research/2026-12-21-idle-lock.md), add mpv with Wayland shared memory output and the lavfi test source. Run the following cases to isolate idle behavior. Each uses a two-second timeout in an offline River session.
 
 ```sh
 ./scripts/check-apps idle-activity
@@ -302,6 +304,8 @@ For [L05](research/2026-12-21-sleep-lock.md), add PyGObject with Gio. The privat
 
 ```sh
 ./scripts/check-apps sleep-lock
+./scripts/check-apps sleep-renew
+./scripts/check-apps sleep-reauth
 ./scripts/check-apps sleep-video
 ./scripts/check-apps sleep-delayed
 ./scripts/check-apps sleep-cycle
@@ -313,9 +317,9 @@ For [L05](research/2026-12-21-sleep-lock.md), add PyGObject with Gio. The privat
 ./scripts/check-apps sleep-no-lock
 ```
 
-The [L06 recovery tests](research/2026-12-21-trial-home.md) need KWrite for `sleep-save` and wev for the two stalled locker cases. Only `sleep-deadline`, `sleep-early` and `sleep-lost` expect a fatal launcher exit. For a real suspend, first save work in every session on the dedicated machine. Arrange an independent wake and return path. Use a disposable local login as for L03. Run `./scripts/test-console target/release --test-lock --lock-before-sleep`. A lost sleep guard or failed confirmation can end this test session and discard unsaved files. Keep tracing off. Verify an Evergreen sleep delay with `systemd-inhibit --list`. Follow the [physical procedure](research/2026-12-21-sleep-lock.md). Do not exercise failure injection during physical sleep.
+The [L06 recovery tests](research/2026-12-21-trial-home.md) need KWrite for `sleep-save` and `sleep-reauth` and wev for the two stalled locker cases. Only `sleep-deadline`, `sleep-early` and `sleep-lost` expect a fatal launcher exit. For a real suspend, first save work in every session on the dedicated machine. Arrange an independent wake and return path. Use a disposable local login as for L03. Run `./scripts/test-console target/release --test-lock --lock-before-sleep`. A lost sleep guard or failed confirmation can end this test session and discard unsaved files. Keep tracing off. Verify an Evergreen sleep delay with `systemd-inhibit --list`. Follow the [physical procedure](research/2026-12-21-sleep-lock.md). Do not exercise failure injection during physical sleep.
 
-For [persistent files](research/2026-12-21-trial-home.md) use only the dedicated `evergreen-trial` account. From its own active text login run `/usr/lib/evergreen-trial/evergreen-session --trial` after building and installing the [local Arch package](research/2026-12-21-trial-entry.md). The package also provides a separate Wayland session entry. Never point the login menu at `scripts/test-console` or `--private`. Check the package removal steps before installation.
+For [persistent files](research/2026-12-21-trial-home.md) use only the dedicated `evergreen-trial` account. From the top-level shell on its own active text console, run `exec /usr/lib/evergreen-trial/evergreen-session --trial` after building and installing the [local Arch package](research/2026-12-21-trial-entry.md). The launcher must replace the login shell so that even a failed session cannot drop back to that prompt. The package also provides a separate Wayland session entry. Never point the login menu at `scripts/test-console` or `--private`. Check the package removal steps before installation.
 
 For [L09](research/2026-12-21-trial-status.md) the trial login reads NetworkManager and UPower. To test service transitions without touching either daemon, run `./scripts/check-session --gtk`. In addition to the River cases this exercises both providers on a temporary D-Bus. Expect independent readings to recover when a service returns.
 
@@ -493,7 +497,7 @@ EVERGREEN_TEST_RENDER_NODE=/dev/dri/renderD128 ./scripts/check-f04
 
 Run `./scripts/check-f04` without the variable to compare Pixman and tiny-skia. On the prepared laptop the local wrappers are `../evergreen-dev/test-f04` and `../evergreen-dev/test-f04 --arch` respectively. They supply the tools and caches for this checkout. The [script](../scripts/check-f04) itself has no dependency on those wrappers.
 
-The script checks formatting and Clippy, builds the workspace and runs 136 unit tests. It then runs 32 live tests covering [launcher and first-frame focus](research/2026-12-20-review-focus.md), [cursor restoration](research/2026-12-20-cursors.md), [free movement](research/2026-12-20-free-drag.md), fullscreen, dialogs, launch focus, drag previews, snapping, maximize and restore, manager replacement, panel state, both frame types, floating windows, a shrinking display, Alt+F4, panel space, composition, outside clicks, focus return, loss of the previous window, panel restart and display removal. Each test starts its own headless River, private runtime directory, temporary home and D-Bus session. It discovers the socket inside that directory and clears inherited display variables before launching clients. The composition test writes a [temporary Fcitx profile](../crates/evergreen-panel/tests/fixtures/fcitx5-profile) and selects Hangul on the private bus.
+The script checks formatting and Clippy, builds the workspace and runs 140 unit tests. It then runs 32 live tests covering [launcher and first-frame focus](research/2026-12-20-review-focus.md), [cursor restoration](research/2026-12-20-cursors.md), [free movement](research/2026-12-20-free-drag.md), fullscreen, dialogs, launch focus, drag previews, snapping, maximize and restore, manager replacement, panel state, both frame types, floating windows, a shrinking display, Alt+F4, panel space, composition, outside clicks, focus return, loss of the previous window, panel restart and display removal. Each test starts its own headless River, private runtime directory, temporary home and D-Bus session. It discovers the socket inside that directory and clears inherited display variables before launching clients. The composition test writes a [temporary Fcitx profile](../crates/evergreen-panel/tests/fixtures/fcitx5-profile) and selects Hangul on the private bus.
 
 The tests use virtual outputs even when the renderer is hardware accelerated. Child processes are stopped on normal return or test failure. No display manager configuration is needed. River 0.5.2 logs an [inactive text input diagnostic](research/2026-12-18-composition.md) on menu dismissal with Fcitx. Check that all 30 tests pass, including reopening the menu and accepting a task press across a title change.
 

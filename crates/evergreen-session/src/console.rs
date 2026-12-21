@@ -43,6 +43,15 @@ fn validate(tty: Option<&Path>, active: &str, properties: &str, uid: u32) -> io:
     Ok(())
 }
 
+pub fn require_login_shell(pid: rustix::process::Pid, sid: rustix::process::Pid) -> io::Result<()> {
+    if pid != sid {
+        return Err(io::Error::other(
+            "replace the top-level console login shell with exec /usr/lib/evergreen-trial/evergreen-session --trial",
+        ));
+    }
+    Ok(())
+}
+
 pub fn check(login: Login) -> io::Result<()> {
     if [
         "DISPLAY",
@@ -95,6 +104,13 @@ pub fn configure(river: &mut Command) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn text_trial_rejects_a_child_of_the_login_shell() {
+        let pid = rustix::process::Pid::from_raw(42).unwrap();
+        assert!(require_login_shell(pid, pid).is_ok());
+        assert!(require_login_shell(pid, rustix::process::Pid::INIT).is_err());
+    }
 
     #[test]
     fn wayland_login_requires_its_own_active_vt_and_user() {

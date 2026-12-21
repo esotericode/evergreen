@@ -6,6 +6,8 @@ The [launcher](../../crates/evergreen-session/src/main.rs) accepts `--lock-befor
 
 **Follow-up.** This records L05. [L06](2026-12-21-trial-home.md) adds a second way to confirm coverage. The current `sleep-failure` and `sleep-no-lock` cases exercise recovery. The deadline failure has its own case.
 
+[L10-R](2026-12-21-trial-recovery.md) adds retries for failed renewal on resume and exercises authentication during that interval.
+
 ## How the delay works
 
 [Systemd’s inhibitor protocol](https://systemd.io/INHIBITOR_LOCKS/) gives an application a limited time to prepare for sleep. Once the limit expires, logind may continue even if the application still holds the file descriptor. The [login1 API](https://www.freedesktop.org/software/systemd/man/latest/org.freedesktop.login1.html) signals the end of the operation even if sleep failed. A log message alone cannot prove the machine slept.

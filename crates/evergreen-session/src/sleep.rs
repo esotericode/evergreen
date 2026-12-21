@@ -31,7 +31,11 @@ enum Phase {
         lock: BoxFuture<'static, io::Result<()>>,
     },
     Released,
-    Rearming(BoxFuture<'static, io::Result<Delay>>),
+    Rearming {
+        attempt: BoxFuture<'static, io::Result<Delay>>,
+        failures: u32,
+        unprotected_until: Option<Instant>,
+    },
 }
 
 pub enum Action {
@@ -142,10 +146,27 @@ impl Guard {
         Ok(())
     }
 
-    pub fn preparing(&self) -> bool {
+    fn renew(&mut self, failures: u32, unprotected_until: Option<Instant>) {
+        let login = self.login.clone();
+        self.phase = Phase::Rearming {
+            attempt: Box::pin(async move {
+                if failures > 0 {
+                    tokio::time::sleep(Duration::from_millis(250 << (failures - 1).min(5))).await;
+                }
+                acquire(login).await
+            }),
+            failures,
+            unprotected_until,
+        };
+    }
+
+    pub fn needs_lock(&self) -> bool {
         matches!(
             self.phase,
-            Phase::Preparing { .. } | Phase::Covering { .. } | Phase::Released
+            Phase::Preparing { .. }
+                | Phase::Covering { .. }
+                | Phase::Released
+                | Phase::Rearming { failures: 1.., .. }
         )
     }
 
@@ -161,6 +182,15 @@ impl Guard {
                 _ = this.owners.next() => return Err(io::Error::other("sleep guard lost logind")),
                 result = advance(&mut this.phase, river_locked) => match result? {
                     Progress::Renewed(delay) => this.phase = Phase::Armed(delay),
+                    Progress::Retry => {
+                        let Phase::Rearming { failures, unprotected_until, .. } = this.phase else { unreachable!() };
+                        this.renew(failures.saturating_add(1), unprotected_until);
+                        // Return to the supervisor to relock if a valid unlock
+                        // already arrived. Never infer an unlock from the bus.
+                        if !river_locked {
+                            return Ok(Action::Request);
+                        }
+                    }
                     Progress::StartCover => {
                         let Phase::Preparing { _delay, deadline, .. } = std::mem::replace(&mut this.phase, Phase::Released) else {unreachable!()};
                         let display = this.display.clone();
@@ -195,9 +225,15 @@ impl Guard {
                         (Phase::Preparing { .. } | Phase::Covering { .. }, false) => return Err(io::Error::other("sleep ended without confirmed lock")),
                         (Phase::Released, false) => {
                             eprintln!("sleep preparation ended, renewing delay");
-                            this.phase = Phase::Rearming(Box::pin(acquire(this.login.clone())));
+                            this.renew(0, None);
                         }
-                        (Phase::Rearming(_), true) => return Err(io::Error::other("sleep before delay renewal")),
+                        (Phase::Rearming { .. }, true) if river_locked => {
+                            // Already covered. Cancel this attempt and acquire a
+                            // fresh descriptor after the next resume signal.
+                            this.phase = Phase::Released;
+                            eprintln!("sleep before delay renewal, still locked");
+                        }
+                        (Phase::Rearming { .. }, true) => return Err(io::Error::other("sleep before delay renewal")),
                         _ => {}
                     }
                 }
@@ -208,6 +244,7 @@ impl Guard {
 
 enum Progress {
     Renewed(Delay),
+    Retry,
     StartCover,
     Covered,
     Refused,
@@ -215,7 +252,30 @@ enum Progress {
 
 async fn advance(phase: &mut Phase, river_locked: bool) -> io::Result<Progress> {
     match phase {
-        Phase::Rearming(future) => future.await.map(Progress::Renewed),
+        Phase::Rearming {
+            attempt,
+            failures,
+            unprotected_until,
+        } => {
+            // A user can authenticate while the renewal is being retried.
+            // Bound the time to regain *either* protection across all retries.
+            let result = if !river_locked && *failures > 0 {
+                let end = *unprotected_until.get_or_insert_with(|| Instant::now() + SETUP);
+                tokio::time::timeout_at(end, attempt)
+                    .await
+                    .map_err(|_| io::Error::other("neither sleep delay nor lock restored"))?
+            } else {
+                *unprotected_until = None;
+                attempt.await
+            };
+            match result {
+                Ok(delay) => Ok(Progress::Renewed(delay)),
+                Err(_) => {
+                    eprintln!("sleep delay renewal failed, retrying");
+                    Ok(Progress::Retry)
+                }
+            }
+        }
         Phase::Preparing {
             deadline, backup, ..
         } => {
@@ -239,5 +299,41 @@ async fn advance(phase: &mut Phase, river_locked: bool) -> io::Result<Progress> 
             }
         }
         _ => pending().await,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn only_renewal_without_lock_has_a_recovery_deadline() {
+        let mut phase = Phase::Rearming {
+            attempt: Box::pin(pending()),
+            failures: 2,
+            unprotected_until: Some(Instant::now()),
+        };
+        let Err(error) = timeout(Duration::from_secs(1), advance(&mut phase, false))
+            .await
+            .expect("recovery deadline ignored")
+        else {
+            panic!("unprotected renewal continued after its deadline");
+        };
+        assert_eq!(error.to_string(), "neither sleep delay nor lock restored");
+
+        // The same delayed attempt while River still covers the session
+        // remains pending, even if the old deadline has already elapsed.
+        assert!(
+            timeout(Duration::from_millis(5), advance(&mut phase, true))
+                .await
+                .is_err()
+        );
+        assert!(matches!(
+            phase,
+            Phase::Rearming {
+                unprotected_until: None,
+                ..
+            }
+        ));
     }
 }

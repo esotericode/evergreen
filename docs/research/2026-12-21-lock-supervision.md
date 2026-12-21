@@ -4,6 +4,8 @@
 
 The [test launcher](../../crates/evergreen-session/src/main.rs) accepts an explicit `--test-lock` for the dedicated console or a private recovery test with a foreground client. A regular development session still has no lock. The console still has a temporary home and a time limit.
 
+**Follow-up.** [L10-R](2026-12-21-trial-recovery.md) replaces the single retry limit after a confirmed lock. The startup limit still applies before confirmation.
+
 ## What the supervisor can know
 
 [Super+L](../../crates/evergreen-wm/src/shortcuts.rs) asks the launcher to start one foreground swaylock. The [supervisor](../../crates/evergreen-session/src/locker.rs) creates a separate readiness pipe for each child. The console uses `/usr/bin/swaylock` with an empty configuration. The distribution’s [PAM client](https://raw.githubusercontent.com/swaywm/swaylock/v1.8.6/pam.c) handles authentication. Evergreen never reads password input.

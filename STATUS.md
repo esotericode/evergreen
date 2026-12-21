@@ -2,6 +2,8 @@
 
 **2026-12-21 · M4 · Trial services**
 
+**L10-R · [Trial recovery](docs/research/2026-12-21-trial-recovery.md) on `fix/trial-recovery` from L10 at `ee8714e`.** Reproduced both failures. Repeated locker loss and refused sleep renewal recovered on Intel and software. Restart limits now age out after a minute. The text trial requires `exec` from the login shell. Check both GitHub jobs on the stacked L08–L10 changes before merging.
+
 **L10 · [Menu lock](docs/research/2026-12-21-menu-lock.md) on `feat/l10-menu-lock` from L09 at `a4b2b4b`.** Lock and keyboard search both preserved KWrite focus and edits through password unlock on the laptop. All 24 final headless menu runs passed. The private panel channel is now EVGW 12. Rebuild all components together.
 
 **L09 · [Trial network and power](docs/research/2026-12-21-trial-status.md) verified on `feat/l09-trial-status` based on L08 at `0856eca`.** The panel followed charger changes and recovered after sleep. A KWrite document and Firefox bookmark survived a real reboot. Clipboard, file selection and web access worked after login. Removed the trial account and package, then verified a fresh Plasma login.
@@ -90,6 +92,7 @@
 | H01-F | Verified · Single display | [Launch checks](crates/evergreen-session/tests/private.rs) cover stacking and typing without a click. Watch for interruptions from background apps. |
 | W20-C | Verified · Scripted input | [Cursor restoration](docs/research/2026-12-20-cursors.md) passed on the physical display. Try quick movements between resize handles, application content and the desktop by hand. |
 | L11 | Next · Local login switches | Verify coverage before an inactive trial can receive input again. Check rapid return, locker loss and an existing lock. |
+| L10-R | Checked · Recovery review | [Guard renewal, repeated locker loss and crash limits](docs/research/2026-12-21-trial-recovery.md). Use the updated text login command. |
 | L10 | Checked · Menu lock | [Button, navigation and search](docs/research/2026-12-21-menu-lock.md) share the Super+L path. The physical test used one output. |
 | L09 | Checked · Trial services | The [read-only indicators](docs/research/2026-12-21-trial-status.md) recovered from simulated loss of each service. Network and power controls remain open. |
 | L08 | Checked · Native clients | [Browser drafts](docs/research/2026-12-21-browser-form.md) survived a panel restart under a test lock. Sandboxed document access and the SaveFile portal remain open. |
@@ -148,7 +151,8 @@ Keep the [first personal trial](docs/research/2026-12-19-login-and-lock.md) pend
 
 Read [AGENTS.md](AGENTS.md) and [Build and test](docs/DEVELOPMENT.md). [Prefer real hardware](docs/QUALITY.md) with `EVERGREEN_TEST_RENDER_NODE` set to the intended GPU render node. Use a dedicated account and disposable session for disruptive tests. The primary laptop is also available for development and installing build tools.
 
-- Run `./scripts/check-session --gtk`, `./scripts/check-f04` and `./scripts/check-f01` as in [CI](.github/workflows/session.yml). Expect 136 unit tests, one private provider test, 83 live session cases (57 without GTK), 32 live panel cases and one permission case. Twenty-two panel cases overlap. Add `--sandbox` to the permission check where supported.
+- Run `./scripts/check-session --gtk`, `./scripts/check-f04` and `./scripts/check-f01` as in [CI](.github/workflows/session.yml). Expect 140 unit tests, one private provider test, 83 live session cases (57 without GTK), 32 live panel cases and one permission case. Twenty-two panel cases overlap. Add `--sandbox` to the permission check where supported.
+- Run `./scripts/check-apps --locks` for 33 isolated lock, idle and sleep checks. Run `./scripts/check-apps recovery-window` for two manager replacements and three panel restarts over a minute.
 - Run [`./scripts/check-m3`](scripts/check-m3) for the 22 browser and editor cases or `./scripts/check-m3 --full` for all 28 on the prepared KVM host. The summary separates recovery from first-attempt results. Reproduce an individual case with `./scripts/check-apps NAME` as below.
 - Run `cargo +stable test --locked -p evergreen-session --test private -- --ignored --nocapture display_reordered gtk_display` for the nine two-output cases, including three manager replacements. Compare the new cases with the [single-display controls](docs/research/2026-12-20-browser-tabs.md) using `./scripts/check-apps tabs-firefox` and `./scripts/check-apps tabs-chrome`.
 - Compare `./scripts/check-apps vm-desktop` and `./scripts/check-apps vm-filter` with [IceWM](docs/research/2026-12-20-guest-desktop.md). Only the first case allows an unexpected guest menu after host workspace switching or restore.

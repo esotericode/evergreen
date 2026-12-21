@@ -43,6 +43,11 @@ impl Panel {
         }
         let (layouts, updates) = watch::channel(None);
         let save = std::env::args().any(|a| a == "--checkpoint");
+        // A replacement may stay locked longer than the restart window.
+        // Carry only its frozen snapshot forward until River reports unlock.
+        if save && let Some(layout) = restore.as_ref().filter(|l| l.locked) {
+            layouts.send_replace(Some(Arc::new(layout.clone())));
+        }
         let (views, rx) = watch::channel(Arc::new(wire::State::default()));
         let (tx, actions) = mpsc::channel(4);
         let (shortcuts, mut presses) = mpsc::channel(1);
