@@ -2,6 +2,8 @@
 
 **2026-12-20 · M3 · Make window management predictable**
 
+**W22 · [Keyboard focus after tab moves](docs/research/2026-12-20-tab-focus.md) on `test/w22-tab-focus` above W21.** Super+T then Enter restored typing without hiding Chrome after reattachment. It also helped a detached Firefox page on software rendering. Chrome still lost the first key on return. All nine scripted display runs completed. Q5 and Q6 remain open.
+
 **W21 · [Browser keyboard focus](docs/research/2026-12-20-browser-alt.md) on `test/w21-browser-alt`.** Physical keyboard checks confirmed that cancelling Alt+Tab in windowed Firefox needs a second Escape. Chrome and fullscreen Firefox took the first letter. Shift+Escape while holding Alt avoided the menu with scripted input. Standalone Alt still works. No desktop shortcut changed.
 
 **W20-C · Merged with W20 via [PR #23](https://github.com/esotericode/evergreen/pull/23) at `7439e57`.** Both GitHub checks passed. [Cursor restoration](docs/research/2026-12-20-cursors.md) returns the arrow on leaving a frame and keeps the resize cursor until release or cancellation. Verified on the built-in display with KWrite, Firefox and Chrome using a scripted pointer.
@@ -55,7 +57,8 @@
 |---|---|---|
 | H01-F | Verified · Single display | [Launch checks](crates/evergreen-session/tests/private.rs) cover stacking and typing without a click. Watch for interruptions from background apps. |
 | W20-C | Verified · Scripted input | [Cursor restoration](docs/research/2026-12-20-cursors.md) passed on the physical display. Try quick movements between resize handles, application content and the desktop by hand. |
-| W22 | Next · Chrome keyboard focus | Recheck keyboard delivery after returning the last detached tab to Chrome. Find the shortest reliable keyboard recovery while keeping both pages and task order intact. |
+| W23 | Next · Display reconnect | Verify a live HDMI reconnect with a save prompt open. Check dock removal separately when available. |
+| W22 | Verified with limits | Repeat [keyboard recovery](docs/research/2026-12-20-tab-focus.md) after River or browser updates. Check tab moves between displays by hand. |
 | W21 | Verified with limits | [Cancellation comparison](docs/research/2026-12-20-browser-alt.md) reproduced the Firefox menu. Repeat Shift+Escape by hand and plain Escape after browser or River updates. |
 | W20 | Reviewed · Q4 passed, Q5 and Q6 partial | [M3 checks](docs/research/2026-12-20-m3-checks.md) distinguish first-attempt results, recovery actions and other limits. Check a live cable reconnect and dock removal. |
 | W19 | Verified with limits | Repeat [guest shortcuts](docs/research/2026-12-20-guest-desktop.md) with physical keys and a different guest desktop. Keep filtering opt-in. |
@@ -90,9 +93,9 @@
 
 ## Resume here
 
-**W22 · Focus after tab reattachment.** Run `./scripts/check-apps tabs-chrome` and `./scripts/check-apps tabs-firefox`. In [the application checks](scripts/tests/applications.py), compare the first key after reattachment with the first key after explicit keyboard selection. Trace focus changes and prove that only the intended page receives the key. Keep [W08’s](docs/research/2026-12-20-browser-tabs.md) working minimize and restore path as a control. Live windows following a dragged tab remain deferred.
+**W23 · Reconnect a physical display.** Start with `./scripts/check-apps save-as-unplug` for a repeatable virtual removal. The document and prompt should return to the remaining display. Use [the console wrapper](scripts/test-console) for the separate cable check.
 
-For Q6, use the [physical display procedure](docs/research/2026-12-20-m3-checks.md) in a test login that receives udev events. Repeat the [shell walkthrough](docs/research/2026-12-20-shell-polish.md) on a mixed-scale dock. Unplug with a prompt on the secondary and reconnect before exit. Check the bar and document, dismiss the prompt, type and verify the saved contents.
+For Q6, follow the [physical display procedure](docs/research/2026-12-20-m3-checks.md) in a test login that receives udev events. Unplug with a prompt on the secondary and reconnect before dismissing it. Check focus, the bar and the document on both transitions. Dismiss the prompt, type and verify the saved contents. Repeat with a mixed-scale dock if available.
 
 Read [AGENTS.md](AGENTS.md) and [Build and test](docs/DEVELOPMENT.md). [Prefer real hardware](docs/QUALITY.md) with `EVERGREEN_TEST_RENDER_NODE` set to the intended GPU render node. Use a dedicated account and disposable session for disruptive tests. The primary laptop is also available for development and installing build tools.
 

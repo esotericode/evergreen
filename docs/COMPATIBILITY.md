@@ -47,7 +47,7 @@ A1 and A2 are both core release checks. Test the Wayland path first. Record any 
 
 **W07 · [Cross-workspace links](research/2026-12-20-workspaces.md).** With two windows in one browser profile, Firefox and Chrome both opened a GIO-dispatched link in the window on workspace 2. KWrite kept typing on workspace 1. No attention indicator appeared there. Switching workspaces and selecting the minimized task by click or Super+T restored the correct page. Closing the browser during task selection cancelled the selection.
 
-**W08 · [Tabs and popups](research/2026-12-20-browser-tabs.md).** Both native browsers detached a tab on release and accepted it back after a workspace and scale change. The context menu stayed with its owner and the separate popup window got a task. Firefox resumed typing directly. Chrome could lose keyboard focus after reattaching a window's last tab. Minimizing and restoring recovered typing.
+**W08 and W22 · [Tabs and popups](research/2026-12-20-browser-tabs.md).** Both native browsers detached a tab on release and accepted it back after workspace and scale changes. Firefox took the first key after reattachment. Chrome lost it. During detachment, a Firefox page sometimes lacked focus with software rendering. [Super+T then Enter](research/2026-12-20-tab-focus.md) restored typing in both cases. The context menu stayed with its owner and the separate popup window got a task.
 
 **W09 · [Two displays](research/2026-12-20-display-changes.md).** Both browsers returned to the built-in panel maximized and accepted typing after removal of their virtual fullscreen display. A later reconnection preserved a right snap. Repeat with a physical external monitor.
 

@@ -173,7 +173,7 @@ Test alternative layouts, remapping, non-Latin input and shortcut conflicts with
 
 Use one labeled button per working window in [Firefox and Google Chrome](COMPATIBILITY.md). Switching tabs can update the label but must preserve task identity and order. Detaching a tab into a separate top-level window adds a task. Reattaching it removes the task if that window closes. A download prompt or context menu should stay with its browser window.
 
-**[Current browser behavior](research/2026-12-20-browser-tabs.md).** Drag a tab away from its strip and release to open the new window. Snap it with Super+Left or Super+Right. Drag it onto the original strip to reattach. If Chrome looks active but ignores typing, click its task button twice to minimize and restore it.
+**[Current browser behavior](research/2026-12-20-browser-tabs.md).** Drag a tab away from its strip and release to open the new window. Snap it with Super+Left or Super+Right. Drag it onto the original strip to reattach. If Chrome stops taking keys after reattaching, press **Super+T**, check that Chrome is outlined and press **Enter**. This [restores typing](research/2026-12-20-tab-focus.md) without hiding the window. The same steps can help a newly detached Firefox page. With a pointer, click the active Chrome task twice to minimize and restore it.
 
 ## Reference walkthrough
 
