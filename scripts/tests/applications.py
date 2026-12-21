@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Real applications, only inside scripts/check-apps' disposable namespace."""
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 import json
 import math
 import os
@@ -33,7 +33,7 @@ QUICK = {"quick-dolphin": ("dolphin", "dolphin", None),
 XWAYLAND = ("xwayland", "xwayland-unplug")
 KEYBOARD_TABS = {"tabs-keyboard-firefox": "profiles", "tabs-keyboard-chrome": "chrome"}
 DISPLAY_TABS = {"tabs-display-firefox": "profiles", "tabs-display-chrome": "chrome", **KEYBOARD_TABS}
-TWO_OUTPUTS = ("save-as-unplug", "xwayland-unplug", *DISPLAY_TABS)
+TWO_OUTPUTS = ("save-as-unplug", "save-as-devices", "xwayland-unplug", *DISPLAY_TABS)
 TABS = {"tabs-firefox": "profiles", "tabs-chrome": "chrome", "tabs-restore-chrome": "chrome"}
 WORKSPACE = {"workspace-firefox": "profiles", "workspace-chrome": "chrome"}
 SWITCH = {"switch-firefox": "profiles", "switch-chrome": "chrome"}
@@ -771,7 +771,8 @@ def active_title(rect):
     return screen_tone(x + w - 44, y - 19, 26)
 
 
-def unplug_dialogs(secondary, family, width, height, *, count, workspace, shrink=False):
+def unplug_dialogs(secondary, family, width, height, *, count, workspace, shrink=False,
+                   cycle_keyboard=False):
     run("wlr-randr", "--output", secondary, "--on", "--custom-mode", "1280x720@75Hz",
         "--scale", "1.25", "--pos", f"{width},0")
     outputs = json.loads(sp.check_output(["wlr-randr", "--json"], timeout=5))
@@ -791,8 +792,14 @@ def unplug_dialogs(secondary, family, width, height, *, count, workspace, shrink
                 and active_title(frames[family[-1]])):
             return frames
 
-    run("wtype", "-M", "logo", "-M", "shift", "-k", "Right", "-m", "shift", "-m", "logo")
-    moved = wait("family on secondary", lambda: together(width, width + 1024, 576))
+    # The removable keyboard must be used successfully before it disappears.
+    # Closing the helper destroys its Wayland keyboard and waits for River.
+    with (switch_keyboard() if cycle_keyboard else nullcontext()) as external:
+        if external:
+            external("send-right")
+        else:
+            run("wtype", "-M", "logo", "-M", "shift", "-k", "Right", "-m", "shift", "-m", "logo")
+        moved = wait("family on secondary", lambda: together(width, width + 1024, 576))
     remove = ["wlr-randr", "--output", secondary, "--off"]
     if shrink:
         # Force a second correction on unplug. Only change the other
@@ -837,7 +844,7 @@ def reconnect_save_as(secondary, width, restored, confirmation):
     print("Reconnect at 2x and 120 Hz preserved all three frames and overwrite focus", flush=True)
 
 
-def save_as(mouse, gpu, key, width=1280, height=720, *, secondary=None):
+def save_as(mouse, gpu, key, width=1280, height=720, *, secondary=None, cycle_keyboard=False):
     # Identical basenames, different files and separate KWrite processes.
     other, source = Path("other").absolute(), Path("source").absolute()
     other_log, source_log = Path("other.log"), Path("source.log")
@@ -881,6 +888,11 @@ def save_as(mouse, gpu, key, width=1280, height=720, *, secondary=None):
     def switch():
         key("next", "release")
 
+    def edit_other(letter, expected):
+        key(letter, "save")
+        wait("other edit saved", lambda: (other / "Draft.txt").read_text() == expected)
+
+    final_other = "cbcOriginal\n" if cycle_keyboard else "ccOriginal\n"
     key("a")
     for cancel in (True, False):
         chooser = dialog("Save As", owner, 3, "save-as")
@@ -889,20 +901,37 @@ def save_as(mouse, gpu, key, width=1280, height=720, *, secondary=None):
             confirmation = dialog("overwrite confirmation", chooser, 4, "enter")
             focus("away from overwrite", 0, 4, switch)
             focus("overwrite resumed", 3, 4, switch)
+            if cycle_keyboard:
+                assert secondary == "HEADLESS-2"
+                start = PROTOCOL.stat().st_size
             if secondary:
                 _, restored = unplug_dialogs(secondary, (owner, chooser, confirmation),
-                                             width, height, count=4, workspace="One")
+                                             width, height, count=4, workspace="One",
+                                             cycle_keyboard=cycle_keyboard)
+                if cycle_keyboard:
+                    # Exercise the surviving keyboard while the other display is absent.
+                    focus("other document after unplug", 0, 4, switch)
+                    edit_other("b", "cbOriginal\n")
+                    focus("overwrite after unplug", 3, 4, switch)
                 reconnect_save_as(secondary, width, restored, confirmation)
-            focus("overwrite declined", 2, 3, lambda: key("cancel"),
-                  reconnected=secondary is not None)
+            # One Escape from the replacement keyboard must dismiss the warning.
+            with (switch_keyboard() if cycle_keyboard else nullcontext(key)) as dismiss:
+                focus("overwrite declined", 2, 3, lambda: dismiss("cancel"),
+                      reconnected=secondary is not None)
+            if cycle_keyboard:
+                # Count only the removable devices, between the two wtype filename edits.
+                with PROTOCOL.open("rb") as stream:
+                    stream.seek(start)
+                    changes = re.findall(rb"zwp_virtual_keyboard(?:_manager)?_v1#\d+\."
+                                         rb"(create_virtual_keyboard|destroy)\(", stream.read())
+                assert changes == [b"create_virtual_keyboard", b"destroy"] * 2, changes
+                print("Surviving keyboard saved the edit, replacement keyboard declined overwrite", flush=True)
             assert existing.read_text() == "Keep\n"
 
         # The pending filename must survive a switch and a real edit elsewhere.
         filename("cancel.txt" if cancel else copy.name)
         focus("other document", 0, 3, switch)
-        key("c", "save")
-        expected = "cOriginal\n" if cancel else "ccOriginal\n"
-        wait("other edit saved", lambda: (other / "Draft.txt").read_text() == expected)
+        edit_other("c", "cOriginal\n" if cancel else final_other)
         focus("owner resumed Save As", 2, 3, lambda: pointer(mouse, 500, 698, 1))
         focus("back in editor", 1, 2, lambda: key("cancel" if cancel else "enter"))
         assert original.read_text() == "Original\n"
@@ -919,7 +948,7 @@ def save_as(mouse, gpu, key, width=1280, height=720, *, secondary=None):
     key("close")
     assert other_editor.wait(timeout=8) == 0
     assert original.read_text() == "Original\n" and existing.read_text() == "Keep\n"
-    assert (other / "Draft.txt").read_text() == "ccOriginal\n"
+    assert (other / "Draft.txt").read_text() == final_other
     print("Save As resumed, overwrite declined, edits saved in the intended files", flush=True)
 
 
@@ -2545,8 +2574,9 @@ def exercise(case, gpu):
             and display.parent == runtime and display.is_socket()
             and Path.cwd() == runtime.parent / "home" and "DISPLAY" not in os.environ)
     wait("initial reservation", lambda: READY in events())
-    # For the persistent tab comparison app-switch must be the only keyboard.
-    keyboard = None if case in KEYBOARD_TABS else sp.Popen(["wtype", "-"], stdin=sp.PIPE)
+    # Keep the set of attached keyboards under test control in these cases.
+    own_keyboards = case in KEYBOARD_TABS or case == "save-as-devices"
+    keyboard = None if own_keyboards else sp.Popen(["wtype", "-"], stdin=sp.PIPE)
     mouse = sp.Popen(["/check/pointer"], stdin=sp.PIPE, stdout=sp.PIPE, text=True)
     if case in ("launch-chrome", "quick-chrome"):
         profile = Path(".config/google-chrome")
@@ -2556,9 +2586,9 @@ def exercise(case, gpu):
     if secondary:
         run("wlr-randr", "--output", secondary, "--off",
             "--output", "HEADLESS-1", "--pos", "0,0", "--custom-mode", "1280x720@60Hz")
-    if case in ("save-as", "save-as-unplug"):
+    if case in ("save-as", "save-as-unplug", "save-as-devices"):
         with switch_keyboard() as key:
-            save_as(mouse, gpu, key, secondary=secondary)
+            save_as(mouse, gpu, key, secondary=secondary, cycle_keyboard=case == "save-as-devices")
     elif case in ("viewer", "vm", "vm-desktop", "vm-filter"):
         with switch_keyboard() as key:
             viewer(gpu, key, case=case)
@@ -2704,7 +2734,7 @@ def recovery(case, gpu, keyboard, mouse):
 def main(case):
     assert os.getpid() <= 3 and Path.cwd() == Path("/home/test")
     apps = {"profiles": ("firefox",), "documents": ("kwrite",), "chrome": ("google-chrome-stable",)}
-    apps["save-as"] = apps["save-as-unplug"] = apps["documents"]
+    apps["save-as"] = apps["save-as-unplug"] = apps["save-as-devices"] = apps["documents"]
     apps["vm"] = ("kwrite", "remote-viewer", "qemu-system-x86_64", "busybox", "cpio")
     apps["vm-desktop"] = apps["vm-filter"] = apps["vm"] + (
         "icewm", "xterm", "xprop", "xwininfo", "xkbcomp", "ldd", "zstd")

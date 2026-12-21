@@ -53,6 +53,8 @@ A1 and A2 are both core release checks. Test the Wayland path first. Record any 
 
 **W26 · [Physical keyboard](research/2026-12-21-tab-keyboard.md).** After a verified return to the original tab strip, Firefox counted the first physical X and Chrome missed it. Reselecting Chrome with Super+T and Enter restored typing. Both Chrome’s reattachment issue and Firefox’s occasional detachment issue also reproduced with one virtual keyboard connected throughout the drag.
 
+**W27 · [Compatibility review](research/2026-12-21-m3-compatibility.md).** Both browsers completed placement, dialog and fullscreen checks without recovery on Intel and software rendering. Both needed keyboard recovery after moving a tab between displays. The background link and windowed Firefox cancellation limits remain.
+
 **W09 and W24 · [Two displays](research/2026-12-20-display-changes.md).** Both browsers returned to the built-in panel maximized and accepted typing after removal of their virtual fullscreen display. A later reconnection preserved a right snap. [Both browsers also passed on physical screens](research/2026-12-20-m3-exit.md) when HDMI was disabled at 1440p and re-enabled at 4K. The cable stayed connected.
 
 **W23 · [HDMI reconnect](research/2026-12-20-display-reconnect.md).** KWrite’s save prompt stayed active on the laptop after the 4K screen reconnected. Escape returned typing to the document. A separate Save As check preserved an overwrite warning and only changed the new copy. The 4K monitor returned at 100% after a manual 200% setting. A multi-device dock remains untested.

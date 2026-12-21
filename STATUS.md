@@ -2,6 +2,8 @@
 
 **2026-12-21 · M3 · Make window management predictable**
 
+**W27 · [Compatibility review](docs/research/2026-12-21-m3-compatibility.md) on `test/w27-m3-compatibility`, based on W26 at `04bd5cd`.** Of 28 Intel workflows, 19 worked directly and nine needed recovery. All finished. Q4 passed. M3 stays open for Q5 input and Q6 physical dock coverage. Removing and reconnecting a virtual keyboard and display passed three times per laptop. W25–W27 are on the branch.
+
 **W26 · [Keyboard checks](docs/research/2026-12-21-tab-keyboard.md) on `test/w26-tab-keyboard`, based on W25 at `c7c87e8`.** After verified tab reattachment, Firefox counted the physical X and Chrome missed it. Super+T then Enter restored typing in Chrome. Both browsers also reproduced their respective misses with a continuously connected virtual keyboard. Focus policy is unchanged. Q5 remains partial.
 
 **W25 · [Tabs across displays](docs/research/2026-12-21-tab-displays.md) on `test/w25-tabs-across-displays`.** New independent windows open on the display under the pointer, including keyboard launches. Dialogs stay with their owner. All eight physical tab drops opened on the intended display. Chrome still missed the first key after reattachment. One detached Firefox page missed it. Super+T then Enter restored typing.
@@ -69,12 +71,13 @@
 |---|---|---|
 | H01-F | Verified · Single display | [Launch checks](crates/evergreen-session/tests/private.rs) cover stacking and typing without a click. Watch for interruptions from background apps. |
 | W20-C | Verified · Scripted input | [Cursor restoration](docs/research/2026-12-20-cursors.md) passed on the physical display. Try quick movements between resize handles, application content and the desktop by hand. |
-| W27 | Next · Compatibility review | Check remaining [M3](ROADMAP.md) requirements against the results, including Q5 and the outstanding Q6 dock test. |
+| L01 | Next · Service research | Evaluate the [session locker proposal](docs/research/2026-12-19-login-and-lock.md) in a private session before M4 integration. |
+| W27 | Reviewed · M3 open | [Compatibility and device removal](docs/research/2026-12-21-m3-compatibility.md) record Q5 and Q6 retest conditions. |
 | W26 | Verified with limits | [Keyboard comparison](docs/research/2026-12-21-tab-keyboard.md) reproduced Chrome’s missed input on a physical keyboard. |
 | W25 | Verified with limits | [Both browsers](docs/research/2026-12-21-tab-displays.md) opened tabs on the intended display. Retest after browser or River changes. |
 | W24 | Reviewed · M3 open | [Q4–Q6 review](docs/research/2026-12-20-m3-exit.md) lists each remaining limit, owner and retest. |
 | W23 | Verified · HDMI | [Reconnect](docs/research/2026-12-20-display-reconnect.md) kept the prompt and saved both edits. A multi-device dock remains untested. |
-| W22 | Verified with limits | Repeat [keyboard recovery](docs/research/2026-12-20-tab-focus.md) after River or browser updates. Check tab moves between displays by hand. |
+| W22 | Verified with limits | Repeat [keyboard recovery](docs/research/2026-12-20-tab-focus.md) after River or browser updates. See [physical keys after tab moves](docs/research/2026-12-21-tab-keyboard.md). |
 | W21 | Verified with limits | [Cancellation comparison](docs/research/2026-12-20-browser-alt.md) reproduced the Firefox menu. Repeat Shift+Escape by hand and plain Escape after browser or River updates. |
 | W20 | Reviewed · Q4 passed, Q5 and Q6 partial | [M3 checks](docs/research/2026-12-20-m3-checks.md) distinguish first-attempt results, recovery actions and other limits. See W24 for the comparison after W21–W23. |
 | W19 | Verified with limits | Repeat [guest shortcuts](docs/research/2026-12-20-guest-desktop.md) with physical keys and a different guest desktop. Keep filtering opt-in. |
@@ -109,9 +112,9 @@
 
 ## Resume here
 
-**W27 · Review M3 compatibility.** Compare the [exit review](docs/research/2026-12-20-m3-exit.md), [tab placement](docs/research/2026-12-21-tab-displays.md) and [keyboard checks](docs/research/2026-12-21-tab-keyboard.md) with the [roadmap](ROADMAP.md) and [quality plan](docs/QUALITY.md). Run `./scripts/check-m3 --full` on the prepared host. Record which workflows passed directly, needed recovery or still lack evidence.
+**L01 · Evaluate session locking in isolation.** Use the [locker proposal](docs/research/2026-12-19-login-and-lock.md) and [trust requirements](docs/SECURITY.md). Start with a disposable two-output [private session](docs/DEVELOPMENT.md) on the Intel laptop. Check compositor confirmation and coverage when an output is added or the locker exits unexpectedly. Keep an independent way to end the test. Record what still needs a dedicated login before recommending a provider.
 
-Keep Q5 partial for browser input. Revisit focus handling if the browser or River changes, a reliable signal appears or recovery fails. For Q6, run the [multi-device dock check](docs/research/2026-12-20-display-reconnect.md) when hardware is available. M3 stays open pending review.
+The [roadmap](ROADMAP.md) allows service research ahead of M4 integration. Keep the [M3 exceptions](docs/research/2026-12-21-m3-compatibility.md) open. Recheck Q5 when browser or River behavior changes or recovery fails. For Q6, repeat the [dock procedure](docs/research/2026-12-20-display-reconnect.md) when one external monitor and a keyboard or mouse can share a dock.
 
 Read [AGENTS.md](AGENTS.md) and [Build and test](docs/DEVELOPMENT.md). [Prefer real hardware](docs/QUALITY.md) with `EVERGREEN_TEST_RENDER_NODE` set to the intended GPU render node. Use a dedicated account and disposable session for disruptive tests. The primary laptop is also available for development and installing build tools.
 
@@ -123,7 +126,7 @@ Read [AGENTS.md](AGENTS.md) and [Build and test](docs/DEVELOPMENT.md). [Prefer r
 - Run `./scripts/check-apps xwayland` and `./scripts/check-apps xwayland-unplug` with xterm, XWayland and KWrite. Expect [both editors](docs/research/2026-12-20-xwayland.md) to save the intended text and the X11 socket to disappear at shutdown.
 - Run `./scripts/check-apps workspace-firefox` and `./scripts/check-apps workspace-chrome` with KWrite and GIO. Compare [a routine title change and an incoming link](docs/research/2026-12-20-workspace-attention.md). Expect the editor to keep typing and explicit selection to restore the receiving page.
 - Run `./scripts/check-apps switch-firefox` and `./scripts/check-apps switch-chrome` with KWrite. Expect fullscreen to survive cancellation, Shift+Escape to preserve typing and both edits to survive the prompt. Use the [offline counter](scripts/tests/alt.html) to repeat by hand.
-- Run `./scripts/check-apps save-as` and `./scripts/check-apps save-as-unplug` to verify [Save As](docs/research/2026-12-20-save-as.md). Check the prompt stays on the surviving output after [reconnect](docs/research/2026-12-20-display-reconnect.md), the original and declined target keep their contents and new edits go to the copy.
+- Run `./scripts/check-apps save-as`, `./scripts/check-apps save-as-unplug` and `./scripts/check-apps save-as-devices`. Check [Save As](docs/research/2026-12-20-save-as.md) and the first edit with the [surviving keyboard](docs/research/2026-12-21-m3-compatibility.md). Verify only the copy and the other draft change.
 - Run `./scripts/check-apps auth-firefox` and `./scripts/check-apps auth-chrome` for the [private HTTP challenge](docs/research/2026-12-20-browser-prompts.md). Expect KWrite to keep the edit and the browser page to receive the first key after Escape.
 - Run `./scripts/check-apps dialog-firefox` and `./scripts/check-apps dialog-chrome` with KWrite and the GTK portal backend. Expect the chooser and save prompt to return on owner selection. Verify typing after dismissal.
 - Run `./scripts/check-apps fullscreen-firefox` and `./scripts/check-apps fullscreen-chrome`. Expect seven returns to the previous placement per browser, with a visible active task and typing in the page.

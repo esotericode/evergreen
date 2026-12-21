@@ -26,6 +26,8 @@ fn main() {
             "restore" => keys.chord(64, 108),   // Super+Down
             "workspace" => keys.chord(64, 109), // Super+Page Down
             "send" => keys.chord(64 | 1, 109),  // Super+Shift+Page Down
+            // Move a dialog group to the next output with Super+Shift+Right.
+            "send-right" => keys.chord(64 | 1, 106),
             "f8" => keys.chord(0, 66),
             "f9" => keys.chord(0, 67),
             "f10" => keys.chord(0, 68),
