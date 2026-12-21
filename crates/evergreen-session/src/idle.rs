@@ -138,36 +138,36 @@ impl Monitor {
     // The supervisor also handles SIGCHLD, readiness and recovery. Never
     // block it in a display roundtrip or hold a read guard across an await.
     async fn dispatch(&mut self) -> io::Result<()> {
-        self.socket
-            .async_io(Interest::WRITABLE, || {
-                self.queue.flush().map_err(wayland_io)
-            })
-            .await?;
-        self.socket
-            .async_io(Interest::READABLE, || {
-                if let Some(read) = self.queue.prepare_read() {
-                    // libwayland can report zero dispatched events even
-                    // when the socket would block. Check without consuming
-                    // data so Tokio can clear its cached readiness.
-                    use rustix::net::{RecvFlags, recv};
-                    let (n, _) = recv(
-                        &self.socket,
-                        &mut [0; 1],
-                        RecvFlags::PEEK | RecvFlags::DONTWAIT,
-                    )?;
-                    if n == 0 {
-                        return Err(io::ErrorKind::UnexpectedEof.into());
-                    }
-                    read.read().map_err(wayland_io)?;
-                }
-                Ok(())
-            })
-            .await?;
-        self.queue
-            .dispatch_pending(&mut self.state)
-            .map_err(io::Error::other)?;
-        Ok(())
+        dispatch(&self.socket, &mut self.queue, &mut self.state).await
     }
+}
+
+pub(crate) async fn dispatch<S>(
+    socket: &UnixStream,
+    queue: &mut EventQueue<S>,
+    state: &mut S,
+) -> io::Result<()> {
+    socket
+        .async_io(Interest::WRITABLE, || queue.flush().map_err(wayland_io))
+        .await?;
+    socket
+        .async_io(Interest::READABLE, || {
+            if let Some(read) = queue.prepare_read() {
+                // libwayland can report zero dispatched events even
+                // when the socket would block. Check without consuming
+                // data so Tokio can clear its cached readiness.
+                use rustix::net::{RecvFlags, recv};
+                let (n, _) = recv(socket, &mut [0; 1], RecvFlags::PEEK | RecvFlags::DONTWAIT)?;
+                if n == 0 {
+                    return Err(io::ErrorKind::UnexpectedEof.into());
+                }
+                read.read().map_err(wayland_io)?;
+            }
+            Ok(())
+        })
+        .await?;
+    queue.dispatch_pending(state).map_err(io::Error::other)?;
+    Ok(())
 }
 
 fn wayland_io(error: WaylandError) -> io::Error {

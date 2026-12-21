@@ -1,0 +1,6 @@
+[Desktop Entry]
+Name=Evergreen (Trial)
+Comment=For the dedicated evergreen-trial account only
+Exec=/usr/lib/evergreen-trial/evergreen-session --trial-login
+TryExec=/usr/lib/evergreen-trial/evergreen-session
+Type=Application

@@ -695,11 +695,13 @@ version = "0.1.0"
 dependencies = [
  "evergreen-state",
  "evergreen-test-support",
+ "futures-util",
  "rustix 1.1.6",
  "tempfile",
  "tokio",
  "wayland-client",
  "wayland-protocols",
+ "zbus",
 ]
 
 [[package]]

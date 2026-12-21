@@ -1,34 +1,49 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! An opt-in test on an already active text console. Never switch VTs,
+//! Validate the active local login before starting River. Never switch VTs,
 //! acquire a seat on behalf of another login or fall back to headless.
 use std::{env, fs, io, path::Path, process::Command};
 
-fn validate(tty: &Path, active: &str, properties: &str, uid: u32) -> io::Result<()> {
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Login {
+    Text,
+    Wayland,
+}
+
+// Display managers can give us /dev/null on stdin. In that case logind
+// must independently associate the Wayland session with the active VT.
+fn validate(tty: Option<&Path>, active: &str, properties: &str, uid: u32) -> io::Result<()> {
     let active = active.trim();
     let number = active.strip_prefix("tty").unwrap_or_default();
+    let (kind, terminal) = if let Some(tty) = tty {
+        if tty != Path::new("/dev").join(active) {
+            return Err(io::Error::other("requires the active console on stdin"));
+        }
+        ("Type=tty", format!("TTY={active}"))
+    } else {
+        ("Type=wayland", format!("VTNr={number}"))
+    };
     if uid == 0
         || number.parse::<u32>().unwrap_or(0) == 0
-        || tty != Path::new("/dev").join(active)
         || ![
             "Active=yes",
             "Remote=no",
-            "Type=tty",
+            kind,
             "Class=user",
             "Seat=seat0",
-            &format!("TTY={active}"),
+            &terminal,
             &format!("User={uid}"),
         ]
         .iter()
         .all(|expected| properties.lines().any(|line| line == *expected))
     {
         return Err(io::Error::other(
-            "requires a non-root active local text console on seat0 in a dedicated test login",
+            "requires a non-root active local console on seat0 in a dedicated test login",
         ));
     }
     Ok(())
 }
 
-pub fn check() -> io::Result<()> {
+pub fn check(login: Login) -> io::Result<()> {
     if [
         "DISPLAY",
         "WAYLAND_DISPLAY",
@@ -40,12 +55,15 @@ pub fn check() -> io::Result<()> {
     .any(|key| env::var_os(key).is_some())
     {
         return Err(io::Error::other(
-            "run from a fresh local text login without a graphical session or render override",
+            "run from a fresh local login without an existing display or render override",
         ));
     }
-    let tty = fs::read_link("/proc/self/fd/0")?;
+    let tty = match login {
+        Login::Text => Some(fs::read_link("/proc/self/fd/0")?),
+        Login::Wayland => None,
+    };
     let active = fs::read_to_string("/sys/class/tty/tty0/active")?;
-    let info = Command::new("loginctl")
+    let info = Command::new("/usr/bin/loginctl")
         .args(["show-session", "self", "--no-pager"])
         .output()?;
     if !info.status.success() {
@@ -54,7 +72,7 @@ pub fn check() -> io::Result<()> {
         ));
     }
     validate(
-        &tty,
+        tty.as_deref(),
         &active,
         &String::from_utf8_lossy(&info.stdout),
         rustix::process::getuid().as_raw(),
@@ -79,11 +97,26 @@ mod tests {
     use super::*;
 
     #[test]
+    fn wayland_login_requires_its_own_active_vt_and_user() {
+        let props =
+            "Active=yes\nRemote=no\nType=wayland\nClass=user\nSeat=seat0\nVTNr=3\nUser=1001\n";
+        assert!(validate(None, "tty3\n", props, 1001).is_ok());
+        for field in props.lines() {
+            assert!(validate(None, "tty3", &props.replace(field, ""), 1001).is_err());
+        }
+        assert!(validate(None, "tty4", props, 1001).is_err());
+        assert!(validate(None, "tty3", props, 1002).is_err());
+        assert!(validate(None, "tty3", &props.replace("wayland", "tty"), 1001).is_err());
+        assert!(validate(None, "tty3", &props.replace("1001", "0"), 0).is_err());
+        assert!(validate(Some(Path::new("/dev/tty3")), "tty3", props, 1001).is_err());
+    }
+
+    #[test]
     fn only_the_active_local_login_can_run_a_console_test() {
         let props =
             "Active=yes\nRemote=no\nType=tty\nClass=user\nSeat=seat0\nTTY=tty3\nUser=1001\n";
         let check = |path: &str, active: &str, properties: &str, uid| {
-            validate(Path::new(path), active, properties, uid)
+            validate(Some(Path::new(path)), active, properties, uid)
         };
         assert!(check("/dev/tty3", "tty3\n", props, 1001).is_ok());
         for bad in [

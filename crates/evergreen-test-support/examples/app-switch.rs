@@ -47,7 +47,14 @@ fn main() {
             "left" => keys.chord(64, 105),
             "up" => keys.chord(64, 103),
             "select-task" => keys.chord(64, 20), // Super+T
-            "close-tab" => keys.chord(4, 17),    // Ctrl+W
+            "first" => keys.chord(64, 2),        // Super+1
+            "second" => keys.chord(64, 3),
+            "third" => keys.chord(64, 4),
+            "start" => keys.chord(4, 102),    // Ctrl+Home
+            "bookmark" => keys.chord(4, 32),  // Ctrl+D
+            "quit" => keys.chord(4, 16),      // Ctrl+Q
+            "exit" => keys.chord(64 | 4, 1),  // Ctrl+Super+Escape
+            "close-tab" => keys.chord(4, 17), // Ctrl+W
             _ => panic!("unknown switch command"),
         }
         println!("sent");
