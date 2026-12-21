@@ -10,7 +10,7 @@ Verify choosing either desktop, signing out, handling a failed start and removin
 
 ## Locking an existing session
 
-Start by evaluating [swaylock](https://github.com/swaywm/swaylock) with the system’s PAM configuration. River 0.5.2 advertised `ext_session_lock_manager_v1`, `ext_idle_notifier_v1` and `zwp_idle_inhibit_manager_v1` to `wayland-info` in a private session on the test laptop. A full lock and unlock cycle remains unverified.
+Start by evaluating [swaylock](https://github.com/swaywm/swaylock) with the system’s PAM configuration. River 0.5.2 advertised `ext_session_lock_manager_v1`, `ext_idle_notifier_v1` and `zwp_idle_inhibit_manager_v1` to `wayland-info` in a private session on the test laptop. [Manual locking and local password unlock](2026-12-21-lock-supervision.md) worked in the opt-in console.
 
 - Offer Super+L and a menu action. Coordinate automatic locking after inactivity and before suspend with the session’s idle and power services.
 - Keep authentication in a dedicated locker, separate from the panel. Wait for [compositor confirmation](https://wayland.app/protocols/ext-session-lock-v1) before reporting success. Cover every display, including newly connected ones. If the locker crashes after confirmation, the session must stay locked.
@@ -26,7 +26,7 @@ The [launcher](../../crates/evergreen-session/src/main.rs) gives applications a 
 
 ## L01 follow-up · 2026-12-21
 
-[Swaylock 1.8.6 on River](2026-12-21-session-lock.md) confirmed locking and covered the built-in and external displays during locker failure and replacement. The test laptop now has swaylock installed. No session entry or PAM policy was changed. A locked manager crash originally ended the private session. [L02](2026-12-21-locked-recovery.md) preserved the editor, with a remaining gap if unlock happens between managers. Test trusted locker supervision, authentication and suspend before a persistent trial.
+[Swaylock 1.8.6 on River](2026-12-21-session-lock.md) confirmed locking and covered the built-in and external displays during locker failure and replacement. The test laptop now has swaylock installed. No session entry or PAM policy was changed. A locked manager crash originally ended the private session. [L02](2026-12-21-locked-recovery.md) preserved the editor, with a remaining gap if unlock happens between managers. [L03](2026-12-21-lock-supervision.md) adds an opt-in manual lock and automatically requests a new cycle after a missed unlock. Idle and pre-suspend locking remain unverified.
 
 ## When to offer a first personal trial
 

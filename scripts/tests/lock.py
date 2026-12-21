@@ -1,11 +1,12 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""L01 and L02. Loaded only by check-apps in a private, offline River session."""
+"""L01 through L03. Loaded only by check-apps in a private, offline River session."""
 
 from contextlib import contextmanager
 import os
 from pathlib import Path
 import re
 import select
+import shutil
 import signal
 import subprocess as sp
 
@@ -97,14 +98,111 @@ def replace_locked(wait, events, trace, crash, outputs):
     return passive
 
 
-def missed_unlock(wait, events, trace, crash, launcher, manager):
+def prepare(case):
+    # PATH is private to this disposable namespace. The regular supervised
+    # case and the second half of the delayed case run the real swaylock.
+    if case == "lock-supervised":
+        return
+    wrapper = Path("/tmp/swaylock")
+    if case == "lock-early":
+        body = f"""#!/bin/sh
+while [ ! -f /tmp/proceed ]; do sleep .02; done
+exec {shutil.which('swaylock')} "$@"
+"""
+    elif case == "lock-failure":
+        body = """#!/bin/sh
+if [ ! -e /tmp/tried ]; then
+    touch /tmp/tried
+    printf '?'
+fi
+exec sleep 30
+"""
+    else:
+        assert case in ("lock-normal", "lock-retry")
+        # Exercise the launcher's real readiness pipe and exit handling.
+        # This synthetic locker releases only its own lock in check-apps.
+        body = """#!/usr/bin/python3 -I
+import subprocess as sp
+import time
+from pathlib import Path
+n = 2 if Path('/tmp/finished-1').exists() else 1
+with sp.Popen(['/check/lock-cycle'], stdin=sp.PIPE, stdout=sp.PIPE) as p:
+    assert p.stdout.readline() == b'locked\\n'
+    print(flush=True)
+    while not Path(f'/tmp/release-{n}').exists():
+        time.sleep(.02)
+    p.communicate(b'finish\\n', timeout=5)
+    assert p.returncode == 0
+Path(f'/tmp/finished-{n}').touch()
+"""
+    wrapper.write_text(body)
+    wrapper.chmod(0o700)
+
+
+def request():
+    sp.run(["wtype", "-M", "logo", "-k", "l", "-m", "logo"], timeout=5, check=True)
+
+
+def supervised(case, wait, events, crash):
+    color = bytes.fromhex("14332d")
+    confirmed = "swaylock confirmed compositor lock"
+    with sp.Popen(["wev"], stdout=sp.DEVNULL, stderr=sp.DEVNULL) as observer:
+        try:
+            wait("stable desktop", lambda: "checkpoint count=1 focused=true" in events())
+            request()
+            wait("supervised locker", lambda: "started Locker " in events())
+            if case == "lock-failure":
+                wait("bounded attempts", lambda: "automatic locker retry exhausted" in events())
+                assert events().count("started Locker ") == 2
+                assert events().count("missing readiness byte") == 2
+                assert confirmed not in events() and "River reported lock" not in events()
+                return
+            if case == "lock-early":
+                request()
+                assert "locked=true" not in events() and confirmed not in events()
+            else:
+                wait("ready", lambda: confirmed in events() and "locked=true" in events())
+                wait("first cover", lambda: covered(PRIMARY, BUILTIN, color, BLACK))
+            crash("Manager")
+            wait("replacement panel", lambda: events().count("panel=44 restart=0") == 2)
+            wait("tasks hidden", lambda: "panel snapshot count=0 focus=0" in
+                 events().rsplit("started Panel ", 1)[1])
+            if case == "lock-early":
+                assert "locked=true" not in events() and confirmed not in events()
+                Path("/tmp/proceed").touch()
+            wait("confirmed cover", lambda: confirmed in events() and covered(PRIMARY, BUILTIN, color, BLACK))
+            assert events().count("started Locker ") == 1
+            crash("Locker")
+            wait("River blanked", lambda: covered(PRIMARY, BUILTIN, BLACK, color))
+            wait("locker replaced", lambda: events().count(confirmed) == 2)
+            wait("cover restored", lambda: covered(PRIMARY, BUILTIN, color, BLACK))
+            assert observer.poll() is None
+            assert events().count("started Locker ") == 2
+            assert "River reported unlock" not in events()
+            assert "manager recovery matched=" not in events()
+            assert "panel update count=1" not in events().rsplit("started Panel ", 1)[1]
+        finally:
+            observer.terminate()
+
+
+@contextmanager
+def supervised_cycle(wait, events, n):
+    if n == 1:
+        request()
+    wait("managed readiness", lambda: events().count("swaylock confirmed compositor lock") == n)
+    yield
+    Path(f"/tmp/release-{n}").touch()
+    wait("test lock released", lambda: Path(f"/tmp/finished-{n}").exists())
+
+
+def missed_unlock(wait, events, trace, crash, launcher, manager, *, managed):
     # Pause only this offline session's supervisor. Let River process
     # unlock after losing the manager but before it can be replaced.
     parent = os.getppid()
     assert Path(f"/proc/{parent}/exe").samefile(launcher)
     fd = os.pidfd_open(parent)
     try:
-        with cycle():
+        with (supervised_cycle(wait, events, 1) if managed else cycle()):
             wait("frozen checkpoint", lambda: "outputs=1 locked=true" in events())
             signal.pidfd_send_signal(fd, signal.SIGSTOP)
             wait("paused launcher", lambda: "T (stopped)" in Path(f"/proc/{parent}/status").read_text())
@@ -122,8 +220,9 @@ def missed_unlock(wait, events, trace, crash, launcher, manager):
             return
     assert "manager recovery matched=" not in events()
     assert "panel snapshot count=0 focus=0" in events().rsplit("started Panel ", 1)[1]
-    print("DEGRADED Missed unlock between managers. Repeating the lock cycle.", flush=True)
-    with cycle():
+    if not managed:
+        print("DEGRADED Missed unlock between managers. Repeating the lock cycle.", flush=True)
+    with (supervised_cycle(wait, events, 2) if managed else cycle()):
         wait("new lock event", lambda: b".session_locked(" in trace.read_bytes()[offset:])
         covered(PRIMARY, BUILTIN, BLACK)
 

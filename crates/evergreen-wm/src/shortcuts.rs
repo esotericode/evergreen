@@ -33,6 +33,7 @@ pub struct Shortcuts {
     workspace: Option<WorkspaceRequest>,
     placement: Option<(Window, Placement)>,
     exit: Option<Binding>,
+    lock: Option<Binding>,
     desktop: Option<Binding>,
     toggle_desktop: bool,
     panel: Vec<(Binding, PanelTarget)>,
@@ -49,6 +50,7 @@ impl Shortcuts {
         seat: &Seat,
         private: bool,
         panel: bool,
+        test_lock: bool,
         qh: &QueueHandle<State>,
     ) -> Self {
         let mut bindings = Vec::new();
@@ -106,6 +108,7 @@ impl Shortcuts {
             toggle_desktop: false,
             panel: bindings,
             panel_target: None,
+            lock: test_lock.then(|| keys.get_xkb_binding(seat, key::l, Modifiers::Mod4, qh, ())),
             exit: private.then(|| {
                 keys.get_xkb_binding(seat, key::Escape, Modifiers::Ctrl | Modifiers::Mod4, qh, ())
             }),
@@ -136,6 +139,9 @@ impl Shortcuts {
         if let Some(desktop) = self.desktop {
             desktop.destroy();
         }
+        if let Some(lock) = self.lock {
+            lock.destroy();
+        }
         if let Some(exit) = self.exit {
             exit.destroy();
         }
@@ -157,6 +163,7 @@ impl Shortcuts {
                 .chain(self.arrows.iter().map(|(binding, _)| binding))
                 .chain(self.pages.iter().map(|(binding, _)| binding))
                 .chain(&self.exit)
+                .chain(&self.lock)
                 .chain(&self.desktop)
                 .chain(self.panel.iter().map(|(binding, _)| binding))
             {
@@ -260,6 +267,9 @@ impl Dispatch<Binding, ()> for State {
                 if input.focus.available() && !input.pointer.busy() {
                     keys.panel_target = Some(*target);
                 }
+            } else if keys.lock.as_ref() == Some(binding) && matches!(event, Event::Pressed) {
+                keys.reset();
+                state.report("lock-v1");
             } else if keys.exit.as_ref() == Some(binding) {
                 match event {
                     Event::Pressed => match keys.guard.press(Instant::now()) {
@@ -279,7 +289,7 @@ impl Dispatch<Binding, ()> for State {
 }
 
 impl State {
-    fn report(&self, message: &str) {
+    pub(super) fn report(&self, message: &str) {
         if let Some(sender) = &self.reports {
             let _ = sender.try_send(message.to_owned());
         }

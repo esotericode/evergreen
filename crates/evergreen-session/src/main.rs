@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! Direct launcher for a disposable River session.
 mod console;
+mod locker;
 mod notify;
 mod processes;
 mod recovery;
@@ -31,7 +32,7 @@ use tokio::{
     time::sleep,
 };
 
-const USAGE: &str = "usage: evergreen-session --private [--systemd-scopes] [--recover-manager] [--smoke | -- PROGRAM [ARG ...]]\n       evergreen-session --test-console";
+const USAGE: &str = "usage: evergreen-session --private [--systemd-scopes] [--test-lock] [--recover-manager] [--smoke | -- PROGRAM [ARG ...]]\n       evergreen-session --test-console [--test-lock]";
 const MAX_PANEL_RESTARTS: usize = 2;
 
 #[derive(Debug, PartialEq)]
@@ -210,14 +211,32 @@ impl Session {
         Ok(())
     }
 
-    async fn run(&mut self, children: &mut Children, mode: Mode, recover: bool) -> io::Result<()> {
+    async fn run(
+        &mut self,
+        children: &mut Children,
+        mode: Mode,
+        recover: bool,
+        test_lock: bool,
+    ) -> io::Result<()> {
         self.start(children).await?;
+        if test_lock {
+            let program = if self.console {
+                "/usr/bin/swaylock"
+            } else {
+                "swaylock"
+            };
+            children.locker = Some(locker::Locker::new(self.command(program)));
+        }
         let mut restore: Option<Layout> = None;
         loop {
             let (supervisor, control) = UnixDatagram::pair()?;
             supervisor.set_nonblocking(true)?;
             let mut manager = self.command(self.bin.join("evergreen-wm"));
             manager.args(["--private-session", "--panel-state"]);
+            let lock = children.locker.as_mut().map(|locker| {
+                manager.arg("--test-lock");
+                locker.bind(restore.as_mut())
+            });
             let save = recover && restore.is_none();
             if let Some(layout) = &restore {
                 supervisor.send(&layout.encode()?)?;
@@ -235,7 +254,7 @@ impl Session {
             // between panel launches, even with a slow status listener.
             let (tx, rx) = watch::channel(None);
             let outcome = tokio::select! {
-                result = watch_manager(reports, tx) => result,
+                result = watch_manager(reports, tx, lock) => result,
                 result = checkpoints.collect(&supervisor), if save => return result,
                 result = self.run_panel(children, &mode, rx, &supervisor) => result.map(|_| End::Finished),
             };
@@ -435,8 +454,27 @@ enum End {
     ManagerLost,
 }
 
-async fn watch_manager(mut reports: Reports, tx: watch::Sender<Option<Area>>) -> io::Result<End> {
+async fn watch_manager(
+    mut reports: Reports,
+    tx: watch::Sender<Option<Area>>,
+    lock: Option<locker::Sender>,
+) -> io::Result<End> {
+    let mut bound = false;
     while let Some(line) = reports.next_line().await? {
+        if let Some(lock) = &lock {
+            let event = match line.as_str() {
+                "lock-v1" => Some(locker::Event::Request),
+                "locked-v1" => Some(locker::Event::Locked),
+                "unlocked-v1" => Some(locker::Event::Unlocked),
+                _ => None,
+            };
+            if let Some(event) = event {
+                lock.send(event)
+                    .await
+                    .map_err(|_| io::Error::other("locker control closed"))?;
+                continue;
+            }
+        }
         match line.as_str() {
             "confirm-v1" => eprintln!(
                 "Press Ctrl+Super+Escape again within 3 seconds to close windows and end this private session."
@@ -464,6 +502,12 @@ async fn watch_manager(mut reports: Reports, tx: watch::Sender<Option<Area>>) ->
             }
             _ => {
                 tx.send_replace(Some(parse_area(&line)?));
+                if !bound && let Some(lock) = &lock {
+                    bound = true;
+                    lock.send(locker::Event::Bound)
+                        .await
+                        .map_err(|_| io::Error::other("locker control closed"))?;
+                }
             }
         }
     }
@@ -518,7 +562,16 @@ async fn main() -> io::Result<()> {
     if scopes {
         args.remove(1);
     }
+    let test_lock = args.get(1).is_some_and(|flag| flag == "--test-lock");
+    if test_lock {
+        args.remove(1);
+    }
     let (mode, recover) = options(&args)?;
+    if test_lock && (scopes || !recover || !matches!(mode, Mode::Console | Mode::Client(_))) {
+        return Err(io::Error::other(
+            "lock tests require a dedicated console or a private recovery client",
+        ));
+    }
     // A local login can carry CAP_WAKE_ALARM. Passing it through exec
     // breaks bubblewrap, including GTK's sandboxed icon loader in Firefox.
     // Clear the ambient set before starting any session component.
@@ -532,7 +585,7 @@ async fn main() -> io::Result<()> {
         _ = interrupt.recv() => Ok(()),
         _ = terminate.recv() => Ok(()),
         _ = hangup.recv() => Ok(()),
-        result = session.run(&mut children, mode, recover) => result,
+        result = session.run(&mut children, mode, recover, test_lock) => result,
     };
     if session.launched {
         session.notify.stopping();
