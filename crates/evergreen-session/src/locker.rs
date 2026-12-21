@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! A single foreground locker belongs to the launcher, across shell changes.
 //! Its stdout is a fresh readiness pipe. Only River reports an unlock.
+use crate::idle::Monitor;
 use evergreen_state::layout::Layout;
 use rustix::process::{Pid, Signal, kill_process};
 use std::{
@@ -58,6 +59,7 @@ impl Policy {
 }
 
 pub struct Locker {
+    pub idle: Option<Monitor>,
     command: Command,
     events: mpsc::Receiver<Event>,
     active: Option<Active>,
@@ -81,6 +83,7 @@ impl Locker {
             .process_group(0);
         Self {
             command,
+            idle: None,
             events: mpsc::channel(1).1,
             active: None,
             policy: Policy::default(),
@@ -95,6 +98,11 @@ impl Locker {
         self.events = rx;
         if let Some(layout) = restore {
             self.policy.handoff(layout);
+            if layout.locked
+                && let Some(idle) = &mut self.idle
+            {
+                idle.pause();
+            }
             self.retry_at = None;
         }
         tx
@@ -158,11 +166,19 @@ impl Locker {
                 self.policy.retried = false;
                 self.launch();
             }
-            Event::Locked => eprintln!("River reported lock"),
+            Event::Locked => {
+                if let Some(idle) = &mut self.idle {
+                    idle.pause();
+                }
+                eprintln!("River reported lock");
+            }
             Event::Unlocked => {
                 self.policy = Policy::default();
                 self.retry_at = None;
                 eprintln!("River reported unlock");
+                if let Some(idle) = &mut self.idle {
+                    idle.arm();
+                }
             }
             Event::Bound if self.policy.inherited => {
                 // Unlock can fall entirely between managers. Wait for a new
@@ -196,6 +212,18 @@ impl Locker {
                         if let Some(pid) = self.pid() {
                             let _ = kill_process(pid, Signal::KILL);
                         }
+                    }
+                }
+            }
+            result = Monitor::wait(&mut self.idle) => {
+                match result {
+                    Ok(()) => {
+                        eprintln!("idle timeout reached");
+                        self.handle(Event::Request);
+                    }
+                    Err(error) => {
+                        self.idle = None;
+                        eprintln!("idle locking unavailable: {error}");
                     }
                 }
             }

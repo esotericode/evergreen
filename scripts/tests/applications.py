@@ -44,6 +44,7 @@ SNAP = {"snap-firefox": "profiles", "snap-chrome": "chrome"}
 MAXIMIZE = {"maximize-kwrite": "documents", "maximize-firefox": "profiles",
             "maximize-chrome": "chrome"}
 WALKTHROUGH = {"walkthrough-firefox": "profiles", "walkthrough-chrome": "chrome"}
+IDLE = ("idle-activity", "idle-video", "idle-manual", "idle-rearm", "idle-handoff", "idle-failure")
 LOCKS = ("lock", "lock-manager")
 LOCK_CYCLES = ("lock-resume", "lock-unplug", "lock-changed", "lock-gap", "lock-retry")
 SUPERVISED = ("lock-normal", "lock-supervised", "lock-early", "lock-retry", "lock-failure")
@@ -54,6 +55,7 @@ RESTARTS = {"lock-manager": 1, "lock": 1, "panel": 1, "panel125": 1, "panel-limi
             "launch-chrome": 1, "launch-firefox": 1, "launch-kwrite": 1}
 RESTARTS.update(dict.fromkeys((*QUICK, *LOCK_CYCLES, "lock-supervised", "lock-early"), 1))
 RESTARTS.update(dict.fromkeys(WALKTHROUGH, 2))
+RESTARTS.update(dict.fromkeys(("idle-rearm", "idle-handoff"), 1))
 
 
 def wait(label, test, timeout=10):
@@ -2684,7 +2686,10 @@ def exercise(case, gpu):
     if secondary:
         run("wlr-randr", "--output", secondary, "--off",
             "--output", "HEADLESS-1", "--pos", "0,0", "--custom-mode", "1280x720@60Hz")
-    if case in (*LOCK_CYCLES, "lock-normal"):
+    if case in IDLE:
+        verify_gpu(gpu)
+        runpy.run_path("/check/lock.py")["idle"](case, wait, events, crash, PROTOCOL)
+    elif case in (*LOCK_CYCLES, "lock-normal"):
         verify_gpu(gpu)
         lock = runpy.run_path("/check/lock.py")
         with switch_keyboard() as key:
@@ -2842,6 +2847,8 @@ def main(case):
         apps[name] = apps["documents"]
     for name in ("lock-supervised", "lock-early", "lock-failure"):
         apps[name] = ("swaylock", "wev")
+    for name in IDLE:
+        apps[name] = ("swaylock", "mpv") if name in ("idle-video", "idle-manual") else ("swaylock",)
     for name in LOCKS:
         apps[name] = ("swaylock", "wev")
     apps["vm"] = ("kwrite", "remote-viewer", "qemu-system-x86_64", "busybox", "cpio")
@@ -2879,11 +2886,18 @@ set -- -log-level warning -c 'echo "$DISPLAY" > "$XDG_RUNTIME_DIR/x-display"'
                        + ' "$@" 2>/tmp/river.log\n')
     wrapper.chmod(0o700)
     cmd = [LAUNCHER, "--private"]
-    replaced = case in ("recover", "lock-manager", *LOCK_CYCLES, "lock-supervised", "lock-early")
-    if case in SUPERVISED:
+    replaced = case in ("recover", "lock-manager", *LOCK_CYCLES, "lock-supervised", "lock-early",
+                        "idle-rearm", "idle-handoff")
+    if case in IDLE:
+        if case == "idle-rearm":
+            runpy.run_path("/check/lock.py")["prepare"]("lock-retry")
+        elif case == "idle-failure":
+            runpy.run_path("/check/lock.py")["prepare"]("lock-failure")
+        cmd.extend(["--test-lock", "--idle-seconds", "2"])
+    elif case in SUPERVISED:
         runpy.run_path("/check/lock.py")["prepare"](case)
         cmd.append("--test-lock")
-    if replaced or case in ("river", "lock-failure", "lock-normal"):
+    if replaced or case in (*IDLE, "river", "lock-failure", "lock-normal"):
         cmd.append("--recover-manager")
     gpu = os.environ.get("EVERGREEN_TEST_RENDER_NODE", "")
     cmd.extend(["--", sys.executable, "-I", __file__, case, "client", gpu])
