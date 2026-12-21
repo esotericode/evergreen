@@ -31,7 +31,8 @@ QUICK = {"quick-dolphin": ("dolphin", "dolphin", None),
          "quick-chrome": ("google-chrome-stable", "google-chrome", ":google-chrome.desktop:"),
          "quick-kwrite": ("kwrite", "kwrite", ":org.kde.kwrite.desktop:")}
 XWAYLAND = ("xwayland", "xwayland-unplug")
-DISPLAY_TABS = {"tabs-display-firefox": "profiles", "tabs-display-chrome": "chrome"}
+KEYBOARD_TABS = {"tabs-keyboard-firefox": "profiles", "tabs-keyboard-chrome": "chrome"}
+DISPLAY_TABS = {"tabs-display-firefox": "profiles", "tabs-display-chrome": "chrome", **KEYBOARD_TABS}
 TWO_OUTPUTS = ("save-as-unplug", "xwayland-unplug", *DISPLAY_TABS)
 TABS = {"tabs-firefox": "profiles", "tabs-chrome": "chrome", "tabs-restore-chrome": "chrome"}
 WORKSPACE = {"workspace-firefox": "profiles", "workspace-chrome": "chrome"}
@@ -1699,7 +1700,7 @@ def tab_layout(secondary):
     return width, height, *logical(right)
 
 
-def browser_tabs(case, mouse, gpu, *, restore=False, secondary=None):
+def browser_tabs(case, mouse, gpu, *, restore=False, secondary=None, keyboard=None):
     # A key changes only the page that received it. Check the title on the
     # specific River window, even when both pages share a browser process.
     page = Path("tabs.html").absolute()
@@ -1736,10 +1737,25 @@ def browser_tabs(case, mouse, gpu, *, restore=False, secondary=None):
         return panel_state(active, count) and screen_tone((320, 500, 685)[active], height - 33, 62)
 
     def key(name):
-        run("wtype", "-s", "100", "-k", name)
+        if keyboard:
+            # Match the per-key control's pre-key delay (wtype -s 100).
+            time.sleep(.1)
+            keyboard({"Return": "enter", "Escape": "cancel"}.get(name, name))
+        else:
+            run("wtype", "-s", "100", "-k", name)
 
     def shortcut(name):
-        run("wtype", "-s", "100", "-M", "logo", "-k", name, "-m", "logo")
+        if keyboard:
+            time.sleep(.1)
+            keyboard("select-task" if name == "t" else name.lower())
+        else:
+            run("wtype", "-s", "100", "-M", "logo", "-k", name, "-m", "logo")
+
+    def close_window():
+        if keyboard:
+            keyboard("close")
+        else:
+            run("wtype", "-M", "alt", "-k", "F4", "-m", "alt")
 
     def send(name):
         run("wtype", "-M", "logo", "-M", "shift", "-k", name, "-m", "shift", "-m", "logo")
@@ -1838,6 +1854,7 @@ def browser_tabs(case, mouse, gpu, *, restore=False, secondary=None):
     wait("browser snapped left", lambda: windows(True, start).get(original, (None,))[1:4] == (0, 0, width // 2))
     offset = PROTOCOL.stat().st_size
     visible("Alpha", 240)
+    first_tab = PROTOCOL.stat().st_size
     key("t")
     assert titled(offset, "Beta") == original
     wait("two tabs, one browser task", lambda: tasks(1))
@@ -1980,13 +1997,16 @@ def browser_tabs(case, mouse, gpu, *, restore=False, secondary=None):
     assert auxiliary != original
     wait("popup window active", lambda: tasks(2, count=3))
     type_in(auxiliary, "Gamma", "v")
-    run("wtype", "-M", "alt", "-k", "F4", "-m", "alt")
+    close_window()
     wait("auxiliary closed", lambda: auxiliary + ".closed()" in trace(offset) and tasks(1))
     visible("Alpha", 240)
     type_in(original, "Alpha", "u")
     # Closing just the returned tab must reveal the surviving Beta page.
     offset = PROTOCOL.stat().st_size
-    run("wtype", "-M", "ctrl", "-k", "w", "-m", "ctrl")
+    if keyboard:
+        keyboard("close-tab")
+    else:
+        run("wtype", "-M", "ctrl", "-k", "w", "-m", "ctrl")
     assert titled(offset, "Beta x") == original
     visible("Beta", 240)
     type_in(original, "Beta", "b")
@@ -1995,8 +2015,15 @@ def browser_tabs(case, mouse, gpu, *, restore=False, secondary=None):
     browser.terminate()
     browser.wait(timeout=10)
     wait("editor alone", lambda: tasks(0, count=1))
-    run("wtype", "-M", "alt", "-k", "F4", "-m", "alt")
+    close_window()
     assert editor.wait(timeout=10) == 0
+    if keyboard:
+        # Check Q was released at its normal key position and no virtual
+        # keyboard or keymap changed during the two drags and recovery.
+        history = trace(first_tab)
+        assert re.search(r"zwp_virtual_keyboard_v1#\d+\.key\(\d+, 16, 0\)", history)
+        assert ".create_virtual_keyboard(" not in history
+        assert not re.search(r"zwp_virtual_keyboard_v1#\d+\.(keymap|destroy)\(", history)
 
 
 @contextmanager
@@ -2518,7 +2545,8 @@ def exercise(case, gpu):
             and display.parent == runtime and display.is_socket()
             and Path.cwd() == runtime.parent / "home" and "DISPLAY" not in os.environ)
     wait("initial reservation", lambda: READY in events())
-    keyboard = sp.Popen(["wtype", "-"], stdin=sp.PIPE)
+    # For the persistent tab comparison app-switch must be the only keyboard.
+    keyboard = None if case in KEYBOARD_TABS else sp.Popen(["wtype", "-"], stdin=sp.PIPE)
     mouse = sp.Popen(["/check/pointer"], stdin=sp.PIPE, stdout=sp.PIPE, text=True)
     if case in ("launch-chrome", "quick-chrome"):
         profile = Path(".config/google-chrome")
@@ -2544,7 +2572,11 @@ def exercise(case, gpu):
     elif case in DISPLAY_TABS:
         run("wlr-randr", "--output", secondary, "--on", "--custom-mode", "1600x900@75Hz",
             "--scale", "1.25", "--pos", "1280,0")
-        browser_tabs(DISPLAY_TABS[case], mouse, gpu, secondary=secondary)
+        if case in KEYBOARD_TABS:
+            with switch_keyboard() as key:
+                browser_tabs(DISPLAY_TABS[case], mouse, gpu, secondary=secondary, keyboard=key)
+        else:
+            browser_tabs(DISPLAY_TABS[case], mouse, gpu, secondary=secondary)
     elif case in TABS:
         browser_tabs(TABS[case], mouse, gpu, restore=case == "tabs-restore-chrome")
     elif case in WORKSPACE:
@@ -2584,6 +2616,8 @@ def exercise(case, gpu):
     else:
         recovery(case, gpu, keyboard, mouse)
     for device in (mouse, keyboard):
+        if device is None:
+            continue
         device.stdin.close()
         assert device.wait(timeout=5) == 0
     DONE.touch()

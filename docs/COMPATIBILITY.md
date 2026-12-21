@@ -51,6 +51,8 @@ A1 and A2 are both core release checks. Test the Wayland path first. Record any 
 
 **W25 · [Tabs across displays](research/2026-12-21-tab-displays.md).** Dragging a tab from the laptop to HDMI opened the new window on HDMI in both browsers. Both retained the two page markers when dragging back. Firefox accepted the first key on return. Chrome needed Super+T then Enter. Physical displays and scripted input covered 1440p at 100% and 4K at 200%.
 
+**W26 · [Physical keyboard](research/2026-12-21-tab-keyboard.md).** After a verified return to the original tab strip, Firefox counted the first physical X and Chrome missed it. Reselecting Chrome with Super+T and Enter restored typing. Both Chrome’s reattachment issue and Firefox’s occasional detachment issue also reproduced with one virtual keyboard connected throughout the drag.
+
 **W09 and W24 · [Two displays](research/2026-12-20-display-changes.md).** Both browsers returned to the built-in panel maximized and accepted typing after removal of their virtual fullscreen display. A later reconnection preserved a right snap. [Both browsers also passed on physical screens](research/2026-12-20-m3-exit.md) when HDMI was disabled at 1440p and re-enabled at 4K. The cable stayed connected.
 
 **W23 · [HDMI reconnect](research/2026-12-20-display-reconnect.md).** KWrite’s save prompt stayed active on the laptop after the 4K screen reconnected. Escape returned typing to the document. A separate Save As check preserved an overwrite warning and only changed the new copy. The 4K monitor returned at 100% after a manual 200% setting. A multi-device dock remains untested.

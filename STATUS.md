@@ -2,6 +2,8 @@
 
 **2026-12-21 · M3 · Make window management predictable**
 
+**W26 · [Keyboard checks](docs/research/2026-12-21-tab-keyboard.md) on `test/w26-tab-keyboard`, based on W25 at `c7c87e8`.** After verified tab reattachment, Firefox counted the physical X and Chrome missed it. Super+T then Enter restored typing in Chrome. Both browsers also reproduced their respective misses with a continuously connected virtual keyboard. Focus policy is unchanged. Q5 remains partial.
+
 **W25 · [Tabs across displays](docs/research/2026-12-21-tab-displays.md) on `test/w25-tabs-across-displays`.** New independent windows open on the display under the pointer, including keyboard launches. Dialogs stay with their owner. All eight physical tab drops opened on the intended display. Chrome still missed the first key after reattachment. One detached Firefox page missed it. Super+T then Enter restored typing.
 
 **W24 · [Exit review](docs/research/2026-12-20-m3-exit.md) merged via [PR #27](https://github.com/esotericode/evergreen/pull/27) at `9f721c2`.** Both GitHub checks passed. M3 stays open. Q4 passed. Q5 has missed browser input. Q6 still needs a dock test.
@@ -67,7 +69,8 @@
 |---|---|---|
 | H01-F | Verified · Single display | [Launch checks](crates/evergreen-session/tests/private.rs) cover stacking and typing without a click. Watch for interruptions from background apps. |
 | W20-C | Verified · Scripted input | [Cursor restoration](docs/research/2026-12-20-cursors.md) passed on the physical display. Try quick movements between resize handles, application content and the desktop by hand. |
-| W26 | Next · Browser keyboard | Compare the first key after moving tabs with a continuously connected keyboard and the current per-key driver. |
+| W27 | Next · Compatibility review | Check remaining [M3](ROADMAP.md) requirements against the results, including Q5 and the outstanding Q6 dock test. |
+| W26 | Verified with limits | [Keyboard comparison](docs/research/2026-12-21-tab-keyboard.md) reproduced Chrome’s missed input on a physical keyboard. |
 | W25 | Verified with limits | [Both browsers](docs/research/2026-12-21-tab-displays.md) opened tabs on the intended display. Retest after browser or River changes. |
 | W24 | Reviewed · M3 open | [Q4–Q6 review](docs/research/2026-12-20-m3-exit.md) lists each remaining limit, owner and retest. |
 | W23 | Verified · HDMI | [Reconnect](docs/research/2026-12-20-display-reconnect.md) kept the prompt and saved both edits. A multi-device dock remains untested. |
@@ -106,9 +109,9 @@
 
 ## Resume here
 
-**W26 · Check first-key delivery with a persistent keyboard.** Compare `./scripts/check-apps tabs-display-firefox` and `./scripts/check-apps tabs-display-chrome` with the same [tab moves](docs/research/2026-12-21-tab-displays.md) using one [standard keyboard](crates/evergreen-test-support/examples/app-switch.rs) throughout. The current tab checks invoke wtype per key. Start with the same output geometry, browsers and idle conditions.
+**W27 · Review M3 compatibility.** Compare the [exit review](docs/research/2026-12-20-m3-exit.md), [tab placement](docs/research/2026-12-21-tab-displays.md) and [keyboard checks](docs/research/2026-12-21-tab-keyboard.md) with the [roadmap](ROADMAP.md) and [quality plan](docs/QUALITY.md). Run `./scripts/check-m3 --full` on the prepared host. Record which workflows passed directly, needed recovery or still lack evidence.
 
-Check the keyboard surface, the first letter in the page and both retained edits before drawing conclusions. Repeat with physical keys when available. For Q6, run the [dock check](docs/research/2026-12-20-display-reconnect.md) when hardware is available.
+Keep Q5 partial for browser input. Revisit focus handling if the browser or River changes, a reliable signal appears or recovery fails. For Q6, run the [multi-device dock check](docs/research/2026-12-20-display-reconnect.md) when hardware is available. M3 stays open pending review.
 
 Read [AGENTS.md](AGENTS.md) and [Build and test](docs/DEVELOPMENT.md). [Prefer real hardware](docs/QUALITY.md) with `EVERGREEN_TEST_RENDER_NODE` set to the intended GPU render node. Use a dedicated account and disposable session for disruptive tests. The primary laptop is also available for development and installing build tools.
 
