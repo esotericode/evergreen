@@ -94,13 +94,14 @@ impl Checkpoints {
                     .count()
             };
             evergreen_state::trace_line(format_args!(
-                "checkpoint count={} focused={} maximized={} left={} right={} outputs={}",
+                "checkpoint count={} focused={} maximized={} left={} right={} outputs={} locked={}",
                 layout.windows.len(),
                 !layout.recent.is_empty(),
                 count(Placement::Maximized),
                 count(Placement::Left),
                 count(Placement::Right),
-                layout.outputs.len()
+                layout.outputs.len(),
+                layout.locked
             ));
         }
         self.latest = Some(layout);

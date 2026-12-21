@@ -33,7 +33,7 @@ QUICK = {"quick-dolphin": ("dolphin", "dolphin", None),
 XWAYLAND = ("xwayland", "xwayland-unplug")
 KEYBOARD_TABS = {"tabs-keyboard-firefox": "profiles", "tabs-keyboard-chrome": "chrome"}
 DISPLAY_TABS = {"tabs-display-firefox": "profiles", "tabs-display-chrome": "chrome", **KEYBOARD_TABS}
-TWO_OUTPUTS = ("lock", "save-as-unplug", "save-as-devices", "xwayland-unplug", *DISPLAY_TABS)
+TWO_OUTPUTS = ("lock", "lock-unplug", "save-as-unplug", "save-as-devices", "xwayland-unplug", *DISPLAY_TABS)
 TABS = {"tabs-firefox": "profiles", "tabs-chrome": "chrome", "tabs-restore-chrome": "chrome"}
 WORKSPACE = {"workspace-firefox": "profiles", "workspace-chrome": "chrome"}
 SWITCH = {"switch-firefox": "profiles", "switch-chrome": "chrome"}
@@ -45,12 +45,13 @@ MAXIMIZE = {"maximize-kwrite": "documents", "maximize-firefox": "profiles",
             "maximize-chrome": "chrome"}
 WALKTHROUGH = {"walkthrough-firefox": "profiles", "walkthrough-chrome": "chrome"}
 LOCKS = ("lock", "lock-manager")
-FAILURES = {"manager": "Manager", "recover": "Manager", "lock-manager": "Manager", "river": "River",
+LOCK_CYCLES = ("lock-resume", "lock-unplug", "lock-changed", "lock-gap")
+FAILURES = {"manager": "Manager", "recover": "Manager", "river": "River",
             "bus": "Bus", "panel-limit": "Panel"}
-RESTARTS = {"lock": 1, "panel": 1, "panel125": 1, "panel-limit": 2, "recover": 1,
+RESTARTS = {"lock-manager": 1, "lock": 1, "panel": 1, "panel125": 1, "panel-limit": 2, "recover": 1,
             "documents": 1, "profiles": 1, "chrome": 1, "tray": 2, "reuse": 2,
             "launch-chrome": 1, "launch-firefox": 1, "launch-kwrite": 1}
-RESTARTS.update({case: 1 for case in QUICK})
+RESTARTS.update(dict.fromkeys((*QUICK, *LOCK_CYCLES), 1))
 RESTARTS.update(dict.fromkeys(WALKTHROUGH, 2))
 
 
@@ -2580,6 +2581,75 @@ def workspace_link(case, mouse, gpu):
     server.server_close()
 
 
+def resume_editor(key, lock, secondary, case):
+    changed = case == "lock-changed"
+    if case == "lock-resume":
+        # Identical empty views must still thaw the original checkpoint.
+        wait("empty layout", lambda: "checkpoint count=0" in events())
+        with lock["cycle"]():
+            wait("empty layout frozen", lambda: "outputs=1 locked=true" in events())
+        wait("empty layout resumed", lambda: "outputs=1 locked=false" in
+             events().rsplit("outputs=1 locked=true", 1)[1])
+    folder, log = Path("editor").absolute(), Path("editor.log")
+    if secondary:
+        run("wlr-randr", "--output", secondary, "--on", "--custom-mode", "1280x720@75Hz",
+            "--scale", "1.25", "--pos", "1280,0")
+    if changed:
+        other = open_instance("documents", Path("other").absolute(), Path("other.log"))
+        wait("other editor", lambda: panel_state(0, 1))
+    count = 1 + int(changed)
+    editor = open_instance("documents", folder, log)
+    wait("editor focus", lambda: enters(log) and panel_state(count - 1, count))
+    key("a")
+    if secondary:
+        key("send-right")
+        wait("editor moved", lambda: any(r[1] >= 1280 for r in windows(True).values()))
+    key("right")
+    right = (True, 644, 36, 632, 636)
+    snapped = (True, 1796, 36, 504, 536) if secondary else right
+    wait("editor snapped", lambda: snapped in windows(True).values())
+    wait("snapped checkpoint", lambda: f"checkpoint count={count} focused=true maximized=0 left=0 right=1"
+         in events())
+    before = enters(log)
+    offset = log.stat().st_size
+    if case == "lock-gap":
+        lock["missed_unlock"](wait, events, PROTOCOL, crash, LAUNCHER, pid("Manager"))
+    else:
+        with lock["cycle"]():
+            passive = lock["replace_locked"](wait, events, PROTOCOL, crash, 2 if secondary else 1)
+            lock["covered"]("HEADLESS-1", (1280, 720), lock["BLACK"])
+            if secondary:
+                lock["covered"](secondary, (1280, 720), lock["BLACK"])
+                run("wlr-randr", "--output", secondary, "--off")
+                wait("second output lost", lambda: len([o for o in json.loads(
+                    sp.check_output(["wlr-randr", "--json"], timeout=5)) if o["enabled"]]) == 1)
+            if changed:
+                other.terminate()
+                other.wait(timeout=5)
+            key("x")
+            assert editor.poll() is None
+            assert not re.search(rb"wl_keyboard#\d+\.(enter|key)\(", log.read_bytes()[offset:])
+            assert (folder / "Draft.txt").read_text() == "Original\n"
+            passive()
+    focus = "false" if changed else "true"
+    wait("unlock match", lambda: f"manager recovery matched=1 live=1 focus={focus}" in events())
+    wait("snapped to surviving output", lambda: list(windows(True).values()) == [right])
+    if changed:
+        wait("no guessed focus", lambda: panel_state(None, 1))
+        assert enters(log) == before
+        key("select-task")
+        wait("selected task", lambda: screenshot(1)(320, 37, (136, 202, 255)))
+        key("enter")
+    wait("keyboard back", lambda: enters(log) > before and panel_state(0, 1))
+    key("b", "save")
+    wait("resumed document", lambda: (folder / "Draft.txt").read_text() == "abOriginal\n")
+    key("restore")
+    wait("restored frame fits", lambda: any(r != right and fits_frame(r, 0, 1280, 676)
+                                            for r in windows(True).values()))
+    key("close")
+    assert editor.wait(timeout=10) == 0
+
+
 def exercise(case, gpu):
     runtime = Path(os.environ["XDG_RUNTIME_DIR"])
     display = Path(os.environ["WAYLAND_DISPLAY"])
@@ -2589,7 +2659,7 @@ def exercise(case, gpu):
             and Path.cwd() == runtime.parent / "home" and "DISPLAY" not in os.environ)
     wait("initial reservation", lambda: READY in events())
     # Keep the set of attached keyboards under test control in these cases.
-    own_keyboards = case in KEYBOARD_TABS or case == "save-as-devices"
+    own_keyboards = case in KEYBOARD_TABS or case in LOCK_CYCLES or case == "save-as-devices"
     keyboard = None if own_keyboards else sp.Popen(["wtype", "-"], stdin=sp.PIPE)
     mouse = sp.Popen(["/check/pointer"], stdin=sp.PIPE, stdout=sp.PIPE, text=True)
     if case in ("launch-chrome", "quick-chrome"):
@@ -2600,11 +2670,16 @@ def exercise(case, gpu):
     if secondary:
         run("wlr-randr", "--output", secondary, "--off",
             "--output", "HEADLESS-1", "--pos", "0,0", "--custom-mode", "1280x720@60Hz")
-    if case in LOCKS:
+    if case in LOCK_CYCLES:
+        verify_gpu(gpu)
+        lock = runpy.run_path("/check/lock.py")
+        with switch_keyboard() as key:
+            resume_editor(key, lock, secondary, case)
+    elif case in LOCKS:
         verify_gpu(gpu)
         lock = runpy.run_path("/check/lock.py")
         lock["exercise"](wait, open_window, events, PROTOCOL, crash,
-                         lose_manager=fatal_crash if case == "lock-manager" else None)
+                         replace_manager=case == "lock-manager")
     elif case in ("save-as", "save-as-unplug", "save-as-devices"):
         with switch_keyboard() as key:
             save_as(mouse, gpu, key, secondary=secondary, cycle_keyboard=case == "save-as-devices")
@@ -2745,6 +2820,8 @@ def main(case):
     assert os.getpid() <= 3 and Path.cwd() == Path("/home/test")
     apps = {"profiles": ("firefox",), "documents": ("kwrite",), "chrome": ("google-chrome-stable",)}
     apps["save-as"] = apps["save-as-unplug"] = apps["save-as-devices"] = apps["documents"]
+    for name in LOCK_CYCLES:
+        apps[name] = apps["documents"]
     for name in LOCKS:
         apps[name] = ("swaylock", "wev")
     apps["vm"] = ("kwrite", "remote-viewer", "qemu-system-x86_64", "busybox", "cpio")
@@ -2782,7 +2859,8 @@ set -- -log-level warning -c 'echo "$DISPLAY" > "$XDG_RUNTIME_DIR/x-display"'
                        + ' "$@" 2>/tmp/river.log\n')
     wrapper.chmod(0o700)
     cmd = [LAUNCHER, "--private"]
-    if case in ("recover", "river", "lock-manager"):
+    replaced = case in ("recover", "lock-manager", *LOCK_CYCLES)
+    if replaced or case == "river":
         cmd.append("--recover-manager")
     gpu = os.environ.get("EVERGREEN_TEST_RENDER_NODE", "")
     cmd.extend(["--", sys.executable, "-I", __file__, case, "client", gpu])
@@ -2804,13 +2882,10 @@ set -- -log-level warning -c 'echo "$DISPLAY" > "$XDG_RUNTIME_DIR/x-display"'
         raise AssertionError(f"{case} failed before completing the requested checks")
     assert status == int(case in FAILURES), (status, result[-300:])
     assert result.count("started Panel ") == 1 + RESTARTS.get(case, 0)
-    assert result.count("started Manager ") == (2 if case == "recover" else 1)
+    assert result.count("started Manager ") == 1 + int(replaced)
     assert result.count("started River ") == result.count("started Bus ") == 1
-    assert result.count("manager lost, starting one replacement") == int(case == "recover")
-    if case == "lock-manager":
-        assert "no usable manager checkpoint" in result.splitlines()[-1]
-        print("DEGRADED Manager loss while locked ended the private session")
-    elif case in FAILURES:
+    assert result.count("manager lost, starting one replacement") == int(replaced)
+    if case in FAILURES:
         role = FAILURES[case]
         reason = result.splitlines()[-1]
         assert (f"{role} exited" in reason

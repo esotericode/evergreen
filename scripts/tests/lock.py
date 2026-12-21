@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""L01. Loaded only by check-apps in a private, offline River session."""
+"""L01 and L02. Loaded only by check-apps in a private, offline River session."""
 
 from contextlib import contextmanager
 import os
@@ -60,7 +60,75 @@ def covered(output, size, color, previous=None):
     return True
 
 
-def exercise(wait, open_window, events, trace, crash, *, lose_manager):
+@contextmanager
+def cycle():
+    # This test client owns only its own lock in an isolated headless session.
+    # No password prompt or attempt to authenticate a real user.
+    proc = sp.Popen(["/check/lock-cycle"], stdin=sp.PIPE, stdout=sp.PIPE, text=True)
+    try:
+        assert select.select([proc.stdout], [], [], 5)[0] and proc.stdout.readline() == "locked\n"
+        yield
+        print("finish", file=proc.stdin, flush=True)
+        assert proc.wait(timeout=5) == 0
+    finally:
+        if proc.poll() is None:
+            proc.kill()
+        proc.wait(timeout=5)
+
+
+def replace_locked(wait, events, trace, crash, outputs):
+    wait("tasks hidden", lambda: "panel update count=0 focus=0" in events())
+    wait("frozen checkpoint", lambda: f"outputs={outputs} locked=true" in
+         events().rsplit("checkpoint count=", 1)[-1])
+    offset = trace.stat().st_size
+    crash("Manager")
+    wait("replacement while locked", lambda: events().count("panel=44 restart=0") == 2)
+    wait("new panel empty", lambda: "panel snapshot count=0 focus=0" in events().rsplit("started Panel ", 1)[1])
+
+    def passive():
+        assert "manager recovery matched=" not in events()
+        panel = events().rsplit("started Panel ", 1)[1]
+        assert not re.search(r"panel (?:snapshot|update) count=[1-9]", panel)
+        with trace.open("rb") as stream:
+            stream.seek(offset)
+            assert not re.search(rb"\.(?:focus_window|session_unlocked)\(", stream.read())
+
+    passive()
+    return passive
+
+
+def missed_unlock(wait, events, trace, crash, launcher, manager):
+    # Pause only this offline session's supervisor. Let River process
+    # unlock after losing the manager but before it can be replaced.
+    parent = os.getppid()
+    assert Path(f"/proc/{parent}/exe").samefile(launcher)
+    fd = os.pidfd_open(parent)
+    try:
+        with cycle():
+            wait("frozen checkpoint", lambda: "outputs=1 locked=true" in events())
+            signal.pidfd_send_signal(fd, signal.SIGSTOP)
+            wait("paused launcher", lambda: "T (stopped)" in Path(f"/proc/{parent}/status").read_text())
+            crash("Manager")
+            wait("manager exit", lambda: "Z (zombie)" in Path(f"/proc/{manager}/status").read_text())
+            sp.check_output(["wlr-randr", "--json"], timeout=5)
+            offset = trace.stat().st_size
+    finally:
+        signal.pidfd_send_signal(fd, signal.SIGCONT)
+        os.close(fd)
+    wait("replacement after unlock", lambda: events().count("panel=44 restart=0") == 2)
+    with trace.open("rb") as stream:
+        stream.seek(offset)
+        if b".session_unlocked(" in stream.read():
+            return
+    assert "manager recovery matched=" not in events()
+    assert "panel snapshot count=0 focus=0" in events().rsplit("started Panel ", 1)[1]
+    print("DEGRADED Missed unlock between managers. Repeating the lock cycle.", flush=True)
+    with cycle():
+        wait("new lock event", lambda: b".session_locked(" in trace.read_bytes()[offset:])
+        covered(PRIMARY, BUILTIN, BLACK)
+
+
+def exercise(wait, open_window, events, trace, crash, *, replace_manager):
     assert os.environ["WAYLAND_DISPLAY"].startswith("/tmp/evergreen-session-")
     log = Path("observer.log")
     app = open_window(log, ["wev"])
@@ -94,7 +162,7 @@ def exercise(wait, open_window, events, trace, crash, *, lose_manager):
         wait("observer received key release", lambda: re.search(
             rb"wl_keyboard#\d+\.key\(\d+, \d+, \d+, 0\)", log.read_bytes()))
         assert len(set(frame(PRIMARY, BUILTIN))) > 1, "missing visible desktop"
-        if lose_manager:
+        if replace_manager:
             wait("unlocked checkpoint", lambda: "checkpoint count=1 focused=true" in events())
         start = trace.stat().st_size
         before_lock = log.stat().st_size
@@ -105,13 +173,13 @@ def exercise(wait, open_window, events, trace, crash, *, lose_manager):
                 rb"wl_keyboard#\d+\.leave\(", log.read_bytes()[before_lock:]))
             wait("primary covered", lambda: covered(PRIMARY, BUILTIN, FIRST, BLACK))
             isolated()
-            if lose_manager:
-                # Reproduce the launcher limit separately with one display,
-                # a live locker and no prior panel or output changes.
-                wait("tasks hidden", lambda: "panel update count=0 focus=0" in events())
+            if replace_manager:
+                passive = replace_locked(wait, events, trace, crash, 1)
                 assert active.poll() is None
-                lose_manager("Manager")
-                raise AssertionError("expected launcher shutdown")
+                covered(PRIMARY, BUILTIN, FIRST)
+                isolated()
+                passive()
+                return
 
             # Hold the client still so the compositor has to cover the added
             # output itself. Resume it only after checking both displays.

@@ -2,7 +2,9 @@
 
 **2026-12-21 · M4 research · Login and locking**
 
-**L01 · [Session lock research](docs/research/2026-12-21-session-lock.md) on `research/l01-session-lock`, based on W27 at `23b3b98`.** River kept the laptop and 4K HDMI display covered after swaylock stopped. A replacement locker took over. The private panel restart passed. A manager crash during lock ended the session on both laptops. No login, lock action or authentication flow is integrated.
+**L02 · [Locked manager recovery](docs/research/2026-12-21-locked-recovery.md) on `fix/l02-locked-recovery`, based on L01 at `d3f946a`.** One replacement preserved KWrite and the active locker on two physical screens. After a simulated unlock the editor saved both edits, including after losing its display. River 0.5.2 missed unlock between managers. A fresh test lock cycle restored the editor. No personal trial yet.
+
+**L01 · [Session lock research](docs/research/2026-12-21-session-lock.md) on `research/l01-session-lock`, based on W27 at `23b3b98`.** River kept both screens covered after swaylock stopped. A replacement locker took over. L02 addresses the original session shutdown on manager loss. No login, lock action or authentication flow is integrated.
 
 **W27 · [M3 compatibility](docs/research/2026-12-21-m3-compatibility.md) accepted for now with exceptions.** All 28 Intel workflows completed, nine with recovery. Q4 passed. Q5 missed keys and Q6 physical dock removal remain exceptions. Revisit on changed conditions. W25–W27 are included on the L01 branch.
 
@@ -73,7 +75,8 @@
 |---|---|---|
 | H01-F | Verified · Single display | [Launch checks](crates/evergreen-session/tests/private.rs) cover stacking and typing without a click. Watch for interruptions from background apps. |
 | W20-C | Verified · Scripted input | [Cursor restoration](docs/research/2026-12-20-cursors.md) passed on the physical display. Try quick movements between resize handles, application content and the desktop by hand. |
-| L02 | Next · Locked session recovery | Investigate preserving live applications after manager loss without exposing tasks or restoring stale focus during lock. |
+| L03 | Next · Locker supervision | Verify real authentication and recovery across manager changes on a separate test account. |
+| L02 | Verified with a gap | [Locked replacement](docs/research/2026-12-21-locked-recovery.md) kept applications alive. A missed unlock needed another lock cycle. |
 | L01 | Evaluated · Partial | [Swaylock and River](docs/research/2026-12-21-session-lock.md) covered both screens. Authentication and suspend remain untested. |
 | W27 | Accepted with exceptions | [Compatibility and device removal](docs/research/2026-12-21-m3-compatibility.md) record Q5 and Q6 retest conditions. |
 | W26 | Verified with limits | [Keyboard comparison](docs/research/2026-12-21-tab-keyboard.md) reproduced Chrome’s missed input on a physical keyboard. |
@@ -115,7 +118,7 @@
 
 ## Resume here
 
-**L02 · Investigate manager loss while locked.** Run `./scripts/check-apps lock` and `./scripts/check-apps lock-manager` as in [Build and test](docs/DEVELOPMENT.md). The second currently expects a degraded shutdown. Trace [checkpoint invalidation](crates/evergreen-wm/src/panel.rs), [restore](crates/evergreen-wm/src/recovery.rs) and [launcher recovery](crates/evergreen-session/src/recovery.rs). Test whether one replacement can preserve a disposable editor and keep the task list hidden until River confirms unlock. Include output loss while locked. Keep the independent recovery path.
+**L03 · Supervise the locker on the dedicated seat.** Start with the [observed races](docs/research/2026-12-21-locked-recovery.md) and [login proposal](docs/research/2026-12-19-login-and-lock.md). Exercise foreground swaylock, confirmed readiness, refusal and successful authentication with an unprivileged test login. Keep credentials out of Evergreen and all traces. Use independent recovery. Verify that a manager crash before checkpoint delivery or an unlock between managers cannot restore tasks prematurely or leave the user stranded. Test a fresh confirmed lock cycle when needed. Keep idle, suspend and persistent login pending.
 
 Keep the [first trial](docs/research/2026-12-19-login-and-lock.md) pending. For the [M3 exceptions](docs/research/2026-12-21-m3-compatibility.md), recheck Q5 on browser or River changes or failed recovery. Repeat Q6 with a monitor and an input device on one dock when available.
 

@@ -151,7 +151,7 @@ Press Super+D or click the last 12 logical pixels at the right end of the bar, i
 
 ### Choose and test quick launch shortcuts · B07
 
-Build the manager, session and panel together for private channel version 11 and recovery version 9. Copy or edit the [TOML defaults](../crates/evergreen-panel/defaults.toml) at `$XDG_CONFIG_HOME/evergreen/settings.toml`, falling back to `$HOME/.config/evergreen/settings.toml`. Use the dedicated account’s path for the console test. For `--private`, use the disposable home under the printed session directory. Its settings disappear when the session ends. Create the directory if missing.
+Build the manager, session and panel together for private channel version 11 and recovery version 10. Copy or edit the [TOML defaults](../crates/evergreen-panel/defaults.toml) at `$XDG_CONFIG_HOME/evergreen/settings.toml`, falling back to `$HOME/.config/evergreen/settings.toml`. Use the dedicated account’s path for the console test. For `--private`, use the disposable home under the printed session directory. Its settings disappear when the session ends. Create the directory if missing.
 
 ```toml
 terminal = "Alacritty.desktop"
@@ -231,7 +231,7 @@ EVERGREEN_TERMINAL_DESKTOP=org.kde.konsole.desktop "$session" --private
 
 The three automated `launcher_terminal` cases create disposable desktop entries. They need no installed terminal. To check a real installation, run `./scripts/check-apps alacritty` or `./scripts/check-apps konsole` with the isolation tools below. Set `EVERGREEN_TEST_RENDER_NODE` for GPU rendering. Each test expects the chosen terminal to open from the menu and again with Super+3. It must receive typing, exit and leave an empty bar after each launch. See [results and limits](research/2026-12-19-terminal.md).
 
-### Check real applications and session cleanup · S09, B01–B07, B14–B19, W01–W27 and L01
+### Check real applications and session cleanup · S09, B01–B07, B14–B19, W01–W27 and L01–L02
 
 On an Arch host, install Firefox, KWrite (provided by `kate`), Python 3 and Bubblewrap alongside the launcher tools above. Use an ordinary account with unprivileged user namespaces and Linux PID descriptors. The [script](../scripts/check-apps) builds the locked debug binaries. It expects the usual Cargo output layout under `target` or `CARGO_TARGET_DIR`.
 
@@ -249,7 +249,18 @@ For [L01](research/2026-12-21-session-lock.md), install swaylock with `--ready-f
 ```
 
 - `lock` checks confirmation, a second display with the locker paused, panel restart, denial of a competing request, locker loss and replacement. Expect status 0.
-- `lock-manager` enables manager recovery, waits for a valid layout, locks and stops the manager. Expect `DEGRADED` and launcher status 1 for the missing checkpoint. The test command succeeds only when it reproduces that shutdown and verifies cleanup.
+- `lock-manager` stops the manager after a confirmed lock and a saved layout. Expect one replacement, the original locker, a covered display, no app input, an empty task list and status 0.
+
+For [L02](research/2026-12-21-locked-recovery.md), add KWrite. The following checks use a [test-only lock client](../crates/evergreen-test-support/examples/lock-cycle.rs) on private virtual outputs. Each cycle deliberately leaves River to blank the outputs, which can log a lock surface timeout. No credentials are involved.
+
+```sh
+./scripts/check-apps lock-resume
+./scripts/check-apps lock-unplug
+./scripts/check-apps lock-changed
+./scripts/check-apps lock-gap
+```
+
+Expect KWrite to save both edits after manager loss. The cases cover an unchanged window, removal of the display holding it, another window closing and an unlock between managers. The last case reports `DEGRADED` when it needs a second test lock cycle to recover. All cases require clean shutdown. Never use the test client on a login display.
 
 For the [M3 review](research/2026-12-21-m3-compatibility.md), use [`./scripts/check-m3`](../scripts/check-m3). It runs 22 placement, browser and editor workflows with the same renderer setting and offline isolation. Install the prerequisites for both browsers, the GTK chooser and the editor below. Use `./scripts/check-m3 --full` on a prepared KVM host to add the two XWayland, one VNC and three VM cases. Only the VM cases expose `/dev/kvm`.
 

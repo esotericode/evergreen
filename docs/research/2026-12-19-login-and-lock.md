@@ -26,7 +26,7 @@ The [launcher](../../crates/evergreen-session/src/main.rs) gives applications a 
 
 ## L01 follow-up · 2026-12-21
 
-[Swaylock 1.8.6 on River](2026-12-21-session-lock.md) confirmed locking and covered the built-in and external displays during locker failure and replacement. The test laptop now has swaylock installed. No session entry or PAM policy was changed. A locked manager crash ended the private session even with recovery enabled. Investigate that failure before a persistent trial. Authentication, actual unlock and suspend remain unverified.
+[Swaylock 1.8.6 on River](2026-12-21-session-lock.md) confirmed locking and covered the built-in and external displays during locker failure and replacement. The test laptop now has swaylock installed. No session entry or PAM policy was changed. A locked manager crash originally ended the private session. [L02](2026-12-21-locked-recovery.md) preserved the editor, with a remaining gap if unlock happens between managers. Test trusted locker supervision, authentication and suspend before a persistent trial.
 
 ## When to offer a first personal trial
 

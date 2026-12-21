@@ -207,6 +207,22 @@ impl State {
         }
     }
 
+    // A lock hides tasks, but it isn't an empty desktop. Mark the last
+    // complete checkpoint immediately, before publishing the empty view.
+    // Never turn a missing or invalid checkpoint into a usable one.
+    pub fn freeze_checkpoint(&self) {
+        if let Some(layouts) = self.panel.as_ref().and_then(|p| p.layouts.as_ref()) {
+            layouts.send_if_modified(|last| {
+                let Some(layout) = last else { return false };
+                if layout.locked {
+                    return false;
+                }
+                Arc::make_mut(layout).locked = true;
+                true
+            });
+        }
+    }
+
     pub fn publish(&mut self) {
         let Some(panel) = &self.panel else {
             return;
@@ -256,14 +272,17 @@ impl State {
             }
             panel.views.send_replace(Arc::new(view));
         }
-        // The last window closing, a lock or loss of a seat can all leave
-        // the same empty panel view, but only the first is recoverable.
-        if let Some(layouts) = &panel.layouts {
+        // Leave the frozen checkpoint alone until River reports unlock.
+        if let Some(layouts) = &panel.layouts
+            && !self.locked
+        {
             // The task list omits parked clients and output assignments.
             if !changed {
                 let last = layouts.borrow();
                 if self.can_checkpoint() == last.is_some()
-                    && last.as_ref().is_none_or(|l| self.placements_unchanged(l))
+                    && last
+                        .as_ref()
+                        .is_none_or(|l| !l.locked && self.placements_unchanged(l))
                 {
                     return;
                 }

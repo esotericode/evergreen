@@ -250,7 +250,22 @@ impl State {
         Screen::primary(&self.screens)
     }
 
+    fn manage_shell(&mut self) {
+        self.manage_shortcuts();
+        self.manage_panel();
+        if let Some(screen) = self.screen() {
+            screen.layer.set_default();
+        }
+    }
+
     fn manage(&mut self, manager: &Manager) {
+        // The first manage sequence may still be inside an existing lock.
+        // Keep servicing the panel and outputs, but save the one-shot match
+        // for the current clients and outputs in the first unlocked batch.
+        if self.locked && self.restore.is_some() {
+            self.manage_shell();
+            return;
+        }
         let mut restored_order = None;
         if let Some(layout) = self.restore.take() {
             restored_order = Some(self.restore(layout));
@@ -288,11 +303,7 @@ impl State {
         for client in &mut self.clients {
             client.awaiting_focus &= allow_focus && client.visible() && client.frame.rect.is_none();
         }
-        self.manage_shortcuts();
-        self.manage_panel();
-        if let Some(screen) = self.screen() {
-            screen.layer.set_default();
-        }
+        self.manage_shell();
         for client in &self.clients {
             if !client.proposed {
                 if self.private {
@@ -308,6 +319,9 @@ impl State {
         }
         let links_changed = std::mem::take(&mut self.links_changed);
         for input in &mut self.inputs {
+            if self.locked {
+                continue;
+            }
             if let Some(target) = input.focus.take_request() {
                 input.seat.focus_window(target);
             } else if !links_changed {
@@ -368,6 +382,9 @@ impl State {
     }
 
     fn render(&mut self) {
+        if self.locked && self.restore.is_some() {
+            return;
+        }
         if let Some(preview) = &mut self.preview {
             let rect = self.inputs.iter().find_map(|i| i.pointer.preview());
             preview.render(&self.decorations, rect);
@@ -502,6 +519,9 @@ impl Dispatch<Manager, ()> for State {
                     input.focus.cancel_close_request();
                 }
                 state.locked = matches!(event, Event::SessionLocked);
+                if state.locked {
+                    state.freeze_checkpoint();
+                }
                 state.reset_shortcuts();
             }
             Event::ManageStart => {
@@ -830,6 +850,9 @@ fn main() -> Result<(), Box<dyn Error>> {
         .transpose()?;
     let decorations = decorations::Resources::new(&globals, &qh, manager, &connection)?;
     let mut state = State {
+        // River 0.5.2 did not replay session_locked on a replacement bind.
+        // Only an explicit session_unlocked may clear an inherited lock.
+        locked: restore.as_ref().is_some_and(|layout| layout.locked),
         restore,
         panel,
         next_handle: 0,
@@ -840,7 +863,6 @@ fn main() -> Result<(), Box<dyn Error>> {
         layers,
         keys,
         private,
-        locked: false,
         exit_deadline: None,
         screens: vec![],
         inputs: vec![],

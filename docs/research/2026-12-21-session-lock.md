@@ -8,7 +8,7 @@ This was a coverage and failure study. No password was entered, no authenticatio
 
 ## How to tell when a lock is ready
 
-The [Wayland session lock protocol](https://wayland.app/protocols/ext-session-lock-v1) requires the compositor to cover every output before confirming a lock. It retains the lock if the client dies. A replacement client depends on compositor policy. Evergreen’s [River protocol](../../crates/evergreen-wm/protocols/river-window-management-v1.xml) reports session state to the manager, including when a manager first connects during a lock.
+The [Wayland session lock protocol](https://wayland.app/protocols/ext-session-lock-v1) requires the compositor to cover every output before confirming a lock. It retains the lock if the client dies. A replacement client depends on compositor policy. Evergreen’s [River protocol](../../crates/evergreen-wm/protocols/river-window-management-v1.xml) specifies a lock event even when the manager first connects during a lock. [L02](2026-12-21-locked-recovery.md) found that River 0.5.2 did not replay it in the tested handoff.
 
 The [swaylock 1.8.6 manual](https://raw.githubusercontent.com/swaywm/swaylock/v1.8.6/swaylock.1.scd) describes `--ready-fd`. The [implementation](https://raw.githubusercontent.com/swaywm/swaylock/v1.8.6/main.c) writes one newline after processing the compositor’s confirmation. The private tests required both that byte and River’s lock event. Protocol tracing belongs only in synthetic tests.
 
@@ -49,7 +49,9 @@ HDMI stayed plugged in. The captures are samples of compositor output. They cann
 
 The test laptop used Linux 7.3.9-1-cachyos, Mesa 26.3.2, River 0.5.2, wlroots 0.20.3 and swaylock 1.8.6. The development laptop used software rendering and a temporary copy of the same locker version.
 
-## Manager loss and the next decision
+## Manager loss at `23b3b98`
+
+**Follow-up.** [L02](2026-12-21-locked-recovery.md) changed the expected result of `lock-manager`. The following observations describe the original failure.
 
 The first manager loss followed locker loss and an output change. The separate `lock-manager` case isolates it on one output with a healthy locker, the original panel and `--recover-manager` enabled. It requires a focused window checkpoint before locking and verifies that the task list clears on lock. The launcher reports `no usable manager checkpoint` and exits with status 1. A passing test here reproduces a **degraded outcome**.
 
