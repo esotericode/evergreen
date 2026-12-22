@@ -2,6 +2,8 @@
 
 **2026-12-22 · M4 · Trial services**
 
+**L34 · [App colors](docs/research/2026-12-22-app-colors.md) on `feat/l34-app-appearance`, following L32.** Release 17 requests dark colors by default. On the built-in screen, Firefox and Chrome changed their tab strips and offline pages together when Settings → Customization → App colors switched to Light and back. The maintainer confirmed dark toolbars and visible window controls in both browsers after signing in.
+
 **L32 · [Screen off](docs/research/2026-12-22-screen-off.md) on `feat/l32-screen-off`, following L31.** Release 16 adds a second row under Settings → Power. Both screen-off delays start at Never. On the test laptop a 30-second timeout powered down the display, the lock engaged at one minute and touchpad activity returned to the same locker at full brightness. River logged a lock-surface timeout while dark. The maintainer saw no desktop on wake. Check [HDMI](docs/tracking/SECOND-DISPLAY.md) later.
 
 **L31 · [Dimming](docs/research/2026-12-22-idle-dimming.md) on `feat/l31-idle-dimming`.** A charger change selected the 30-second battery delay, and touchpad activity restored the starting level. The separate power controls respect playback inhibition.
@@ -123,6 +125,7 @@
 |---|---|---|
 | H01-F | Verified · Single display | [Launch checks](crates/evergreen-session/tests/private.rs) cover stacking and typing without a click. Watch for interruptions from background apps. |
 | W20-C | Verified · Scripted input | [Cursor restoration](docs/research/2026-12-20-cursors.md) passed on the physical display. Try quick movements between resize handles, application content and the desktop by hand. |
+| L34 | Trial installed | [App colors](docs/research/2026-12-22-app-colors.md) passed in a disposable physical session. Both browsers also opened dark and followed Light and Dark on the persistent account. |
 | L33 | Ready | Verify automatic suspend and Never while preserving manual suspend, inhibitors and locking. |
 | L32 | Trial installed | [Screen off](docs/research/2026-12-22-screen-off.md) passed. Repeat locked wake and output removal on [HDMI](docs/tracking/SECOND-DISPLAY.md). |
 | L31 | Trial installed | [Dimming checks](docs/research/2026-12-22-idle-dimming.md) passed. Repeat with [HDMI](docs/tracking/SECOND-DISPLAY.md). |
@@ -207,13 +210,13 @@
 
 **Physical follow-up.** Keep HDMI checks in the [second-display session](docs/tracking/SECOND-DISPLAY.md). Retest dragging from Dolphin when the [Wayland adapter](docs/research/2026-12-22-settings-login.md) supports file transfers.
 
-**Trial installation.** The [dedicated account](docs/research/2026-12-21-trial-entry.md) runs 0.1.0-16 (release binaries at `d2d729d`). Retained 0.1.0-15 (`479bdb8`) for rollback. Keep this dedicated test laptop updated as tested changes land. You may stop and restart its trial session as needed. Preserve its home, sign out before upgrades and keep automation in disposable sessions. Keep Plasma available.
+**Trial installation.** The [dedicated account](docs/research/2026-12-21-trial-entry.md) runs 0.1.0-17 (release binaries at `105ed37`). Retained 0.1.0-16 (`d2d729d`) for rollback. Keep this dedicated test laptop updated as tested changes land. You may stop and restart its trial session as needed. Preserve its home, sign out before upgrades and keep automation in disposable sessions. Keep Plasma available.
 
 For the [M3 exceptions](docs/research/2026-12-21-m3-compatibility.md), recheck Q5 on browser or River changes or failed recovery. Repeat Q6 with a monitor and an input device on one dock when available.
 
 Read [AGENTS.md](AGENTS.md) and [Build and test](docs/DEVELOPMENT.md). [Prefer real hardware](docs/QUALITY.md) with `EVERGREEN_TEST_RENDER_NODE` set to the intended GPU render node. Use a dedicated account and disposable session for disruptive tests. The primary laptop is also available for development and installing build tools.
 
-- Run `./scripts/check-session --gtk`, `./scripts/check-f04` and `./scripts/check-f01` as in [CI](.github/workflows/session.yml). Expect 191 unit tests, one private provider test, 98 live session cases (72 without GTK), 37 live panel cases and one permission case. Twenty-seven panel cases overlap. Add `--sandbox` to the permission check where supported.
+- Run `./scripts/check-session --gtk`, `./scripts/check-f04` and `./scripts/check-f01` as in [CI](.github/workflows/session.yml). Expect 193 unit tests, one private provider test, 99 live session cases (73 without GTK), 37 live panel cases and one permission case. Twenty-seven panel cases overlap. Add `--sandbox` to the permission check where supported.
 - Run `./scripts/check-apps --locks` for 46 isolated lock, idle, display power, sleep and login switch checks. Run `./scripts/check-apps recovery-window` for two manager replacements and three panel restarts over a minute.
 - Run [`./scripts/check-m3`](scripts/check-m3) for the 22 browser and editor cases or `./scripts/check-m3 --full` for all 28 on the prepared KVM host. The summary separates recovery from first-attempt results. Reproduce an individual case with `./scripts/check-apps NAME` as below.
 - Run `cargo +stable test --locked -p evergreen-session --test private -- --ignored --nocapture display_reordered gtk_display` for the nine two-output cases, including three manager replacements. Compare the new cases with the [single-display controls](docs/research/2026-12-20-browser-tabs.md) using `./scripts/check-apps tabs-firefox` and `./scripts/check-apps tabs-chrome`.

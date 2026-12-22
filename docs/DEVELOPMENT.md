@@ -89,7 +89,7 @@ Install `wev`, `wtype`, `grim`, `wlr-randr`, `dbus-send`, coreutils and a POSIX 
 EVERGREEN_TEST_RENDER_NODE=/dev/dri/renderD128 ./scripts/check-session
 ```
 
-Omit the variable for software rendering. That path also selects Cairo and disables Vulkan for GTK clients on the private Pixman output. The script checks formatting, Clippy, the locked build, 191 unit tests, one private provider test, 72 [live session cases](../crates/evergreen-session/tests/private.rs) and 27 panel cases covering a stalled first frame, cursor changes, dialog stacking, fullscreen, focus during a drag, Alt+F4, move, resize, maximize, restore, snapping, both types of frame, title changes, stale panel requests and manager replacement.
+Omit the variable for software rendering. That path also selects Cairo and disables Vulkan for GTK clients on the private Pixman output. The script checks formatting, Clippy, the locked build, 193 unit tests, one private provider test, 73 [live session cases](../crates/evergreen-session/tests/private.rs) and 27 panel cases covering a stalled first frame, cursor changes, dialog stacking, fullscreen, focus during a drag, Alt+F4, move, resize, maximize, restore, snapping, both types of frame, title changes, stale panel requests and manager replacement.
 
 For the [trial polish check](research/2026-12-21-trial-polish.md), compare Home, All applications and `term` at 100%, 125% and 200%. Expect the same search position. Check six results on a 1080p screen and five on a 720p screen at 200%. Run `./scripts/check-apps search` for hit and miss timings.
 
@@ -168,6 +168,10 @@ cargo +stable test --locked -p evergreen-session --test private -- --ignored --n
 ```
 
 Expect a separate Settings window, preview cancellation, an invalid edit and repair, rapid keyboard selection at 200%, a 125% and 100% pair, a restart with the selected image, a portrait crop, and a keyboard search that survives a wallpaper change. Track the [physical monitor checks](tracking/SECOND-DISPLAY.md) separately.
+
+### Check app colors · L34
+
+For [App colors](research/2026-12-22-app-colors.md), run `./scripts/check-apps appearance-firefox` and `./scripts/check-apps appearance-chrome` separately. Both exercise the package’s private Settings provider with the real public portal. Check a saved preference in the installed trial with the command in the report. A plain private River session only tests the editor and the saved file.
 
 ### Choose and test quick launch shortcuts · B07 and L19
 
@@ -623,7 +627,7 @@ EVERGREEN_TEST_RENDER_NODE=/dev/dri/renderD128 ./scripts/check-f04
 
 Run `./scripts/check-f04` without the variable to compare Pixman and tiny-skia. On the prepared laptop the local wrappers are `../evergreen-dev/test-f04` and `../evergreen-dev/test-f04 --arch` respectively. They supply the tools and caches for this checkout. The [script](../scripts/check-f04) itself has no dependency on those wrappers.
 
-The script checks formatting and Clippy, builds the workspace and runs 191 unit tests. It then runs 37 live tests covering [launcher and first-frame focus](research/2026-12-20-review-focus.md), [cursor restoration](research/2026-12-20-cursors.md), [free movement](research/2026-12-20-free-drag.md), fullscreen, dialogs, launch focus, drag previews, snapping, maximize and restore, manager replacement, panel state, both frame types, [cascading windows](research/2026-12-22-window-cascade.md), floating windows, a shrinking display, Alt+F4, panel space, composition, outside clicks, focus return, loss of the previous window, panel restart and display removal. Each test starts its own headless River, private runtime directory, temporary home and D-Bus session. It discovers the socket inside that directory and clears inherited display variables before launching clients. The composition test writes a [temporary Fcitx profile](../crates/evergreen-panel/tests/fixtures/fcitx5-profile) and selects Hangul on the private bus.
+The script checks formatting and Clippy, builds the workspace and runs 193 unit tests. It then runs 37 live tests covering [launcher and first-frame focus](research/2026-12-20-review-focus.md), [cursor restoration](research/2026-12-20-cursors.md), [free movement](research/2026-12-20-free-drag.md), fullscreen, dialogs, launch focus, drag previews, snapping, maximize and restore, manager replacement, panel state, both frame types, [cascading windows](research/2026-12-22-window-cascade.md), floating windows, a shrinking display, Alt+F4, panel space, composition, outside clicks, focus return, loss of the previous window, panel restart and display removal. Each test starts its own headless River, private runtime directory, temporary home and D-Bus session. It discovers the socket inside that directory and clears inherited display variables before launching clients. The composition test writes a [temporary Fcitx profile](../crates/evergreen-panel/tests/fixtures/fcitx5-profile) and selects Hangul on the private bus.
 
 The tests use virtual outputs even when the renderer is hardware accelerated. Child processes are stopped on normal return or test failure. No display manager configuration is needed. River 0.5.2 logs an [inactive text input diagnostic](research/2026-12-18-composition.md) on menu dismissal with Fcitx. Check that all 37 tests pass, including reopening the menu and accepting a task press across a title change.
 
