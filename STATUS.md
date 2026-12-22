@@ -2,6 +2,8 @@
 
 **2026-12-22 · M4 · Trial services**
 
+**W28 · [Title-bar buttons](docs/research/2026-12-22-title-buttons.md) on `feat/w28-title-buttons`.** Trial release 12 adds Minimize and Maximize or Restore beside Close. Dolphin, Chrome with either frame, narrow windows and cancellation passed. Fixed a black-on-black Breeze palette in the trial account. The tester confirmed all three Firefox controls were visible and worked after reopening it.
+
 **L29 · [Tap to click](docs/research/2026-12-22-touchpad.md) verified on `feat/l29-touchpad`.** Settings → Mouse & Touchpad now controls tapping. One-finger clicks and two-finger right-clicks worked on the physical touchpad before and after signing back in. Physical clicks, dragging and two-finger scrolling passed. Tapping stays enabled for the trial account. Multiple touchpads and physical hotplug remain untested.
 
 **L28 · [Tray volume](docs/research/2026-12-22-tray-volume.md) verified on `feat/l28-tray-volume`.** The speaker beside the clock adjusts the active output. Super+B, End, Enter and Escape passed on the laptop. Changing outputs mid-drag passed on two Intel GPUs and software. HDMI audio and dedicated volume keys remain open.
@@ -115,6 +117,7 @@
 |---|---|---|
 | H01-F | Verified · Single display | [Launch checks](crates/evergreen-session/tests/private.rs) cover stacking and typing without a click. Watch for interruptions from background apps. |
 | W20-C | Verified · Scripted input | [Cursor restoration](docs/research/2026-12-20-cursors.md) passed on the physical display. Try quick movements between resize handles, application content and the desktop by hand. |
+| W28 | Trial installed | [Button checks](docs/research/2026-12-22-title-buttons.md) cover client and manager frames. Repeat on [HDMI](docs/tracking/SECOND-DISPLAY.md). |
 | L29 | Verified · Built-in touchpad | [Settings and device checks](docs/research/2026-12-22-touchpad.md) passed across sign-in. Repeat the [probe](docs/DEVELOPMENT.md) on River updates. |
 | L28 | Checked · Tray volume | The [speaker](crates/evergreen-panel/src/volume.rs) adjusts the current playback output. Run `./scripts/check-apps volume` to verify dismissal, keyboard control and device replacement. |
 | L27 | Checked · Isolated output changes | [The observer](crates/evergreen-panel/src/audio.rs) tracks default, volume and mute. Repeat the [isolated audio test](docs/DEVELOPMENT.md) on service and control changes. |
@@ -193,13 +196,13 @@
 
 **Physical follow-up.** Keep HDMI checks in the [second-display session](docs/tracking/SECOND-DISPLAY.md). Retest dragging from Dolphin when the [Wayland adapter](docs/research/2026-12-22-settings-login.md) supports file transfers.
 
-**Trial installation.** The [dedicated account](docs/research/2026-12-21-trial-entry.md) runs 0.1.0-11 (release binaries at `ca57eac`). Retained 0.1.0-10 (`7f2ea4d`) for rollback. The trial session on the designated test laptop may be stopped and restarted for testing. Preserve its home, sign out before upgrades and keep automation in disposable sessions. Keep Plasma available.
+**Trial installation.** The [dedicated account](docs/research/2026-12-21-trial-entry.md) runs 0.1.0-12 (release binaries at `bcbb263`). Retained 0.1.0-11 (`ca57eac`) for rollback. Keep this dedicated test laptop updated as tested changes land. You may stop and restart its trial session as needed. Preserve its home, sign out before upgrades and keep automation in disposable sessions. Keep Plasma available.
 
 For the [M3 exceptions](docs/research/2026-12-21-m3-compatibility.md), recheck Q5 on browser or River changes or failed recovery. Repeat Q6 with a monitor and an input device on one dock when available.
 
 Read [AGENTS.md](AGENTS.md) and [Build and test](docs/DEVELOPMENT.md). [Prefer real hardware](docs/QUALITY.md) with `EVERGREEN_TEST_RENDER_NODE` set to the intended GPU render node. Use a dedicated account and disposable session for disruptive tests. The primary laptop is also available for development and installing build tools.
 
-- Run `./scripts/check-session --gtk`, `./scripts/check-f04` and `./scripts/check-f01` as in [CI](.github/workflows/session.yml). Expect 177 unit tests, one private provider test, 96 live session cases (70 without GTK), 32 live panel cases and one permission case. Twenty-two panel cases overlap. Add `--sandbox` to the permission check where supported.
+- Run `./scripts/check-session --gtk`, `./scripts/check-f04` and `./scripts/check-f01` as in [CI](.github/workflows/session.yml). Expect 178 unit tests, one private provider test, 96 live session cases (70 without GTK), 35 live panel cases and one permission case. Twenty-five panel cases overlap. Add `--sandbox` to the permission check where supported.
 - Run `./scripts/check-apps --locks` for 43 isolated lock, idle, sleep and login switch checks. Run `./scripts/check-apps recovery-window` for two manager replacements and three panel restarts over a minute.
 - Run [`./scripts/check-m3`](scripts/check-m3) for the 22 browser and editor cases or `./scripts/check-m3 --full` for all 28 on the prepared KVM host. The summary separates recovery from first-attempt results. Reproduce an individual case with `./scripts/check-apps NAME` as below.
 - Run `cargo +stable test --locked -p evergreen-session --test private -- --ignored --nocapture display_reordered gtk_display` for the nine two-output cases, including three manager replacements. Compare the new cases with the [single-display controls](docs/research/2026-12-20-browser-tabs.md) using `./scripts/check-apps tabs-firefox` and `./scripts/check-apps tabs-chrome`.
