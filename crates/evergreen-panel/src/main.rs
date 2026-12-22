@@ -11,6 +11,7 @@ mod tray;
 mod wallpaper;
 use applications::{Application, Catalog};
 use direction::{Direction, flow};
+use evergreen_settings::theme;
 use evergreen_state::{TaskAction, TaskRequest};
 use iced::{
     Alignment, Border, Color, Element, Event, Fill, Font, Subscription, Task, Theme, event,
@@ -764,7 +765,7 @@ impl Panel {
                         self.launcher.show_all();
                         return self.focus_search();
                     }
-                    Entry::App(app) => {
+                    Entry::App(app) | Entry::Settings(app) => {
                         if self.launch == Launch::Running {
                             return Task::none();
                         }
@@ -961,12 +962,12 @@ impl Panel {
                 matches!(self.launch, Launch::Failed(_)).then(|| {
                     text("Could not open application")
                         .size(13)
-                        .color(Color::from_rgb8(255, 164, 148))
+                        .color(theme::ERROR)
                 }),
                 self.launcher
                     .catalog
                     .settings_error
-                    .map(|error| text(error).size(13).color(Color::from_rgb8(255, 164, 148))),
+                    .map(|error| text(error).size(13).color(theme::ERROR)),
                 self.tray.view(
                     compact,
                     self.menu.popup.is_none()
@@ -985,7 +986,7 @@ impl Panel {
         .padding(dir.padding(0., 6.))
         .center_y(Fill)
         .width(Fill)
-        .style(|_| container::Style::default().background(Color::from_rgb8(26, 26, 26)));
+        .style(|_| container::Style::default().background(theme::BAR));
         self.outside(bar.into())
     }
 
@@ -1011,12 +1012,12 @@ fn popup_style(_: &Theme) -> container::Style {
             .rounded(9),
         ..Default::default()
     }
-    .background(Color::from_rgb8(35, 35, 35))
+    .background(theme::SURFACE)
 }
 
 fn divider(_: &iced::Theme) -> rule::Style {
     rule::Style {
-        color: Color::from_rgb8(65, 65, 65),
+        color: theme::LINE,
         radius: 0.into(),
         fill_mode: rule::FillMode::Full,
         snap: true,

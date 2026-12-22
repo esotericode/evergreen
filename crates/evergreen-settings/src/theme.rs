@@ -1,0 +1,52 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+//! Grove's colors and line drawings, shared by the shell and Settings so the
+//! same state never has two slightly different tones.
+use iced::{
+    Border, Color, Theme,
+    widget::{image::Handle, scrollable},
+};
+
+/// The taskbar, active title bars and the Settings sidebar.
+pub const BAR: Color = Color::from_rgb8(26, 26, 26);
+/// Menus and the body of a window.
+pub const SURFACE: Color = Color::from_rgb8(35, 35, 35);
+/// A group of related rows on a surface.
+pub const CARD: Color = Color::from_rgb8(45, 45, 45);
+pub const LINE: Color = Color::from_rgb8(65, 65, 65);
+pub const HOVER: Color = Color::from_rgb8(57, 57, 57);
+pub const SELECTED: Color = Color::from_rgb8(45, 58, 72);
+pub const PRESSED: Color = Color::from_rgb8(64, 75, 86);
+pub const MUTED: Color = Color::from_rgb8(187, 197, 209);
+pub const ACCENT: Color = Color::from_rgb8(136, 202, 255);
+pub const ERROR: Color = Color::from_rgb8(255, 164, 148);
+
+/// Rasterize an original 24-unit line drawing in one color.
+pub fn drawing(path: &str, color: &str) -> Handle {
+    let svg = format!(
+        r##"<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24"><path d="{path}" fill="none" stroke="{color}" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"/></svg>"##
+    );
+    crate::icons::svg(svg.as_bytes()).expect("built-in icon")
+}
+
+/// Pair with [`scrollbar`]. The track stays invisible beside a short list.
+pub fn scroller(theme: &Theme, status: scrollable::Status) -> scrollable::Style {
+    let mut style = scrollable::default(theme, status);
+    let tone = match status {
+        scrollable::Status::Active { .. } => 88,
+        _ => 120,
+    };
+    let rail = &mut style.vertical_rail;
+    rail.background = None;
+    rail.scroller.background = Color::from_rgb8(tone, tone, tone).into();
+    rail.scroller.border = Border::default().rounded(3);
+    style
+}
+
+pub fn scrollbar(spacing: u32) -> scrollable::Direction {
+    scrollable::Direction::Vertical(
+        scrollable::Scrollbar::new()
+            .width(6)
+            .scroller_width(6)
+            .spacing(spacing),
+    )
+}

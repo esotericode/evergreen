@@ -4,8 +4,8 @@ use crate::{
     Message,
     applications::{Application, Catalog},
 };
+pub use evergreen_settings::icons::load;
 use evergreen_settings::icons::{self, Loaded};
-pub use evergreen_settings::icons::{load, svg};
 use iced::{Task, widget::image::Handle};
 use std::collections::HashMap;
 

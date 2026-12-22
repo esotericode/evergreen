@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! Shell actions use a consistent stroke even without a desktop icon theme.
-use crate::{Message, quick::icons};
+use crate::Message;
+use evergreen_settings::theme;
 use iced::{Element, widget::image};
 use std::sync::LazyLock;
 
@@ -20,10 +21,11 @@ pub enum Symbol {
     ArrowLeft,
     ArrowRight,
     Lock,
+    Settings,
 }
 
 // Original 24-unit line drawings, rasterized once at twice the largest size.
-const PATHS: [&str; 14] = [
+const PATHS: [&str; 15] = [
     "M4 4h6v6H4z M14 4h6v6h-6z M4 14h6v6H4z M14 14h6v6h-6z",
     "M4 4h16q1 0 1 1v11q0 1-1 1H4q-1 0-1-1V5q0-1 1-1z M12 17v3 M8 20h8",
     "M4 5h16q2 0 2 2v10q0 2-2 2H4q-2 0-2-2V7q0-2 2-2z M6 9h.1M10 9h.1M14 9h.1M18 9h.1 M6 12h.1M10 12h.1M14 12h.1M18 12h.1 M8 15h8",
@@ -38,6 +40,7 @@ const PATHS: [&str; 14] = [
     "M20 12H4 M11 5l-7 7 7 7",
     "M4 12h16 M13 5l7 7-7 7",
     "M7 10V7a5 5 0 0 1 10 0v3 M6 10h12q2 0 2 2v7q0 2-2 2H6q-2 0-2-2v-7q0-2 2-2z M12 14v3",
+    "M10.2 5.3 L10.4 2.8 L13.6 2.8 L13.8 5.3 L15.4 6.0 L17.4 4.4 L19.6 6.6 L18.0 8.6 L18.7 10.2 L21.2 10.4 L21.2 13.6 L18.7 13.8 L18.0 15.4 L19.6 17.4 L17.4 19.6 L15.4 18.0 L13.8 18.7 L13.6 21.2 L10.4 21.2 L10.2 18.7 L8.6 18.0 L6.6 19.6 L4.4 17.4 L6.0 15.4 L5.3 13.8 L2.8 13.6 L2.8 10.4 L5.3 10.2 L6.0 8.6 L4.4 6.6 L6.6 4.4 L8.6 6.0z M15 12a3 3 0 1 1-6 0a3 3 0 1 1 6 0",
 ];
 
 pub fn icon(symbol: Symbol, size: u32) -> Element<'static, Message> {
@@ -45,12 +48,8 @@ pub fn icon(symbol: Symbol, size: u32) -> Element<'static, Message> {
 }
 
 pub fn graphic(symbol: Symbol, size: u32) -> image::Image {
-    static IMAGES: LazyLock<[image::Handle; PATHS.len()]> = LazyLock::new(|| {
-        PATHS.map(|d| {
-            let svg = format!(r##"<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24"><path d="{d}" fill="none" stroke="#dbe1e8" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"/></svg>"##);
-            icons::svg(svg.as_bytes()).expect("built-in icon")
-        })
-    });
+    static IMAGES: LazyLock<[image::Handle; PATHS.len()]> =
+        LazyLock::new(|| PATHS.map(|path| theme::drawing(path, "#dbe1e8")));
     image(IMAGES[symbol as usize].clone())
         .width(size)
         .height(size)

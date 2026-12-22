@@ -1,66 +1,14 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! Each application role keeps its own draft and Apply action.
-use super::{ACCENT, MUTED, Message, Preferences, footer, heading, rgb};
+use super::{
+    Message, Preferences,
+    chrome::{self, Actions, Choice, Fit, Symbol, choice, symbol},
+    config::desktop::App,
+};
 use iced::{
-    Border, Center, Color, Element, Fill, Size, Task,
+    Border, Center, Element, Fill, Task,
     widget::{button, column, container, row, text},
 };
-
-pub(super) fn choice<'a>(
-    action: Message,
-    current: bool,
-    selected: bool,
-    name: &'a str,
-    detail: Option<String>,
-    compact: bool,
-) -> Element<'a, Message> {
-    let mut label = column![text(name).size(15).wrapping(text::Wrapping::None)]
-        .width(Fill)
-        .clip(true);
-    if let Some(detail) = detail {
-        label = label.push(
-            text(detail)
-                .size(12)
-                .color(MUTED)
-                .wrapping(text::Wrapping::None),
-        );
-    }
-    let ring = container(iced::widget::space())
-        .width(16)
-        .height(16)
-        .style(move |_| {
-            container::Style::default().border(
-                Border::default()
-                    .rounded(10)
-                    .width(if selected { 5 } else { 1 })
-                    .color(if selected { ACCENT } else { MUTED }),
-            )
-        });
-    let mut line = row![ring, label].spacing(12).align_y(Center);
-    if current {
-        line = line.push(text("Current").size(13).color(ACCENT));
-    }
-    button(container(line).center_y(Fill))
-        .width(Fill)
-        .height(if compact { 37 } else { 50 })
-        .padding([if compact { 1 } else { 2 }, 12])
-        .on_press(action)
-        .style(move |_, status| {
-            let color = match (selected, status) {
-                (_, button::Status::Pressed) => rgb(43, 65, 84),
-                (true, _) => rgb(45, 58, 72),
-                (false, button::Status::Hovered) => rgb(58, 58, 58),
-                _ => rgb(41, 41, 41),
-            };
-            button::Style {
-                background: Some(color.into()),
-                text_color: Color::WHITE,
-                border: Border::default().rounded(7),
-                ..Default::default()
-            }
-        })
-        .into()
-}
 
 impl Preferences {
     pub(super) fn reveal_application(&self) -> Task<Message> {
@@ -71,113 +19,130 @@ impl Preferences {
         }
     }
 
-    fn role<'a>(&self, web: bool, summary: &'a str, narrow: bool) -> Element<'a, Message> {
+    /// An installed app, or the drawing for its role when nothing is chosen.
+    fn role_icon(&self, app: Option<&App>, web: bool, size: u32) -> Element<'static, Message> {
+        if app.is_some() {
+            return self.quick.icon(app, size);
+        }
+        let role = if web { Symbol::Globe } else { Symbol::Terminal };
+        container(symbol(role, size * 4 / 5)).center(size).into()
+    }
+
+    /// Both roles stay visible with what they open. The chosen one is edited
+    /// in the list below.
+    fn role<'a>(&'a self, fit: Fit, web: bool) -> Element<'a, Message> {
         let active = self.web == web;
-        let title = if web { "Web links" } else { "Terminal" };
-        let label = if narrow {
-            container(text(title).size(14)).center_x(Fill)
+        let (title, summary, app) = if web {
+            ("Web links", self.browser.summary(), self.browser.chosen())
         } else {
-            container(
-                column![
-                    text(title).size(15),
-                    text(summary)
-                        .size(12)
-                        .color(MUTED)
-                        .wrapping(text::Wrapping::None)
-                ]
-                .spacing(3)
-                .width(Fill)
-                .clip(true),
-            )
-            .width(Fill)
+            ("Terminal", self.terminal.summary(), self.terminal.chosen())
         };
-        button(label)
-            .padding([if narrow { 6 } else { 11 }, 12])
+        let content: Element<'a, Message> = if fit.compact || fit.narrow {
+            container(text(title).size(13)).center_x(Fill).into()
+        } else {
+            row![
+                self.role_icon(app, web, 28),
+                chrome::label(fit, title, Some(summary), iced::Color::WHITE)
+            ]
+            .spacing(12)
+            .align_y(Center)
+            .into()
+        };
+        button(content)
+            .padding(if fit.compact || fit.narrow {
+                [5, 8]
+            } else {
+                [9, 12]
+            })
             .width(Fill)
             .on_press_maybe((!active).then_some(Message::WebLinks(web)))
-            .style(move |_, status| button::Style {
-                text_color: if active { ACCENT } else { Color::WHITE },
-                background: Some(
-                    if active {
-                        rgb(42, 55, 68)
-                    } else if status == button::Status::Hovered {
-                        rgb(52, 52, 52)
-                    } else {
-                        rgb(35, 35, 35)
-                    }
-                    .into(),
-                ),
-                border: Border::default().rounded(7),
-                ..Default::default()
+            .style(move |_, status| {
+                let mut style = chrome::row_style(active, status);
+                if !active && status == button::Status::Active {
+                    style.background = Some(chrome::CARD.into());
+                }
+                style.border =
+                    Border::default()
+                        .rounded(chrome::RADIUS)
+                        .width(1)
+                        .color(if active {
+                            chrome::ACCENT
+                        } else {
+                            iced::Color::TRANSPARENT
+                        });
+                style
             })
             .into()
     }
 
-    pub(super) fn applications(&self, size: Size) -> Element<'_, Message> {
-        let compact = size.height < 368.;
-        let narrow = size.width < 610. || compact;
-        let padding = if compact {
-            8
-        } else if narrow {
-            12
-        } else {
-            24
-        };
-        let gap = if compact { 6 } else { 16 };
-        let terminal = self.role(false, self.terminal.summary(), narrow);
-        let web = self.role(true, self.browser.summary(), narrow);
+    pub(super) fn choice<'a>(
+        &self,
+        fit: Fit,
+        action: Message,
+        app: Option<&'a App>,
+        detail: Option<&'a str>,
+        current: bool,
+        selected: bool,
+    ) -> Element<'a, Message> {
+        choice(
+            fit,
+            action,
+            Choice {
+                icon: self.role_icon(app, self.web, fit.icon()),
+                name: app.map_or("Automatic", |app| app.name.as_str()),
+                detail,
+                current,
+                selected,
+                cursor: selected,
+            },
+        )
+    }
 
-        let (title, note, body, status, error, ready) = if self.web {
+    pub(super) fn applications(&self, fit: Fit) -> Element<'_, Message> {
+        let (note, body, status, error, ready, dirty) = if self.web {
             let (status, error) = self.browser.status(self.saving);
             (
-                "Web browser",
-                if narrow {
-                    "HTTP and HTTPS for this account."
-                } else {
-                    "Opens HTTP and HTTPS links for this account."
-                },
-                self.browser.list(compact),
+                "Opens HTTP and HTTPS links for this account.",
+                self.browsers(fit),
                 status,
                 error,
                 self.browser.ready() && !self.saving,
+                self.browser.dirty(),
             )
         } else {
             let (status, error) = self.terminal_status();
             (
-                "Default terminal",
-                if narrow {
-                    "For Evergreen’s Terminal shortcuts."
-                } else {
-                    "Choose which app opens from Evergreen’s Terminal shortcuts."
-                },
-                self.terminals(compact),
+                "Opens from Evergreen’s Terminal shortcuts.",
+                self.terminals(fit),
                 status,
                 error,
                 self.terminal_ready(),
+                self.terminal.dirty(),
             )
         };
-        let mut header = column![].spacing(4);
-        if !narrow {
-            header = header.push(heading(title, false));
-        }
-        header = header.push(text(note).size(if compact { 12 } else { 14 }).color(MUTED));
-        let editor = column![header, body, footer(status.into(), error, ready)]
-            .spacing(gap)
-            .width(Fill)
-            .height(Fill);
-        let content: Element<'_, Message> = if narrow {
-            column![row![terminal, web].spacing(5), editor]
-                .spacing(gap)
-                .into()
+        let roles = row![self.role(fit, false), self.role(fit, true)].spacing(if fit.compact {
+            6
         } else {
-            row![column![terminal, web].width(158).spacing(5), editor]
-                .spacing(22)
-                .into()
-        };
-        container(content)
-            .max_width(1000)
-            .padding(padding)
-            .center(Fill)
-            .into()
+            10
+        });
+        let gap = if fit.compact { 6 } else { 14 };
+        // The two roles already name the page on a short window.
+        let header = column![]
+            .push((!fit.compact).then(|| chrome::heading(fit, "Default applications", None)))
+            .push(roles)
+            .push((!fit.compact).then(|| text(note).size(13).color(chrome::MUTED)))
+            .spacing(gap);
+        chrome::page(
+            fit,
+            chrome::WIDTH,
+            header.into(),
+            body,
+            Some(Actions {
+                status: status.into(),
+                error,
+                ready,
+                dirty: dirty && !self.saving,
+            }),
+        )
     }
 }
