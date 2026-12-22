@@ -2100,12 +2100,22 @@ fn wallpaper_covers_both_outputs_and_follows_the_profile_on_restart() {
     run.finish(true);
 }
 
+// Tones that Settings shares with Start. See `evergreen_settings::theme`.
+const CHOSEN: [u8; 3] = [45, 58, 72];
+const POINTED: [u8; 3] = [57; 3];
+const APPLY_ON: [u8; 3] = [136, 202, 255];
+const APPLY_OFF: [u8; 3] = [45; 3];
+
 fn open_settings(run: &Run) {
     run.keys(LAUNCHER_KEYS);
     expect_launcher(run, true);
     run.keys(&["evergreen settings"]);
     expect_launcher_row(run, RESULT_Y);
     run.keys(&["-k", "Return"]);
+    expect_settings(run);
+}
+
+fn expect_settings(run: &Run) {
     expect_launcher(run, false);
     // The Settings title can extend into the area where expect_buttons
     // looks for a duplicate number on the short "wev" test labels.
@@ -2114,7 +2124,7 @@ fn open_settings(run: &Run) {
             let i = (y * 1280 + x) * 3;
             &p[i..i + 3]
         };
-        pixel(320, 687) == [62; 3] && pixel(500, 687) == [26; 3] && pixel(280, 135) == [42, 55, 68]
+        pixel(320, 687) == [62; 3] && pixel(500, 687) == [26; 3] && pixel(396, 92) == CHOSEN
     });
 }
 
@@ -2133,24 +2143,23 @@ fn terminal_settings_restore_automatic_after_a_missing_quick_launch_target() {
     }
     open_settings(&run);
     let mut mouse = Mouse::new(&run.socket());
-    mouse.move_to(433, 135);
+    mouse.move_to(330, 130);
     expect_frame(&run, "Applications tab hover", |p| {
-        let at = (125 * 1280 + 430) * 3;
-        p[at..at + 3] == [52; 3]
+        let at = (130 * 1280 + 396) * 3;
+        p[at..at + 3] == POINTED
     });
-    press_at(&mut mouse, 433, 135, 0x110);
+    press_at(&mut mouse, 330, 130, 0x110);
     let apply = |enabled: bool| {
         expect_frame(&run, &format!("Terminal Apply enabled={enabled}"), |p| {
-            let at = (548 * 1280 + 910) * 3;
-            let expected = if enabled { [139, 196, 248] } else { [56; 3] };
-            p[at..at + 3] == expected
+            let at = (618 * 1280 + 940) * 3;
+            p[at..at + 3] == if enabled { APPLY_ON } else { APPLY_OFF }
         })
     };
     expect_frame(&run, "Automatic selected", |p| {
-        let at = (272 * 1280 + 740) * 3;
-        p[at..at + 3] == [45, 58, 72]
+        let at = (252 * 1280 + 900) * 3;
+        p[at..at + 3] == CHOSEN
     });
-    press_at(&mut mouse, 660, 380, 0x110);
+    press_at(&mut mouse, 700, 349, 0x110);
     apply(true);
     run.keys(&["-k", "Escape"]);
     apply(false);
@@ -2158,12 +2167,12 @@ fn terminal_settings_restore_automatic_after_a_missing_quick_launch_target() {
     run.keys(&["-k", "Down", "-k", "Down"]);
     apply(true);
 
-    mouse.move_to(935, 548);
+    mouse.move_to(976, 618);
     expect_frame(&run, "Apply hover", |p| {
-        let i = (548 * 1280 + 910) * 3;
-        p[i..i + 3] == [166, 209, 252]
+        let i = (618 * 1280 + 940) * 3;
+        p[i..i + 3] == [166, 215, 255]
     });
-    press_at(&mut mouse, 935, 548, 0x110);
+    press_at(&mut mouse, 976, 618, 0x110);
     apply(false);
     mouse.move_to(150, 698);
     assert_eq!(
@@ -2206,9 +2215,9 @@ fn terminal_settings_follow_external_edits_and_preserve_a_pending_wallpaper() {
     run.keys(&["-k", "Down", "-M", "ctrl", "-k", "Tab", "-m", "ctrl"]);
     let automatic = |selected: bool| {
         expect_frame(&run, "Terminal selection after live edit", |p| {
-            let tab = (125 * 1280 + 435) * 3;
-            let first = (272 * 1280 + 740) * 3;
-            p[tab..tab + 3] == [42, 55, 68] && (p[first..first + 3] == [45, 58, 72]) == selected
+            let tab = (130 * 1280 + 396) * 3;
+            let first = (252 * 1280 + 900) * 3;
+            p[tab..tab + 3] == CHOSEN && (p[first..first + 3] == CHOSEN) == selected
         })
     };
     automatic(true);
@@ -2216,8 +2225,8 @@ fn terminal_settings_follow_external_edits_and_preserve_a_pending_wallpaper() {
     automatic(false);
     run.keys(&["-k", "Down", "-k", "Return"]);
     expect_frame(&run, "Saved alternate terminal", |p| {
-        let at = (548 * 1280 + 910) * 3;
-        p[at..at + 3] == [56; 3]
+        let at = (618 * 1280 + 940) * 3;
+        p[at..at + 3] == APPLY_OFF
             && fs::read_to_string(&file).unwrap()
                 == "terminal = \"000-b.desktop\"\nschema_version = 1\n"
     });
@@ -2249,8 +2258,10 @@ fn wallpaper_settings_is_a_separate_application_and_previews_before_apply() {
     open_settings(&run);
     let selected = |run: &Run, i: usize| {
         expect_frame(run, "picture selected", |p| {
-            let at = ((265 + i * 55) * 1280 + 290) * 3;
-            p[at..at + 3] == [45, 58, 72]
+            // The outer row of the ring around one thumbnail. A graphics card
+            // smooths the inner row.
+            let at = (469 * 1280 + 498 + i * 117) * 3;
+            p[at..at + 3] == [136, 202, 255]
         });
     };
     selected(&run, 0);
@@ -2259,23 +2270,23 @@ fn wallpaper_settings_is_a_separate_application_and_previews_before_apply() {
     assert_eq!(fs::read_to_string(&path).unwrap(), original);
     run.keys(&["-k", "Escape"]);
     selected(&run, 0);
-    press_at(&mut mouse, 390, 485, 0x110);
+    press_at(&mut mouse, 966, 500, 0x110);
     selected(&run, 4);
-    mouse.move_to(930, 545);
+    mouse.move_to(976, 618);
     mouse.button(0x110, true);
-    mouse.move_to(1080, 560);
+    mouse.move_to(1080, 600);
     mouse.button(0x110, false);
     run.keys(&["-M", "ctrl", "-k", "Tab", "-m", "ctrl"]);
     expect_frame(&run, "Applications page", |p| {
-        let at = (125 * 1280 + 435) * 3;
-        p[at..at + 3] == [42, 55, 68]
+        let at = (130 * 1280 + 396) * 3;
+        p[at..at + 3] == CHOSEN
     });
     assert_eq!(fs::read_to_string(&path).unwrap(), original);
     run.keys(&[
         "-M", "ctrl", "-M", "shift", "-k", "Tab", "-m", "shift", "-m", "ctrl",
     ]);
     selected(&run, 4);
-    press_at(&mut mouse, 930, 545, 0x110);
+    press_at(&mut mouse, 976, 618, 0x110);
     run.keys(&["-M", "alt", "-k", "F4", "-m", "alt"]);
     let summit = |run: &Run| {
         expect_frame(run, "Summit after closing Settings", |p| {
@@ -2291,7 +2302,11 @@ fn wallpaper_settings_is_a_separate_application_and_previews_before_apply() {
     run.stop_component("Panel");
     run.expect("events", "panel=44 restart=1");
     summit(&run);
-    open_settings(&run);
+    // The row in the Desktop column opens the same application.
+    run.keys(LAUNCHER_KEYS);
+    expect_launcher(&run, true);
+    press_at(&mut mouse, 340, 523, 0x110);
+    expect_settings(&run);
     selected(&run, 4);
     kill_process(Pid::from_child(&run.child), Signal::INT).unwrap();
     run.finish(true);
@@ -2323,8 +2338,8 @@ fn wallpaper_settings_recover_from_invalid_edits_and_apply_fast_keys_at_double_s
     fs::write(&path, bad).unwrap();
     let error = |visible: bool| {
         expect_frame(&run, "Settings reports invalid edits", |p| {
-            let count = (519..565)
-                .flat_map(|y| (274..570).map(move |x| (y * 1280 + x) * 3))
+            let count = (600..636)
+                .flat_map(|y| (444..830).map(move |x| (y * 1280 + x) * 3))
                 .filter(|&i| {
                     p[i] > 190 && p[i].saturating_sub(p[i + 1]) > 50 && p[i + 2] < p[i + 1]
                 })
@@ -2340,8 +2355,8 @@ fn wallpaper_settings_recover_from_invalid_edits_and_apply_fast_keys_at_double_s
     error(false);
     run.display_command("wlr-randr", &["--output", "HEADLESS-1"], &["--scale", "2"]);
     expect_frame(&run, "compact Settings", |p| {
-        let at = (110 * 1280 + 41) * 3;
-        p[at..at + 3] == [42, 55, 68]
+        let at = (112 * 1280 + 30) * 3;
+        p[at..at + 3] == CHOSEN
     });
     run.keys(&["-k", "Home", "-k", "Down", "-k", "Down", "-k", "Return"]);
     let until = Instant::now() + Duration::from_secs(5);
@@ -2444,33 +2459,33 @@ fn web_settings_apply_only_the_visible_role_and_escape_cancels() {
     let dir = run.root().join("home/.config");
     let links = dir.join("mimeapps.list");
     let settings = dir.join("evergreen/settings.toml");
-    let apply = |color| expect_settings_pixel(&run, "Apply state", 910, 548, color);
+    let apply = |color| expect_settings_pixel(&run, "Apply state", 940, 618, color);
     let mut mouse = Mouse::new(&run.socket());
     run.keys(&["-M", "ctrl", "-k", "Tab", "-m", "ctrl", "-k", "Down"]);
-    apply([139, 196, 248]);
-    press_at(&mut mouse, 351, 272, 0x110);
-    expect_settings_pixel(&run, "Web links role", 295, 261, [42, 55, 68]);
-    expect_settings_pixel(&run, "Current browser", 740, 314, [45, 58, 72]);
-    apply([56; 3]);
-    press_at(&mut mouse, 660, 381, 0x110);
-    apply([139, 196, 248]);
+    apply(APPLY_ON);
+    press_at(&mut mouse, 880, 155, 0x110);
+    expect_settings_pixel(&run, "Web links role", 1005, 155, CHOSEN);
+    expect_settings_pixel(&run, "Current browser", 900, 301, CHOSEN);
+    apply(APPLY_OFF);
+    press_at(&mut mouse, 700, 349, 0x110);
+    apply(APPLY_ON);
     run.keys(&["-k", "Escape"]);
-    apply([56; 3]);
+    apply(APPLY_OFF);
     assert_eq!(fs::read_to_string(&links).unwrap(), WEB_DEFAULTS);
     run.keys(&["-k", "Down"]);
-    apply([139, 196, 248]);
+    apply(APPLY_ON);
     let external = WEB_DEFAULTS.replace("local.desktop", "new.desktop");
     fs::write(&links, &external).unwrap();
-    press_at(&mut mouse, 935, 548, 0x110);
-    apply([56; 3]);
+    press_at(&mut mouse, 976, 618, 0x110);
+    apply(APPLY_OFF);
     let saved = external.replace("000-a", "000-b");
     assert_eq!(fs::read_to_string(&links).unwrap(), saved);
     assert!(!settings.exists());
     mouse.move_to(100, 600);
     run.keys(&["-k", "Tab"]);
-    apply([139, 196, 248]);
+    apply(APPLY_ON);
     run.keys(&["-k", "Return"]);
-    apply([56; 3]);
+    apply(APPLY_OFF);
     assert!(
         fs::read_to_string(settings)
             .unwrap()
@@ -2488,23 +2503,23 @@ fn web_settings_reject_conflicts_lost_apps_and_reset_at_double_scale() {
     let run = web_settings();
     let home = run.root().join("home");
     let file = home.join(".config/mimeapps.list");
-    let apply = |color| expect_settings_pixel(&run, "Apply state", 910, 548, color);
+    let apply = |color| expect_settings_pixel(&run, "Apply state", 940, 618, color);
     run.keys(&[
         "-M", "ctrl", "-k", "Tab", "-m", "ctrl", "-k", "Tab", "-k", "Down",
     ]);
-    apply([139, 196, 248]);
+    apply(APPLY_ON);
     let split = WEB_DEFAULTS.replacen("000-a", "000-b", 1);
     fs::write(&file, &split).unwrap();
-    apply([56; 3]);
+    apply(APPLY_OFF);
     run.keys(&["-k", "Return", "-k", "Home", "-k", "Down"]);
-    apply([139, 196, 248]);
+    apply(APPLY_ON);
     fs::remove_file(home.join(".local/share/applications/000-a.desktop")).unwrap();
-    apply([56; 3]);
+    apply(APPLY_OFF);
     run.keys(&["-k", "Return"]);
     assert_eq!(fs::read_to_string(&file).unwrap(), split);
 
     run.display_command("wlr-randr", &["--output", "HEADLESS-1"], &["--scale", "2"]);
-    expect_settings_pixel(&run, "compact web links", 705, 205, [42, 55, 68]);
+    expect_settings_pixel(&run, "compact web links", 705, 205, CHOSEN);
     run.keys(&["-k", "Home", "-k", "Return"]);
     let until = Instant::now() + Duration::from_secs(5);
     while fs::read_to_string(&file).unwrap()
@@ -2528,6 +2543,19 @@ fn expect_settings_pixel(run: &Run, what: &str, x: usize, y: usize, color: [u8; 
     });
 }
 
+/// The search field only exists while choosing an application. The page behind
+/// it has the same tone where the first result appears.
+fn expect_chooser(run: &Run, what: &str, first_selected: bool) {
+    expect_frame(run, what, |p| {
+        let pixel = |x: usize, y: usize| {
+            let i = (y * 1280 + x) * 3;
+            &p[i..i + 3]
+        };
+        pixel(900, 150) == [25; 3]
+            && pixel(900, 220) == if first_selected { CHOSEN } else { [45; 3] }
+    });
+}
+
 #[test]
 #[ignore = "requires private River, wev, grim and wtype"]
 fn quick_settings_keyboard_preserves_gaps_and_follows_a_changed_terminal() {
@@ -2543,26 +2571,26 @@ fn quick_settings_keyboard_preserves_gaps_and_follows_a_changed_terminal() {
     install_app(&run, "pine", "Pine\nCategories=TerminalEmulator;");
     open_settings(&run);
     run.keys(&["-M", "ctrl", "-k", "Tab", "-k", "Tab", "-m", "ctrl"]);
-    expect_settings_pixel(&run, "Taskbar page", 520, 125, [42, 55, 68]);
+    expect_settings_pixel(&run, "Taskbar page", 396, 168, CHOSEN);
     run.keys(&["-k", "Return"]);
-    expect_settings_pixel(&run, "shortcut choices", 295, 299, [41; 3]);
+    expect_chooser(&run, "shortcut choices", false);
     run.keys(&["everoak"]);
-    expect_settings_pixel(&run, "filtered application", 295, 299, [45, 58, 72]);
+    expect_chooser(&run, "filtered application", true);
     run.keys(&["-k", "Return"]);
-    expect_settings_pixel(&run, "first draft", 910, 548, [139, 196, 248]);
+    expect_settings_pixel(&run, "first draft", 940, 618, APPLY_ON);
     run.keys(&["-k", "Down", "-k", "Delete", "-k", "Down", "-k", "Return"]);
-    expect_settings_pixel(&run, "last shortcut choices", 295, 299, [41; 3]);
+    expect_chooser(&run, "last shortcut choices", false);
     run.keys(&["default terminal"]);
-    expect_settings_pixel(&run, "terminal role", 295, 299, [45, 58, 72]);
+    expect_chooser(&run, "terminal role", true);
     run.keys(&["-k", "Return"]);
-    expect_settings_pixel(&run, "draft has three positions", 295, 420, [45, 58, 72]);
+    expect_settings_pixel(&run, "draft has three positions", 900, 297, [53; 3]);
     assert_eq!(fs::read_to_string(&file).unwrap(), original);
     run.keys(&["-M", "ctrl", "-k", "Return", "-m", "ctrl"]);
     // Apply is disabled during the write too. Wait for panel confirmation.
     let mut mouse = Mouse::new(&run.socket());
     mouse.move_to(150, 698);
     expect_quick(&run, 150, 1, 57);
-    expect_settings_pixel(&run, "saved shortcuts", 910, 548, [56; 3]);
+    expect_settings_pixel(&run, "saved shortcuts", 940, 618, APPLY_OFF);
     let saved = fs::read_to_string(&file).unwrap();
     assert_eq!(
         saved,
@@ -2611,44 +2639,38 @@ fn quick_settings_pointer_cancel_removal_and_conflicting_edit() {
         );
         press_at(mouse, x, y, 0x110);
     };
-    click(&mut mouse, 520, 125, 510, [52; 3]);
-    expect_settings_pixel(&run, "first shortcut", 295, 280, [45, 58, 72]);
-    click(&mut mouse, 900, 350, 295, [58; 3]);
-    expect_settings_pixel(&run, "choose second position", 295, 299, [41; 3]);
+    click(&mut mouse, 330, 168, 396, POINTED);
+    expect_settings_pixel(&run, "first shortcut", 900, 181, [53; 3]);
+    click(&mut mouse, 700, 239, 900, POINTED);
+    expect_chooser(&run, "choose second position", false);
     run.keys(&["birchfixture"]);
-    expect_settings_pixel(&run, "one candidate", 295, 299, [45, 58, 72]);
-    click(&mut mouse, 430, 299, 295, [52, 70, 88]);
-    expect_settings_pixel(&run, "ready to save", 910, 548, [139, 196, 248]);
+    expect_chooser(&run, "one candidate", true);
+    click(&mut mouse, 700, 209, 900, [52, 67, 83]);
+    expect_settings_pixel(&run, "ready to save", 940, 618, APPLY_ON);
     fs::remove_file(&entry).unwrap();
-    expect_settings_pixel(&run, "cannot pin a vanished app", 910, 548, [56; 3]);
+    expect_settings_pixel(&run, "cannot pin a vanished app", 940, 618, APPLY_OFF);
     run.keys(&["-M", "ctrl", "-k", "Return", "-m", "ctrl", "-k", "Escape"]);
     assert!(!file.exists());
-    click(&mut mouse, 900, 350, 295, [52, 70, 88]);
-    expect_settings_pixel(&run, "open chooser", 295, 299, [41; 3]);
+    click(&mut mouse, 700, 239, 900, POINTED);
+    expect_chooser(&run, "open chooser", false);
     mouse.move_to(1100, 590);
     run.keys(&["no-such-app-101", "-k", "Return", "-k", "Escape"]);
-    expect_settings_pixel(&run, "cancelled chooser", 295, 350, [45, 58, 72]);
+    expect_settings_pixel(&run, "cancelled chooser", 900, 239, [53; 3]);
     assert!(!file.exists());
     run.keys(&["-k", "Delete"]);
-    expect_settings_pixel(
-        &run,
-        "draft before external edit",
-        910,
-        548,
-        [139, 196, 248],
-    );
+    expect_settings_pixel(&run, "draft before external edit", 940, 618, APPLY_ON);
     fs::create_dir_all(file.parent().unwrap()).unwrap();
     let external = "quick_launch = ['new.desktop','second.desktop','absent.desktop']\n";
     fs::write(&file, external).unwrap();
-    expect_settings_pixel(&run, "external change cancelled draft", 910, 548, [56; 3]);
-    click(&mut mouse, 900, 350, 295, [52, 70, 88]);
-    expect_settings_pixel(&run, "open after conflict", 295, 299, [41; 3]);
-    click(&mut mouse, 445, 299, 295, [58; 3]);
-    expect_settings_pixel(&run, "clear position two", 910, 548, [139, 196, 248]);
-    click(&mut mouse, 935, 548, 910, [166, 209, 252]);
+    expect_settings_pixel(&run, "external change cancelled draft", 940, 618, APPLY_OFF);
+    click(&mut mouse, 700, 239, 900, POINTED);
+    expect_chooser(&run, "open after conflict", false);
+    click(&mut mouse, 700, 209, 900, POINTED);
+    expect_settings_pixel(&run, "clear position two", 940, 618, APPLY_ON);
+    click(&mut mouse, 976, 618, 940, [166, 215, 255]);
     expect_frame(&run, "position cleared and saved", |p| {
-        let at = (548 * 1280 + 910) * 3;
-        p[at..at + 3] == [56; 3] && fs::read_to_string(&file).is_ok_and(|s| s != external)
+        let at = (618 * 1280 + 940) * 3;
+        p[at..at + 3] == APPLY_OFF && fs::read_to_string(&file).is_ok_and(|s| s != external)
     });
     assert_eq!(
         fs::read_to_string(&file).unwrap(),

@@ -102,9 +102,16 @@ pub fn load(name: &str) -> Option<Handle> {
         if name.is_empty() || name.contains('/') {
             return None;
         }
-        freedesktop_icons::lookup(name)
-            .with_size(SIZE as u16)
-            .find()?
+        // Many applications name an icon that only a full theme provides.
+        // Try whichever are installed before falling back to a letter.
+        ["hicolor", "breeze-dark", "breeze", "Adwaita"]
+            .into_iter()
+            .find_map(|theme| {
+                freedesktop_icons::lookup(name)
+                    .with_size(SIZE as u16)
+                    .with_theme(theme)
+                    .find()
+            })?
     };
     if !path.is_file() {
         return None;

@@ -1,11 +1,14 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! The selection survives a catalogue refresh by desktop ID, never by index.
-use super::{MUTED, Message, Preferences, applications::choice, config};
-use config::desktop::Terminals;
+use super::{
+    Message, Preferences,
+    chrome::{self, Fit, MUTED},
+    config::{self, desktop::App, desktop::Terminals},
+};
 use iced::{
-    Element, Fill, Task,
+    Element, Task,
     keyboard::key::Named,
-    widget::{column, container, operation, scrollable, text},
+    widget::{column, container, operation, text},
 };
 
 #[derive(Default)]
@@ -95,15 +98,21 @@ impl Picker {
         )
     }
 
-    pub(super) fn summary(&self) -> &str {
-        match &self.active {
-            None => "Automatic",
-            Some(id) => self
-                .apps
-                .items
-                .iter()
-                .find(|a| a.id == *id)
-                .map_or("Unavailable", |app| app.name.as_str()),
+    /// The saved app while it is installed.
+    pub fn chosen(&self) -> Option<&App> {
+        let id = self.active.as_ref()?;
+        self.apps.items.iter().find(|app| app.id == *id)
+    }
+
+    pub fn dirty(&self) -> bool {
+        self.active != self.selected
+    }
+
+    pub fn summary(&self) -> &str {
+        match (&self.active, self.chosen()) {
+            (None, _) => "Automatic",
+            (_, Some(app)) => &app.name,
+            _ => "Unavailable",
         }
     }
 }
@@ -114,48 +123,47 @@ impl Preferences {
         self.active.is_some()
             && self.invalid.is_none()
             && !self.saving
-            && picker.active != picker.selected
+            && picker.dirty()
             && picker.available(&picker.selected)
     }
 
-    pub(super) fn terminals(&self, compact: bool) -> Element<'_, Message> {
+    pub(super) fn terminals(&self, fit: Fit) -> Element<'_, Message> {
         let picker = &self.terminal;
-        let mut list = column![].spacing(4);
+        let mut list = column![].spacing(2);
         if let Some(Some(id)) = [&picker.selected, &picker.active]
             .into_iter()
             .find(|id| !picker.available(id))
         {
             list = list.push(
-                container(text(format!("Unavailable · {id}")).size(13).color(MUTED)).padding(8),
+                container(text(format!("Unavailable · {id}")).size(13).color(MUTED))
+                    .padding([5, 10]),
             );
         }
-        list = list.push(choice(
+        list = list.push(self.choice(
+            fit,
             Message::Terminal(None),
+            None,
+            Some(&picker.apps.automatic),
             picker.active.is_none(),
             picker.selected.is_none(),
-            "Automatic",
-            Some(picker.apps.automatic.clone()),
-            compact,
         ));
         for app in &picker.apps.items {
-            list = list.push(choice(
-                Message::Terminal(Some(app.id.clone())),
-                picker.active.as_ref() == Some(&app.id),
-                picker.selected.as_ref() == Some(&app.id),
-                &app.name,
-                picker
-                    .apps
-                    .duplicates
-                    .contains(&app.name)
-                    .then(|| app.id.clone()),
-                compact,
-            ));
+            list = list.push(
+                self.choice(
+                    fit,
+                    Message::Terminal(Some(app.id.clone())),
+                    Some(app),
+                    picker
+                        .apps
+                        .duplicates
+                        .contains(&app.name)
+                        .then_some(app.id.as_str()),
+                    picker.active.as_ref() == Some(&app.id),
+                    picker.selected.as_ref() == Some(&app.id),
+                ),
+            );
         }
-        scrollable(list)
-            .spacing(6)
-            .id("terminals")
-            .height(Fill)
-            .into()
+        chrome::list("terminals", list)
     }
 
     pub(super) fn terminal_status(&self) -> (&'static str, bool) {

@@ -1,9 +1,13 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-use super::{MUTED, Message, Result, WebLinks, applications::choice, config::desktop::App};
+use super::{
+    Message, Preferences, Result, WebLinks,
+    chrome::{self, Fit, MUTED},
+    config::desktop::App,
+};
 use iced::{
-    Element, Fill, Task,
+    Element, Task,
     keyboard::key::Named,
-    widget::{column, container, operation, row, scrollable, text},
+    widget::{column, container, operation, row, text},
 };
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -53,6 +57,18 @@ impl Picker {
         http.map_or("Automatic", |id| {
             self.app(id).map_or(id, |app| app.name.as_str())
         })
+    }
+
+    /// The saved app when both schemes agree on an installed one.
+    pub fn chosen(&self) -> Option<&App> {
+        match self.current()? {
+            Choice::App(id) => self.app(&id),
+            Choice::Automatic => None,
+        }
+    }
+
+    pub fn dirty(&self) -> bool {
+        self.pending.is_some()
     }
 
     pub fn reload(&mut self, result: Result<WebLinks>) {
@@ -175,16 +191,20 @@ impl Picker {
         }
         ("", false)
     }
+}
 
-    pub fn list(&self, compact: bool) -> Element<'_, Message> {
-        let mut rows = column![].spacing(4);
-        if let Some(links) = &self.links {
+impl Preferences {
+    pub(super) fn browsers(&self, fit: Fit) -> Element<'_, Message> {
+        let picker = &self.browser;
+        let mut rows = column![].spacing(2);
+        if let Some(links) = &picker.links {
             let [http, https] = links.configured();
             let name = |id: Option<&str>| {
                 id.map_or_else(
                     || "System preference".into(),
                     |id| {
-                        self.app(id)
+                        picker
+                            .app(id)
                             .map_or_else(|| id.to_owned(), |app| app.name.clone())
                     },
                 )
@@ -199,41 +219,34 @@ impl Picker {
                         .padding([2, 10]),
                     );
                 }
-            } else if http.is_some_and(|id| self.app(id).is_none()) {
+            } else if http.is_some_and(|id| picker.app(id).is_none()) {
                 let label = format!("Saved choice   {}", name(http));
                 rows = rows.push(container(text(label).size(13).color(MUTED)).padding([5, 10]));
             }
-            let current = self.current();
-            let selected = self.pending.as_ref().or(current.as_ref());
-            if self.automatic() {
-                rows = rows.push(choice(
+            let current = picker.current();
+            let selected = picker.pending.as_ref().or(current.as_ref());
+            if picker.automatic() {
+                rows = rows.push(self.choice(
+                    fit,
                     Message::Browser(Choice::Automatic),
+                    None,
+                    Some("Use the system preference"),
                     current == Some(Choice::Automatic),
                     selected == Some(&Choice::Automatic),
-                    "Automatic",
-                    Some("Use the system preference".to_owned()),
-                    compact,
                 ));
             }
-            for app in &self.apps {
+            for app in &picker.apps {
                 let item = Choice::App(app.id.clone());
-                rows = rows.push(choice(
+                rows = rows.push(self.choice(
+                    fit,
                     Message::Browser(item.clone()),
+                    Some(app),
+                    app.detail.as_deref().filter(|detail| *detail == app.id),
                     current.as_ref() == Some(&item),
                     selected == Some(&item),
-                    &app.name,
-                    app.detail
-                        .as_ref()
-                        .filter(|detail| **detail == app.id)
-                        .cloned(),
-                    compact,
                 ));
             }
         }
-        scrollable(rows)
-            .spacing(6)
-            .id("browsers")
-            .height(Fill)
-            .into()
+        chrome::list("browsers", rows)
     }
 }

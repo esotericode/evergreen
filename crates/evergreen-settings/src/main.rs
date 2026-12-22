@@ -3,14 +3,16 @@
 //! regardless of whether the user saved them here or in a text editor.
 mod applications;
 mod browser;
+mod chrome;
 mod quick;
 mod terminal;
+use chrome::{Actions, Fit, Symbol, symbol};
 use evergreen_settings::{self as config, Settings, Wallpaper, Watch, web::WebLinks};
 use iced::{
-    Border, Center, Color, ContentFit, Element, Fill, Font, Size, Subscription, Task, Theme,
+    Border, Center, Color, ContentFit, Element, Fill, Size, Subscription, Task, Theme,
     futures::{SinkExt, Stream},
     keyboard::{self, key::Named},
-    widget::{button, column, container, image, responsive, row, space, text},
+    widget::{button, column, container, image, responsive, row, space, stack, text},
     window,
 };
 use std::{path::PathBuf, sync::Arc, time::Duration};
@@ -20,7 +22,7 @@ fn main() -> iced::Result {
         .title("Evergreen Settings")
         .theme(Theme::Dark)
         .window(window::Settings {
-            size: Size::new(756., 480.),
+            size: Size::new(816., 580.),
             min_size: Some(Size::new(306., 264.)),
             platform_specific: window::settings::PlatformSpecific {
                 application_id: "evergreen-settings".into(),
@@ -320,11 +322,10 @@ impl Preferences {
                     && self.terminal.index() != before
                 {
                     self.terminal.reveal()
-                } else if self.page == Page::Taskbar {
-                    self.quick.load_icons()
                 } else {
                     Task::none()
                 };
+                let reveal = Task::batch([reveal, self.load_icons()]);
                 if self.active.replace(active) != Some(active)
                     && matches!(active, Wallpaper::Custom(_))
                 {
@@ -416,12 +417,11 @@ impl Preferences {
             Message::Page(page) => {
                 self.quick.back();
                 self.page = page;
-                if page == Page::Taskbar {
-                    return self.quick.load_icons();
-                }
+                let icons = self.load_icons();
                 if page == Page::Applications {
-                    return self.reveal_application();
+                    return Task::batch([self.reveal_application(), icons]);
                 }
+                return icons;
             }
             Message::Cycle(reverse) => {
                 use Page::*;
@@ -532,325 +532,337 @@ impl Preferences {
         self.images.push((picture, handle));
     }
 
-    fn preview(
-        &self,
-        picture: Wallpaper,
-        width: u32,
-        height: u32,
-        large: bool,
-    ) -> Element<'_, Message> {
-        let handle = self
-            .pending
-            .as_ref()
-            .filter(|_| large)
-            .map(|p| &p.handle)
-            .or_else(|| {
-                self.images
-                    .iter()
-                    .find(|(p, _)| *p == picture)
-                    .map(|(_, h)| h)
-            });
+    /// Only the pages that show application icons ask for them. The rows
+    /// visible first go to the front of the queue.
+    fn load_icons(&mut self) -> Task<Message> {
+        match self.page {
+            Page::Applications => {
+                let first = self.browser.apps.iter().chain(&self.terminal.apps.items);
+                self.quick.load_icons(first)
+            }
+            Page::Taskbar => self.quick.load_icons(std::iter::empty()),
+            Page::Customization | Page::About => Task::none(),
+        }
+    }
+
+    fn picture(&self, handle: Option<&image::Handle>, size: Size) -> Element<'_, Message> {
         if let Some(handle) = handle {
             image(handle.clone())
-                .width(width)
-                .height(height)
+                .width(size.width)
+                .height(size.height)
                 .content_fit(ContentFit::Cover)
                 .border_radius(5)
                 .into()
         } else {
             container(space())
-                .width(width)
-                .height(height)
-                .style(|_| container::Style::default().background(rgb(49, 49, 49)))
+                .width(size.width)
+                .height(size.height)
+                .style(|_| {
+                    container::Style::default()
+                        .background(chrome::CARD)
+                        .border(Border::default().rounded(5))
+                })
                 .into()
         }
     }
 
-    fn tabs(&self, compact: bool) -> Element<'_, Message> {
-        let tab = |name: &'static str, page: Page| {
-            let active = self.page == page;
-            button(text(name).size(if compact { 12 } else { 14 }))
-                .padding([7, if compact { 4 } else { 7 }])
-                .on_press_maybe((!active).then_some(Message::Page(page)))
-                .style(move |_, status| button::Style {
-                    text_color: if active { ACCENT } else { Color::WHITE },
-                    background: Some(
-                        if active {
-                            rgb(42, 55, 68)
-                        } else if status == button::Status::Hovered {
-                            rgb(52, 52, 52)
-                        } else {
-                            Color::TRANSPARENT
-                        }
-                        .into(),
-                    ),
-                    border: Border::default().rounded(6),
-                    ..Default::default()
+    fn image(&self, picture: Wallpaper) -> Option<&image::Handle> {
+        self.images
+            .iter()
+            .find(|(p, _)| *p == picture)
+            .map(|(_, handle)| handle)
+    }
+
+    /// The selected picture as a small desktop, bar included. The bar covers
+    /// the same share of the picture as it does on a 720 pixel high display.
+    fn desktop(&self, width: f32) -> Element<'_, Message> {
+        let size = Size::new(width, (width * 9. / 16.).round());
+        let handle = match &self.pending {
+            Some(preview) => Some(&preview.handle),
+            None => self.image(self.selected),
+        };
+        let bar = (size.height * 44. / 720.).round();
+        if handle.is_none() || bar < 9. {
+            return self.picture(handle, size);
+        }
+        // End the picture under the bar, or it shows through the smoothed edge.
+        let picture = container(self.picture(handle, Size::new(size.width, size.height - 1.)))
+            .height(size.height);
+        let mark = |width: f32, height: f32, tone: u8| {
+            container(space())
+                .width((width * bar).round())
+                .height((height * bar).round())
+                .style(move |_| {
+                    container::Style::default()
+                        .background(Color::from_rgb8(tone, tone, tone))
+                        .border(Border::default().rounded(2))
                 })
         };
-        container(
+        let bar = container(
             row![
-                tab("Customization", Page::Customization),
-                tab("Applications", Page::Applications),
-                tab("Taskbar", Page::Taskbar),
-                tab("About", Page::About)
+                mark(2.4, 0.66, 66),
+                mark(0.5, 0.5, 96),
+                mark(0.5, 0.5, 96),
+                mark(0.5, 0.5, 96),
+                space::horizontal(),
+                mark(0.9, 0.22, 150)
             ]
-            .spacing(if compact { 2 } else { 6 }),
+            .spacing((bar * 0.28).round())
+            .align_y(Center),
         )
-        .width(Fill)
-        .center_y(Fill)
-        .padding([6, if compact { 4 } else { 12 }])
-        .style(|_| container::Style::default().background(rgb(25, 25, 25)))
-        .into()
+        .padding([0., (bar * 0.2).round()])
+        .center_y(bar)
+        .style(|_| {
+            container::Style::default()
+                .background(config::theme::BAR)
+                .border(Border::default().rounded(iced::border::bottom(5)))
+        });
+        stack![picture, container(bar).align_bottom(size.height)].into()
+    }
+
+    /// Where the pages are listed. Narrow windows move the list to the top.
+    fn navigation(&self, tabs: Option<bool>) -> Element<'_, Message> {
+        let item = |name: &'static str, icon: Symbol, page: Page| {
+            let active = self.page == page;
+            let label = text(name).size(if tabs == Some(true) { 12 } else { 14 });
+            let content: Element<'_, Message> = if tabs.is_some() {
+                label.into()
+            } else {
+                row![symbol(icon, 18), label]
+                    .spacing(11)
+                    .align_y(Center)
+                    .width(Fill)
+                    .into()
+            };
+            button(content)
+                .padding(match tabs {
+                    Some(true) => [6, 5],
+                    Some(false) => [6, 9],
+                    None => [9, 11],
+                })
+                .on_press_maybe((!active).then_some(Message::Page(page)))
+                .style(move |theme, status| {
+                    if active {
+                        chrome::row_style(true, button::Status::Active)
+                    } else {
+                        chrome::plain(theme, status)
+                    }
+                })
+        };
+        let items = [
+            item("Customization", Symbol::Picture, Page::Customization),
+            item("Applications", Symbol::Grid, Page::Applications),
+            item("Taskbar", Symbol::Taskbar, Page::Taskbar),
+            item("About", Symbol::About, Page::About),
+        ]
+        .map(Element::from);
+        let bar = if tabs.is_some() {
+            container(row(items).spacing(2))
+                .width(Fill)
+                .center_y(40)
+                .padding([0, 7])
+        } else {
+            container(column(items).spacing(2))
+                .width(184)
+                .height(Fill)
+                .padding([10, 8])
+        };
+        bar.style(|_| container::Style::default().background(config::theme::BAR))
+            .into()
     }
 
     fn view(&self) -> Element<'_, Message> {
-        let bar = container(responsive(|size| self.tabs(size.width < 376.)))
-            .height(44)
-            .width(Fill);
-        let page: Element<'_, Message> = match self.page {
-            Page::Customization => responsive(|size| self.wallpaper(size)).into(),
-            Page::Applications => responsive(|size| self.applications(size)).into(),
-            Page::Taskbar => responsive(|size| self.taskbar(size)).into(),
-            Page::About => container(
-                column![
-                    text("Evergreen Desktop").size(23),
-                    text(concat!("Version ", env!("CARGO_PKG_VERSION")))
-                        .size(15)
-                        .color(MUTED),
-                    text("Wayland  ·  River").size(14),
-                    text("GNU General Public License v3 or later")
-                        .size(13)
-                        .color(MUTED)
-                ]
-                .spacing(10)
-                .align_x(Center),
-            )
-            .center(Fill)
-            .into(),
-        };
-        container(column![bar, page])
-            .center(Fill)
-            .style(|_| container::Style::default().background(rgb(32, 32, 32)))
-            .into()
+        container(responsive(|window| {
+            let page = responsive(|size| {
+                let fit = Fit::new(size);
+                match self.page {
+                    Page::Customization => self.wallpaper(fit),
+                    Page::Applications => self.applications(fit),
+                    Page::Taskbar => self.taskbar(fit),
+                    Page::About => self.about(fit),
+                }
+            });
+            if window.width < 660. {
+                column![self.navigation(Some(window.width < 376.)), page].into()
+            } else {
+                row![self.navigation(None), page].into()
+            }
+        }))
+        .style(|_| container::Style::default().background(chrome::SURFACE))
+        .into()
     }
 
-    fn wallpaper(&self, size: Size) -> Element<'_, Message> {
-        let compact = size.height < 368.;
-        let narrow = size.width < 508.;
-        let padding = if compact {
-            6
-        } else if narrow {
-            12
-        } else {
-            24
+    fn about(&self, fit: Fit) -> Element<'_, Message> {
+        let name = row![
+            container(chrome::brand(if fit.compact { 1 } else { 2 }))
+                .center(if fit.compact { 36 } else { 60 })
+                .style(|_| {
+                    container::Style::default()
+                        .background(chrome::CARD)
+                        .border(Border::default().rounded(chrome::RADIUS))
+                }),
+            column![
+                text("Evergreen Desktop")
+                    .size(if fit.compact { 16 } else { 20 })
+                    .font(chrome::SEMIBOLD),
+                text(concat!("Version ", env!("CARGO_PKG_VERSION")))
+                    .size(13)
+                    .color(chrome::MUTED)
+            ]
+            .spacing(4)
+        ]
+        .spacing(16)
+        .align_y(Center);
+        let fact = |name: &'static str, value: &'static str| {
+            container(row![
+                text(name).size(14).color(chrome::MUTED).width(116),
+                text(value).size(14).width(Fill)
+            ])
+            .padding([if fit.compact { 5 } else { 9 }, 10])
         };
-        let gap = if compact || narrow { 8 } else { 20 };
+        let facts = chrome::card(column![
+            fact("Window system", "Wayland"),
+            fact("Compositor", "River"),
+            fact(
+                "License",
+                if fit.narrow {
+                    "GNU GPL v3 or later"
+                } else {
+                    "GNU General Public License v3 or later"
+                }
+            )
+        ]);
+        chrome::page(fit, chrome::WIDTH, name.into(), facts, None)
+    }
+
+    fn wallpaper(&self, fit: Fit) -> Element<'_, Message> {
+        let header = row![
+            chrome::heading(fit, "Wallpaper", None),
+            space::horizontal(),
+            button(text("Choose image…").size(13))
+                .padding([6, 12])
+                .on_press_maybe((!self.browsing && !self.saving).then_some(Message::Browse(None)))
+                .style(chrome::quiet)
+        ]
+        .align_y(Center);
+        let body = responsive(|room| self.gallery(room));
+        // Size the page so the preview, the strip and the heading share both
+        // edges. Take the fixed parts of the frame and the captions from the
+        // height, then split the rest between the preview and the strip.
+        let width = if fit.compact || fit.narrow {
+            chrome::WIDTH
+        } else {
+            let n = self.choices().len() as f32;
+            let rest = fit.size.height - 142. - 44. + (10. * (n - 1.) / n + 6.) * 9. / 16.;
+            (rest * 16. / 9. / (1. + 1. / n)).clamp(440., 1000.).floor()
+        };
+        let dirty =
+            self.pending.is_some() || self.active.is_some_and(|picture| picture != self.selected);
+        let error = self.invalid.or(self.error);
+        let status = if let Some(error) = error {
+            error.to_owned()
+        } else if self.saving {
+            "Saving…".into()
+        } else if self.active.is_none() {
+            "Loading…".into()
+        } else if self.browsing {
+            "Opening…".into()
+        } else {
+            // Thumbnails lose their captions first, so name the picture here.
+            let name = if self.pending.is_some() {
+                "Your picture"
+            } else {
+                self.selected.label()
+            };
+            let state = if dirty { "Preview" } else { "Current" };
+            if fit.narrow {
+                format!("{name} · {state}")
+            } else {
+                format!("{name} · {state} · All displays")
+            }
+        };
+        chrome::page(
+            fit,
+            width,
+            header.into(),
+            body.into(),
+            Some(Actions {
+                status,
+                error: error.is_some(),
+                ready: self.can_apply(),
+                dirty: dirty && !self.saving && !self.browsing,
+            }),
+        )
+    }
+
+    /// One preview above every choice, at any size. Both edges line up with
+    /// the preview until a wide window leaves room to spare.
+    fn gallery(&self, room: Size) -> Element<'_, Message> {
         let choices = self.choices();
-        let count = choices.len() as u32;
-        let height = ((size.height as u32)
-            .saturating_sub(2 * padding + if compact { 82 } else { 120 })
-            / count)
-            .clamp(24, if compact { 31 } else { 56 });
-        let list_width = if compact || narrow { 168 } else { 206 };
-        let mut list = column![].spacing(2).width(list_width);
-        let mut strip = row![].spacing(4).align_y(Center);
-        let width = (size.width as u32).saturating_sub(2 * padding);
+        let count = choices.len() as f32;
+        let captions = room.width >= 440. && room.height >= 260.;
+        let gap = if captions { 10. } else { 4. };
+        let tile = (room.width - (count - 1.) * gap) / count;
+        let tile = if captions {
+            tile
+        } else {
+            tile.min(room.height * 0.4)
+        }
+        .floor();
+        // Leave a ring around the picture for the selection.
+        let thumb = Size::new(tile - 6., ((tile - 6.) * 9. / 16.).round());
+        let strip = thumb.height + 6. + if captions { 24. } else { 0. };
+        let space = if captions { 14. } else { 6. };
+        let width = ((room.height - strip - space).max(1.) * 16. / 9.)
+            .min(room.width)
+            .floor();
+        let mut row = row![].spacing(gap);
         for picture in choices {
             let selected = self.pending.is_none() && self.selected == picture;
-            if narrow {
-                let w = (width / count).saturating_sub(12).clamp(20, 78);
-                let marker = if selected {
-                    ACCENT
-                } else if self.active == Some(picture) {
-                    MUTED
-                } else {
-                    Color::TRANSPARENT
-                };
-                strip = strip.push(
-                    button(self.preview(picture, w, w * 9 / 16, false))
-                        .on_press(Message::Select(picture))
-                        .padding(4)
-                        .style(move |_, status| button::Style {
-                            border: Border::default().rounded(8).width(2).color(marker),
-                            background: Some(
-                                if status == button::Status::Hovered {
-                                    rgb(85, 85, 85)
-                                } else {
-                                    Color::TRANSPARENT
-                                }
-                                .into(),
-                            ),
-                            ..Default::default()
-                        }),
-                );
-                continue;
-            }
-            let thumb = height - if compact { 4 } else { 10 };
-            let mut line = row![
-                self.preview(picture, thumb * 16 / 9, thumb, false),
-                text(picture.label()).size(14).width(Fill)
-            ]
-            .align_y(Center)
-            .spacing(10);
-            if self.active == Some(picture) {
-                line = line.push(text("✓").color(ACCENT).size(16));
-            }
-            list = list.push(
-                button(line)
-                    .width(Fill)
-                    .padding([if compact { 2 } else { 5 }, 8])
-                    .on_press(Message::Select(picture))
-                    .style(move |_, status| {
-                        let color = match (selected, status) {
-                            (_, button::Status::Pressed) => rgb(43, 65, 84),
-                            (true, _) => rgb(45, 58, 72),
-                            (false, button::Status::Hovered) => rgb(52, 52, 52),
+            let current = self.active == Some(picture);
+            let thumb = button(self.picture(self.image(picture), thumb))
+                .padding(3)
+                .on_press(Message::Select(picture))
+                .style(move |_, status| button::Style {
+                    border: Border::default().rounded(chrome::RADIUS).width(2).color(
+                        match (selected, status) {
+                            (true, _) => chrome::ACCENT,
+                            (_, button::Status::Hovered | button::Status::Pressed) => {
+                                Color::from_rgb8(120, 120, 120)
+                            }
+                            // Without a caption the saved picture still needs a mark.
+                            _ if current && !captions => chrome::LINE,
                             _ => Color::TRANSPARENT,
-                        };
-                        button::Style {
-                            background: Some(color.into()),
-                            text_color: Color::WHITE,
-                            border: Border::default().rounded(7),
-                            ..Default::default()
-                        }
-                    }),
-            );
+                        },
+                    ),
+                    ..Default::default()
+                });
+            let caption = captions.then(|| {
+                container(
+                    row![
+                        text(picture.label())
+                            .size(13)
+                            .color(if selected {
+                                Color::WHITE
+                            } else {
+                                chrome::MUTED
+                            })
+                            .wrapping(text::Wrapping::None)
+                    ]
+                    .push(current.then(|| symbol(Symbol::Check, 14)))
+                    .spacing(5)
+                    .align_y(Center),
+                )
+                .center_x(tile)
+                .height(20)
+                .clip(true)
+            });
+            row = row.push(column![thumb].push(caption).spacing(4));
         }
-        let body: Element<'_, Message> = if narrow {
-            // When snapped on a small display, keep a real preview above a
-            // strip of swatches. A custom picture must be visible before Apply.
-            let room =
-                (size.height as u32).saturating_sub(2 * padding + if compact { 152 } else { 184 });
-            let w = (room * 16 / 9).min(width).max(1);
-            column![
-                self.preview(self.selected, w, (w * 9 / 16).max(1), true),
-                strip
-            ]
-            .spacing(6)
+        column![self.desktop(width), row]
+            .spacing(space)
             .width(Fill)
             .align_x(Center)
             .into()
-        } else {
-            let w = (size.width.min(1000.) as u32 - 2 * padding - gap - list_width)
-                .min((height * count + 8) * 16 / 9);
-            row![
-                list,
-                container(self.preview(self.selected, w, w * 9 / 16, true)).center_x(Fill)
-            ]
-            .spacing(gap)
-            .align_y(Center)
-            .into()
-        };
-        let error = self.invalid.or(self.error);
-        let status = if let Some(error) = error {
-            error
-        } else if self.saving {
-            "Saving…"
-        } else if self.active.is_none() {
-            "Loading…"
-        } else if self.browsing {
-            "Opening…"
-        } else if self.pending.is_some() {
-            if narrow {
-                "Custom preview"
-            } else {
-                "Custom preview · All displays"
-            }
-        } else if self.active == Some(self.selected) {
-            if narrow {
-                "Current"
-            } else {
-                "Current wallpaper · All displays"
-            }
-        } else if narrow {
-            "Preview"
-        } else {
-            "Preview · All displays"
-        };
-        let status = if narrow
-            && error.is_none()
-            && self.pending.is_none()
-            && !self.saving
-            && !self.browsing
-            && self.active.is_some()
-        {
-            format!("{} · {status}", self.selected.label())
-        } else {
-            status.to_owned()
-        };
-        let footer = footer(status, error.is_some(), self.can_apply());
-        let header = row![heading("Wallpaper", compact)]
-            .align_y(Center)
-            .push(space::horizontal())
-            .push(
-                button(text("Choose image…").size(13))
-                    .padding([6, 12])
-                    .on_press_maybe(
-                        (!self.browsing && !self.saving).then_some(Message::Browse(None)),
-                    )
-                    .style(|_, status| button::Style {
-                        text_color: Color::WHITE,
-                        background: Some(
-                            if status == button::Status::Hovered {
-                                rgb(77, 77, 77)
-                            } else {
-                                rgb(57, 57, 57)
-                            }
-                            .into(),
-                        ),
-                        border: Border::default().rounded(6),
-                        ..Default::default()
-                    }),
-            );
-        container(column![header, body, footer].spacing(if compact { 4 } else { 16 }))
-            .max_width(1000)
-            .padding(padding as u16)
-            .center(Fill)
-            .into()
     }
-}
-
-const fn rgb(r: u8, g: u8, b: u8) -> Color {
-    Color::from_rgb8(r, g, b)
-}
-const ACCENT: Color = rgb(139, 196, 248);
-const MUTED: Color = rgb(187, 187, 187);
-
-fn heading(title: &'static str, compact: bool) -> Element<'static, Message> {
-    text(title)
-        .font(Font {
-            weight: iced::font::Weight::Semibold,
-            ..Font::DEFAULT
-        })
-        .size(if compact { 18 } else { 23 })
-        .into()
-}
-
-fn footer(status: String, error: bool, enabled: bool) -> Element<'static, Message> {
-    row![
-        text(status)
-            .size(13)
-            .width(Fill)
-            .color(if error { rgb(255, 170, 144) } else { MUTED }),
-        button(container(text("Apply").size(14)).center_x(76))
-            .padding([7, 10])
-            .on_press_maybe(enabled.then_some(Message::Apply))
-            .style(|_, status| {
-                let (bg, fg) = match status {
-                    button::Status::Disabled => (rgb(56, 56, 56), rgb(168, 168, 168)),
-                    button::Status::Pressed => (rgb(106, 171, 229), rgb(20, 20, 20)),
-                    button::Status::Hovered => (rgb(166, 209, 252), rgb(20, 20, 20)),
-                    _ => (ACCENT, rgb(20, 20, 20)),
-                };
-                button::Style {
-                    background: Some(bg.into()),
-                    text_color: fg,
-                    border: Border::default().rounded(6),
-                    ..Default::default()
-                }
-            })
-    ]
-    .align_y(Center)
-    .into()
 }

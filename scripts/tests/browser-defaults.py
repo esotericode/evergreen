@@ -81,14 +81,14 @@ def exercise(wait, protocol, panel_state, screenshot):
         prefs = sp.Popen(["/check/evergreen-settings", "--settings-root", other],
                          env=dict(os.environ, XDG_DATA_DIRS=str(catalog.parent)))
         wait("focused Settings", lambda: panel_state(count, count + 1)
-             and screenshot(1)(280, 585, (42, 55, 68)))
+             and screenshot(1)(396, 628, (45, 58, 72)))
         sp.run(["wtype", "-M", "ctrl", "-k", "Tab", "-m", "ctrl", "-k", "Tab"],
                check=True, timeout=5)
-        wait("Web links", lambda: screenshot(1)(295, 459, (42, 55, 68)))
+        wait("Web links", lambda: screenshot(1)(1005, 565, (45, 58, 72)))
         target = {"google-chrome": ["-k", "End"], "firefox": ["-k", "Home", "-k", "Down"],
                   "automatic": ["-k", "Home"]}[browser]
         sp.run(["wtype", *target], check=True, timeout=5)
-        wait("pending browser", lambda: screenshot(1)(910, 172, (139, 196, 248)))
+        wait("pending browser", lambda: screenshot(1)(940, 102, (136, 202, 255)))
         sp.run(["wtype", "-k", "Return"], check=True, timeout=5)
         expected = associations(browser)
         wait("saved " + browser, lambda: shared.read_text() == expected)

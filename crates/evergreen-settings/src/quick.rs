@@ -1,14 +1,15 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! The taskbar has three fixed shortcuts. Choosing an app edits a draft,
 //! and only the page's Apply action publishes it to the panel.
-use super::{ACCENT, MUTED, Message, Preferences, config, footer, heading, rgb};
-use config::{Slots, desktop::App};
+use super::{
+    Message, Preferences,
+    chrome::{self, Actions, Fit, MUTED, Symbol, symbol},
+    config::{self, Slots, desktop::App, theme},
+};
 use iced::{
-    Border, Center, Color, Element, Fill, Size, Task,
+    Border, Center, Color, Element, Fill, Task,
     keyboard::key::Named,
-    widget::{
-        button, column, container, keyed_column, operation, row, scrollable, text, text_input,
-    },
+    widget::{button, column, container, keyed_column, operation, row, text, text_input},
 };
 
 #[derive(Clone, Debug)]
@@ -38,39 +39,49 @@ const SEARCH: &str = "quick-search";
 const RESULTS: &str = "quick-results";
 
 impl Editor {
-    pub fn load_icons(&mut self) -> Task<Message> {
-        let assigned = self
-            .draft
-            .iter()
-            .filter_map(|id| self.choices.iter().find(|app| app.id == *id));
+    pub fn load_icons<'a>(&mut self, first: impl Iterator<Item = &'a App>) -> Task<Message> {
+        let mut order: Vec<&App> = first.collect();
+        order.extend(
+            self.draft
+                .iter()
+                .filter_map(|id| self.choices.iter().find(|app| app.id == *id)),
+        );
+        order.extend(&self.choices);
         self.icons
-            .refresh(
-                assigned
-                    .chain(&self.choices)
-                    .filter_map(|app| app.icon.as_ref()),
-            )
+            .refresh(order.into_iter().filter_map(|app| app.icon.as_ref()))
             .map(Message::Icons)
     }
 
-    fn icon(&self, app: Option<&App>, size: u32) -> Element<'static, Message> {
-        if let Some(handle) = app
-            .and_then(|app| app.icon.as_ref())
-            .and_then(|name| self.icons.get(name))
-            .cloned()
-            .flatten()
-        {
-            return iced::widget::image(handle).width(size).height(size).into();
+    pub fn icon(&self, app: Option<&App>, size: u32) -> Element<'static, Message> {
+        if let Some(name) = app.and_then(|app| app.icon.as_ref()) {
+            match self.icons.get(name) {
+                Some(Some(handle)) => {
+                    return iced::widget::image(handle.clone())
+                        .width(size)
+                        .height(size)
+                        .into();
+                }
+                // Leave a gap while it loads instead of flashing a letter.
+                None if self.icons.wants(name) => {
+                    return iced::widget::space().width(size).height(size).into();
+                }
+                _ => (),
+            }
         }
         let mark = match app {
             None => '!',
-            Some(app) if app.id.is_empty() => '–',
+            Some(app) if app.id.is_empty() => {
+                return container(symbol(Symbol::Empty, size * 4 / 5).opacity(0.6_f32))
+                    .center(size)
+                    .into();
+            }
             Some(app) => app.name.chars().next().unwrap_or('?'),
         };
         container(text(mark.to_string()).size(14).color(MUTED))
             .center(size)
             .style(|_| {
                 container::Style::default()
-                    .background(rgb(56, 56, 56))
+                    .background(theme::LINE)
                     .border(Border::default().rounded(5))
             })
             .into()
@@ -260,22 +271,6 @@ impl Editor {
     }
 }
 
-fn style(selected: bool, status: button::Status) -> button::Style {
-    let color = match (status, selected) {
-        (button::Status::Pressed, _) => rgb(43, 65, 84),
-        (button::Status::Hovered, true) => rgb(52, 70, 88),
-        (button::Status::Hovered, false) => rgb(58, 58, 58),
-        (_, true) => rgb(45, 58, 72),
-        _ => rgb(41, 41, 41),
-    };
-    button::Style {
-        background: Some(color.into()),
-        text_color: Color::WHITE,
-        border: Border::default().rounded(7),
-        ..Default::default()
-    }
-}
-
 impl Preferences {
     pub(super) fn quick_ready(&self) -> bool {
         self.active.is_some()
@@ -286,201 +281,156 @@ impl Preferences {
             && !self.quick.stale()
     }
 
-    pub(super) fn taskbar(&self, size: Size) -> Element<'_, Message> {
+    pub(super) fn taskbar(&self, fit: Fit) -> Element<'_, Message> {
+        match self.quick.query.as_deref() {
+            Some(query) => self.quick.chooser(fit, query),
+            None => self.shortcuts(fit),
+        }
+    }
+
+    fn shortcuts(&self, fit: Fit) -> Element<'_, Message> {
         let editor = &self.quick;
-        let compact = size.height < 378.;
-        let narrow = size.width < 508.;
-        let padding = if compact {
-            8
-        } else if narrow {
-            12
-        } else {
-            24
-        };
-        let gap = if compact { 5 } else { 16 };
-        let content = if let Some(query) = editor.query.as_deref() {
-            let back = button(text("Back").size(14))
-                .padding([6, 12])
-                .on_press(Message::Quick(Action::Back))
-                .style(|_, s| style(false, s));
-            let title = row![
-                back,
-                text(format!("Choose for Super+{}", editor.slot + 1)).size(if narrow {
-                    16
-                } else {
-                    19
-                })
-            ]
-            .spacing(14)
-            .align_y(Center);
-            let input = text_input("Search applications", query)
-                .id(SEARCH)
-                .on_input(|s| Message::Quick(Action::Filter(s)))
-                .on_submit(Message::Quick(Action::Accept))
-                .size(15)
-                .padding([8, 10])
-                .style(|theme, status| {
-                    let mut style = text_input::default(theme, status);
-                    style.border = Border::default().rounded(6).width(1).color(
-                        if matches!(status, text_input::Status::Focused { .. }) {
-                            ACCENT
-                        } else {
-                            MUTED
-                        },
-                    );
-                    style
+        let mut rows = column![].spacing(2);
+        for (i, id) in editor.draft.iter().enumerate() {
+            let app = editor.find(id);
+            let (name, detail) = match app {
+                Some(app) => (app.name.as_str(), app.detail.as_deref()),
+                None => ("Unavailable", Some(id.as_str())),
+            };
+            let color = match app {
+                None => chrome::ERROR,
+                Some(_) if id.is_empty() => MUTED,
+                Some(_) => Color::WHITE,
+            };
+            let key = container(text(format!("Super+{}", i + 1)).size(12).color(MUTED))
+                .center_x(64)
+                .padding([4, 0])
+                .style(|_| {
+                    container::Style::default()
+                        .background(chrome::SURFACE)
+                        .border(Border::default().rounded(5))
                 });
-            let items =
-                keyed_column(editor.results.iter().enumerate().map(|(position, &index)| {
-                    let app = &editor.choices[index];
-                    let selected = Some(position) == editor.cursor;
-                    let mut label =
-                        column![text(&app.name).size(15).wrapping(text::Wrapping::None)]
-                            .width(Fill)
-                            .clip(true);
-                    if let Some(detail) = &app.detail {
-                        label = label.push(
-                            text(detail)
-                                .color(MUTED)
-                                .size(12)
-                                .wrapping(text::Wrapping::None),
-                        );
-                    }
-                    let mut line = row![editor.icon(Some(app), 24), label]
-                        .align_y(Center)
-                        .spacing(12);
-                    if editor.draft[editor.slot] == app.id {
-                        line = line.push(text("✓").color(ACCENT));
-                    }
-                    let entry = button(container(line).center_y(Fill))
-                        .width(Fill)
-                        .height(if compact { 42 } else { 46 })
-                        .padding([2, 12])
-                        .on_press(Message::Quick(Action::Pick(app.id.clone())))
-                        .style(move |_, s| style(selected, s));
-                    ((editor.generation, index), Element::from(entry))
-                }))
-                .spacing(3)
-                .width(Fill);
-            let body: Element<'_, Message> = if editor.results.is_empty() {
-                container(text("No matching applications").size(15).color(MUTED))
-                    .center(Fill)
-                    .into()
-            } else {
-                scrollable(items).spacing(6).height(Fill).id(RESULTS).into()
-            };
-            column![title, input, body].spacing(gap)
-        } else {
-            let mut title = column![heading("Quick launch", compact)].spacing(4);
-            if !compact || size.height >= 260. {
-                let caption = if narrow {
-                    "Shortcuts beside Start on the taskbar."
-                } else {
-                    "Choose the three shortcuts beside Start on the taskbar."
-                };
-                title = title.push(
-                    text(caption)
-                        .size(if compact { 12 } else { 14 })
-                        .color(MUTED),
-                );
-            }
-            let mut rows = column![].spacing(if compact { 3 } else { 6 });
-            for (i, id) in editor.draft.iter().enumerate() {
-                let selected = i == editor.slot;
-                let shortcut = container(text(format!("Super+{}", i + 1)).size(13))
-                    .center_x(if narrow { 66 } else { 78 })
-                    .padding([4, 0])
-                    .style(|_| {
-                        container::Style::default()
-                            .background(rgb(32, 32, 32))
-                            .border(Border::default().rounded(5))
-                    });
-                let app = editor.find(id);
-                let name =
-                    app.map_or_else(|| format!("Unavailable · {id}"), |app| app.name.clone());
-                let color = if app.is_none() {
-                    rgb(255, 170, 144)
-                } else if id.is_empty() {
-                    MUTED
-                } else {
-                    Color::WHITE
-                };
-                let mut label = column![
-                    text(name)
-                        .size(if narrow { 14 } else { 15 })
-                        .color(color)
-                        .wrapping(text::Wrapping::None)
-                ]
-                .width(Fill)
-                .clip(true);
-                if !compact
-                    && !narrow
-                    && let Some(detail) = app.and_then(|app| app.detail.as_ref())
-                {
-                    label = label.push(
-                        text(detail)
-                            .color(MUTED)
-                            .size(12)
-                            .wrapping(text::Wrapping::None),
-                    );
-                }
-                let line = row![
-                    shortcut,
-                    editor.icon(app, if compact || narrow { 23 } else { 30 }),
-                    label,
-                    text(if narrow { "›" } else { "Change…" })
-                        .size(if narrow { 19 } else { 14 })
-                        .color(ACCENT)
-                ]
-                .align_y(Center)
-                .spacing(if narrow { 8 } else { 16 });
-                rows = rows.push(
-                    button(container(line).center_y(Fill))
-                        .width(Fill)
-                        .height(if compact {
-                            36
-                        } else if narrow {
-                            50
-                        } else {
-                            64
-                        })
-                        .padding([2, if narrow { 7 } else { 12 }])
-                        .style(move |_, s| style(selected, s))
-                        .on_press(Message::Quick(Action::Open(i))),
-                );
-            }
-            let error = self.invalid.or(editor.error);
-            let status = if let Some(reason) = error {
-                reason
-            } else if self.saving {
-                "Saving…"
-            } else if self.active.is_none() {
-                "Loading…"
-            } else if editor.stale() {
-                "App unavailable. Choose another."
-            } else if editor.draft != editor.active {
-                if narrow {
-                    "Ctrl+Enter to apply"
-                } else {
-                    "Unsaved changes · Ctrl+Enter to apply · Esc to undo"
-                }
-            } else if narrow {
-                "Enter to choose"
-            } else {
-                "Enter to choose · Delete to clear"
-            };
-            column![
-                title,
-                container(rows).height(Fill),
-                footer(status.into(), error.is_some(), self.quick_ready())
+            let line = row![
+                key,
+                editor.icon(app, fit.icon()),
+                chrome::label(fit, name, detail, color),
+                symbol(Symbol::Next, 14).opacity(0.7_f32)
             ]
-            .spacing(gap)
+            .align_y(Center)
+            .spacing(12);
+            let cursor = i == editor.slot;
+            rows = rows.push(
+                button(container(line).center_y(Fill))
+                    .width(Fill)
+                    .height(if fit.compact { 36 } else { 56 })
+                    .padding([0, 10])
+                    .style(move |_, status| chrome::cursor_style(cursor, status))
+                    .on_press(Message::Quick(Action::Open(i))),
+            );
+        }
+        let error = self.invalid.or(editor.error);
+        let dirty = editor.draft != editor.active;
+        let status = if let Some(reason) = error {
+            reason
+        } else if self.saving {
+            "Saving…"
+        } else if self.active.is_none() {
+            "Loading…"
+        } else if editor.stale() {
+            "App unavailable. Choose another."
+        } else if dirty && fit.narrow {
+            "Ctrl+Enter to apply"
+        } else if dirty {
+            "Unsaved changes · Ctrl+Enter to apply"
+        } else if fit.narrow {
+            "Enter to choose"
+        } else {
+            "Enter to choose · Delete to clear"
         };
-        container(content)
-            .max_width(1000)
-            .padding(padding)
-            .center(Fill)
-            .into()
+        chrome::page(
+            fit,
+            chrome::WIDTH,
+            chrome::heading(
+                fit,
+                "Quick launch",
+                Some("The three shortcuts beside Start on the taskbar."),
+            ),
+            chrome::card(rows),
+            Some(Actions {
+                status: status.into(),
+                error: error.is_some(),
+                ready: self.quick_ready(),
+                dirty: dirty && !self.saving,
+            }),
+        )
+    }
+}
+
+impl Editor {
+    fn chooser<'a>(&'a self, fit: Fit, query: &'a str) -> Element<'a, Message> {
+        let title = row![
+            button(symbol(Symbol::Back, 18))
+                .padding(6)
+                .on_press(Message::Quick(Action::Back))
+                .style(chrome::plain),
+            text(format!("Shortcut for Super+{}", self.slot + 1))
+                .size(if fit.compact { 16 } else { 20 })
+                .font(chrome::SEMIBOLD)
+        ]
+        .spacing(8)
+        .align_y(Center);
+        // The same field as in Start.
+        let input = text_input("Search applications", query)
+            .id(SEARCH)
+            .on_input(|s| Message::Quick(Action::Filter(s)))
+            .on_submit(Message::Quick(Action::Accept))
+            .size(14)
+            .padding([if fit.compact { 6 } else { 9 }, 12])
+            .style(|theme, status| {
+                let mut style = text_input::default(theme, status);
+                style.background = Color::from_rgb8(25, 25, 25).into();
+                style.placeholder = Color::from_rgb8(174, 179, 186);
+                style.border = Border::default().rounded(6).width(1).color(
+                    if matches!(status, text_input::Status::Focused { .. }) {
+                        Color::from_rgb8(126, 181, 228)
+                    } else {
+                        Color::from_rgb8(92, 92, 92)
+                    },
+                );
+                style
+            });
+        let body: Element<'_, Message> = if self.results.is_empty() {
+            container(text("No matching applications").size(14).color(MUTED))
+                .center(Fill)
+                .into()
+        } else {
+            let rows = self.results.iter().enumerate().map(|(position, &index)| {
+                let app = &self.choices[index];
+                let entry = chrome::choice(
+                    fit,
+                    Message::Quick(Action::Pick(app.id.clone())),
+                    chrome::Choice {
+                        icon: self.icon(Some(app), fit.icon()),
+                        name: &app.name,
+                        detail: app.detail.as_deref(),
+                        current: false,
+                        selected: self.draft[self.slot] == app.id,
+                        cursor: Some(position) == self.cursor,
+                    },
+                );
+                ((self.generation, index), entry)
+            });
+            chrome::list(RESULTS, keyed_column(rows).spacing(2).width(Fill))
+        };
+        chrome::page(
+            fit,
+            chrome::WIDTH,
+            column![title, input]
+                .spacing(if fit.compact { 6 } else { 14 })
+                .into(),
+            body,
+            None,
+        )
     }
 }
 

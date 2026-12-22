@@ -7,6 +7,7 @@ use crate::{
     applications::{Application, Catalog},
     direction::{Direction, flow},
 };
+use evergreen_settings::theme::{self, ACCENT, HOVER, MUTED, PRESSED, SELECTED};
 use evergreen_state::Workspace;
 use iced::widget::image;
 use iced::{
@@ -68,8 +69,6 @@ impl Layout {
     }
 }
 
-const MUTED: Color = Color::from_rgb8(187, 197, 209);
-
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Entry {
     App(Arc<Application>),
@@ -78,6 +77,8 @@ pub enum Entry {
     Desktop(bool),
     Workspaces(Workspace),
     Shortcuts,
+    /// The same application as in the full list, under its short name.
+    Settings(Arc<Application>),
     About,
     Dismiss,
     Exit,
@@ -93,6 +94,7 @@ impl Entry {
             Self::Desktop(true) => "Restore windows",
             Self::Workspaces(_) => "Workspaces",
             Self::Shortcuts => "Keyboard shortcuts",
+            Self::Settings(_) => "Settings",
             Self::About => "About Evergreen",
             Self::Dismiss => "Close menu",
             Self::Exit => "Exit panel",
@@ -159,6 +161,15 @@ impl Launcher {
         self.home();
     }
 
+    fn settings(&self) -> Option<Entry> {
+        self.catalog
+            .apps
+            .iter()
+            .find(|app| app.id == "evergreen-settings.desktop")
+            .cloned()
+            .map(Entry::Settings)
+    }
+
     fn actions(&self) -> Vec<Entry> {
         let mut items = Vec::with_capacity(6);
         if self.lock {
@@ -166,7 +177,13 @@ impl Launcher {
         }
         items.extend(self.desktop.map(Entry::Desktop));
         items.extend(self.workspace.map(Entry::Workspaces));
-        items.extend([Entry::Shortcuts, Entry::About, Entry::Dismiss]);
+        // Settings has its own About page. Offer the one in the menu only when
+        // Settings is missing or the user searches for it.
+        let about = self
+            .settings()
+            .filter(|_| self.query.is_empty())
+            .unwrap_or(Entry::About);
+        items.extend([Entry::Shortcuts, about, Entry::Dismiss]);
         if self.standalone {
             items.push(Entry::Exit);
         }
@@ -394,6 +411,7 @@ impl Launcher {
             Entry::Shortcuts => Symbol::Keys,
             Entry::Dismiss => Symbol::Close,
             Entry::Exit => Symbol::Exit,
+            Entry::Settings(_) => Symbol::Settings,
             Entry::About => Symbol::About,
             Entry::App(app) => {
                 if let Some(handle) = self.icons.get(app) {
@@ -533,11 +551,11 @@ impl Launcher {
             )
             .style(move |_| {
                 let color = if pressed && hovered && !workspace {
-                    Color::from_rgb8(64, 75, 86)
+                    PRESSED
                 } else if active {
-                    Color::from_rgb8(45, 58, 72)
+                    SELECTED
                 } else if hovered && !workspace {
-                    Color::from_rgb8(57, 57, 57)
+                    HOVER
                 } else if lock_button {
                     Color::from_rgb8(50, 50, 50)
                 } else {
@@ -551,7 +569,7 @@ impl Launcher {
                         color: if active && hovered {
                             Color::from_rgb8(179, 220, 255)
                         } else if active {
-                            Color::from_rgb8(136, 202, 255)
+                            ACCENT
                         } else {
                             Color::TRANSPARENT
                         },
@@ -604,7 +622,7 @@ impl Launcher {
                 return cell.into();
             }
             let color = if self.pressed.as_ref() == Some(&item) {
-                Color::from_rgb8(64, 75, 86)
+                PRESSED
             } else if self.hover.as_ref() == Some(&item) {
                 Color::from_rgb8(72, 72, 72)
             } else {
@@ -691,12 +709,8 @@ impl Launcher {
             scrollable(rows)
                 .id(list_id.clone())
                 .height((self.layout.page * self.layout.row) as f32)
-                .direction(scrollable::Direction::Vertical(
-                    scrollable::Scrollbar::new()
-                        .width(6)
-                        .scroller_width(6)
-                        .spacing(6),
-                ))
+                .direction(theme::scrollbar(6))
+                .style(theme::scroller)
                 .on_scroll(move |v| Message::Scroll(id, list_id.clone(), v.absolute_offset().y))
                 .into()
         };
@@ -917,8 +931,8 @@ fn header(
             ..Default::default()
         }
         .with_background(match status {
-            button::Status::Hovered => Color::from_rgb8(57, 57, 57),
-            button::Status::Pressed => Color::from_rgb8(64, 75, 86),
+            button::Status::Hovered => HOVER,
+            button::Status::Pressed => PRESSED,
             _ => Color::TRANSPARENT,
         })
     })
@@ -1042,6 +1056,30 @@ mod tests {
         launcher.open(false, Some(true), Some(Workspace::Two), false);
         let _ = launcher.edit("restore windows".into());
         assert_eq!(launcher.choice(), Some(Entry::Desktop(true)));
+    }
+
+    #[test]
+    fn settings_takes_the_place_of_about_until_searched_or_removed() {
+        let dir = tempfile::tempdir().unwrap();
+        put(dir.path(), "evergreen-settings", "Evergreen Settings");
+        let mut launcher = Launcher::default();
+        let _ = launcher.refresh(read(dir.path()));
+        launcher.open(false, None, None, false);
+        let settings = launcher.settings().unwrap();
+        assert!(launcher.entries.contains(&settings));
+        assert!(!launcher.entries.contains(&Entry::About));
+        let _ = launcher.edit("about".into());
+        assert_eq!(launcher.entries, [Entry::About]);
+        // A search finds the application itself, once.
+        let _ = launcher.edit("settings".into());
+        assert!(matches!(&launcher.entries[..], [Entry::App(_)]));
+        launcher.home();
+        let _ = launcher.navigate(Named::ArrowUp);
+        let _ = launcher.navigate(Named::ArrowUp);
+        assert_eq!(launcher.choice(), Some(settings));
+        let _ = launcher.refresh(Arc::default());
+        assert_eq!(launcher.choice(), None);
+        assert!(launcher.entries.contains(&Entry::About));
     }
 
     #[test]

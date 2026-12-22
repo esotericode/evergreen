@@ -2,6 +2,7 @@
 //! Validate the whole snapshot on both external reload and graphical edits.
 pub mod desktop;
 pub mod icons;
+pub mod theme;
 mod watch;
 pub mod web;
 use rustix::fs::{FlockOperation, OFlags, flock};
