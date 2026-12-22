@@ -52,6 +52,7 @@ jobs:
           COPY --chown=builder Cargo.toml Cargo.lock ./
           COPY --chown=builder crates/ crates/
           COPY --chown=builder scripts/ scripts/
+          COPY --chown=builder packaging/arch/lock-prompt.svg packaging/arch/lock-prompt.svg
           COPY --chown=builder vendor/ vendor/
           USER builder
           ENV HOME=/home/builder USER=builder LANG=C.UTF-8 CARGO_PROFILE_DEV_DEBUG=0

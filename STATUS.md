@@ -2,6 +2,8 @@
 
 **2026-12-21 · M4 · Trial services**
 
+**L14–L15 · [PR #35](https://github.com/esotericode/evergreen/pull/35) in review.** Include the prompt SVG in the isolated lock job and check both workflows before merging.
+
 **L15 · [Start menu polish](docs/research/2026-12-21-trial-polish.md) checked on `feat/l14-l15-shell-polish`.** A taller menu aligns both columns, pairs names with roles and fits six results. Short displays keep a compact five-row list. Verified the packaged build on the built-in display at 100%, 125% and 200%.
 
 **L14 · [Lock guidance](docs/research/2026-12-19-login-and-lock.md) checked on the same branch.** The packaged screen explains how to type. Both lock paths passed on the physical display. Local password entry on this version is still pending.

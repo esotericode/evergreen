@@ -883,3 +883,10 @@ Use a second entry for additional work on the same ID. Evidence should let anoth
 - Evidence — Verified a rollback package against all four previous payload files. The new installed binaries, prompt image and session entry matched the tested archive. `pacman -Qkk evergreen-trial`, desktop file validation and session entry checks passed. A private Intel startup before and after installation reported the 44-pixel reservation and exited cleanly.
 - Remaining — The [physical checks](../research/2026-12-21-trial-polish.md) covered the packaged visuals. Local password entry on release 2 remains unverified. The package change required no password or authentication policy changes.
 - Resume — On the next trial, verify the new menu and local unlock. Continue L16 with a separate disposable profile for [Q8](../QUALITY.md).
+
+### 2026-12-21 · L14–L15 · Supply the prompt artwork to CI
+
+- State — Added the [prompt SVG](../../packaging/arch/lock-prompt.svg) to the lock job’s [Docker build](../../.github/workflows/session.yml) in [PR #35](https://github.com/esotericode/evergreen/pull/35).
+- Evidence — The earlier copy list omitted the file read by `sleep-prompt`. Verified the required source path and destination against [check-apps](../../scripts/check-apps). The application package is unchanged.
+- Remaining — Check both jobs on the updated revision.
+- Resume — Merge the checked revision and start the L16 desktop background work.
