@@ -2,7 +2,7 @@
 # Local trial only. Build from packaging/arch in a reviewed Evergreen checkout.
 pkgname=evergreen-trial
 pkgver=0.1.0
-pkgrel=7
+pkgrel=8
 pkgdesc='Evergreen Wayland session for the dedicated evergreen-trial account'
 arch=('x86_64')
 url='https://github.com/esotericode/evergreen'
@@ -10,7 +10,9 @@ license=('GPL-3.0-or-later')
 depends=('river>=0.5.2' 'swaylock>=1.8.6' 'dbus' 'systemd' 'glibc' 'gcc-libs'
          'mesa' 'wayland' 'libxkbcommon' 'vulkan-icd-loader' 'vulkan-driver'
          'fontconfig' 'ttf-dejavu')
-optdepends=('kdialog: Browse for a custom wallpaper in Evergreen Settings')
+optdepends=('kdialog: Browse for a custom wallpaper in Evergreen Settings'
+            'pipewire-audio: Play audio through the login’s PipeWire service'
+            'pipewire-pulse: Connect PulseAudio applications to PipeWire')
 makedepends=('librsvg')
 checkdepends=('desktop-file-utils')
 options=('!strip' '!debug')

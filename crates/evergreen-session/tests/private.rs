@@ -400,6 +400,7 @@ fn foreground_command_uses_only_the_private_environment() {
             "-ec",
             r#"
         test -z "${DISPLAY+x}"
+        test -z "${PIPEWIRE_RUNTIME_DIR+x}${PULSE_SERVER+x}"
         grep -Eq '^CapAmb:[[:space:]]+0+$' /proc/self/status
         test "$PWD" = "$HOME"
         test "$HOME" = "${XDG_RUNTIME_DIR%/run}/home"
