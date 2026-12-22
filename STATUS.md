@@ -2,6 +2,8 @@
 
 **2026-12-22 · M4 · Trial services**
 
+**L25 · Uncommon scales deferred.** Both keyboard task menu paths passed at 100%, 125%, 150%, 175% and 200% on Meteor Lake and Iris Xe. [Extended checks](docs/DEVELOPMENT.md) retain all 14 levels on software and by request on GPUs. No renderer or display settings changed.
+
 **L22 · [Sandboxed links](docs/research/2026-12-22-portal-links.md) checked on `test/l22-portal-links`.** Flatpak OpenURI and three native clients followed Firefox → Chrome → Firefox. Verified chooser cancellation, focus return and missing-provider behavior separately. The [upgraded trial](docs/research/2026-12-22-settings-login.md) retained wallpaper, terminal, shortcuts and Firefox across logins. Use Choose image… for local pictures. Dragging from Dolphin failed.
 
 **L24-R · [Settings review](docs/research/2026-12-22-settings-review.md) merged via [#40](https://github.com/esotericode/evergreen/pull/40) at `82697f4`.** Use the [Settings checklist](docs/QUALITY.md) as pages grow. The keyboard task menu can [restart the panel](docs/LIMITS.md) on Intel Meteor Lake at 110% or 112.5%. A diagnostic build without compressed modifiers passed. The original build passed on Iris Xe. Use 100% or 125% on Meteor Lake for now.
@@ -170,7 +172,7 @@
 
 ## Resume here
 
-**L25 · Next for [M4](ROADMAP.md).** Assess recovery for the [fractional-scale panel restart](docs/research/2026-12-22-settings-review.md). Run `EVERGREEN_TEST_RENDER_NODE=/dev/dri/renderD128 cargo +stable test --locked -p evergreen-session --test private -- --ignored --nocapture panel_state_keyboard_tasks_scale_and_menu` on the intended GPU. Expect one panel through all 14 scales. Recheck without diagnostic flags first. Keep geometry and unaffected GPUs unchanged.
+**L26 · Next for [M4](ROADMAP.md).** Check [audio services](docs/ARCHITECTURE.md) for [Q8](docs/QUALITY.md). Use a disposable audio session with a virtual output to verify default output, volume and mute reporting. Check provider loss and return without changing the laptop’s speakers. Do the [design check](docs/QUALITY.md) before adding controls.
 
 **Physical follow-up.** Keep HDMI checks in the [second-display session](docs/tracking/SECOND-DISPLAY.md). Retest dragging from Dolphin when the [Wayland adapter](docs/research/2026-12-22-settings-login.md) supports file transfers.
 

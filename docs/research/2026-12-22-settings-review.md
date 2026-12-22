@@ -18,6 +18,8 @@ Reviewed [#38](https://github.com/esotericode/evergreen/pull/38) and [#39](https
 
 ## Open GPU issue
 
+**L25 follow-up.** The maintainer deferred the two uncommon scales below. The original investigation used all 14 levels. For the same GPU coverage on current code, set `EVERGREEN_TEST_ALL_SCALES=1` in addition to the render node in the command below. The [routine GPU test](../DEVELOPMENT.md) now checks both paths at five common levels.
+
 The [keyboard task menu](2026-12-19-keyboard-tasks.md) still has a size-dependent failure on this machine with Mesa 26.3.2. With two windows open, use Super+T, Home and the Menu key. At 110% the selector appeared, then the panel restarted while opening commands. The same test failed three times in three runs on both `031c80d` and `60a6347`. Two repeats with the system River executable also failed.
 
 A private trace at 110% showed a 282 × 223 buffer, a first-plane stride of 1536 bytes and a Linux DMA-BUF error 6 for invalid stride or height. This identifies the rejected buffer. It does not establish which component caused the mismatch. The redesign did not change the dimensions of this menu.
@@ -45,4 +47,4 @@ For a controlled comparison, use an isolated checkout. Add `.env("INTEL_DEBUG", 
 
 With compressed modifiers disabled in this temporary build, the menu kept the same dimensions. The driver chose `I915_FORMAT_MOD_4_TILED` (value 9), a single 1,152-byte stride and 258,048 bytes for 256,896 bytes of rows. The full test passed once under tracing and twice without it. A separate experiment with only `anv_disable_drm_ccs_modifiers=true` still produced the original failure.
 
-Keep the 100% or 125% recommendation on affected hardware. No diagnostic flag shipped. Check future Mesa and compositor builds without overrides first. Evaluate a narrowly scoped recovery path if the failure persists. Include repeat openings, session survival, rendering cost and effects on unaffected GPUs.
+Keep the 100% or 125% recommendation on affected hardware. No diagnostic flag shipped. Check future Mesa and compositor builds without overrides first. Revisit recovery if a common level also fails or the affected workflow becomes important.

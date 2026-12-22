@@ -526,7 +526,15 @@ EVERGREEN_TEST_RENDER_NODE=/dev/dri/renderD128 cargo +stable test --locked -p ev
 EVERGREEN_TEST_RENDER_NODE=/dev/dri/renderD128 cargo +stable test --locked -p evergreen-panel --test river -- --ignored --nocapture state::rejects_stale_actions
 ```
 
-Expect eight launcher cases and one direct panel case. Four cover keyboard selection, commands at 14 scales, scrolling and cancellation, target loss, expired shortcuts and panel replacement. The launcher cases check where typing goes after pressing each button, minimizing every window and replacing the panel and manager. They also check that a disappearing menu target cannot transfer its action to an identically titled replacement. The [task order case](research/2026-12-19-task-order.md) drags without pausing after pressing, moves a minimized task by keyboard, replaces the panel and manager, then closes the destination during a drag. The direct case submits obsolete actions and stalls a reader while ordinary window controls stay live. For diagnostics, set `EVERGREEN_TEST_TRACE_STATE=1` before starting the private launcher. It reports counts, focus position, revisions and acceptance without labels.
+The [keyboard task menu test](../crates/evergreen-session/tests/private.rs) exercises Shift+F10 on the active task and Home then Menu on the other task. Routine GPU runs cover 100%, 125%, 150%, 175% and 200%. Software runs keep all 14 scales. To opt into the wider GPU check after a graphics update, use a private session on the intended render node.
+
+```sh
+EVERGREEN_TEST_ALL_SCALES=1 EVERGREEN_TEST_RENDER_NODE=/dev/dri/renderD128 cargo +stable test --locked -p evergreen-session --test private -- --ignored --nocapture panel_state_keyboard_tasks_scale_and_menu
+```
+
+Expect one panel process throughout. The [known Meteor Lake failure](research/2026-12-22-settings-review.md) remains visible in the extended check. A routine pass says nothing about the additional levels.
+
+Expect eight launcher cases and one direct panel case. Four cover keyboard selection, task commands across display scales, scrolling and cancellation, target loss, expired shortcuts and panel replacement. The launcher cases check where typing goes after pressing each button, minimizing every window and replacing the panel and manager. They also check that a disappearing menu target cannot transfer its action to an identically titled replacement. The [task order case](research/2026-12-19-task-order.md) drags without pausing after pressing, moves a minimized task by keyboard, replaces the panel and manager, then closes the destination during a drag. The direct case submits obsolete actions and stalls a reader while ordinary window controls stay live. For diagnostics, set `EVERGREEN_TEST_TRACE_STATE=1` before starting the private launcher. It reports counts, focus position, revisions and acceptance without labels.
 
 For the [B14](research/2026-12-19-task-recovery.md) and [B15](research/2026-12-19-task-order.md) checks, install the GTK and application dependencies above. Run the following commands with the same render node or omit the export for software.
 

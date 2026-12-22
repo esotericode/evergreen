@@ -3494,42 +3494,49 @@ fn expect_popup_with_ring(run: &Run, scale: f32, commands: bool, min_span: f32) 
 fn panel_state_keyboard_tasks_scale_and_menu() {
     let mut run = two_clients(false);
     expect_buttons(&run, 1, 2);
-    for (i, scale) in [
-        1.0_f32,
-        1.1,
-        1.125,
-        1.2,
-        1.25,
-        1.3,
-        4. / 3.,
-        1.4,
-        1.5,
-        1.6,
-        1.75,
-        1.8,
-        1.9,
-        2.,
-    ]
-    .into_iter()
-    .enumerate()
+    // Keep the wider sweep in software CI and available for GPU diagnostics.
+    // See L25 for the known Meteor Lake restart at 110% and 112.5%.
+    let scales: &[f32] = if std::env::var_os("EVERGREEN_TEST_RENDER_NODE").is_some()
+        && std::env::var("EVERGREEN_TEST_ALL_SCALES").as_deref() != Ok("1")
     {
+        &[1., 1.25, 1.5, 1.75, 2.]
+    } else {
+        &[
+            1.,
+            1.1,
+            1.125,
+            1.2,
+            1.25,
+            1.3,
+            4. / 3.,
+            1.4,
+            1.5,
+            1.6,
+            1.75,
+            1.8,
+            1.9,
+            2.,
+        ]
+    };
+    for &scale in scales {
         run.display_command(
             "wlr-randr",
             &["--output", "HEADLESS-1"],
             &["--scale", &scale.to_string()],
         );
-        run.keys(TASK_KEYS);
-        expect_keyboard_popup(&run, scale, false);
-        // Include both active and inactive task menus at fractional scales.
-        if i % 2 == 0 {
-            run.keys(&["-M", "shift", "-k", "F10", "-m", "shift"]);
-        } else {
-            run.keys(&["-k", "Home", "-k", "Menu"]);
+        // Check the current task and the other task at every scale.
+        for keys in [
+            &["-M", "shift", "-k", "F10", "-m", "shift"][..],
+            &["-k", "Home", "-k", "Menu"][..],
+        ] {
+            run.keys(TASK_KEYS);
+            expect_keyboard_popup(&run, scale, false);
+            run.keys(keys);
+            expect_keyboard_popup(&run, scale, true);
+            // Wait for this dismissal even if a scale change published
+            // several revisions with the same active task.
+            run.expect_keyboard_return("second", |run| run.keys(&["-k", "Escape"]));
         }
-        expect_keyboard_popup(&run, scale, true);
-        // Scale changes can publish several revisions with the same
-        // active task. Wait for this dismissal before starting the next.
-        run.expect_keyboard_return("second", |run| run.keys(&["-k", "Escape"]));
     }
     assert!(!run.read("events").contains("panel action"));
     assert_eq!(run.read("events").matches("started Panel ").count(), 1);

@@ -990,3 +990,10 @@ Use a second entry for additional work on the same ID. Evidence should let anoth
 - Trial — [Two physical logins](../research/2026-12-22-settings-login.md) verified a local unlock, custom wallpaper, quick launch, terminal and Firefox persistence with 0.1.0-7. Restored the original preferences and retained the previous package. Confirmed the [file-drop failure](../LIMITS.md) independently and corrected [picker guidance](../../crates/evergreen-settings/src/main.rs) under [0007](../decisions/0007-settings-and-start.md). Tested missing, failed and cancelled picker states in a private build.
 - Remaining — [Physical HDMI](SECOND-DISPLAY.md) deferred for the combined check. Dolphin drops remain unsupported on the current Wayland backend. The installed trial predates the error text correction. The full session, panel and lock suites were outside this targeted run.
 - Resume — [L24-R follow-up](../research/2026-12-22-settings-review.md) measured the rejected buffer and isolated a compression-dependent failure. Three default runs passed on Iris Xe. Three diagnostic runs passed on Meteor Lake. Continue with L25 in [STATUS](../../STATUS.md) before considering any runtime change.
+
+### 2026-12-22 · L25 · Prioritize common display scales
+
+- State — Deferred the [Meteor Lake restart at 110% and 112.5%](../LIMITS.md) at the maintainer’s request. The [keyboard task menu case](../../crates/evergreen-session/tests/private.rs) exercises both keyboard paths at each routine scale. [Software and opt-in GPU diagnostics](../DEVELOPMENT.md) keep all 14 levels. No desktop, driver or user settings changed.
+- Evidence — On `test/l22-portal-links`, formatting and workspace Clippy passed. Both Intel Meteor Lake and Iris Xe passed the five-scale test in private River sessions. Iris Xe and software rendering passed the full sweep. Each case required one panel process throughout.
+- Remaining — The [known failure](../research/2026-12-22-settings-review.md) remains unresolved. Skipped the extended Meteor Lake run and unrelated suites for this test-only change.
+- Resume — Continue with the M4 audio provider check in [STATUS](../../STATUS.md).
