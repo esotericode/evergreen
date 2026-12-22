@@ -31,7 +31,7 @@ pub fn field<'a>(
             .width(Length::Fill)
             .align_x(dir.start())
             .center_y(38)
-            .padding([0, 10])
+            .padding([0, 11])
     ]
     .into()
 }
@@ -40,7 +40,8 @@ fn input(id: window::Id, query: &str, dir: Direction) -> TextInput<'static, Mess
     text_input("Search menu", query)
         .id(QUERY)
         .size(15)
-        .padding(dir.padding(9., 36.))
+        // Start the text where the names in the list start.
+        .padding(dir.padding(9., 42.))
         .align_x(dir.start())
         .style(|theme, status| {
             let mut style = text_input::default(theme, status);

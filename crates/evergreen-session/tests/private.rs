@@ -3900,7 +3900,7 @@ fn gtk_duplicate_menu_rename_and_replacement_during_close() {
             expect_frame(&run, "first duplicate task hovered", |pixels| {
                 (5 * scale..9 * scale).any(|above| {
                     let pos = ((720 - above) * 1280 + x as usize) * 3;
-                    pixels[pos..pos + 3] == [207, 217, 228]
+                    pixels[pos..pos + 3] == [138, 146, 156]
                 })
             });
             mouse.button(0x110, true);
@@ -4674,7 +4674,7 @@ fn snap_survives_minimize_manager_replacement_and_rescaling() {
     expect_frame(&run, "restored task hover", |pixels| {
         (681..685).any(|y| {
             let at = (y * 1280 + 320) * 3;
-            pixels[at..at + 3] == [207, 217, 228]
+            pixels[at..at + 3] == [138, 146, 156]
         })
     });
     mouse.button(0x110, true);

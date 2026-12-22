@@ -60,26 +60,31 @@ pub fn page(count: usize, index: usize, capacity: usize) -> Range<usize> {
     start..start + size
 }
 
+pub fn measure(value: &str, size: f32, font: iced::Font) -> f32 {
+    use iced::advanced::text::{self, Paragraph as _};
+    <iced::Renderer as text::Renderer>::Paragraph::with_text(text::Text {
+        content: value,
+        bounds: iced::Size::INFINITE,
+        size: iced::Pixels(size),
+        line_height: text::LineHeight::default(),
+        font,
+        align_x: text::Alignment::Left,
+        align_y: iced::alignment::Vertical::Top,
+        shaping: text::Shaping::Advanced,
+        wrapping: text::Wrapping::None,
+    })
+    .min_width()
+}
+
 // The column estimate can shorten an entire filename that fits. Shape one
 // bounded candidate for close calls, using the same font as the visible row.
 pub fn title(value: &str, width: f32, size: f32, font: iced::Font) -> iced::widget::Text<'_> {
-    use iced::advanced::text::{self, Paragraph as _};
+    use iced::advanced::text;
     let columns = value.width();
     let budget = (width / COLUMN) as usize;
     let short = columns <= budget;
     let fits = if !short && columns <= budget * 2 && value.len() <= 256 {
-        let paragraph = <iced::Renderer as text::Renderer>::Paragraph::with_text(text::Text {
-            content: value,
-            bounds: iced::Size::INFINITE,
-            size: iced::Pixels(size),
-            line_height: text::LineHeight::default(),
-            font,
-            align_x: text::Alignment::Left,
-            align_y: iced::alignment::Vertical::Top,
-            shaping: text::Shaping::Advanced,
-            wrapping: text::Wrapping::None,
-        });
-        paragraph.min_width() <= width
+        measure(value, size, font) <= width
     } else {
         short
     };

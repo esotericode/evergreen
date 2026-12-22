@@ -1,13 +1,14 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! A panel only displays manager-confirmed windows. Each click captures the
 //! handle and revision at button-down, before a later redraw can reuse a slot.
-mod layout;
+pub(crate) mod layout;
 mod switcher;
 use crate::{
     Message,
     direction::{Direction, flow},
     pointer,
 };
+use evergreen_settings::theme;
 use evergreen_state::{self as wire, Event, TaskAccess, TaskAction, TaskRequest, View};
 use iced::futures::SinkExt;
 use iced::{
@@ -877,7 +878,7 @@ impl Tasks {
         for action in menu.entries().filter(|_| menu.commands) {
             let name = menu.command_name(action, dir);
             if action == TaskAction::Close {
-                items = items.push(rule::horizontal(1));
+                items = items.push(rule::horizontal(1).style(crate::divider));
             }
             let selected = menu.selected == Some(action);
             let pointer = menu.selected.is_none();
@@ -1033,10 +1034,12 @@ impl Tasks {
             }
             if let Some(icon) = icon {
                 content.push(
-                    row![
-                        icon.clone()
-                            .map(|handle| iced::widget::image(handle).width(18).height(18))
-                    ]
+                    row![icon.clone().map(|handle| {
+                        iced::widget::image(handle)
+                            .width(18)
+                            .height(18)
+                            .opacity(if minimized { 0.7_f32 } else { 1. })
+                    })]
                     .width(18)
                     .into(),
                 );
@@ -1074,16 +1077,21 @@ impl Tasks {
                     43
                 };
                 container::Style {
-                    text_color: Some(if active {
+                    text_color: Some(if active || hovered {
                         Color::WHITE
+                    } else if minimized {
+                        theme::MUTED
                     } else {
                         Color::from_rgb8(222, 222, 222)
                     }),
                     border: iced::Border {
                         color: if selected {
                             Color::from_rgb8(136, 202, 255)
+                        } else if hovered && active {
+                            // Keep the active window recognizable.
+                            Color::from_rgb8(179, 220, 255)
                         } else if hovered {
-                            Color::from_rgb8(207, 217, 228)
+                            Color::from_rgb8(138, 146, 156)
                         } else if active {
                             Color::from_rgb8(150, 188, 227)
                         } else {

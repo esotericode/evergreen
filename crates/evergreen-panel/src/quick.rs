@@ -5,9 +5,11 @@ use crate::{
     Message,
     applications::{Application, Catalog},
     direction::{Direction, flow},
+    tasks::layout::measure,
 };
+use evergreen_settings::theme;
 use iced::{
-    Border, Center, Color, Element, Task, mouse,
+    Border, Center, Color, Element, Fill, Font, Task, mouse,
     widget::{container, image, mouse_area, rule, text},
     window,
 };
@@ -32,6 +34,10 @@ pub fn targets(catalog: &Catalog) -> [Option<Arc<Application>>; COUNT] {
         "@terminal" => catalog.terminal.clone(),
         id => find(id),
     })
+}
+
+fn shortcut(index: usize) -> String {
+    format!("Super+{}", index + 1)
 }
 
 pub struct Shortcuts {
@@ -135,7 +141,7 @@ impl Shortcuts {
         }
         self.pending = None;
         let (id, task) = Message::layershell_open(NewLayerShellSettings {
-            size: LayerSize::px(300, 34),
+            size: LayerSize::px(self.hint_width(index), 34),
             layer: Layer::Top,
             anchor: dir.anchor(),
             margin: Some(dir.margin((if compact { 52 } else { 130 }) + index as i32 * 36)),
@@ -155,24 +161,19 @@ impl Shortcuts {
             return None;
         }
         let index = self.hover?;
-        let name = self.slots[index]
-            .as_ref()
-            .map_or("Unavailable", |app| app.name.as_str());
         let label = container(
-            text(name)
+            text(self.name(index))
                 .size(13)
                 .shaping(text::Shaping::Advanced)
                 .wrapping(text::Wrapping::None),
         )
-        .max_width(194)
+        .width(Fill)
+        .align_x(dir.start())
         .clip(true);
-        let keys = text(format!("Super+{}", index + 1))
-            .size(12)
-            .color(Color::from_rgb8(187, 197, 209));
+        let keys = text(shortcut(index)).size(12).color(theme::MUTED);
         Some(
             container(flow![dir, label, keys].spacing(14).align_y(Center))
-                .width(iced::Fill)
-                .align_x(dir.start())
+                .width(Fill)
                 .center_y(34)
                 .padding([0, 10])
                 .style(|_| {
@@ -183,10 +184,25 @@ impl Shortcuts {
                             .color(Color::from_rgb8(88, 88, 88)),
                         ..Default::default()
                     }
-                    .background(Color::from_rgb8(35, 35, 35))
+                    .background(theme::SURFACE)
                 })
                 .into(),
         )
+    }
+
+    fn name(&self, index: usize) -> &str {
+        self.slots[index]
+            .as_ref()
+            .map_or("Unavailable", |app| app.name.as_str())
+    }
+
+    // Software rendering has no transparency, so the surface itself fits
+    // the text. Long names are clipped.
+    fn hint_width(&self, index: usize) -> u32 {
+        let name: String = self.name(index).chars().take(100).collect();
+        let name = measure(&name, 13., Font::DEFAULT).min(194.);
+        let keys = measure(&shortcut(index), 12., Font::DEFAULT);
+        (name.ceil() + keys.ceil()) as u32 + 14 + 20
     }
 
     pub fn view(
@@ -245,7 +261,7 @@ impl Shortcuts {
         flow![
             dir,
             dir.row(buttons).spacing(2).align_y(Center),
-            container(rule::vertical(1)).height(22)
+            container(rule::vertical(1).style(crate::divider)).height(22)
         ]
         .spacing(7)
         .align_y(Center)

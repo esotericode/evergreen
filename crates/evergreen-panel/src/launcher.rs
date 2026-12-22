@@ -545,7 +545,8 @@ impl Launcher {
             .width(Fill)
             .center_y(height)
             .padding(
-                dir.padding(if workspace { 4. } else { 8. }, 8.)
+                // Center the workspace arrow above the chevron below it.
+                dir.padding(if workspace { 2. } else { 8. }, 8.)
                     .top(0)
                     .bottom(0),
             )
@@ -664,7 +665,7 @@ impl Launcher {
         let header = header(
             id,
             title,
-            Some(format!("{count} {unit}")),
+            (count > 0).then(|| format!("{count} {unit}")),
             dir,
             self.layout.header,
         );
@@ -816,14 +817,14 @@ impl Launcher {
             .height(self.layout.content());
         if page == &Entry::Shortcuts {
             for (label, keys) in [
-                ("Open the menu", "Alt + F1"),
-                ("Switch windows", "Alt + Tab  /  Alt + Shift + Tab"),
-                ("Select a task", "Super + T"),
-                ("Focus the tray", "Super + B"),
-                ("Show or restore the desktop", "Super + D"),
-                ("Quick launch", "Super + 1, 2 or 3"),
-                ("Switch workspace", "Super + PgUp / PgDn"),
-                ("Move focused window", "Super + Shift + PgUp / PgDn"),
+                ("Open the menu", &["Alt+F1"][..]),
+                ("Switch windows", &["Alt+Tab", "Alt+Shift+Tab"]),
+                ("Select a task", &["Super+T"]),
+                ("Focus the tray", &["Super+B"]),
+                ("Show or restore the desktop", &["Super+D"]),
+                ("Quick launch", &["Super+1, 2 or 3"]),
+                ("Switch workspace", &["Super+PgUp / PgDn"]),
+                ("Move focused window", &["Super+Shift+PgUp / PgDn"]),
             ] {
                 body = body.push(shortcut(
                     dir,
@@ -887,22 +888,29 @@ impl Launcher {
 fn shortcut(
     dir: Direction,
     label: &'static str,
-    keys: &'static str,
+    keys: &'static [&'static str],
     height: u32,
 ) -> Element<'static, Message> {
     let compact = height <= 20;
-    let cap = crate::key_cap(keys);
+    // One cap for each complete shortcut.
+    let caps = keys
+        .iter()
+        .map(|key| {
+            let cap = crate::key_cap(key);
+            if compact { cap.padding([0, 5]) } else { cap }.into()
+        })
+        .collect();
     container(
         flow![
             dir,
             text(label).size(if compact { 13 } else { 14 }),
             space::horizontal(),
-            if compact { cap.padding([0, 5]) } else { cap }
+            dir.row(caps).spacing(4)
         ]
         .align_y(Center),
     )
     .center_y(height)
-    .padding([0, 10])
+    .padding([0, 8])
     .into()
 }
 
