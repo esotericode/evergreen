@@ -1,11 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! The selection survives a catalogue refresh by desktop ID, never by index.
-use super::{ACCENT, MUTED, Message, Preferences, config, footer, heading, rgb};
+use super::{MUTED, Message, Preferences, applications::choice, config};
 use config::desktop::Terminals;
 use iced::{
-    Border, Center, Color, Element, Fill, Size, Task,
+    Element, Fill, Task,
     keyboard::key::Named,
-    widget::{button, column, container, operation, row, scrollable, text},
+    widget::{column, container, operation, scrollable, text},
 };
 
 #[derive(Default)]
@@ -95,61 +95,16 @@ impl Picker {
         )
     }
 
-    fn choice<'a>(
-        &self,
-        id: Option<&String>,
-        name: &'a str,
-        detail: Option<String>,
-        compact: bool,
-    ) -> Element<'a, Message> {
-        let selected = self.selected.as_ref() == id;
-        let current = self.active.as_ref() == id;
-        let mut label = column![text(name).size(15).wrapping(text::Wrapping::None)]
-            .width(Fill)
-            .clip(true);
-        if let Some(detail) = detail {
-            label = label.push(
-                text(detail)
-                    .size(12)
-                    .color(MUTED)
-                    .wrapping(text::Wrapping::None),
-            );
+    pub(super) fn summary(&self) -> &str {
+        match &self.active {
+            None => "Automatic",
+            Some(id) => self
+                .apps
+                .items
+                .iter()
+                .find(|a| a.id == *id)
+                .map_or("Unavailable", |app| app.name.as_str()),
         }
-        let ring = container(iced::widget::space())
-            .width(16)
-            .height(16)
-            .style(move |_| {
-                container::Style::default().border(
-                    Border::default()
-                        .rounded(10)
-                        .width(if selected { 5 } else { 1 })
-                        .color(if selected { ACCENT } else { MUTED }),
-                )
-            });
-        let mut line = row![ring, label].spacing(12).align_y(Center);
-        if current {
-            line = line.push(text("Current").size(13).color(ACCENT));
-        }
-        button(container(line).center_y(Fill))
-            .width(Fill)
-            .height(if compact { 42 } else { 50 })
-            .padding([2, 12])
-            .on_press(Message::Terminal(id.cloned()))
-            .style(move |_, status| {
-                let color = match (selected, status) {
-                    (_, button::Status::Pressed) => rgb(43, 65, 84),
-                    (true, _) => rgb(45, 58, 72),
-                    (false, button::Status::Hovered) => rgb(58, 58, 58),
-                    _ => rgb(41, 41, 41),
-                };
-                button::Style {
-                    background: Some(color.into()),
-                    text_color: Color::WHITE,
-                    border: Border::default().rounded(7),
-                    ..Default::default()
-                }
-            })
-            .into()
     }
 }
 
@@ -163,28 +118,8 @@ impl Preferences {
             && picker.available(&picker.selected)
     }
 
-    pub(super) fn applications(&self, size: Size) -> Element<'_, Message> {
+    pub(super) fn terminals(&self, compact: bool) -> Element<'_, Message> {
         let picker = &self.terminal;
-        let compact = size.height < 368.;
-        let narrow = size.width < 508.;
-        let padding = if compact {
-            8
-        } else if narrow {
-            12
-        } else {
-            24
-        };
-        let gap = if compact { 6 } else { 16 };
-        let note = if narrow {
-            "For Evergreen’s Terminal shortcuts."
-        } else {
-            "Choose which app opens from Evergreen’s Terminal shortcuts."
-        };
-        let header = column![
-            heading("Default terminal", compact),
-            text(note).size(if compact { 12 } else { 14 }).color(MUTED)
-        ]
-        .spacing(4);
         let mut list = column![].spacing(4);
         if let Some(Some(id)) = [&picker.selected, &picker.active]
             .into_iter()
@@ -194,26 +129,37 @@ impl Preferences {
                 container(text(format!("Unavailable · {id}")).size(13).color(MUTED)).padding(8),
             );
         }
-        list = list.push(picker.choice(
-            None,
+        list = list.push(choice(
+            Message::Terminal(None),
+            picker.active.is_none(),
+            picker.selected.is_none(),
             "Automatic",
             Some(picker.apps.automatic.clone()),
             compact,
         ));
         for app in &picker.apps.items {
-            list = list.push(
-                picker.choice(
-                    Some(&app.id),
-                    &app.name,
-                    picker
-                        .apps
-                        .duplicates
-                        .contains(&app.name)
-                        .then(|| app.id.clone()),
-                    compact,
-                ),
-            );
+            list = list.push(choice(
+                Message::Terminal(Some(app.id.clone())),
+                picker.active.as_ref() == Some(&app.id),
+                picker.selected.as_ref() == Some(&app.id),
+                &app.name,
+                picker
+                    .apps
+                    .duplicates
+                    .contains(&app.name)
+                    .then(|| app.id.clone()),
+                compact,
+            ));
         }
+        scrollable(list)
+            .spacing(6)
+            .id("terminals")
+            .height(Fill)
+            .into()
+    }
+
+    pub(super) fn terminal_status(&self) -> (&'static str, bool) {
+        let picker = &self.terminal;
         let error = self.invalid.or(picker.error);
         let status = if let Some(error) = error {
             error
@@ -228,19 +174,7 @@ impl Preferences {
         } else {
             ""
         };
-        let body = scrollable(list).spacing(6).id("terminals").height(Fill);
-        container(
-            column![
-                header,
-                body,
-                footer(status.into(), error.is_some(), self.terminal_ready())
-            ]
-            .spacing(gap),
-        )
-        .max_width(1000)
-        .padding(padding)
-        .center(Fill)
-        .into()
+        (status, error.is_some())
     }
 }
 

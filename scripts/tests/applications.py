@@ -3004,7 +3004,7 @@ def exercise(case, gpu):
         editor_gesture(mouse, gpu, drag_preview)
     elif case == "browser-defaults":
         verify_gpu(gpu)
-        runpy.run_path("/check/browser-defaults.py")["exercise"](wait, PROTOCOL, panel_state)
+        runpy.run_path("/check/browser-defaults.py")["exercise"](wait, PROTOCOL, panel_state, screenshot)
     elif case in TERMINALS:
         terminal(case, mouse, gpu)
     elif case == "reuse":

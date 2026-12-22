@@ -23,12 +23,21 @@ impl Watch {
         config: Option<&std::path::Path>,
         applications: impl Iterator<Item = PathBuf>,
     ) -> io::Result<Self> {
+        Self::with_files(config.into_iter().map(PathBuf::from), applications)
+    }
+
+    pub fn with_files(
+        files: impl Iterator<Item = PathBuf>,
+        applications: impl Iterator<Item = PathBuf>,
+    ) -> io::Result<Self> {
         let fd = inotify::init(CreateFlags::CLOEXEC | CreateFlags::NONBLOCK)?;
         let mut missing: HashMap<i32, Vec<OsString>> = HashMap::new();
         let mut directories = HashSet::new();
-        let mut pending: Vec<PathBuf> = applications.collect();
-        if let Some(dir) = config.and_then(|p| p.parent()) {
-            pending.push(dir.to_owned());
+        let mut pending: Vec<_> = applications.map(|path| (path, None)).collect();
+        for file in files {
+            if let (Some(dir), Some(name)) = (file.parent(), file.file_name()) {
+                pending.push((dir.to_owned(), Some(name.to_owned())));
+            }
         }
         let flags = WatchFlags::ONLYDIR
             | WatchFlags::CREATE
@@ -39,7 +48,7 @@ impl Watch {
             | WatchFlags::DELETE_SELF
             | WatchFlags::MOVE_SELF
             | WatchFlags::ATTRIB;
-        while let Some(path) = pending.pop() {
+        while let Some((path, filter)) = pending.pop() {
             let mut parent = path.as_path();
             let wd = loop {
                 match inotify::add_watch(&fd, parent, flags) {
@@ -55,19 +64,16 @@ impl Watch {
                 // Even one missing component may have appeared before its
                 // parent was watched. Follow the new directory in that case.
                 if parent.join(name).is_dir() {
-                    pending.push(path);
+                    pending.push((path, filter));
                 } else {
                     missing.entry(wd).or_default().push(name.to_owned());
                 }
-            } else if let Some(file) = config.filter(|p| p.parent() == Some(path.as_path())) {
-                missing
-                    .entry(wd)
-                    .or_default()
-                    .push(file.file_name().unwrap().to_owned());
+            } else if let Some(name) = filter {
+                missing.entry(wd).or_default().push(name);
             } else if directories.insert(wd) {
                 for entry in fs::read_dir(path)?.flatten() {
                     if entry.path().is_dir() {
-                        pending.push(entry.path());
+                        pending.push((entry.path(), None));
                     }
                 }
             }

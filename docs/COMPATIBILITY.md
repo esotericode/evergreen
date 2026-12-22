@@ -67,6 +67,8 @@ A1 and A2 are both core release checks. Test the Wayland path first. Record any 
 
 **L08 · [Clipboard and file selection](research/2026-12-21-browser-form.md).** Firefox and Chrome exchanged Unicode text with KWrite, pasted a PNG, cancelled and reopened a file chooser, then downloaded the exact draft. Both GTK and LXQt handled OpenFile. The private sessions also kept the draft through a panel restart under a synthetic lock.
 
+**L21 · [Choosing a browser](research/2026-12-21-web-links.md).** Switching in Settings changed both schemes for the three L20 openers. Automatic restored the inherited choices. A named browser shortcut still opened its own app. Checks used disposable accounts. Sandboxed portal requests and persistence across a trial login are open.
+
 **L20 · [Web links](research/2026-12-21-browser-defaults.md).** One running GIO client, xdg-open and kde-open each followed Firefox → Chrome → Firefox over HTTP and HTTPS. The test uses a private account configuration and verifies the receiving browser. It leaves the [cross-workspace attention limit](research/2026-12-20-workspace-attention.md) open.
 
 ## What “at home” means

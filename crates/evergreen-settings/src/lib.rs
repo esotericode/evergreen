@@ -3,6 +3,7 @@
 pub mod desktop;
 pub mod icons;
 mod watch;
+pub mod web;
 use rustix::fs::{FlockOperation, OFlags, flock};
 use serde::Deserialize;
 use std::{
@@ -33,10 +34,8 @@ pub struct Settings {
     quick_launch: Option<ShortcutArray>,
 }
 
-pub fn path() -> Option<PathBuf> {
-    env::args_os()
-        .skip_while(|arg| arg != "--settings-root")
-        .nth(1)
+fn config_home(redirect: Option<std::ffi::OsString>) -> Option<PathBuf> {
+    redirect
         .or_else(|| env::var_os("XDG_CONFIG_HOME"))
         .map(PathBuf::from)
         .filter(|p| p.is_absolute())
@@ -46,7 +45,13 @@ pub fn path() -> Option<PathBuf> {
                 .filter(|p| p.is_absolute())
                 .map(|p| p.join(".config"))
         })
-        .map(|root| root.join("evergreen/settings.toml"))
+}
+
+pub fn path() -> Option<PathBuf> {
+    let redirect = env::args_os()
+        .skip_while(|arg| arg != "--settings-root")
+        .nth(1);
+    config_home(redirect).map(|root| root.join("evergreen/settings.toml"))
 }
 
 fn desktop_id(s: &str) -> bool {
@@ -147,12 +152,12 @@ fn source(path: &Path, editing: bool) -> Result<Option<String>, &'static str> {
         {
             file
         }
-        _ => return Err("Cannot read settings.toml"),
+        _ => return Err("Cannot read settings file"),
     };
     let mut text = String::new();
     file.take(LIMIT + 1)
         .read_to_string(&mut text)
-        .map_err(|_| "Cannot read settings.toml")?;
+        .map_err(|_| "Cannot read settings file")?;
     if text.len() as u64 > LIMIT {
         return Err("Settings file too large");
     }
@@ -249,13 +254,18 @@ enum Change<'a> {
     Shortcuts(&'a Slots, &'a Slots, &'a Slots),
 }
 
-fn edit_at(path: &Path, change: Change<'_>) -> Result<(), &'static str> {
-    let dir = path.parent().ok_or(WRITE_FAILED)?;
+fn lock_directory(dir: &Path) -> Result<fs::File, &'static str> {
     fs::create_dir_all(dir).map_err(|_| WRITE_FAILED)?;
     // The file itself changes inode on every save. Serialize cooperating
-    // writers on the directory, including first creation of settings.toml.
+    // writers on the directory, including first creation.
     let directory = fs::File::open(dir).map_err(|_| WRITE_FAILED)?;
     flock(&directory, FlockOperation::NonBlockingLockExclusive).map_err(|_| CONFLICT)?;
+    Ok(directory)
+}
+
+fn edit_at(path: &Path, change: Change<'_>) -> Result<(), &'static str> {
+    let dir = path.parent().ok_or(WRITE_FAILED)?;
+    let directory = lock_directory(dir)?;
     let original = source(path, true)?;
     let text = original.as_deref().unwrap_or_default();
     let settings = Settings::parse(text)?;
@@ -339,13 +349,18 @@ fn edit_at(path: &Path, change: Change<'_>) -> Result<(), &'static str> {
         Change::Shortcuts(_, next, _) if saved.shortcuts().as_ref() == Some(next) => (),
         _ => return Err(WRITE_FAILED),
     }
+    let stage = stage_text(dir, &updated)?;
+    publish(path, original.as_deref(), stage)?;
+    directory.sync_all().map_err(|_| SYNC_FAILED)
+}
+
+fn stage_text(dir: &Path, updated: &str) -> Result<tempfile::NamedTempFile, &'static str> {
     let mut stage = tempfile::NamedTempFile::new_in(dir).map_err(|_| WRITE_FAILED)?;
     stage
         .write_all(updated.as_bytes())
         .map_err(|_| WRITE_FAILED)?;
     stage.as_file().sync_all().map_err(|_| WRITE_FAILED)?;
-    publish(path, original.as_deref(), stage)?;
-    directory.sync_all().map_err(|_| SYNC_FAILED)
+    Ok(stage)
 }
 
 fn publish(

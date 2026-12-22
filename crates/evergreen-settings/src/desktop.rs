@@ -119,16 +119,21 @@ pub struct Terminals {
 #[derive(Clone, Debug, Default)]
 pub struct Choices {
     pub terminals: Terminals,
+    pub browsers: Vec<App>,
     pub apps: Vec<App>,
 }
 
-/// Build both lists on the worker from the same scan. Compute Automatic
+/// Build the lists on the worker from the same scan. Compute Automatic
 /// before filtering out IDs that cannot be saved in TOML.
 pub fn choices(paths: impl Iterator<Item = PathBuf>, fallback: Option<&str>) -> Choices {
     let languages = get_languages_from_env();
     let mut items = Vec::new();
+    let mut browser_ids = HashSet::new();
     let mut apps = Vec::new();
     for entry in installed(paths, None, true) {
+        if crate::web::eligible(&entry) {
+            browser_ids.insert(entry.id());
+        }
         let app = App {
             id: entry.id(),
             icon: entry.entry.icon().map(str::to_owned),
@@ -196,6 +201,11 @@ pub fn choices(paths: impl Iterator<Item = PathBuf>, fallback: Option<&str>) -> 
         .map(|pair| pair[0].name.clone())
         .collect();
     Choices {
+        browsers: apps
+            .iter()
+            .filter(|app| browser_ids.contains(&app.id))
+            .cloned()
+            .collect(),
         apps,
         terminals: Terminals {
             automatic,

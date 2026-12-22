@@ -15,7 +15,7 @@ git status --short --branch
 git rev-parse HEAD
 out=$(mktemp -d "$HOME/evergreen-package.XXXXXXXX")
 (cd packaging/arch && PKGDEST="$out" BUILDDIR="$out" makepkg --clean)
-pkg="$out/evergreen-trial-0.1.0-6-x86_64.pkg.tar.zst"
+pkg="$out/evergreen-trial-0.1.0-7-x86_64.pkg.tar.zst"
 pacman -Qip "$pkg"
 pacman -Qlp "$pkg"
 ```

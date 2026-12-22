@@ -2,7 +2,9 @@
 
 **2026-12-21 · M4 · Trial services**
 
-**L20 · [Web link defaults](docs/research/2026-12-21-browser-defaults.md) checked on `test/l20-browser-defaults` above `e881674`.** The [new offline test](scripts/tests/browser-defaults.py) verified Firefox → Chrome → Firefox on two Intel GPUs and software rendering. Split defaults produced different results across clients. No browser setting has shipped.
+**L21 · [Web links](docs/research/2026-12-21-web-links.md) checked on `feat/l21-web-links` above L20 at `ed3a3a3`.** Settings → Applications chooses one browser for HTTP and HTTPS. Automatic restores inherited preferences when safe. Both laptops passed the offline Firefox → Chrome → Firefox case through Settings and the full session suite. The trial install is unchanged.
+
+**L20 · [Web link defaults](docs/research/2026-12-21-browser-defaults.md) checked on `test/l20-browser-defaults` above `e881674`.** Split defaults produced different results across clients. This led to L21’s paired change.
 
 **L16–L19 · [PR #36](https://github.com/esotericode/evergreen/pull/36) merged at `e881674`.** The [PR checks](https://github.com/esotericode/evergreen/actions/runs/50969437254) passed after correcting a font-dependent test. [Main checks](https://github.com/esotericode/evergreen/actions/runs/50970702500) also passed. Start switches workspaces directly. [Evergreen Settings](docs/research/2026-12-21-settings.md) handles wallpaper, the default terminal and quick launch. Follow [0007](docs/decisions/0007-settings-and-start.md) and [review placement](docs/QUALITY.md) before each user-facing change.
 
@@ -97,7 +99,8 @@
 |---|---|---|
 | H01-F | Verified · Single display | [Launch checks](crates/evergreen-session/tests/private.rs) cover stacking and typing without a click. Watch for interruptions from background apps. |
 | W20-C | Verified · Scripted input | [Cursor restoration](docs/research/2026-12-20-cursors.md) passed on the physical display. Try quick movements between resize handles, application content and the desktop by hand. |
-| L21 | Next · Web link preferences | Test the two per-account scheme handlers together in temporary directories before wiring them into Applications. |
+| L22 | Next · Sandboxed links | Compare portal OpenURI with [the native clients](scripts/tests/browser-defaults.py) in a disposable session. |
+| L21 | Checked · Browser selection | [Applications → Web links](docs/research/2026-12-21-web-links.md) passed on Intel and software. Real trial login pending. |
 | L20 | Checked · Browser defaults | [HTTP and HTTPS](docs/research/2026-12-21-browser-defaults.md) reached both browsers. Check real login persistence after adding the control. |
 | L19 | Checked · Taskbar shortcuts | [Choose, clear or follow the default terminal](docs/research/2026-12-21-taskbar-settings.md). Check discovery and login persistence after upgrading. |
 | L18 | Checked · Default terminal | [Applications and Automatic](docs/research/2026-12-21-default-terminal.md). Verify discovery and persistence after a trial login. |
@@ -159,17 +162,17 @@
 
 ## Resume here
 
-**L17–L19 · Physical follow-up.** After a clean trial sign-out and upgrade, try a custom photo, a file drop, a different terminal and a quick launch change. Check all three preferences after signing back in. Keep HDMI checks in the [second-display session](docs/tracking/SECOND-DISPLAY.md).
+**L17–L21 · Physical follow-up.** After a clean trial sign-out and upgrade, try a custom photo, a file drop, a different terminal, quick launch and a browser change. Check all four preferences after signing back in, then restore the previous choices. Keep HDMI checks in the [second-display session](docs/tracking/SECOND-DISPLAY.md).
 
-**L21 · Next for [M4](ROADMAP.md).** In [evergreen-settings](crates/evergreen-settings/src/lib.rs), prototype reading and updating the HTTP and HTTPS defaults together in a disposable `mimeapps.list`. Start with [L20’s recommendations](docs/research/2026-12-21-browser-defaults.md). Preserve other entries and user edits. Test split, missing and overridden handlers, cancellation and write failures. Repeat `./scripts/check-apps browser-defaults` for nine successful pairs. Keep the graphical choice in Settings → Applications.
+**L22 · Next for [M4](ROADMAP.md).** Run `./scripts/check-apps browser-defaults` for nine successful HTTP and HTTPS pairs. Use the [browser case](scripts/tests/browser-defaults.py) and [private portal setup](scripts/tests/applications.py) to compare OpenURI from a sandboxed application on the same disposable bus. Verify which browser receives a link after a change, what a cancelled chooser does and what happens without a provider. Record actual sandbox identity and any missing prerequisites. Keep native results separate.
 
-**Trial installation.** The [dedicated account](docs/research/2026-12-21-trial-entry.md) still uses 0.1.0-2 from `8ecf63b`. L19 built and tested 0.1.0-6 separately. Preserve the trial home and keep input automation in disposable sessions. Verify a local unlock and the first edit without a click on the next upgrade. Keep Plasma available.
+**Trial installation.** The [dedicated account](docs/research/2026-12-21-trial-entry.md) still uses 0.1.0-2 from `8ecf63b`. L21 built and tested 0.1.0-7 separately. Preserve the trial home and keep input automation in disposable sessions. Verify a local unlock and the first edit without a click on the next upgrade. Keep Plasma available.
 
 For the [M3 exceptions](docs/research/2026-12-21-m3-compatibility.md), recheck Q5 on browser or River changes or failed recovery. Repeat Q6 with a monitor and an input device on one dock when available.
 
 Read [AGENTS.md](AGENTS.md) and [Build and test](docs/DEVELOPMENT.md). [Prefer real hardware](docs/QUALITY.md) with `EVERGREEN_TEST_RENDER_NODE` set to the intended GPU render node. Use a dedicated account and disposable session for disruptive tests. The primary laptop is also available for development and installing build tools.
 
-- Run `./scripts/check-session --gtk`, `./scripts/check-f04` and `./scripts/check-f01` as in [CI](.github/workflows/session.yml). Expect 157 unit tests, one private provider test, 93 live session cases (67 without GTK), 32 live panel cases and one permission case. Twenty-two panel cases overlap. Add `--sandbox` to the permission check where supported.
+- Run `./scripts/check-session --gtk`, `./scripts/check-f04` and `./scripts/check-f01` as in [CI](.github/workflows/session.yml). Expect 165 unit tests, one private provider test, 95 live session cases (69 without GTK), 32 live panel cases and one permission case. Twenty-two panel cases overlap. Add `--sandbox` to the permission check where supported.
 - Run `./scripts/check-apps --locks` for 43 isolated lock, idle, sleep and login switch checks. Run `./scripts/check-apps recovery-window` for two manager replacements and three panel restarts over a minute.
 - Run [`./scripts/check-m3`](scripts/check-m3) for the 22 browser and editor cases or `./scripts/check-m3 --full` for all 28 on the prepared KVM host. The summary separates recovery from first-attempt results. Reproduce an individual case with `./scripts/check-apps NAME` as below.
 - Run `cargo +stable test --locked -p evergreen-session --test private -- --ignored --nocapture display_reordered gtk_display` for the nine two-output cases, including three manager replacements. Compare the new cases with the [single-display controls](docs/research/2026-12-20-browser-tabs.md) using `./scripts/check-apps tabs-firefox` and `./scripts/check-apps tabs-chrome`.

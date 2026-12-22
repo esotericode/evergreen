@@ -32,7 +32,7 @@ def address_is(url):
     return result.returncode == 0 and result.stdout == url
 
 
-def exercise(wait, protocol, panel_state):
+def exercise(wait, protocol, panel_state, screenshot):
     home = Path.cwd()
     assert home == Path.home() and home.parent.parent == Path("/tmp")
     assert home.parent.name.startswith("evergreen-session-") and home.name == "home"
@@ -61,9 +61,41 @@ def exercise(wait, protocol, panel_state):
 
     # A host may advertise a non-browser for web URLs. Only dispatch to a
     # known pair. Leave a local document association and a comment intact.
-    initial = ("[Default Applications]\n# Local documents\ntext/html=firefox.desktop\n"
-               "x-scheme-handler/http=firefox.desktop\nx-scheme-handler/https=firefox.desktop\n")
+    def associations(browser):
+        text = "[Default Applications]\n# Local documents\ntext/html=firefox.desktop\n"
+        if browser != "automatic":
+            text += "".join(f"{kind}={browser}.desktop\n" for kind in LINKS)
+        return text
+
+    initial = associations("firefox")
     shared.write_text(initial)
+    # Limit just Settings' list to the two installed browser entries. The
+    # independent launchers still use the unmodified system catalog.
+    catalog = home / "catalog" / "applications"
+    catalog.mkdir(parents=True)
+    for desktop in ("firefox.desktop", "google-chrome.desktop"):
+        (catalog / desktop).symlink_to(Path("/usr/share/applications") / desktop)
+
+    def choose(browser, count):
+        other = home / "preferences"
+        prefs = sp.Popen(["/check/evergreen-settings", "--settings-root", other],
+                         env=dict(os.environ, XDG_DATA_DIRS=str(catalog.parent)))
+        wait("focused Settings", lambda: panel_state(count, count + 1)
+             and screenshot(1)(280, 585, (42, 55, 68)))
+        sp.run(["wtype", "-M", "ctrl", "-k", "Tab", "-m", "ctrl", "-k", "Tab"],
+               check=True, timeout=5)
+        wait("Web links", lambda: screenshot(1)(295, 459, (42, 55, 68)))
+        target = {"google-chrome": ["-k", "End"], "firefox": ["-k", "Home", "-k", "Down"],
+                  "automatic": ["-k", "Home"]}[browser]
+        sp.run(["wtype", *target], check=True, timeout=5)
+        wait("pending browser", lambda: screenshot(1)(910, 172, (139, 196, 248)))
+        sp.run(["wtype", "-k", "Return"], check=True, timeout=5)
+        expected = associations(browser)
+        wait("saved " + browser, lambda: shared.read_text() == expected)
+        assert not (other / "mimeapps.list").exists()
+        sp.run(["wtype", "-M", "alt", "-k", "F4", "-m", "alt"], check=True, timeout=5)
+        assert prefs.wait(timeout=8) == 0
+
     processes = []
 
     def launch(opener, url):
@@ -92,7 +124,7 @@ def exercise(wait, protocol, panel_state):
         for step, (browser, active, count) in enumerate(stages):
             desktop = browser + ".desktop"
             if step:
-                sp.run(["xdg-mime", "default", desktop, *LINKS], check=True, timeout=5)
+                choose(browser, step)
             for kind in LINKS:
                 wait(f"{kind} handled by {desktop}", lambda: handlers(kind) == (desktop, desktop))
             assert handlers("text/html") == ("firefox.desktop",) * 2
@@ -118,7 +150,8 @@ def exercise(wait, protocol, panel_state):
                 print("HTTP and HTTPS", case, flush=True)
         server.shutdown()
     assert shared.read_bytes() == initial.encode() and not scoped.exists()
-    shared.unlink()
+    choose("automatic", 2)
     wait("original defaults", lambda: [handlers(kind) for kind in LINKS] == inherited)
+    shared.unlink()
     for process in processes:
         assert process.poll() in (None, 0), (process.args, process.returncode)

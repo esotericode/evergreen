@@ -70,7 +70,7 @@ Instrument the input path for file, indexer, process and network calls. Filterin
 
 ### Q8 · Wallpaper and preferences
 
-For [web links](research/2026-12-21-browser-defaults.md), check HTTP and HTTPS separately from a running client before switching, after switching and after restoring the original handler. Keep local HTML files and explicitly assigned shortcuts independent. Record delivery and focus separately.
+For [web links](research/2026-12-21-browser-defaults.md), check HTTP and HTTPS separately from a running client before switching, after switching and after restoring the original handler. Use the [Applications page](research/2026-12-21-web-links.md) to switch, cancel and return to Automatic. Check that a conflicting change or removal blocks a stale save. Keep unsaved terminal choices, local HTML files and explicitly assigned shortcuts independent. Record delivery and focus separately.
 
 In [Taskbar settings](research/2026-12-21-taskbar-settings.md), assign a different app, clear the middle position and set the last to Default terminal. Cancel, repeat and apply. Confirm the same shortcuts on the bar and with the keyboard. Change the terminal and check that the last position follows. Remove an app while its choice is pending. An exact selection must never move to another app on refresh.
 
