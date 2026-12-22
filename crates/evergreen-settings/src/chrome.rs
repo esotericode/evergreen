@@ -30,10 +30,11 @@ pub enum Symbol {
     Next,
     Empty,
     Touchpad,
+    Lock,
     Check,
 }
 
-const PATHS: [&str; 10] = [
+const PATHS: [&str; 11] = [
     "M5 4h14q2 0 2 2v12q0 2-2 2H5q-2 0-2-2V6q0-2 2-2z M3 16l5-5 5 5 3-3 5 5 M15.5 8.5h.1",
     "M4 4h6v6H4z M14 4h6v6h-6z M4 14h6v6H4z M14 14h6v6h-6z",
     "M5 4h14q2 0 2 2v12q0 2-2 2H5q-2 0-2-2V6q0-2 2-2z M3 15h18 M6.5 17.5h3",
@@ -44,6 +45,7 @@ const PATHS: [&str; 10] = [
     "M9 5l7 7-7 7",
     "M21 12a9 9 0 1 1-18 0a9 9 0 1 1 18 0 M8 12h8",
     "M4 4h16q2 0 2 2v12q0 2-2 2H4q-2 0-2-2V6q0-2 2-2z M2 15h20 M12 15v5",
+    "M6 10h12q2 0 2 2v7q0 2-2 2H6q-2 0-2-2v-7q0-2 2-2z M7 10V7a5 5 0 0 1 10 0v3 M12 14v3",
 ];
 
 pub fn symbol(symbol: Symbol, size: u32) -> image::Image {
@@ -231,6 +233,27 @@ pub fn row_style(selected: bool, status: button::Status) -> button::Style {
         _ => Color::TRANSPARENT,
     };
     filled(color, Color::WHITE)
+}
+
+pub fn checkbox(checked: bool) -> Element<'static, Message> {
+    container(
+        checked
+            .then(|| symbol(Symbol::Check, 16))
+            .map(Element::from)
+            .unwrap_or_else(|| space().into()),
+    )
+    .center_x(20)
+    .center_y(20)
+    .style(move |_| {
+        container::Style::default()
+            .background(if checked { SELECTED } else { SURFACE })
+            .border(Border::default().rounded(5).width(1.5).color(if checked {
+                ACCENT
+            } else {
+                MUTED
+            }))
+    })
+    .into()
 }
 
 pub fn line() -> Element<'static, Message> {

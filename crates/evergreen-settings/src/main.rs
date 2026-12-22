@@ -5,6 +5,7 @@ mod applications;
 mod browser;
 mod chrome;
 mod quick;
+mod screen_lock;
 mod tapping;
 mod terminal;
 use chrome::{Actions, Fit, Symbol, symbol};
@@ -97,6 +98,7 @@ enum Page {
     Applications,
     Taskbar,
     Input,
+    Lock,
     About,
 }
 
@@ -106,6 +108,7 @@ struct Snapshot {
     terminal: Option<String>,
     shortcuts: config::Slots,
     tapping: Option<bool>,
+    lock: config::ScreenLock,
 }
 
 #[derive(Debug, Clone)]
@@ -123,6 +126,8 @@ enum Message {
     QuickSaved(Result<config::Slots>),
     Input(config::touchpad::Status),
     TapSaved(Result<bool>),
+    Timeout(u8),
+    LockSaved(Result<config::ScreenLock>),
     TestClick(tapping::Click),
     ClearTest(std::time::Instant),
     Image(Wallpaper, image::Handle),
@@ -155,6 +160,7 @@ fn watch() -> impl Stream<Item = Message> {
                     .map(|_| Snapshot {
                         wallpaper: settings.picture(),
                         tapping: settings.tapping(),
+                        lock: settings.screen_lock(),
                         terminal: settings.terminal().map(str::to_owned),
                         shortcuts: settings
                             .shortcuts()
@@ -272,6 +278,7 @@ struct Preferences {
     browser: browser::Picker,
     quick: quick::Editor,
     tapping: tapping::Editor,
+    lock: screen_lock::Editor,
     browsing: bool,
     pending: Option<Preview>,
     active: Option<Wallpaper>,
@@ -316,6 +323,7 @@ impl Preferences {
                     terminal: id,
                     shortcuts,
                     tapping,
+                    lock,
                 } = match result {
                     Ok(values) => values,
                     Err(error) => {
@@ -326,6 +334,7 @@ impl Preferences {
                 self.terminal.reload(id);
                 self.quick.reload(shortcuts);
                 self.tapping.reload(tapping);
+                self.lock.reload(lock);
                 if self.active.is_none_or(|previous| previous == self.selected) {
                     self.selected = active;
                 }
@@ -422,6 +431,17 @@ impl Preferences {
                 }
             }
             Message::Input(status) => self.tapping.update(status),
+            Message::LockSaved(result) => {
+                self.saving = false;
+                match result {
+                    Ok(_) if self.closing => return iced::exit(),
+                    Ok(lock) => self.lock.reload(lock),
+                    Err(error) => {
+                        self.lock.error = Some(error);
+                        self.closing = false;
+                    }
+                }
+            }
             Message::TapSaved(result) => {
                 self.saving = false;
                 match result {
@@ -459,8 +479,9 @@ impl Preferences {
                 let page = match (self.page, reverse) {
                     (Customization, false) | (Taskbar, true) => Applications,
                     (Applications, false) | (Input, true) => Taskbar,
-                    (Taskbar, false) | (About, true) => Input,
-                    (Input, false) | (Customization, true) => About,
+                    (Taskbar, false) | (Lock, true) => Input,
+                    (Input, false) | (About, true) => Lock,
+                    (Lock, false) | (Customization, true) => About,
                     (About, false) | (Applications, true) => Customization,
                 };
                 return self.update(Message::Page(page));
@@ -480,6 +501,23 @@ impl Preferences {
                     .is_some_and(|(_, started)| time == started)
                 {
                     self.tapping.click = None;
+                }
+            }
+            Message::Timeout(minutes) if self.page == Page::Lock => self.lock.timeout(minutes),
+            Message::Timeout(_) => (),
+            Message::Key(key) if self.page == Page::Lock => {
+                if key == Named::Enter {
+                    return self.update(Message::Apply);
+                }
+                self.lock.key(key);
+            }
+            Message::Apply if self.page == Page::Lock => {
+                if self.invalid.is_none()
+                    && self.active.is_some()
+                    && let Some(save) = self.lock.save()
+                {
+                    self.saving = true;
+                    return save;
                 }
             }
             Message::Key(key) if self.page == Page::Input => {
@@ -604,7 +642,7 @@ impl Preferences {
                 self.quick.load_icons(first)
             }
             Page::Taskbar => self.quick.load_icons(std::iter::empty()),
-            Page::Customization | Page::Input | Page::About => Task::none(),
+            Page::Customization | Page::Input | Page::Lock | Page::About => Task::none(),
         }
     }
 
@@ -730,6 +768,7 @@ impl Preferences {
             item("Applications", Symbol::Grid, Page::Applications),
             item("Taskbar", Symbol::Taskbar, Page::Taskbar),
             item("Mouse & Touchpad", Symbol::Touchpad, Page::Input),
+            item("Screen Lock", Symbol::Lock, Page::Lock),
             item("About", Symbol::About, Page::About),
         ];
         let bar = if tabs.is_some() {
@@ -756,11 +795,12 @@ impl Preferences {
                     Page::Applications => self.applications(fit),
                     Page::Taskbar => self.taskbar(fit),
                     Page::Input => self.touchpad(fit),
+                    Page::Lock => self.screen_lock(fit),
                     Page::About => self.about(fit),
                 }
             });
             if window.width < 660. {
-                column![self.navigation(Some(window.width < 504.)), page].into()
+                column![self.navigation(Some(window.width < 600.)), page].into()
             } else {
                 row![self.navigation(None), page].into()
             }

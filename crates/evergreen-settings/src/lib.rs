@@ -35,6 +35,33 @@ pub struct Settings {
     wallpaper: Option<toml::Spanned<Wallpaper>>,
     quick_launch: Option<ShortcutArray>,
     tap_to_click: Option<toml::Spanned<bool>>,
+    automatic_lock: Option<toml::Spanned<bool>>,
+    idle_lock_minutes: Option<toml::Spanned<u8>>,
+}
+
+/// Zero disables the inactivity timer alone. Manual-only mode remembers
+/// the chosen timeout, so switching back restores the previous behavior.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ScreenLock {
+    pub automatic: bool,
+    pub idle_minutes: u8,
+}
+
+impl ScreenLock {
+    pub const MINUTES: [u8; 8] = [1, 2, 5, 10, 15, 30, 60, 0];
+
+    pub fn idle_ms(self) -> Option<u32> {
+        (self.automatic && self.idle_minutes != 0).then(|| u32::from(self.idle_minutes) * 60_000)
+    }
+}
+
+impl Default for ScreenLock {
+    fn default() -> Self {
+        Self {
+            automatic: true,
+            idle_minutes: 5,
+        }
+    }
 }
 
 fn config_home(redirect: Option<std::ffi::OsString>) -> Option<PathBuf> {
@@ -98,7 +125,21 @@ impl Settings {
         {
             return Err("Invalid quick_launch setting");
         }
+        if !ScreenLock::MINUTES.contains(&settings.screen_lock().idle_minutes) {
+            return Err("Invalid idle_lock_minutes");
+        }
         Ok(settings)
+    }
+
+    pub fn screen_lock(&self) -> ScreenLock {
+        let mut lock = ScreenLock::default();
+        if let Some(value) = &self.automatic_lock {
+            lock.automatic = *value.get_ref();
+        }
+        if let Some(value) = &self.idle_lock_minutes {
+            lock.idle_minutes = *value.get_ref();
+        }
+        lock
     }
 
     pub fn tapping(&self) -> Option<bool> {
@@ -133,6 +174,8 @@ impl Settings {
         self.terminal = next.terminal.or_else(|| defaults.terminal.clone());
         self.quick_launch = next.quick_launch.or_else(|| defaults.quick_launch.clone());
         self.tap_to_click = next.tap_to_click;
+        self.automatic_lock = next.automatic_lock;
+        self.idle_lock_minutes = next.idle_lock_minutes;
         Ok(())
     }
 }
@@ -170,6 +213,13 @@ fn source(path: &Path, editing: bool) -> Result<Option<String>, &'static str> {
         return Err("Settings file too large");
     }
     Ok(Some(text))
+}
+
+pub fn save_screen_lock(expected: ScreenLock, next: ScreenLock) -> Result<(), &'static str> {
+    edit_at(
+        &path().ok_or("Missing config directory")?,
+        Change::ScreenLock(expected, next),
+    )
 }
 
 pub fn save_tapping(expected: Option<bool>, next: bool) -> Result<(), &'static str> {
@@ -264,6 +314,7 @@ fn shortcut_text(text: &str, old: Option<&ShortcutArray>, next: &Slots) -> Strin
 }
 
 enum Change<'a> {
+    ScreenLock(ScreenLock, ScreenLock),
     Tapping(Option<bool>, bool),
     Wallpaper(Wallpaper, Wallpaper),
     Terminal(Option<&'a str>, Option<&'a str>),
@@ -283,9 +334,25 @@ fn edit_at(path: &Path, change: Change<'_>) -> Result<(), &'static str> {
     let dir = path.parent().ok_or(WRITE_FAILED)?;
     let directory = lock_directory(dir)?;
     let original = source(path, true)?;
-    let text = original.as_deref().unwrap_or_default();
-    let settings = Settings::parse(text)?;
-    let (key, span, value) = match change {
+    let mut updated = original.clone().unwrap_or_default();
+    let settings = Settings::parse(&updated)?;
+    let mut edits = Vec::with_capacity(3);
+    if settings.schema_version.is_none() {
+        edits.push(("schema_version", None, Some("1".into())));
+    }
+    let edit = match change {
+        Change::ScreenLock(expected, next) if settings.screen_lock() == expected => {
+            edits.push((
+                "automatic_lock",
+                settings.automatic_lock.as_ref().map(|v| v.span()),
+                Some(next.automatic.to_string()),
+            ));
+            (
+                "idle_lock_minutes",
+                settings.idle_lock_minutes.as_ref().map(|v| v.span()),
+                Some(next.idle_minutes.to_string()),
+            )
+        }
         Change::Tapping(expected, next) if settings.tapping() == expected => (
             "tap_to_click",
             settings.tap_to_click.as_ref().map(|v| v.span()),
@@ -315,56 +382,54 @@ fn edit_at(path: &Path, change: Change<'_>) -> Result<(), &'static str> {
             (
                 "quick_launch",
                 settings.quick_launch.as_ref().map(|v| v.span()),
-                Some(shortcut_text(text, settings.quick_launch.as_ref(), next)),
+                Some(shortcut_text(
+                    &updated,
+                    settings.quick_launch.as_ref(),
+                    next,
+                )),
             )
         }
         _ => return Err(CONFLICT),
     };
-    let newline = if text.contains("\r\n") { "\r\n" } else { "\n" };
-    let mut updated = text.to_owned();
-    if let Some(range) = &span {
-        if let Some(value) = &value {
-            updated.replace_range(range.clone(), value);
-        } else {
-            // Automatic means omission. Preserve a trailing comment and
-            // handle quoted keys and even multiline string values.
-            let start = text[..range.start].rfind('\n').map_or(0, |i| i + 1);
-            let line = text[range.end..]
-                .split_inclusive('\n')
-                .next()
-                .unwrap_or_default();
-            let end = range.end
-                + if line.trim().is_empty() {
-                    line.len()
-                } else {
-                    0
-                };
-            updated.replace_range(start..end, "");
+    edits.push(edit);
+    // Replace existing values from the end, then append missing keys.
+    // Both lock preferences are validated and published as one snapshot.
+    edits.sort_by_key(|(_, span, _)| std::cmp::Reverse(span.as_ref().map(|r| r.start)));
+    let newline = if updated.contains("\r\n") {
+        "\r\n"
+    } else {
+        "\n"
+    };
+    for (key, span, value) in edits {
+        if let Some(range) = &span {
+            if let Some(value) = &value {
+                updated.replace_range(range.clone(), value);
+            } else {
+                // Automatic means omission. Preserve a trailing comment and
+                // handle quoted keys and even multiline string values.
+                let start = updated[..range.start].rfind('\n').map_or(0, |i| i + 1);
+                let line = updated[range.end..]
+                    .split_inclusive('\n')
+                    .next()
+                    .unwrap_or_default();
+                let end = range.end
+                    + if line.trim().is_empty() {
+                        line.len()
+                    } else {
+                        0
+                    };
+                updated.replace_range(start..end, "");
+            }
+        } else if let Some(value) = value {
+            append(&mut updated, key, &value, newline);
         }
-    }
-    if !updated.is_empty()
-        && !updated.ends_with('\n')
-        && (settings.schema_version.is_none() || span.is_none())
-    {
-        updated.push_str(newline);
-    }
-    if settings.schema_version.is_none() {
-        updated.push_str("schema_version = 1");
-        updated.push_str(newline);
-    }
-    if span.is_none()
-        && let Some(value) = value
-    {
-        updated.push_str(key);
-        updated.push_str(" = ");
-        updated.push_str(&value);
-        updated.push_str(newline);
     }
     if updated.len() as u64 > LIMIT {
         return Err("Settings file too large");
     }
     let saved = Settings::parse(&updated)?;
     match change {
+        Change::ScreenLock(_, next) if saved.screen_lock() == next => (),
         Change::Tapping(_, next) if saved.tapping() == Some(next) => (),
         Change::Wallpaper(_, next) if saved.picture() == next => (),
         Change::Terminal(_, next) if saved.terminal() == next => (),
@@ -374,6 +439,16 @@ fn edit_at(path: &Path, change: Change<'_>) -> Result<(), &'static str> {
     let stage = stage_text(dir, &updated)?;
     publish(path, original.as_deref(), stage)?;
     directory.sync_all().map_err(|_| SYNC_FAILED)
+}
+
+fn append(text: &mut String, key: &str, value: &str, newline: &str) {
+    if !text.is_empty() && !text.ends_with('\n') {
+        text.push_str(newline);
+    }
+    text.push_str(key);
+    text.push_str(" = ");
+    text.push_str(value);
+    text.push_str(newline);
 }
 
 fn stage_text(dir: &Path, updated: &str) -> Result<tempfile::NamedTempFile, &'static str> {
@@ -412,6 +487,65 @@ fn publish(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn lock_defaults_and_invalid_external_edits_preserve_protection() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("settings.toml");
+        let defaults = Settings::default();
+        let mut settings = Settings::default();
+        assert_eq!(settings.screen_lock().idle_ms(), Some(300_000));
+        for text in [
+            "idle_lock_minutes = -1",
+            "idle_lock_minutes = 3",
+            "automatic_lock = 0",
+            "automatic_lock = false\nwallpaper = 'broken'",
+            "idle_lock_minutes = 'never'",
+        ] {
+            fs::write(&path, text).unwrap();
+            assert!(settings.reload(Some(&path), &defaults).is_err());
+            assert_eq!(settings.screen_lock(), ScreenLock::default());
+        }
+        fs::write(&path, "idle_lock_minutes = 0").unwrap();
+        settings.reload(Some(&path), &defaults).unwrap();
+        assert!(settings.screen_lock().automatic);
+        assert_eq!(settings.screen_lock().idle_ms(), None);
+        fs::remove_file(&path).unwrap();
+        settings.reload(Some(&path), &defaults).unwrap();
+        assert_eq!(settings.screen_lock(), ScreenLock::default());
+    }
+
+    #[test]
+    fn lock_and_timeout_are_one_edit_preserving_other_settings_and_comments() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("settings.toml");
+        let manual = ScreenLock {
+            automatic: false,
+            idle_minutes: 15,
+        };
+        assert_eq!(manual.idle_ms(), None);
+        let default = ScreenLock::default();
+        for source in [
+            "",
+            "automatic_lock = true\r\nidle_lock_minutes = 5 # delay\r\n",
+            "idle_lock_minutes = 5 # delay\r\nautomatic_lock = true\r\n",
+        ] {
+            fs::write(&path, format!("{source}tap_to_click = true # keep")).unwrap();
+            edit_at(&path, Change::ScreenLock(default, manual)).unwrap();
+            let saved = fs::read_to_string(&path).unwrap();
+            assert!(saved.contains("tap_to_click = true # keep"));
+            if !source.is_empty() {
+                assert!(saved.contains("15 # delay\r\n"));
+            }
+            assert_eq!(Settings::parse(&saved).unwrap().screen_lock(), manual);
+            assert_eq!(
+                edit_at(&path, Change::ScreenLock(default, manual)),
+                Err(CONFLICT)
+            );
+            assert_eq!(fs::read_to_string(&path).unwrap(), saved);
+            edit_at(&path, Change::ScreenLock(manual, default)).unwrap();
+        }
+    }
 
     #[test]
     fn shortcut_edits_preserve_comments_gaps_and_other_preferences() {

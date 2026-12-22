@@ -65,6 +65,10 @@ impl Account {
         })
     }
 
+    pub fn config_home(&self) -> PathBuf {
+        self.home.join(".config")
+    }
+
     pub fn apply(&self, command: &mut Command) {
         // Wayland and the bus stay in the private runtime. The login's
         // audio providers live under the verified account's UID and can

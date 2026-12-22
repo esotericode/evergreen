@@ -6,3 +6,7 @@ wallpaper = "daybreak"
 quick_launch = ["org.kde.dolphin.desktop", "firefox.desktop", "@terminal"]
 # Omit for the device default. With tapping enabled, two fingers right-click.
 # tap_to_click = true
+# Automatic locking covers inactivity, sleep and switching users.
+# automatic_lock = true
+# 1, 2, 5, 10, 15, 30 or 60 minutes. Zero disables inactivity alone.
+# idle_lock_minutes = 5

@@ -5,6 +5,7 @@ mod cover;
 mod idle;
 mod locker;
 mod notify;
+mod preferences;
 mod processes;
 mod recovery;
 mod seat;
@@ -37,7 +38,7 @@ use tokio::{
     time::sleep,
 };
 
-const USAGE: &str = "usage: evergreen-session --private [--systemd-scopes] [--recover-manager] [--smoke | -- PROGRAM [ARG ...]]\n       evergreen-session --private --test-lock [--idle-seconds N] [--lock-before-sleep] --recover-manager -- PROGRAM [ARG ...]\n       evergreen-session --test-console [--test-lock [--idle-seconds N] [--lock-before-sleep]]\n       evergreen-session --trial | --trial-login";
+const USAGE: &str = "usage: evergreen-session --private [--systemd-scopes] [--recover-manager] [--smoke | -- PROGRAM [ARG ...]]\n       evergreen-session --private --test-lock [--lock-settings | [--idle-seconds N] [--lock-before-sleep]] --recover-manager -- PROGRAM [ARG ...]\n       evergreen-session --test-console [--test-lock [--lock-settings | [--idle-seconds N] [--lock-before-sleep]]]\n       evergreen-session --trial | --trial-login";
 
 #[derive(Debug, PartialEq)]
 enum Mode {
@@ -75,6 +76,7 @@ fn options(args: &[OsString]) -> io::Result<(Mode, bool)> {
 }
 
 struct LockOptions {
+    settings: bool,
     idle_ms: Option<u32>,
     before_sleep: bool,
 }
@@ -276,9 +278,20 @@ impl Session {
                 "swaylock"
             };
             let mut locker = locker::Locker::new(self.command(program), &self.bin);
-            if let Some(ms) = lock.idle_ms {
+            if lock.settings {
+                let root = if let Some(trial) = &self.trial {
+                    trial.config_home()
+                } else if self.console {
+                    console_settings_root()?
+                } else {
+                    self.dir.path().join("home/.config")
+                };
+                let rx = preferences::observe(root.join("evergreen/settings.toml")).await?;
+                locker.preferences = Some(rx);
+            }
+            if lock.settings || lock.idle_ms.is_some() {
                 let path = self.display.as_deref().expect("started private display");
-                locker.idle = Some(idle::Monitor::connect(path, ms).await?);
+                locker.idle = Some(idle::Monitor::connect(path, lock.idle_ms).await?);
             }
             if lock.before_sleep {
                 let (sleep, seat) = sleep::Guard::connect(
@@ -288,6 +301,10 @@ impl Session {
                 .await?;
                 locker.sleep = Some(sleep);
                 locker.seat = Some(seat);
+            }
+            if let Some(rx) = &mut locker.preferences {
+                let policy = *rx.borrow_and_update();
+                locker.configure(policy);
             }
             children.locker = Some(locker);
         }
@@ -382,13 +399,7 @@ impl Session {
             if self.console && self.trial.is_none() {
                 // Only the dedicated login's Evergreen settings persist.
                 // Clients still get a fresh home and a private bus.
-                let root = env::var_os("XDG_CONFIG_HOME")
-                    .map(PathBuf::from)
-                    .filter(|p| p.is_absolute())
-                    .or_else(|| env::var_os("HOME").map(|p| PathBuf::from(p).join(".config")))
-                    .filter(|p| p.is_absolute())
-                    .ok_or_else(|| io::Error::other("missing test account config directory"))?;
-                panel.arg("--settings-root").arg(root);
+                panel.arg("--settings-root").arg(console_settings_root()?);
             }
             if let Some(runtime) = &self.scope_runtime {
                 panel.arg("--scope-runtime").arg(runtime);
@@ -472,6 +483,15 @@ impl Session {
             }
         }
     }
+}
+
+fn console_settings_root() -> io::Result<PathBuf> {
+    env::var_os("XDG_CONFIG_HOME")
+        .map(PathBuf::from)
+        .filter(|p| p.is_absolute())
+        .or_else(|| env::var_os("HOME").map(|p| PathBuf::from(p).join(".config")))
+        .filter(|p| p.is_absolute())
+        .ok_or_else(|| io::Error::other("missing test account config directory"))
 }
 
 async fn socket(dir: &Path, prefix: &str) -> io::Result<PathBuf> {
@@ -649,9 +669,17 @@ async fn main() -> io::Result<()> {
     if before_sleep {
         args.remove(1);
     }
+    let settings = test_lock
+        && idle_ms.is_none()
+        && !before_sleep
+        && args.get(1).is_some_and(|flag| flag == "--lock-settings");
+    if settings {
+        args.remove(1);
+    }
     let lock = test_lock.then_some(LockOptions {
+        settings,
         idle_ms,
-        before_sleep,
+        before_sleep: before_sleep || settings,
     });
     let (mode, recover) = options(&args)?;
     if test_lock && (scopes || !recover || !matches!(mode, Mode::Console | Mode::Client(_))) {
@@ -668,7 +696,8 @@ async fn main() -> io::Result<()> {
     let mut hangup = signal(SignalKind::hangup())?;
     let lock = if matches!(mode, Mode::Trial(_)) {
         Some(LockOptions {
-            idle_ms: Some(5 * 60_000),
+            settings: true,
+            idle_ms: None,
             before_sleep: true,
         })
     } else {

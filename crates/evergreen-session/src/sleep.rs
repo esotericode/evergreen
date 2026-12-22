@@ -31,6 +31,9 @@ enum Phase {
         lock: BoxFuture<'static, io::Result<()>>,
     },
     Released,
+    // The delay was surrendered for a manual-only sleep. No authentication
+    // is pending. Reacquire on resume so automatic mode can return live.
+    Skipped,
     Rearming {
         attempt: BoxFuture<'static, io::Result<Delay>>,
         failures: u32,
@@ -44,6 +47,7 @@ pub enum Action {
 }
 
 pub struct Guard {
+    pub automatic: bool,
     display: PathBuf,
     login: Proxy<'static>,
     changes: SignalStream<'static>,
@@ -130,6 +134,7 @@ impl Guard {
             }
             Ok((
                 Self {
+                    automatic: true,
                     display,
                     login,
                     changes,
@@ -170,11 +175,12 @@ impl Guard {
     pub fn needs_lock(&self) -> bool {
         matches!(
             self.phase,
-            Phase::Preparing { .. }
-                | Phase::Covering { .. }
-                | Phase::Released
-                | Phase::Rearming { failures: 1.., .. }
-        )
+            Phase::Preparing { .. } | Phase::Covering { .. } | Phase::Released
+        ) || (self.automatic
+            && matches!(
+                self.phase,
+                Phase::Skipped | Phase::Rearming { failures: 1.., .. }
+            ))
     }
 
     // All state, including the in-flight Inhibit call, survives cancellation
@@ -187,14 +193,14 @@ impl Guard {
             tokio::select! {
                 biased;
                 _ = this.owners.next() => return Err(io::Error::other("sleep guard lost logind")),
-                result = advance(&mut this.phase, river_locked) => match result? {
+                result = advance(&mut this.phase, river_locked, this.automatic) => match result? {
                     Progress::Renewed(delay) => this.phase = Phase::Armed(delay),
                     Progress::Retry => {
                         let Phase::Rearming { failures, unprotected_until, .. } = this.phase else { unreachable!() };
                         this.renew(failures.saturating_add(1), unprotected_until);
                         // Return to the supervisor to relock if a valid unlock
                         // already arrived. Never infer an unlock from the bus.
-                        if !river_locked {
+                        if this.automatic && !river_locked {
                             return Ok(Action::Request);
                         }
                     }
@@ -221,6 +227,10 @@ impl Guard {
                     let msg = msg.ok_or_else(|| io::Error::other("sleep bus disconnected"))?;
                     let active = msg.body().deserialize::<bool>().map_err(io::Error::other)?;
                     match (&this.phase, active) {
+                        (Phase::Armed(_) | Phase::Rearming { .. }, true) if !this.automatic => {
+                            this.phase = Phase::Skipped;
+                            eprintln!("sleep delay released in manual-only mode");
+                        }
                         (Phase::Armed(delay), true) => {
                             let deadline = Instant::now() + delay.budget;
                             let Phase::Armed(delay) = std::mem::replace(&mut this.phase, Phase::Released) else { unreachable!() };
@@ -230,7 +240,7 @@ impl Guard {
                             return Ok(Action::Request);
                         }
                         (Phase::Preparing { .. } | Phase::Covering { .. }, false) => return Err(io::Error::other("sleep ended without confirmed lock")),
-                        (Phase::Released, false) => {
+                        (Phase::Released | Phase::Skipped, false) => {
                             eprintln!("sleep preparation ended, renewing delay");
                             this.renew(0, None);
                         }
@@ -257,7 +267,7 @@ enum Progress {
     Refused,
 }
 
-async fn advance(phase: &mut Phase, river_locked: bool) -> io::Result<Progress> {
+async fn advance(phase: &mut Phase, river_locked: bool, automatic: bool) -> io::Result<Progress> {
     match phase {
         Phase::Rearming {
             attempt,
@@ -266,7 +276,7 @@ async fn advance(phase: &mut Phase, river_locked: bool) -> io::Result<Progress> 
         } => {
             // A user can authenticate while the renewal is being retried.
             // Bound the time to regain *either* protection across all retries.
-            let result = if !river_locked && *failures > 0 {
+            let result = if automatic && !river_locked && *failures > 0 {
                 let end = *unprotected_until.get_or_insert_with(|| Instant::now() + SETUP);
                 tokio::time::timeout_at(end, attempt)
                     .await
@@ -320,7 +330,7 @@ mod tests {
             failures: 2,
             unprotected_until: Some(Instant::now()),
         };
-        let Err(error) = timeout(Duration::from_secs(1), advance(&mut phase, false))
+        let Err(error) = timeout(Duration::from_secs(1), advance(&mut phase, false, true))
             .await
             .expect("recovery deadline ignored")
         else {
@@ -331,7 +341,7 @@ mod tests {
         // The same delayed attempt while River still covers the session
         // remains pending, even if the old deadline has already elapsed.
         assert!(
-            timeout(Duration::from_millis(5), advance(&mut phase, true))
+            timeout(Duration::from_millis(5), advance(&mut phase, true, true))
                 .await
                 .is_err()
         );
