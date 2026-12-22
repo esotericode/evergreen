@@ -1,0 +1,242 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+//! One definition of a launchable desktop entry for Settings and the panel.
+use freedesktop_desktop_entry::{DesktopEntry, Iter, get_languages_from_env};
+use rustix::fs::{Access, access};
+use std::{
+    collections::HashSet,
+    env,
+    path::{Path, PathBuf},
+};
+
+pub struct Installed {
+    pub entry: DesktopEntry,
+    pub name: String,
+    pub terminal: bool,
+    pub program: PathBuf,
+    pub args: Vec<String>,
+    pub directory: Option<PathBuf>,
+}
+
+fn executable(name: &str) -> Option<PathBuf> {
+    let runnable = |p: &Path| p.is_absolute() && p.is_file() && access(p, Access::EXEC_OK).is_ok();
+    if name.contains('/') {
+        return runnable(Path::new(name)).then(|| PathBuf::from(name));
+    }
+    env::split_paths(&env::var_os("PATH")?)
+        .map(|path| path.join(name))
+        .find(|path| runnable(path))
+}
+
+impl Installed {
+    fn parse(entry: DesktopEntry, languages: &[String]) -> Option<Self> {
+        if entry.type_() != Some("Application")
+            || entry.hidden()
+            || entry.no_display()
+            || entry.terminal()
+            || entry
+                .only_show_in()
+                .is_some_and(|v| !v.contains(&"Evergreen"))
+            || entry
+                .not_show_in()
+                .is_some_and(|v| v.contains(&"Evergreen"))
+        {
+            return None;
+        }
+        if let Some(required) = entry.try_exec() {
+            executable(required)?;
+        }
+        let argv = entry.parse_exec_with_uris(&[], languages).ok()?;
+        let (program, args) = argv.split_first()?;
+        let directory = entry.path().filter(|s| !s.is_empty()).map(PathBuf::from);
+        if directory.as_ref().is_some_and(|p| !p.is_absolute()) {
+            return None;
+        }
+        let name = entry.name(languages)?.into_owned();
+        if name.trim().is_empty() || name.contains(char::is_control) {
+            return None;
+        }
+        Some(Self {
+            name,
+            terminal: entry
+                .categories()
+                .is_some_and(|v| v.contains(&"TerminalEmulator")),
+            program: executable(program)?,
+            args: args.to_vec(),
+            directory,
+            entry,
+        })
+    }
+
+    pub fn id(&self) -> String {
+        format!("{}.desktop", self.entry.id())
+    }
+}
+
+pub fn installed(
+    paths: impl Iterator<Item = PathBuf>,
+    target: Option<&str>,
+    reserve_settings: bool,
+) -> impl Iterator<Item = Installed> {
+    let languages = get_languages_from_env();
+    let mut seen = HashSet::new();
+    if reserve_settings {
+        seen.insert("evergreen-settings".to_string());
+    }
+    Iter::new(paths)
+        // Nested desktop IDs also include the directory prefixes.
+        .filter(move |path| {
+            target.is_none_or(|id| {
+                path.file_name()
+                    .and_then(|s| s.to_str())
+                    .is_some_and(|name| id.ends_with(name))
+            })
+        })
+        .filter_map(move |path| {
+            DesktopEntry::from_path(path, Some(&languages))
+                .ok()
+                // User entries mask lower priority copies, even when hidden.
+                .filter(|entry| seen.insert(entry.id().to_owned()))
+                .and_then(|entry| Installed::parse(entry, &languages))
+        })
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct App {
+    pub id: String,
+    pub name: String,
+    pub icon: Option<String>,
+    pub detail: Option<String>,
+}
+
+#[derive(Clone, Debug, Default)]
+pub struct Terminals {
+    pub automatic: String,
+    pub automatic_id: Option<String>,
+    pub items: Vec<App>,
+    pub duplicates: HashSet<String>,
+}
+
+#[derive(Clone, Debug, Default)]
+pub struct Choices {
+    pub terminals: Terminals,
+    pub apps: Vec<App>,
+}
+
+/// Build both lists on the worker from the same scan. Compute Automatic
+/// before filtering out IDs that cannot be saved in TOML.
+pub fn choices(paths: impl Iterator<Item = PathBuf>, fallback: Option<&str>) -> Choices {
+    let languages = get_languages_from_env();
+    let mut items = Vec::new();
+    let mut apps = Vec::new();
+    for entry in installed(paths, None, true) {
+        let app = App {
+            id: entry.id(),
+            icon: entry.entry.icon().map(str::to_owned),
+            detail: entry
+                .entry
+                .generic_name(&languages)
+                .map(|name| name.trim().to_owned())
+                .filter(|name| {
+                    !name.is_empty()
+                        && !name.eq_ignore_ascii_case(&entry.name)
+                        && !name.contains(char::is_control)
+                }),
+            name: entry.name,
+        };
+        if entry.terminal {
+            items.push(app.clone());
+        }
+        if crate::desktop_id(&app.id) {
+            apps.push(app);
+        }
+    }
+    // The supervisor also publishes Settings as a built-in application.
+    if let Ok(program) = env::current_exe().map(|path| path.with_file_name("evergreen-settings"))
+        && program.is_file()
+        && access(&program, Access::EXEC_OK).is_ok()
+    {
+        apps.push(App {
+            id: "evergreen-settings.desktop".into(),
+            name: "Evergreen Settings".into(),
+            icon: Some("preferences-system".into()),
+            detail: None,
+        });
+    }
+    apps.sort_by_cached_key(|app| (app.name.to_lowercase(), app.id.clone()));
+    let duplicates: HashSet<String> = apps
+        .windows(2)
+        .filter(|pair| pair[0].name == pair[1].name)
+        .map(|pair| pair[0].name.clone())
+        .collect();
+    for app in &mut apps {
+        if duplicates.contains(&app.name) {
+            app.detail = Some(app.id.clone());
+        }
+    }
+    let default_app = items
+        .iter()
+        .filter(|app| fallback.is_none_or(|id| app.id == id))
+        .min_by_key(|app| &app.id);
+    let automatic_id = default_app.map(|app| app.id.clone());
+    let automatic = default_app.map_or_else(
+        || {
+            if fallback.is_some() {
+                "Session default unavailable".into()
+            } else {
+                "No terminal available".into()
+            }
+        },
+        |app| format!("Uses {}", app.name),
+    );
+    items.retain(|app| crate::desktop_id(&app.id));
+    items.sort_by_cached_key(|app| (app.name.to_lowercase(), app.id.clone()));
+    let duplicates = items
+        .windows(2)
+        .filter(|pair| pair[0].name == pair[1].name)
+        .map(|pair| pair[0].name.clone())
+        .collect();
+    Choices {
+        apps,
+        terminals: Terminals {
+            automatic,
+            automatic_id,
+            items,
+            duplicates,
+        },
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn picker_excludes_masked_entries_and_disambiguates_by_id() {
+        let root = tempfile::tempdir().unwrap();
+        let [user, system] =
+            ["user", "system"].map(|dir| root.path().join(dir).join("applications"));
+        std::fs::create_dir_all(&user).unwrap();
+        std::fs::create_dir_all(&system).unwrap();
+        let entry = "[Desktop Entry]\nName=Console\nType=Application\nCategories=TerminalEmulator;\nExec=/bin/true\n";
+        for id in ["b", "a", "masked", "evergreen-settings", "bad name"] {
+            std::fs::write(system.join(format!("{id}.desktop")), entry).unwrap();
+        }
+        std::fs::write(
+            user.join("masked.desktop"),
+            "[Desktop Entry]\nHidden=true\n",
+        )
+        .unwrap();
+        let apps = choices([user, system].into_iter(), None).terminals;
+        assert!(apps.duplicates.contains("Console"));
+        assert_eq!(apps.automatic, "Uses Console");
+        assert_eq!(
+            apps.items,
+            ["a.desktop", "b.desktop"].map(|id| App {
+                id: id.into(),
+                name: "Console".into(),
+                icon: None,
+                detail: None
+            })
+        );
+    }
+}

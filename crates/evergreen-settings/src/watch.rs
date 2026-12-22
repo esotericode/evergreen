@@ -1,0 +1,99 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+//! Install watches before scanning so changes during a scan schedule another.
+use rustix::fs::inotify::{self, CreateFlags, WatchFlags};
+use std::{
+    collections::{HashMap, HashSet},
+    ffi::OsString,
+    fs, io,
+    mem::MaybeUninit,
+    os::{fd::OwnedFd, unix::ffi::OsStrExt},
+    path::PathBuf,
+};
+use tokio::io::{Interest, unix::AsyncFd};
+
+pub struct Watch {
+    fd: OwnedFd,
+    // An absent applications directory may have several absent parents.
+    // Ignore unrelated activity in e.g. the user's home.
+    missing: HashMap<i32, Vec<OsString>>,
+}
+
+impl Watch {
+    pub fn new(
+        config: Option<&std::path::Path>,
+        applications: impl Iterator<Item = PathBuf>,
+    ) -> io::Result<Self> {
+        let fd = inotify::init(CreateFlags::CLOEXEC | CreateFlags::NONBLOCK)?;
+        let mut missing: HashMap<i32, Vec<OsString>> = HashMap::new();
+        let mut directories = HashSet::new();
+        let mut pending: Vec<PathBuf> = applications.collect();
+        if let Some(dir) = config.and_then(|p| p.parent()) {
+            pending.push(dir.to_owned());
+        }
+        let flags = WatchFlags::ONLYDIR
+            | WatchFlags::CREATE
+            | WatchFlags::CLOSE_WRITE
+            | WatchFlags::DELETE
+            | WatchFlags::MOVED_TO
+            | WatchFlags::MOVED_FROM
+            | WatchFlags::DELETE_SELF
+            | WatchFlags::MOVE_SELF
+            | WatchFlags::ATTRIB;
+        while let Some(path) = pending.pop() {
+            let mut parent = path.as_path();
+            let wd = loop {
+                match inotify::add_watch(&fd, parent, flags) {
+                    Ok(wd) => break wd,
+                    Err(rustix::io::Errno::NOENT) if parent.parent().is_some() => {
+                        parent = parent.parent().unwrap();
+                    }
+                    Err(e) => return Err(e.into()),
+                }
+            };
+            if parent != path {
+                let name = path.strip_prefix(parent).unwrap().iter().next().unwrap();
+                // Even one missing component may have appeared before its
+                // parent was watched. Follow the new directory in that case.
+                if parent.join(name).is_dir() {
+                    pending.push(path);
+                } else {
+                    missing.entry(wd).or_default().push(name.to_owned());
+                }
+            } else if let Some(file) = config.filter(|p| p.parent() == Some(path.as_path())) {
+                missing
+                    .entry(wd)
+                    .or_default()
+                    .push(file.file_name().unwrap().to_owned());
+            } else if directories.insert(wd) {
+                for entry in fs::read_dir(path)?.flatten() {
+                    if entry.path().is_dir() {
+                        pending.push(entry.path());
+                    }
+                }
+            }
+        }
+        missing.retain(|wd, _| !directories.contains(wd));
+        Ok(Self { fd, missing })
+    }
+
+    pub async fn changed(self) -> io::Result<()> {
+        // SAFETY: AsyncFd owns this nonblocking descriptor exclusively until drop.
+        let fd = unsafe { AsyncFd::register_with_interest(self.fd, Interest::READABLE)? };
+        fd.async_io(Interest::READABLE, |fd| {
+            let mut buf = [MaybeUninit::uninit(); 4096];
+            let mut events = inotify::Reader::new(fd, &mut buf);
+            loop {
+                let event = events.next()?;
+                if let (Some(names), Some(file)) =
+                    (self.missing.get(&event.wd()), event.file_name())
+                    && !names.iter().any(|name| name.as_bytes() == file.to_bytes())
+                {
+                    continue;
+                }
+                // Includes queue overflow and invalidated watches.
+                return Ok(());
+            }
+        })
+        .await
+    }
+}

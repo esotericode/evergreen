@@ -94,7 +94,7 @@ if [[ ${cases[0]} == chrome || ${cases[0]} == *-chrome ]]; then
     }
     args+=(--ro-bind /opt/google/chrome /opt/google/chrome)
 fi
-for program in evergreen-session evergreen-panel evergreen-wm; do
+for program in evergreen-session evergreen-panel evergreen-wm evergreen-settings; do
     args+=(--ro-bind "$bin/$program" "/check/$program")
 done
 if [[ -n ${EVERGREEN_TEST_RENDER_NODE:-} ]]; then

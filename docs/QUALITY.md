@@ -4,6 +4,25 @@
 
 Evergreen's main performance question is how long a person waits between an action and seeing its effect. An idle process count cannot answer it. The [first private measurements](research/2026-12-19-measurements.md) cover keyboard focus, a capture of the active task and the idle desktop. Physical input and display latency remain unmeasured. This plan sets the criteria for future acceptance.
 
+## Review placement before polish
+
+Before implementing any user-facing UI change, use the [interaction guide](INTERACTIONS.md) to walk through one real task. A sentence in the plan or review is enough. Name the target, the expected first place to look, and what takes focus on completion or cancellation. If the proposed location differs, explain the advantage and what it costs the people using that location for its usual purpose.
+
+For a new entry point, check the whole interaction.
+
+- Open it with the pointer and keyboard. Try Escape, an outside click and switching away with unfinished work. Confirm the next key reaches the intended window.
+- Compare the ordinary task before and after. Check for displaced actions, ambiguous labels, moving targets, accidental commits and a competing editor. A shortcut must use the same underlying action or setting.
+- At a hands-on check, give the goal without naming the control. For example, ask someone to change the wallpaper and then undo the change. Compare opening a terminal with making another terminal the default. Record their first choice, unexpected detours and whether they could undo the change. Separate observed behavior from a developer’s prediction.
+
+For the [wallpaper example](research/2026-12-21-desktop-design.md), run the [launcher test](../crates/evergreen-panel/src/launcher.rs) and the existing [live checks](../crates/evergreen-session/tests/private.rs) in the [development environment](DEVELOPMENT.md).
+
+```sh
+cargo +stable test --locked -p evergreen-panel --bin evergreen-panel wallpaper_search_hands_off
+cargo +stable test --locked -p evergreen-session --test private -- --ignored wallpaper_settings terminal_settings quick_settings workspace_arrows
+```
+
+Expect one unit case and eight live cases. With a matching Settings entry, Start hands off to an application. A missing entry offers no built-in picker. Preview, cancel, save and repair stay in Settings. Workspace switching remains a direct action. These tests check behavior. Finding the right control unaided still needs observation.
+
 ## Periodic polish check-ins
 
 After a group of related features is working, take a short pass through the whole workflow on a physical display when available. Compare it with [Grove](design/README.md) and watch for awkward spacing, unclear focus and visual jumps during use. Record what stood out and which refinements can wait. Fix defects that interfere with use as they arise. The [first check-in](research/2026-12-19-first-polish.md) covers the launcher, crowded bar and tray together. The [search checks](research/2026-12-19-search-under-load.md) cover filtering and time to captured results. The [mirrored layout preview](research/2026-12-19-mirrored-layout.md) covers both directions with injected input. See the [M2 review](research/2026-12-20-m2-review.md) for the combined checks, rapid resizing and keyboard delivery.
@@ -51,7 +70,13 @@ Instrument the input path for file, indexer, process and network calls. Filterin
 
 ### Q8 · Wallpaper and preferences
 
-On a fresh profile, check that Daybreak appears. Switch between bright and dark backgrounds. Check that the shell stays neutral, labels stay legible and keyboard focus stays visible. Make a graphical change with comments and unrelated keys in the TOML file. Check that the edit preserves them and that the chosen background survives a restart.
+In [Taskbar settings](research/2026-12-21-taskbar-settings.md), assign a different app, clear the middle position and set the last to Default terminal. Cancel, repeat and apply. Confirm the same shortcuts on the bar and with the keyboard. Change the terminal and check that the last position follows. Remove an app while its choice is pending. An exact selection must never move to another app on refresh.
+
+Choose a [default terminal](research/2026-12-21-default-terminal.md) while a wallpaper preview is pending. Verify that only the terminal changes. Try both Start and a quick launch button that follows the default. Remove the chosen app and check that the shortcut stays unavailable. Restore Automatic. Edit the file outside Settings with the window open and check the next launch.
+
+In [Evergreen Settings](research/2026-12-21-settings.md), try a custom picture, remove its source, then reopen Settings and sign back in. Compare the desktop and preview. Cancel a second import and try a corrupt file. Both actions should preserve the working choice.
+
+On a fresh profile, check that [Daybreak](research/2026-12-21-daybreak.md) appears. Switch between bright and dark backgrounds. Check that the shell stays neutral, labels stay legible and keyboard focus stays visible. Make a graphical change with comments and unrelated keys in the TOML file. Check that the edit preserves them and that the chosen background survives a restart.
 
 ## Where to run checks
 
@@ -70,6 +95,8 @@ On a fresh profile, check that Daybreak appears. Switch between bright and dark 
 Repeat the [H01 check](research/2026-12-19-session-review.md) against the [first built-in display results](research/2026-12-19-physical-console.md). Start a separate test login on a local virtual terminal with a fresh test account and synthetic files. Leave the ordinary login configuration intact. Confirm the exit shortcut and an independent recovery path before testing. Run the same build directly on the seat with DRM/KMS and libinput. Record the actual backend, outputs, scale, refresh rates and driver versions. Stop if the session cannot acquire its own seat safely.
 
 Use 100%, 125% and 200% for a full scale check on the laptop. For a two-scale walkthrough, use 125% and 200%. At 200% the built-in 1920 × 1080 display gives 960 × 540 logical pixels. To exercise the compact bar at 640 × 360, use a virtual 1280 × 720 output at 200%.
+
+Collect physical monitor checks in the [second-display checklist](tracking/SECOND-DISPLAY.md) as features change. Run them together when the hardware is available. Record virtual outputs and cable tests separately.
 
 For hotplug, use a test login that [receives device events](DEVELOPMENT.md). First verify the built-in panel, keyboard and touchpad. Repeat Q4–Q6 with a real external monitor. Unplug it with a save prompt open. Reconnect before dismissal and verify the prompt stays active, the bar and document stay put and the first edit is saved. When a dock is available, connect one external monitor and a keyboard or mouse through it. Unplug the dock and check the built-in devices. Reconnect and check both external devices. Test Q9 lock and suspend only in a dedicated session with no personal work at risk. Record each unrun case separately. Keep a disposable Arch installation for reference runs.
 

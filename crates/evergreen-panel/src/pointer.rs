@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! The shell adapter passes one final cursor to an entire batch of events.
-//! Give the strip's mouse areas each motion in order so a quick drag cannot
-//! become a click on the destination.
+//! Replay positions in order so a quick drag or a click followed by
+//! movement cannot activate the control under the final pointer position.
 use crate::Message;
 use iced::{
     Element, Event, Length, Rectangle, Renderer, Size, Theme,
@@ -11,16 +11,16 @@ use iced::{
     },
 };
 
-pub fn ordered(strip: Element<'_, Message>) -> Element<'_, Message> {
-    Element::new(Strip(strip))
+pub fn ordered(content: Element<'_, Message>) -> Element<'_, Message> {
+    Element::new(Ordered(content))
 }
 
-struct Strip<'a>(Element<'a, Message>);
+struct Ordered<'a>(Element<'a, Message>);
 
 #[derive(Default)]
 struct Position(Option<mouse::Cursor>);
 
-impl Widget<Message, Theme, Renderer> for Strip<'_> {
+impl Widget<Message, Theme, Renderer> for Ordered<'_> {
     fn update(
         &mut self,
         tree: &mut Tree,

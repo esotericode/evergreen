@@ -13,7 +13,7 @@ use iced::{
 };
 use std::{sync::Arc, time::Duration};
 
-pub const PREFERENCE: &str = "EVERGREEN_QUICK_LAUNCH";
+pub use evergreen_settings::QUICK_LAUNCH as PREFERENCE;
 const COUNT: usize = 3;
 
 #[derive(Debug, Clone)]

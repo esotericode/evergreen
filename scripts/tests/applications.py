@@ -521,7 +521,8 @@ def minimized_row(scale):
 
 def resize_title(mouse, scale, x, y, width, pointer_scale=None):
     # Capture the title while the pointer is still down. The right side of the
-    # crop exposes the black desktop as the window shrinks, proving it moved.
+    # crop exposes the wallpaper as the window shrinks. Measure the run of
+    # neutral title pixels above the lettering, independent of the desktop.
     region = f"{x},{y - 34} {width}x32"
 
     def sample():
@@ -533,7 +534,9 @@ def resize_title(mouse, scale, x, y, width, pointer_scale=None):
         stride = w * 3
         ink = b"".join(pixels[row:row + round(200 * scale) * 3]
                        for row in range(0, len(pixels), stride))
-        span = len(pixels[stride:2 * stride].rstrip(b"\0")) // 3
+        row = pixels[stride:2 * stride]
+        span = next((x for x in range(200, w)
+                     if row[x*3:x*3+3] != row[300:303]), w)
         return ink, span
 
     # Output geometry can change one frame before the new text raster arrives.

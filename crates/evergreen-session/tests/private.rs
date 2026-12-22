@@ -15,10 +15,15 @@ use std::{
     time::{Duration, Instant},
 };
 
-fn binaries() -> &'static [PathBuf; 3] {
-    static BINS: OnceLock<[PathBuf; 3]> = OnceLock::new();
+fn binaries() -> &'static [PathBuf; 4] {
+    static BINS: OnceLock<[PathBuf; 4]> = OnceLock::new();
     BINS.get_or_init(|| {
-        evergreen_test_support::build(["evergreen-session", "evergreen-wm", "evergreen-panel"])
+        evergreen_test_support::build([
+            "evergreen-session",
+            "evergreen-wm",
+            "evergreen-panel",
+            "evergreen-settings",
+        ])
     })
 }
 
@@ -266,7 +271,7 @@ fn smoke_reserves_one_bar_and_stops() {
 #[test]
 #[ignore = "requires private River and D-Bus"]
 fn missing_panel_unwinds_partial_startup() {
-    let [launcher, manager, _] = binaries();
+    let [launcher, manager, ..] = binaries();
     // A concurrent fork can inherit a writable descriptor from fs::copy
     // and make exec fail with ETXTBSY. Give the built inode a fresh path
     // on the same filesystem without ever opening it for writing.
@@ -651,6 +656,15 @@ fn gtk_exit_prompt_takes_focus_while_other_task_is_still_closing() {
     cancel_save_and_type(run);
 }
 
+// Sample Daybreak's green hillside where a second, unwanted bar would be.
+fn meadow(pixels: &[u8], width: usize, x: usize, y: usize) -> bool {
+    let p = (y * width + x) * 3;
+    let [r, g, b] = pixels[p..p + 3] else {
+        return false;
+    };
+    g > r && r > b && g - b > 20
+}
+
 fn two_displays(args: &[&str]) -> Run {
     let mut command = Command::new(&binaries()[0]);
     command.env("EVERGREEN_TEST_OUTPUTS", "2");
@@ -858,7 +872,7 @@ fn recover_display_document(remove: bool) {
             } else {
                 (width, height) == (2880, 900)
                     && active(1905, 859)
-                    && pixels[(679 * width + 625) * 3] == 0
+                    && meadow(pixels, width, 625, 679)
             }
         },
     );
@@ -981,7 +995,7 @@ fn gtk_display_unplug_keeps_prompt_with_owner_and_transfers_one_bar() {
         |width, height, pixels| {
             (width, height) == (2880, 900)
                 && pixels[(679 * width + 625) * 3].abs_diff(62) <= 2
-                && pixels[(859 * width + 2400) * 3] == 0
+                && meadow(pixels, width, 2400, 859)
         },
     );
     run.keys(&["-k", "Escape"]);
@@ -1564,21 +1578,98 @@ fn workspace_move_keeps_desktop_groups_separate_across_recovery() {
 }
 
 #[test]
+#[ignore = "requires private River, grim, wtype and wlr-randr"]
+fn workspace_arrows_switch_directly_and_cancel_outside_the_button() {
+    for (scale, rtl) in [(1_f32, false), (1.25, false), (2., true)] {
+        let mut run = application_session_with_layout(rtl);
+        let mut mouse = Mouse::new(&run.socket());
+        run.display_command(
+            "wlr-randr",
+            &["--output", "HEADLESS-1"],
+            &["--scale", &scale.to_string()],
+        );
+        let x = |logical: f32| {
+            let x = (logical * scale).round() as u32;
+            if rtl { 1280 - x } else { x }
+        };
+        let y = 720 - ((if scale == 2. { 225. } else { 286.5 }) * scale).round() as u32;
+        let (prev, count, next) = (x(411.), x(442.), x(473.));
+        let check = |run: &Run, enabled: u32, disabled: u32, tone: u8| {
+            expect_frame(
+                run,
+                &format!("inline workspace at {scale}x, arrow {enabled} tone {tone}"),
+                |pixels| {
+                    let cell = |x: u32| {
+                        let offset = ((y - (8. * scale) as u32) * 1280 + x) as usize * 3;
+                        &pixels[offset..offset + 3]
+                    };
+                    cell(enabled) == [tone; 3] && cell(disabled) == [35; 3]
+                },
+            );
+        };
+        mouse.move_to(640, 360);
+        run.keys(LAUNCHER_KEYS);
+        check(&run, next, prev, 53);
+        // Race the click with a move onto the enabled arrow. The adapter
+        // can batch these events together and supply only the final cursor.
+        press_at(&mut mouse, prev, y, 0x110);
+        press_at(&mut mouse, count, y, 0x110);
+        mouse.move_to(next, y);
+        check(&run, next, prev, 72);
+        mouse.button(0x110, true);
+        mouse.move_to(count, y);
+        check(&run, next, prev, 53);
+        mouse.button(0x110, false);
+        check(&run, next, prev, 53);
+        run.expect_new_event("workspace=Two", |_| press_at(&mut mouse, next, y, 0x110));
+        mouse.move_to(640, 360);
+        run.keys(LAUNCHER_KEYS);
+        check(&run, prev, next, 53);
+        run.expect_new_event("workspace=One", |_| press_at(&mut mouse, prev, y, 0x110));
+        kill_process(Pid::from_child(&run.child), Signal::INT).unwrap();
+        run.finish(true);
+    }
+}
+
+#[test]
+#[ignore = "requires private River, grim and wtype"]
+fn workspace_arrows_use_the_selected_home_row_and_leave_search_editable() {
+    let mut run = application_session();
+    for (disabled, enabled, event) in [
+        ("Left", "Right", "workspace=Two"),
+        ("Right", "Left", "workspace=One"),
+    ] {
+        run.keys(LAUNCHER_KEYS);
+        expect_launcher(&run, true);
+        // Count from Close menu to stay independent of application shortcuts.
+        run.keys(&[
+            "-k", "Up", "-k", "Up", "-k", "Up", "-k", "Up", "-k", disabled,
+        ]);
+        expect_frame(&run, "workspace row selected", |pixels| {
+            let p = (433 * 1280 + 270) * 3;
+            pixels[p..p + 3] == [45, 58, 72]
+        });
+        run.expect_new_event(event, |run| run.keys(&["-k", enabled]));
+        expect_launcher(&run, false);
+    }
+    run.keys(LAUNCHER_KEYS);
+    expect_launcher(&run, true);
+    run.keys(&["workspaces", "-k", "Left", "-k", "Right"]);
+    expect_launcher_row(&run, RESULT_Y);
+    run.keys(&["-k", "Escape", "-k", "Escape"]);
+    expect_launcher(&run, false);
+    kill_process(Pid::from_child(&run.child), Signal::INT).unwrap();
+    run.finish(true);
+}
+
+#[test]
 #[ignore = "requires private River, wev, grim and wtype"]
 fn workspace_menus_can_send_a_minimized_task_and_return_from_an_empty_desktop() {
-    let choose_workspace = |run: &Run, direction, row| {
+    let choose_workspace = |run: &Run| {
         run.keys(LAUNCHER_KEYS);
         expect_launcher(run, true);
         run.keys(&["workspaces"]);
         expect_launcher_row(run, RESULT_Y);
-        run.keys(&["-k", "Return"]);
-        // On the way back, the search result and Workspace 1 share a
-        // highlight position. Observe Workspace 2 before moving up.
-        if direction == "Up" {
-            expect_launcher_row(run, RESULT_Y + RESULT_STEP);
-        }
-        run.keys(&["-k", direction]);
-        expect_launcher_row(run, row);
         run.keys(&["-k", "Return"]);
     };
     let mut run = two_clients(false);
@@ -1590,14 +1681,14 @@ fn workspace_menus_can_send_a_minimized_task_and_return_from_an_empty_desktop() 
         "-k", "Right", "-k", "Menu", "-k", "Down", "-k", "Down", "-k", "Return",
     ]);
     expect_tasks(&run, Some(0), 1, &[]);
-    choose_workspace(&run, "Down", RESULT_Y + RESULT_STEP);
+    choose_workspace(&run);
     expect_tasks(&run, None, 1, &[0]);
     run.keys(&["-M", "alt", "-k", "Tab", "-m", "alt"]);
     expect_tasks(&run, Some(0), 1, &[]);
     run.type_in("k", "second", &["first"]);
     run.keys(MOVE_WORKSPACE);
     expect_tasks(&run, None, 0, &[]);
-    choose_workspace(&run, "Up", RESULT_Y);
+    choose_workspace(&run);
     expect_tasks(&run, Some(1), 2, &[]);
     run.type_in("j", "second", &["first"]);
     kill_process(Pid::from_child(&run.child), Signal::INT).unwrap();
@@ -1938,6 +2029,530 @@ fn expect_quick(run: &Run, x: usize, scale: usize, tone: u8) {
 }
 
 #[test]
+#[ignore = "requires private River, grim and wlr-randr"]
+fn wallpaper_covers_both_outputs_and_follows_the_profile_on_restart() {
+    let mut run = two_displays(&[]);
+    let dir = run.root().join("home/.config/evergreen");
+    let path = dir.join("settings.toml");
+    assert!(!path.exists());
+    // The same patch of open sky on the 125% and 100% outputs.
+    let check = |run: &Run, rgb: [u8; 3]| {
+        expect_capture(
+            run,
+            &format!("both backgrounds near {rgb:?}"),
+            |w, h, pixels| {
+                (w, h) == (2880, 900)
+                    && [(320, 135), (1680, 169)].into_iter().all(|(x, y)| {
+                        let offset = (y * w + x) * 3;
+                        pixels[offset..offset + 3]
+                            .iter()
+                            .zip(rgb)
+                            .all(|(&a, b)| a.abs_diff(b) <= 15)
+                    })
+            },
+        );
+    };
+    let sky = [40, 113, 220];
+    check(&run, sky);
+    let panel = run.pid("Panel");
+    fs::create_dir_all(&dir).unwrap();
+    for (name, rgb) in [
+        ("drift", [13, 24, 91]),
+        ("lagoon", [1, 172, 227]),
+        ("canopy", [24, 26, 13]),
+    ] {
+        let config = format!("# keep me\nquick_launch = []\nwallpaper = '{name}'\n");
+        fs::write(dir.join("new"), &config).unwrap();
+        fs::rename(dir.join("new"), &path).unwrap();
+        check(&run, rgb);
+        assert_eq!(fs::read_to_string(&path).unwrap(), config);
+    }
+    assert_eq!(run.pid("Panel"), panel);
+    run.stop_component("Panel");
+    run.expect("events", "panel=44 restart=1");
+    check(&run, [24, 26, 13]);
+    fs::remove_file(&path).unwrap();
+    check(&run, sky);
+    // Change just the left output to portrait. A centred crop leaves sky
+    // on the left here. Stretching the whole picture would show grass.
+    run.display_command(
+        "wlr-randr",
+        &[],
+        &[
+            "--output",
+            "HEADLESS-1",
+            "--custom-mode",
+            "720x1280",
+            "--scale",
+            "1",
+            "--output",
+            "HEADLESS-2",
+            "--pos",
+            "720,0",
+        ],
+    );
+    expect_capture(&run, "independent portrait crop", |w, h, pixels| {
+        (w, h) == (2000, 1280)
+            && pixels[(800 * w + 22) * 3 + 2] > 195
+            && meadow(pixels, w, 720 + 22, 450)
+    });
+    kill_process(Pid::from_child(&run.child), Signal::INT).unwrap();
+    run.finish(true);
+}
+
+fn open_settings(run: &Run) {
+    run.keys(LAUNCHER_KEYS);
+    expect_launcher(run, true);
+    run.keys(&["evergreen settings"]);
+    expect_launcher_row(run, RESULT_Y);
+    run.keys(&["-k", "Return"]);
+    expect_launcher(run, false);
+    // The Settings title can extend into the area where expect_buttons
+    // looks for a duplicate number on the short "wev" test labels.
+    expect_frame(run, "one active Settings task and Customization tab", |p| {
+        let pixel = |x: usize, y: usize| {
+            let i = (y * 1280 + x) * 3;
+            &p[i..i + 3]
+        };
+        pixel(320, 687) == [62; 3] && pixel(500, 687) == [26; 3] && pixel(280, 135) == [42, 55, 68]
+    });
+}
+
+#[test]
+#[ignore = "requires private River, grim, wev and wtype"]
+fn terminal_settings_restore_automatic_after_a_missing_quick_launch_target() {
+    let mut run = application_session();
+    let home = run.root().join("home");
+    let dir = home.join(".config/evergreen");
+    fs::create_dir_all(&dir).unwrap();
+    let file = dir.join("settings.toml");
+    let original = "schema_version = 1\nquick_launch = ['@terminal'] # keep\n";
+    fs::write(&file, original).unwrap();
+    for id in ["000-a", "000-b"] {
+        install_app(&run, id, &format!("{id}\nCategories=TerminalEmulator;"));
+    }
+    open_settings(&run);
+    let mut mouse = Mouse::new(&run.socket());
+    mouse.move_to(433, 135);
+    expect_frame(&run, "Applications tab hover", |p| {
+        let at = (125 * 1280 + 430) * 3;
+        p[at..at + 3] == [52; 3]
+    });
+    press_at(&mut mouse, 433, 135, 0x110);
+    let apply = |enabled: bool| {
+        expect_frame(&run, &format!("Terminal Apply enabled={enabled}"), |p| {
+            let at = (548 * 1280 + 910) * 3;
+            let expected = if enabled { [139, 196, 248] } else { [56; 3] };
+            p[at..at + 3] == expected
+        })
+    };
+    expect_frame(&run, "Automatic selected", |p| {
+        let at = (272 * 1280 + 530) * 3;
+        p[at..at + 3] == [45, 58, 72]
+    });
+    press_at(&mut mouse, 380, 380, 0x110);
+    apply(true);
+    run.keys(&["-k", "Escape"]);
+    apply(false);
+    assert_eq!(fs::read_to_string(&file).unwrap(), original);
+    run.keys(&["-k", "Down", "-k", "Down"]);
+    apply(true);
+
+    mouse.move_to(935, 548);
+    expect_frame(&run, "Apply hover", |p| {
+        let i = (548 * 1280 + 910) * 3;
+        p[i..i + 3] == [166, 209, 252]
+    });
+    press_at(&mut mouse, 935, 548, 0x110);
+    apply(false);
+    mouse.move_to(150, 698);
+    assert_eq!(
+        fs::read_to_string(&file).unwrap(),
+        format!("{original}terminal = \"000-b.desktop\"\n")
+    );
+    // Remove the chosen app. Another eligible terminal is still installed,
+    // but neither the slot nor Settings may silently select it.
+    fs::remove_file(home.join(".local/share/applications/000-b.desktop")).unwrap();
+    expect_quick(&run, 150, 1, 26);
+    run.keys(QUICK_ONE);
+    run.keys(&["-k", "Home"]);
+    apply(true);
+    run.keys(&["-k", "Return"]);
+    apply(false);
+    assert_eq!(fs::read_to_string(&file).unwrap(), original);
+    expect_quick(&run, 150, 1, 57);
+    run.keys(QUICK_ONE);
+    run.expect("events", "count=2 focus=");
+    assert_eq!(
+        fs::read_to_string(home.join("launches")).unwrap(),
+        "000-a\n"
+    );
+    kill_process(Pid::from_child(&run.child), Signal::INT).unwrap();
+    run.finish(true);
+}
+
+#[test]
+#[ignore = "requires private River, grim, wev and wtype"]
+fn terminal_settings_follow_external_edits_and_preserve_a_pending_wallpaper() {
+    let mut run = application_session();
+    let home = run.root().join("home");
+    let dir = home.join(".config/evergreen");
+    fs::create_dir_all(&dir).unwrap();
+    let file = dir.join("settings.toml");
+    for id in ["000-a", "000-b"] {
+        install_app(&run, id, &format!("{id}\nCategories=TerminalEmulator;"));
+    }
+    open_settings(&run);
+    run.keys(&["-k", "Down", "-M", "ctrl", "-k", "Tab", "-m", "ctrl"]);
+    let automatic = |selected: bool| {
+        expect_frame(&run, "Terminal selection after live edit", |p| {
+            let tab = (125 * 1280 + 435) * 3;
+            let first = (272 * 1280 + 530) * 3;
+            p[tab..tab + 3] == [42, 55, 68] && (p[first..first + 3] == [45, 58, 72]) == selected
+        })
+    };
+    automatic(true);
+    fs::write(&file, "terminal = '000-a.desktop'\n").unwrap();
+    automatic(false);
+    run.keys(&["-k", "Down", "-k", "Return"]);
+    expect_frame(&run, "Saved alternate terminal", |p| {
+        let at = (548 * 1280 + 910) * 3;
+        p[at..at + 3] == [56; 3]
+            && fs::read_to_string(&file).unwrap()
+                == "terminal = \"000-b.desktop\"\nschema_version = 1\n"
+    });
+    run.keys(LAUNCHER_KEYS);
+    expect_launcher(&run, true);
+    run.keys(&["terminal"]);
+    expect_terminal_selection(&run, true);
+    run.keys(&["-k", "Return"]);
+    run.expect("events", "count=2 focus=");
+    assert_eq!(
+        fs::read_to_string(home.join("launches")).unwrap(),
+        "000-b\n"
+    );
+    kill_process(Pid::from_child(&run.child), Signal::INT).unwrap();
+    run.finish(true);
+}
+
+#[test]
+#[ignore = "requires private River, grim and wtype"]
+fn wallpaper_settings_is_a_separate_application_and_previews_before_apply() {
+    let mut run = application_session();
+    let dir = run.root().join("home/.config/evergreen");
+    fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("settings.toml");
+    let original = "# my shortcuts\nquick_launch = [ '', '@terminal' ] # keep\nwallpaper = 'daybreak' # hill\n";
+    fs::write(&path, original).unwrap();
+    let mut mouse = Mouse::new(&run.socket());
+    mouse.move_to(1100, 570);
+    open_settings(&run);
+    let selected = |run: &Run, i: usize| {
+        expect_frame(run, "picture selected", |p| {
+            let at = ((265 + i * 55) * 1280 + 290) * 3;
+            p[at..at + 3] == [45, 58, 72]
+        });
+    };
+    selected(&run, 0);
+    run.keys(&["-k", "Down"]);
+    selected(&run, 1);
+    assert_eq!(fs::read_to_string(&path).unwrap(), original);
+    run.keys(&["-k", "Escape"]);
+    selected(&run, 0);
+    press_at(&mut mouse, 390, 485, 0x110);
+    selected(&run, 4);
+    mouse.move_to(930, 545);
+    mouse.button(0x110, true);
+    mouse.move_to(1080, 560);
+    mouse.button(0x110, false);
+    run.keys(&["-M", "ctrl", "-k", "Tab", "-m", "ctrl"]);
+    expect_frame(&run, "Applications page", |p| {
+        let at = (125 * 1280 + 435) * 3;
+        p[at..at + 3] == [42, 55, 68]
+    });
+    assert_eq!(fs::read_to_string(&path).unwrap(), original);
+    run.keys(&[
+        "-M", "ctrl", "-M", "shift", "-k", "Tab", "-m", "shift", "-m", "ctrl",
+    ]);
+    selected(&run, 4);
+    press_at(&mut mouse, 930, 545, 0x110);
+    run.keys(&["-M", "alt", "-k", "F4", "-m", "alt"]);
+    let summit = |run: &Run| {
+        expect_frame(run, "Summit after closing Settings", |p| {
+            let at = (360 * 1280 + 640) * 3;
+            p[at..at + 3].iter().all(|c| c.abs_diff(95) < 12)
+        })
+    };
+    summit(&run);
+    assert_eq!(
+        fs::read_to_string(&path).unwrap(),
+        original.replace("'daybreak'", "\"summit\"") + "schema_version = 1\n"
+    );
+    run.stop_component("Panel");
+    run.expect("events", "panel=44 restart=1");
+    summit(&run);
+    open_settings(&run);
+    selected(&run, 4);
+    kill_process(Pid::from_child(&run.child), Signal::INT).unwrap();
+    run.finish(true);
+}
+
+#[test]
+#[ignore = "requires private River, grim, wtype and wlr-randr"]
+fn wallpaper_settings_recover_from_invalid_edits_and_apply_fast_keys_at_double_scale() {
+    let run = application_session();
+    let path = run.root().join("home/.config/evergreen/settings.toml");
+    open_settings(&run);
+    run.keys(&["-k", "Down", "-k", "Return"]);
+    let sky = |rgb: [u8; 3]| {
+        expect_frame(&run, "new wallpaper in uncovered corner", |p| {
+            let at = (135 * 1280 + 100) * 3;
+            p[at..at + 3]
+                .iter()
+                .zip(rgb)
+                .all(|(&a, b)| a.abs_diff(b) < 20)
+        })
+    };
+    sky([5, 19, 77]);
+    assert!(
+        fs::read_to_string(&path)
+            .unwrap()
+            .contains("wallpaper = \"drift\"")
+    );
+    let bad = "wallpaper = 'broken'";
+    fs::write(&path, bad).unwrap();
+    let error = |visible: bool| {
+        expect_frame(&run, "Settings reports invalid edits", |p| {
+            let count = (519..565)
+                .flat_map(|y| (274..570).map(move |x| (y * 1280 + x) * 3))
+                .filter(|&i| {
+                    p[i] > 190 && p[i].saturating_sub(p[i + 1]) > 50 && p[i + 2] < p[i + 1]
+                })
+                .count();
+            (count > 10) == visible
+        })
+    };
+    error(true);
+    run.keys(&["-k", "Down", "-k", "Return"]);
+    error(true);
+    assert_eq!(fs::read_to_string(&path).unwrap(), bad);
+    fs::write(&path, "# repaired\nwallpaper = 'drift'").unwrap();
+    error(false);
+    run.display_command("wlr-randr", &["--output", "HEADLESS-1"], &["--scale", "2"]);
+    expect_frame(&run, "compact Settings", |p| {
+        let at = (110 * 1280 + 41) * 3;
+        p[at..at + 3] == [42, 55, 68]
+    });
+    run.keys(&["-k", "Home", "-k", "Down", "-k", "Down", "-k", "Return"]);
+    let until = Instant::now() + Duration::from_secs(5);
+    while !fs::read_to_string(&path)
+        .unwrap()
+        .starts_with("# repaired\nwallpaper = \"canopy\"")
+    {
+        assert!(Instant::now() < until, "missing selection");
+        sleep(Duration::from_millis(30));
+    }
+    run.keys(&["-M", "alt", "-k", "F4", "-m", "alt"]);
+    expect_frame(&run, "Canopy after exit", |p| {
+        let at = (135 * 1280 + 320) * 3;
+        p[at..at + 3]
+            .iter()
+            .zip([24, 26, 13])
+            .all(|(&a, b)| a.abs_diff(b) < 18)
+    });
+    kill_process(Pid::from_child(&run.child), Signal::INT).unwrap();
+    run.finish(true);
+}
+
+#[test]
+#[ignore = "requires private River, wev, grim and wtype"]
+fn wallpaper_change_preserves_search_selection_and_neutral_controls() {
+    let run = application_session();
+    install_app(&run, "quick", "Garden wallpaper test");
+    let dir = run.root().join("home/.config/evergreen");
+    fs::create_dir_all(&dir).unwrap();
+    let mut mouse = Mouse::new(&run.socket());
+    mouse.move_to(150, 698);
+    expect_quick(&run, 150, 1, 57);
+    mouse.move_to(1000, 500);
+    run.keys(LAUNCHER_KEYS);
+    expect_launcher(&run, true);
+    run.keys(&["garden"]);
+    expect_app_selection(&run, 0, 1);
+    let check = |summit: bool| {
+        expect_frame(
+            &run,
+            "wallpaper, bar, menu and focused first result together",
+            |pixels| {
+                let at = |x: usize, y: usize| &pixels[(y * 1280 + x) * 3..(y * 1280 + x + 1) * 3];
+                let sky = at(640, 360);
+                let background = if summit {
+                    sky.iter().all(|v| v.abs_diff(95) < 12)
+                } else {
+                    sky[2] > 210 && sky[0] < 130
+                };
+                background
+                    && at(900, 687) == [26; 3]
+                    && at(16, 600) == [35; 3]
+                    && at(21, RESULT_Y) == [45, 58, 72]
+            },
+        );
+    };
+    check(false);
+    fs::write(dir.join("settings.toml"), "wallpaper = 'summit'").unwrap();
+    check(true);
+    // The wallpaper covers the same area as the temporary click target.
+    // It must pass clicks through even after the image changes.
+    mouse.move_to(950, 450);
+    mouse.button(0x110, true);
+    mouse.button(0x110, false);
+    expect_launcher(&run, false);
+    run.keys(LAUNCHER_KEYS);
+    expect_launcher(&run, true);
+    run.keys(&["garden"]);
+    check(true);
+    run.keys(&["-k", "Return"]);
+    expect_app(run, "quick");
+}
+
+fn expect_settings_pixel(run: &Run, what: &str, x: usize, y: usize, color: [u8; 3]) {
+    expect_frame(run, what, |pixels| {
+        let at = (y * 1280 + x) * 3;
+        pixels[at..at + 3] == color
+    });
+}
+
+#[test]
+#[ignore = "requires private River, wev, grim and wtype"]
+fn quick_settings_keyboard_preserves_gaps_and_follows_a_changed_terminal() {
+    let mut run = application_session();
+    let home = run.root().join("home");
+    let dir = home.join(".config/evergreen");
+    fs::create_dir_all(&dir).unwrap();
+    let file = dir.join("settings.toml");
+    let original = "schema_version = 1\nterminal = 'fir.desktop'\nquick_launch = [\n  'absent.desktop', # one\n  'oak.desktop', # two\n  '', # three\n]\n";
+    fs::write(&file, original).unwrap();
+    install_app(&run, "oak", "Everoak");
+    install_app(&run, "fir", "Fir\nCategories=TerminalEmulator;");
+    install_app(&run, "pine", "Pine\nCategories=TerminalEmulator;");
+    open_settings(&run);
+    run.keys(&["-M", "ctrl", "-k", "Tab", "-k", "Tab", "-m", "ctrl"]);
+    expect_settings_pixel(&run, "Taskbar page", 520, 125, [42, 55, 68]);
+    run.keys(&["-k", "Return"]);
+    expect_settings_pixel(&run, "shortcut choices", 295, 299, [41; 3]);
+    run.keys(&["everoak"]);
+    expect_settings_pixel(&run, "filtered application", 295, 299, [45, 58, 72]);
+    run.keys(&["-k", "Return"]);
+    expect_settings_pixel(&run, "first draft", 910, 548, [139, 196, 248]);
+    run.keys(&["-k", "Down", "-k", "Delete", "-k", "Down", "-k", "Return"]);
+    expect_settings_pixel(&run, "last shortcut choices", 295, 299, [41; 3]);
+    run.keys(&["default terminal"]);
+    expect_settings_pixel(&run, "terminal role", 295, 299, [45, 58, 72]);
+    run.keys(&["-k", "Return"]);
+    expect_settings_pixel(&run, "draft has three positions", 295, 420, [45, 58, 72]);
+    assert_eq!(fs::read_to_string(&file).unwrap(), original);
+    run.keys(&["-M", "ctrl", "-k", "Return", "-m", "ctrl"]);
+    // Apply is disabled during the write too. Wait for panel confirmation.
+    let mut mouse = Mouse::new(&run.socket());
+    mouse.move_to(150, 698);
+    expect_quick(&run, 150, 1, 57);
+    expect_settings_pixel(&run, "saved shortcuts", 910, 548, [56; 3]);
+    let saved = fs::read_to_string(&file).unwrap();
+    assert_eq!(
+        saved,
+        "schema_version = 1\nterminal = 'fir.desktop'\nquick_launch = [\n  \"oak.desktop\", # one\n  \"\", # two\n  \"@terminal\", # three\n]\n"
+    );
+    run.keys(QUICK_ONE);
+    run.expect("events", "count=2 focus=2");
+    run.keys(QUICK_TWO);
+    // Removing the old terminal makes the pinned role unavailable. Wait
+    // for a new live target before invoking the same numbered position.
+    fs::write(&file, saved.replace("fir.desktop", "absent.desktop")).unwrap();
+    mouse.move_to(222, 698);
+    expect_quick(&run, 222, 1, 26);
+    fs::write(&file, saved.replace("fir.desktop", "pine.desktop")).unwrap();
+    expect_quick(&run, 222, 1, 57);
+    run.keys(&["-M", "logo", "-k", "3", "-m", "logo"]);
+    run.expect("events", "count=3 focus=3");
+    assert_eq!(
+        fs::read_to_string(home.join("launches")).unwrap(),
+        "oak\npine\n"
+    );
+    run.type_in("z", "launch-2", &["launch-1"]);
+    kill_process(Pid::from_child(&run.child), Signal::INT).unwrap();
+    run.finish(true);
+}
+
+#[test]
+#[ignore = "requires private River, grim, wev and wtype"]
+fn quick_settings_pointer_cancel_removal_and_conflicting_edit() {
+    let run = application_session();
+    let home = run.root().join("home");
+    let file = home.join(".config/evergreen/settings.toml");
+    let entry = install_app(&run, "new", "BirchFixture");
+    install_app(&run, "second", "Second");
+    let mut mouse = Mouse::new(&run.socket());
+    open_settings(&run);
+    let click = |mouse: &mut Mouse, x: u32, y: u32, sample, hover| {
+        mouse.move_to(x, y);
+        expect_settings_pixel(
+            &run,
+            &format!("pointer ready at {x},{y}"),
+            sample,
+            y as usize,
+            hover,
+        );
+        press_at(mouse, x, y, 0x110);
+    };
+    click(&mut mouse, 520, 125, 510, [52; 3]);
+    expect_settings_pixel(&run, "first shortcut", 295, 280, [45, 58, 72]);
+    click(&mut mouse, 900, 350, 295, [58; 3]);
+    expect_settings_pixel(&run, "choose second position", 295, 299, [41; 3]);
+    run.keys(&["birchfixture"]);
+    expect_settings_pixel(&run, "one candidate", 295, 299, [45, 58, 72]);
+    click(&mut mouse, 430, 299, 295, [52, 70, 88]);
+    expect_settings_pixel(&run, "ready to save", 910, 548, [139, 196, 248]);
+    fs::remove_file(&entry).unwrap();
+    expect_settings_pixel(&run, "cannot pin a vanished app", 910, 548, [56; 3]);
+    run.keys(&["-M", "ctrl", "-k", "Return", "-m", "ctrl", "-k", "Escape"]);
+    assert!(!file.exists());
+    click(&mut mouse, 900, 350, 295, [52, 70, 88]);
+    expect_settings_pixel(&run, "open chooser", 295, 299, [41; 3]);
+    mouse.move_to(1100, 590);
+    run.keys(&["no-such-app-101", "-k", "Return", "-k", "Escape"]);
+    expect_settings_pixel(&run, "cancelled chooser", 295, 350, [45, 58, 72]);
+    assert!(!file.exists());
+    run.keys(&["-k", "Delete"]);
+    expect_settings_pixel(
+        &run,
+        "draft before external edit",
+        910,
+        548,
+        [139, 196, 248],
+    );
+    fs::create_dir_all(file.parent().unwrap()).unwrap();
+    let external = "quick_launch = ['new.desktop','second.desktop','absent.desktop']\n";
+    fs::write(&file, external).unwrap();
+    expect_settings_pixel(&run, "external change cancelled draft", 910, 548, [56; 3]);
+    click(&mut mouse, 900, 350, 295, [52, 70, 88]);
+    expect_settings_pixel(&run, "open after conflict", 295, 299, [41; 3]);
+    click(&mut mouse, 445, 299, 295, [58; 3]);
+    expect_settings_pixel(&run, "clear position two", 910, 548, [139, 196, 248]);
+    click(&mut mouse, 935, 548, 910, [166, 209, 252]);
+    expect_frame(&run, "position cleared and saved", |p| {
+        let at = (548 * 1280 + 910) * 3;
+        p[at..at + 3] == [56; 3] && fs::read_to_string(&file).is_ok_and(|s| s != external)
+    });
+    assert_eq!(
+        fs::read_to_string(&file).unwrap(),
+        external.replace("'second.desktop'", "\"\"") + "schema_version = 1\n"
+    );
+    assert!(!home.join("launches").exists());
+    kill_process(Pid::from_child(&run.child), Signal::INT).unwrap();
+    run.finish(true);
+}
+
+#[test]
 #[ignore = "requires private River, wev, grim and wtype"]
 fn quick_launch_live_settings_retain_last_valid_entry_and_recover() {
     let mut run = application_session();
@@ -2172,8 +2787,8 @@ fn mirrored_launcher_stays_at_the_start_edge_and_keeps_shortcut_ids() {
         // Wait for the scaled bar before injecting a new absolute motion.
         mouse.move_to(640, 360);
         expect_capture(&run, "rescaled bar", |w, h, pixels| {
-            let at = |above: f32| pixels[((h - (above * scale).round() as usize) * w + w - 3) * 3];
-            at(42.) == 26 && at(47.) == 0
+            let y = |above: f32| h - (above * scale).round() as usize;
+            pixels[(y(42.) * w + w - 3) * 3] == 26 && meadow(pixels, w, w - 3, y(47.))
         });
         mouse.move_to(x, y);
         let check = |label: &str, open: bool, selected: bool| {
@@ -2184,8 +2799,8 @@ fn mirrored_launcher_stays_at_the_start_edge_and_keeps_shortcut_ids() {
                     &pixels[(y * w + x) * 3..(y * w + x + 1) * 3]
                 };
                 if !open {
-                    return at(14., 33.) == [72; 3]
-                        && at(16., if scale == 2. { 304. } else { 396. }) == [0; 3];
+                    let sky = at(16., if scale == 2. { 304. } else { 396. });
+                    return at(14., 33.) == [72; 3] && sky[2] > 200 && sky[0] < sky[1];
                 }
                 // The same top edge and search well on both pages.
                 at(16., if scale == 2. { 304. } else { 396. }) == [35; 3]

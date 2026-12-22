@@ -21,7 +21,7 @@ home=$(getent passwd "$EUID" | cut -d: -f6)
     echo 'Expected a user home under /home.' >&2; exit 1;
 }
 args=()
-for program in evergreen-session evergreen-wm evergreen-panel; do
+for program in evergreen-session evergreen-wm evergreen-panel evergreen-settings; do
     [[ -x "$bin/$program" ]] || { echo "Missing $bin/$program" >&2; exit 1; }
     args+=(--ro-bind "$bin/$program" "$home/.local/lib/evergreen/$program")
 done

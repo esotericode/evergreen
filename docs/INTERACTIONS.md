@@ -6,6 +6,28 @@
 
 **Working defaults** — The exact shortcuts, click rules, dimensions, overflow behavior and multi-monitor policy are proposals for implementation and testing. Record changes with the relevant test.
 
+## Where a control belongs
+
+Start with the task in the user’s words. Identify what they’re acting on and what should happen after the click. A control belongs where the person can see its target and understand the result. The component that implements it may live elsewhere. See [why Start opens Settings](decisions/0007-settings-and-start.md).
+
+| User’s intent | First place to look | Where the task ends |
+|---|---|---|
+| “Open Terminal” or “Find Settings” | Start or an existing quick launcher | Launch the app and dismiss Start. Keep search limited to known entries. |
+| “Go back to my draft” or “Close this window” | Labeled task, Alt+Tab or that window’s menu | Act on the chosen window. Leave unsaved changes to its application’s prompt. |
+| “Switch workspace” or “Lock now” | The existing desktop or session command and its keyboard shortcut | Issue the action and dismiss the menu. Use the manager or locker’s actual result. |
+| “Mute this call” or “Silence the speakers” | The call’s microphone button or the system volume control, respectively | Make the affected device and scope clear. Show the confirmed state. Keep policy and device setup in Settings. |
+| “Change what Super+2 opens” | Evergreen Settings → Taskbar | Compare all three quick launch positions and apply them together. Keep the bar available for launching apps. |
+| “Use this terminal by default” or “Change the wallpaper” | Evergreen Settings, grouped by purpose | Keep comparisons, validation, previews and recovery together. An extra shortcut should open the same editor. |
+| “Use this picture as my background” | The selected image’s context menu | The target is already chosen. A direct action or a handoff to Customization can use that selection. |
+| “Save this draft before signing out” | A prompt tied to its document | Identify the document and the consequence of each choice. Cancellation returns to the work. |
+| “What just happened?” | A status indicator or notification | Explain the event briefly. Let the user open the responsible app for detail. Preserve focus during ordinary updates. |
+
+These examples include future work. The sections below describe current behavior. For example, network and power indicators are read-only in the trial.
+
+**When two places seem plausible**, try dismissing the first one. If the task is finished or a window has taken over, the shortcut makes sense. If a draft, a preview or an error still needs attention, leave it in a window the person can return to. Saving a value alone tells you little. A volume adjustment may persist, yet reaching for the speaker control during playback is natural.
+
+Use familiar labels and consistent cues. Keep an action beside its target, distinguish the current value from a pending choice, and keep controls steady when nearby status changes. Prefer a useful default. Show uncommon detail when requested and keep one discoverable route that works without memorizing a shortcut.
+
 ## The bar
 
 ```text
@@ -14,7 +36,7 @@
 
 **[Mirrored layout preview](research/2026-12-19-mirrored-layout.md).** The bar normally starts on the left. In the right-to-left preview it starts on the right. The applications column, search icon and launcher button move to that side. The tray, clock and Show Desktop corner move to the left. Quick launch positions and task numbers still count from Evergreen. Keyboard shortcuts keep their numbers.
 
-**[Quick launch](research/2026-12-19-quick-launch.md).** The three positions after Evergreen start Dolphin, Firefox and the selected terminal by default. Hover for the name and shortcut. Click or press Super+1, Super+2 or Super+3. A muted number marks an unavailable entry. Its neighbours keep their positions. [Edit the live settings](DEVELOPMENT.md) to change the shortcuts or terminal. Below 760 logical pixels, Evergreen keeps its mark and drops its text so two labeled windows still fit at 640 pixels.
+**[Quick launch](research/2026-12-19-quick-launch.md).** The three positions after Evergreen start Dolphin, Firefox and the selected terminal by default. Hover for the name and shortcut. Click or press Super+1, Super+2 or Super+3. A muted number marks an unavailable entry. Its neighbours keep their positions. Choose the terminal in **Evergreen Settings → Applications**. Use **Evergreen Settings → Taskbar** to change the three positions. Below 760 logical pixels, Evergreen keeps its mark and drops its text so two labeled windows still fit at 640 pixels.
 
 **Current private panel.** The [panel](research/2026-12-18-panel-state.md) adds each new window at the end of the task list. The active indication follows manager focus. Wider buttons can show an installed application icon. On a crowded bar the visible group stays in place when the launcher or tray takes keyboard focus. Click an inactive button to raise its window and any linked dialogs. Typing resumes in the window you last used in that group. [Click the active button](research/2026-12-19-minimize.md) to minimize it and return to the most recently focused visible window. When none remains, keyboard focus clears. A darker button with a short dash marks a minimized window. Click it to restore the window in place and give it focus. The table below includes planned behavior for dialogs, snapping and other task commands.
 
@@ -59,7 +81,9 @@ Keep the active task visible when the list closes. Shorten long names in the mid
 
 **[Two workspaces](research/2026-12-20-workspaces.md).** Press Super+Page Up or Super+Page Down to switch. Both directions wrap. The taskbar, Super+T, Alt+Tab and Show Desktop follow the active workspace. Returning restores its last eligible focus. Minimized tasks stay on that workspace’s bar. An empty workspace has no application focus.
 
-Open **Evergreen → Workspaces** in the Desktop column. The menu shows the current workspace. Click a destination or use Up or Down and Enter. Escape backs out without switching.
+Open **Evergreen** and find **Workspace** in the Desktop column. The first number is the active workspace. Click the lit arrow to switch directly and dismiss the menu. The dim arrow and count do nothing. Dragging off the button cancels the press.
+
+Use Up or Down to select the row, then press the enabled direction or Enter. In a mirrored layout, follow the displayed arrow. You can also search for `workspaces` and press Enter on the selected result. Left and Right still move the text cursor while searching. Both workspace shortcuts appear under **Keyboard shortcuts**.
 
 Press Super+Shift+Page Up or Super+Shift+Page Down to send the focused window to the other workspace. Or right-click a task and choose **Move to workspace 1** or **Move to workspace 2**. The owner and its linked dialogs move together. You stay on the source workspace. A minimized task stays minimized. A task sent while hidden by Show Desktop arrives minimized so you can restore it separately.
 
@@ -71,27 +95,40 @@ For M4, support icons on the desktop surface. Home and Trash in [Grove](design/R
 
 **Current private session.** Click Evergreen or press [Alt+F1](research/2026-12-19-terminal.md). The [home page](research/2026-12-19-first-polish.md) puts the configured Terminal first when available, then fills up to three slots in total from quick launch, skipping missing entries and repeats. The [roomier layout](research/2026-12-21-trial-polish.md) pairs each app name with its role when available. For short displays, use compact shortcuts and keep the configured app name beside Terminal. [All applications](research/2026-12-19-applications.md) stays at the foot of the column and shows the installed entry count.
 
-The Desktop column offers Show desktop or Restore windows when available, Workspaces, Keyboard shortcuts, About Evergreen and Close menu. A session with a supervised locker also places [Lock](research/2026-12-21-menu-lock.md) in the Desktop heading. The standalone test panel keeps Exit panel. Type on any page to search the menu. Matching names appear in a scrollable list. Duplicate names in the list show their desktop IDs. Typing `term` selects the configured terminal when available.
+The Desktop column offers Show desktop or Restore windows when available, the Workspace control, Keyboard shortcuts, About Evergreen and Close menu. A session with a supervised locker also places [Lock](research/2026-12-21-menu-lock.md) in the Desktop heading. The standalone test panel keeps Exit panel. Type on any page to search the menu. Matching names appear in a scrollable list. Duplicate names in the list show their desktop IDs. Typing `term` selects the configured terminal when available.
 
 Up and Down cycle through entries. Page Up and Page Down move by one page, six results in the regular layout and five in the compact layout. In the unfiltered application list, Home and End jump to the first and last rows. Press Enter on the highlighted row or click it. Typing a unique match selects it. In a supervised session, the exact queries `lock` and `lock screen` select the built-in Lock screen command first. Use the arrows to select a similarly named application. If the selected app disappears or its launch command changes, select again before pressing Enter. A launch failure appears on the bar for five seconds.
 
-An arrow marks each entry that opens another page. The [page header](research/2026-12-20-shell-polish.md) keeps Back at the start, the title centered and any count at the far end. Click the arrow or the word **Back** to return directly to the two columns and type again. Search stays in place. A display change that switches between regular and compact layouts closes the menu to prevent an accidental selection.
+A single trailing chevron marks each entry that opens another page. The [page header](research/2026-12-20-shell-polish.md) keeps Back at the start, the title centered and any count at the far end. Click the arrow or the word **Back** to return directly to the two columns and type again. Search stays in place. A display change that switches between regular and compact layouts closes the menu to prevent an accidental selection.
 
-Escape clears a filter first. With an empty field it returns from All applications, Workspaces, Keyboard shortcuts or About to the home page. On the home page it closes the menu. A click outside dismisses the menu from any page. The next click on Evergreen reopens it, even when both clicks arrive together.
+Escape clears a filter first. With an empty field it returns from All applications, Keyboard shortcuts or About to the home page. On the home page it closes the menu. A click outside dismisses the menu from any page. The next click on Evergreen reopens it, even when both clicks arrive together.
 
 **Full menu target.** Open a compact menu directly above the Evergreen button. Keep the account and lock control at the top. In left-to-right layouts, show Favorites and All applications on the left, Places and System on the right. Align **Search menu** and the power controls along the bottom. Mirror the layout for right-to-left text.
 
-Typing filters only entries available through this menu, including applications beyond Favorites, place shortcuts, settings and session actions. Search labels in memory first. On an application name miss, also match cached generic names and keywords from those same entries. Keep selection stable as icons arrive. Clearing the query restores the normal menu. A miss shows an empty state and Enter does nothing.
+Typing filters only entries available through this menu, including applications beyond Favorites, place shortcuts, the Settings app and session actions. Search labels in memory first. On an application name miss, also match cached generic names and keywords from those same entries. Keep selection stable as icons arrive. Clearing the query restores the normal menu. A miss shows an empty state and Enter does nothing.
 
 | Example | Expected result |
 |---|---|
 | Type `term` with Terminal installed | Offer Terminal. Arrow keys change the selection. Enter activates the selected entry. |
+| Type `wallpaper` | If no application name matches, cached keywords can offer Evergreen Settings. Activating it closes Start and opens the app. No pictures are listed or read by search. |
 | Type `Documents` | Offer the Documents shortcut if present. Open it in the file manager only on activation. |
 | Type a name unique to an open file or recent document | No match. Neither file contents nor task titles contribute results. |
 | Paste an unmatched URL or query | No match. Never open a browser, submit a query, run a command or call a search provider. |
 | Compose text with an input method | Show the unfinished text. Filter when it is committed. Cancelling composition leaves the query unchanged. |
 | Press Escape while filtering, then type again | Clear the filter and keep focus in search. The new query works without a click. |
 | Press Escape with the filter empty | Return from All applications to the two columns. From there, close the menu and restore focus to the previous window. |
+
+## Evergreen Settings
+
+Open **Evergreen Settings** from All applications or search for it by name. Start launches the app and closes. Keep preference controls inside the Settings window. The taskbar, Alt+Tab and Alt+F4 work as they do for other windows. Click a category or press Ctrl+Tab to advance and Ctrl+Shift+Tab to go back. Apply saves just the current page.
+
+**Customization → Wallpaper** shows the current picture with a check mark. Click another picture or use the arrow keys to preview it. Use **Choose image…** or Ctrl+O for a local image. Click **Apply** or press Enter to change all displays. Escape cancels the preview. Close the window to leave an unapplied choice behind. See the [file formats and recovery steps](DEVELOPMENT.md).
+
+**Applications → Default terminal** controls Evergreen’s Terminal action and any quick launch button that follows it. Select an installed terminal with the pointer or arrows. **Apply** or Enter saves the choice for the next launch. Escape restores the saved selection. **Automatic** returns to the session default. An unavailable saved app keeps its place in the settings file until you choose a replacement or Automatic. Existing terminal windows and other desktops keep their settings.
+
+**Taskbar → Quick launch** shows the three positions beside Start, in Super+1 through Super+3 order. Click a row, or move with Up and Down and press Enter. Type an app name, then click a result or press Enter on the highlighted result. **No shortcut** leaves that position empty. **Default terminal** follows the choice under Applications. **Back** or Escape leaves the chooser without changing the row.
+
+In the three-row view, Delete clears the selected position. Escape reverts all unsaved shortcut edits. Switching categories keeps the draft. Click **Apply** or press Ctrl+Enter to update all three shortcuts together. The editor stays open. The taskbar keeps its previous assignments until you apply the change. If a saved app disappears you can reinstall it, replace it or leave that position unavailable. [Technical details](DEVELOPMENT.md).
 
 ## Launchers, tray and dismissal
 

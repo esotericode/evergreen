@@ -18,6 +18,7 @@ These are the product directions to preserve across engineering decisions.
 4. **Make a coherent Linux desktop.** Run natively on Wayland. Follow established desktop standards and support existing GTK, Qt and legacy applications. Reuse good services. Own the details people touch every day.
 5. **Build for the long term.** Maintain one Rust desktop on upstream River. Resolve high-cost uncertainties before writing dependent production code. Keep investigations small and save useful tests, evidence and decisions.
 6. **Earn performance claims.** Aim to match or beat GNOME and Plasma on comparable common tasks. Publish the hardware, versions, workload, raw measurements and regressions behind any comparison.
+7. **Put controls where people look for them.** Let Start launch apps and perform immediate desktop actions. Keep preferences in [Evergreen Settings](decisions/0007-settings-and-start.md). Use the [interaction guide](INTERACTIONS.md) to choose where a task begins and where it finishes.
 
 When goals compete, protect user data, secure session state and access to essential controls first. Preserve responsiveness and predictable behavior ahead of decoration. Declining an effect is a valid design choice. Removing keyboard access to save a redraw is a regression.
 

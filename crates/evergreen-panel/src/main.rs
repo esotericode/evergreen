@@ -3,10 +3,12 @@ mod applications;
 mod clock;
 mod direction;
 mod launcher;
+mod pointer;
 mod quick;
 mod status;
 mod tasks;
 mod tray;
+mod wallpaper;
 use applications::{Application, Catalog};
 use direction::{Direction, flow};
 use evergreen_state::{TaskAction, TaskRequest};
@@ -158,6 +160,7 @@ struct Panel {
     tray: tray::Tray,
     launcher: Launcher,
     standalone: bool,
+    background: Option<wallpaper::Background>,
     quick: quick::Shortcuts,
     launch: Launch,
 }
@@ -182,6 +185,7 @@ impl Panel {
             tray: tray::Tray::default(),
             launcher: Launcher::default(),
             standalone,
+            background: None,
             quick: quick::Shortcuts::new(),
             launch: Launch::Idle,
             trace: std::env::args().any(|arg| arg == "--trace"),
@@ -267,8 +271,8 @@ impl Panel {
         task
     }
 
-    // Empty desktop space has no client to take focus on click. Keep a
-    // transparent surface below applications only while the menu is open.
+    // Empty desktop space has no client to take focus on click. Catch
+    // presses underneath the input-transparent wallpaper while a menu is open.
     fn open_background(&mut self, output: u32) -> Task<Message> {
         let (id, task) = Message::layershell_open(NewLayerShellSettings {
             size: LayerSize::FILL,
@@ -486,6 +490,13 @@ impl Panel {
     fn handle(&mut self, message: Message) -> Task<Message> {
         match message {
             Message::Catalog(catalog) => {
+                if !self.standalone {
+                    if let Some(background) = &mut self.background {
+                        background.show(catalog.wallpaper);
+                    } else {
+                        self.background = wallpaper::Background::new(catalog.wallpaper);
+                    }
+                }
                 self.quick.refresh(&catalog);
                 return self.launcher.refresh(catalog);
             }
@@ -680,6 +691,9 @@ impl Panel {
                 if self.menu.task.is_some() {
                     return self.task_key(id, self.direction.navigation(key));
                 }
+                if let Some(step) = self.launcher.workspace_step(self.direction.navigation(key)) {
+                    return self.update(Message::Activate(id, step));
+                }
                 return self.launcher.navigate(key);
             }
             Message::HoverEntry(id) if self.menu.popup == Some(id) => {
@@ -768,10 +782,10 @@ impl Panel {
                         );
                         return Task::batch([close, expiry]);
                     }
-                    Entry::Desktop(_) | Entry::Workspace(_) => {
+                    Entry::Desktop(_) | Entry::Workspaces(_) => {
                         if let Some(origin) = self.menu.desktop.take() {
-                            let action = if let Entry::Workspace(w) = entry {
-                                TaskAction::SwitchWorkspace(w)
+                            let action = if let Entry::Workspaces(current) = entry {
+                                TaskAction::SwitchWorkspace(current.other())
                             } else {
                                 TaskAction::ShowDesktop
                             };
@@ -779,7 +793,7 @@ impl Panel {
                         }
                         return self.dismiss();
                     }
-                    Entry::Workspaces | Entry::Shortcuts | Entry::About => {
+                    Entry::Shortcuts | Entry::About => {
                         self.launcher.show_info(entry);
                         return self.focus_search();
                     }
@@ -889,12 +903,12 @@ impl Panel {
             if let Some(menu) = &self.menu.task {
                 return self.tasks.menu(id, menu, dir);
             }
-            return self.launcher.view(
+            return pointer::ordered(self.launcher.view(
                 id,
                 self.launch == Launch::Running,
                 dir,
                 &self.menu.lost_focus,
-            );
+            ));
         }
         if Some(id) != self.bar {
             return self.outside(iced::widget::Space::new().width(Fill).height(Fill).into());
@@ -1009,7 +1023,7 @@ fn divider(_: &iced::Theme) -> rule::Style {
     }
 }
 
-fn key_cap(key: &'static str) -> Element<'static, Message> {
+fn key_cap(key: &'static str) -> iced::widget::Container<'static, Message> {
     container(text(key).size(12).color(Color::WHITE))
         .padding([2, 5])
         .style(|_| container::Style {
@@ -1017,7 +1031,6 @@ fn key_cap(key: &'static str) -> Element<'static, Message> {
             border: Border::default().rounded(4),
             ..Default::default()
         })
-        .into()
 }
 
 fn brand_mark() -> Element<'static, Message> {

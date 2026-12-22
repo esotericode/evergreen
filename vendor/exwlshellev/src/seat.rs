@@ -691,6 +691,18 @@ impl<T> Dispatch<wl_pointer::WlPointer, ()> for ExWlGlobalShellState<T> {
                         surface_y,
                     },
                 );
+                // Evergreen: iced's CursorEntered omits the position. Preserve
+                // it before any button in the same batch. Enter has no time
+                // and iced_exwlshell ignores the motion timestamp.
+                state.pointer_frame(pointer).push(
+                    surface_id,
+                    DispatchMessage::MouseMotion {
+                        pointer: pointer.clone(),
+                        time: 0,
+                        surface_x,
+                        surface_y,
+                    },
+                );
             }
             wl_pointer::Event::Motion {
                 time,
