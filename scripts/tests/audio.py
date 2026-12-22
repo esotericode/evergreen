@@ -4,6 +4,7 @@ from array import array
 from contextlib import contextmanager
 import json
 import os
+import socket
 from pathlib import Path
 import subprocess as sp
 import tempfile
@@ -33,7 +34,7 @@ def service(env, *command, stdout=None):
     with tempfile.TemporaryFile() as log, sp.Popen(
             command, env=env, stdout=stdout, stderr=log) as process:
         try:
-            yield
+            yield process
         finally:
             if process.poll() is not None:
                 log.seek(max(0, log.tell() - 1000))
@@ -75,14 +76,42 @@ def state():
         return name, values[0], muted
 
 
-def expect(name, volume=None, muted=False):
-    def matches(observed):
-        return observed and observed[0] == name and (
-            volume is None or observed[1:] == (volume, muted))
+class Monitor:
+    """Newest complete line from the same panel observer throughout the run."""
+    def __init__(self, probe):
+        self.pipe = probe.stdout
+        os.set_blocking(self.pipe.fileno(), False)
+        self.partial = b""
+        self.last = None
 
-    wait(f"{name} volume={volume} muted={muted}", state, matches)
-    if volume is not None:
-        print(f"Confirmed {name} {volume}% muted={muted}", flush=True)
+    def read(self, expect_offline):
+        data = self.pipe.read()
+        if data == b"":
+            raise AssertionError("Panel audio monitor exited")
+        if data:
+            *lines, self.partial = (self.partial + data).split(b"\n")
+            for line in lines:
+                self.last = line.decode()
+                print(f"Panel observed {self.last}", flush=True)
+                assert expect_offline or self.last != "offline", "Spurious audio outage"
+        return self.last
+
+    def expect(self, state):
+        wait(f"panel to report {state}", lambda: self.read(state == "offline"),
+             lambda value: value == state)
+
+
+def expect(monitor, name, volume=None, muted=False):
+    def matches(pair):
+        observed, panel = pair
+        if not observed or observed[0] != name:
+            return False
+        if volume is not None and observed[1:] != (volume, muted):
+            return False
+        return panel == f"{name} {observed[1]} {str(observed[2]).lower()}"
+
+    wait(f"{name} volume={volume} muted={muted}",
+         lambda: (state(), monitor.read(False)), matches)
 
 
 def play(player, target):
@@ -123,51 +152,106 @@ def run():
     (pulse / "client.conf").write_text("autospawn = no\n")
     unavailable("pactl", "info")
     unavailable("wpctl", "get-volume", "@DEFAULT_AUDIO_SINK@")
+    # A server that accepts a connection and never answers must time out.
+    # Start the real graph afterwards, keeping this same monitor alive.
+    path = runtime / "pulse/native"
+    path.parent.mkdir(exist_ok=True, mode=0o700)
+    with socket.socket(socket.AF_UNIX) as stalled:
+        stalled.bind(str(path))
+        stalled.listen()
+        stalled.settimeout(4)
+        with service(None, "/check/observe", stdout=sp.PIPE) as probe:
+            monitor = Monitor(probe)
+            client, _ = stalled.accept()
+            with client:
+                client.settimeout(4)
+                handshake = client.recv(4096)
+                assert handshake
+                while client.recv(4096):
+                    pass
+            monitor.expect("offline")
+            path.unlink()
+            exercise(provider, private, monitor)
+
+
+def exercise(provider, private, monitor):
     with service(provider, "pipewire"):
         wait("PipeWire", lambda: output("pw-cli", "info", "0"))
         with service(provider, "wireplumber", "-p", "policy"), service(provider, "pipewire-pulse"):
             wait("Pulse", lambda: output("pactl", "info"))
+            monitor.expect("none")
             desk = create("Desk")
-            expect("Desk")
+            expect(monitor, "Desk")
             # Negative control for the original trial environment.
             old = dict(provider, XDG_RUNTIME_DIR=str(private))
             unavailable("pactl", "info", env=old)
             unavailable("wpctl", "get-volume", "@DEFAULT_AUDIO_SINK@", env=old)
+            output("wpctl", "set-volume", desk, "0%")
+            expect(monitor, "Desk", 0)
             output("wpctl", "set-volume", desk, "42%")
-            expect("Desk", 42)
+            expect(monitor, "Desk", 42)
             output("pactl", "set-sink-mute", "Desk", "1")
-            expect("Desk", 42, True)
+            expect(monitor, "Desk", 42, True)
             phones = create("Headphones")
             output("pactl", "set-default-sink", "Headphones")
-            expect("Headphones")
+            expect(monitor, "Headphones")
             output("wpctl", "set-volume", phones, "65%")
-            expect("Headphones", 65)
+            expect(monitor, "Headphones", 65)
+            # Vary the inactive output and switch the default without changing
+            # either volume. An event's device isn't necessarily the default.
+            output("wpctl", "set-volume", desk, "23%")
+            output("pactl", "set-default-sink", "Desk")
+            expect(monitor, "Desk", 23, True)
+            output("pactl", "set-default-sink", "Headphones")
+            expect(monitor, "Headphones", 65)
+            output("wpctl", "set-volume", desk, "42%")
+            wait("inactive Desk at 42%", lambda: output("wpctl", "get-volume", desk),
+                 lambda value: value == "Volume: 0.42 [MUTED]")
             play("paplay", "Headphones")
             play("pw-play", "Headphones")
+            assert monitor.read(False) == "Headphones 65 false"
             output("pw-cli", "destroy", phones)
-            expect("Desk", 42, True)
+            expect(monitor, "Desk", 42, True)
             output("wpctl", "set-mute", desk, "0")
-            expect("Desk", 42)
+            expect(monitor, "Desk", 42)
         unavailable("pactl", "info")
+        monitor.expect("offline")
         with service(provider, "wireplumber", "-p", "policy"):
             with service(provider, "pipewire-pulse"):
                 # Policy can restore node properties after the node first appears.
-                expect("Desk")
+                expect(monitor, "Desk")
                 output("wpctl", "set-volume", desk, "55%")
                 output("wpctl", "set-mute", desk, "0")
-                expect("Desk", 55)
+                expect(monitor, "Desk", 55)
                 play("paplay", "Desk")
     unavailable("pactl", "info")
     unavailable("wpctl", "get-volume", "@DEFAULT_AUDIO_SINK@")
+    monitor.expect("offline")
     with service(provider, "pipewire"):
         wait("PipeWire restart", lambda: output("pw-cli", "info", "0"))
         with service(provider, "wireplumber", "-p", "policy"), service(provider, "pipewire-pulse"):
             wait("Pulse restart", lambda: output("pactl", "info"))
+            monitor.expect("none")
             fresh = create("Replacement")
-            expect("Replacement")
+            expect(monitor, "Replacement")
             output("wpctl", "set-volume", fresh, "35%")
-            expect("Replacement", 35)
+            expect(monitor, "Replacement", 35)
+            # A burst must settle on the newest value, including after zero.
+            for level in [5, 15, 30, 50, 20, 0, 35, 29]:
+                output("pactl", "set-sink-volume", "Replacement", f"{level}%")
+            expect(monitor, "Replacement", 29)
             play("pw-play", "Replacement")
+            output("pw-cli", "destroy", fresh)
+            monitor.expect("none")
+            # Repeat a quick unplug and attach with no intervening service restart.
+            for n in range(3):
+                name = f"New{n}"
+                new = create(name)
+                expect(monitor, name)
+                output("wpctl", "set-volume", new, "37%")
+                expect(monitor, name, 37)
+                output("pw-cli", "destroy", new)
+                monitor.expect("none")
 
 
 if __name__ == "__main__":

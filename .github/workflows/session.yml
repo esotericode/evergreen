@@ -16,7 +16,7 @@ jobs:
     steps:
       - name: Install Arch build and test tools
         run: |
-          pacman -Syu --noconfirm --needed base-devel git rustup dbus river grim wlr-randr wev wtype wayland libxkbcommon fontconfig ttf-dejavu gtk4 python-gobject fcitx5 fcitx5-hangul
+          pacman -Syu --noconfirm --needed base-devel git rustup dbus river grim wlr-randr wev wtype wayland libxkbcommon fontconfig ttf-dejavu libpulse gtk4 python-gobject fcitx5 fcitx5-hangul
           useradd --create-home builder
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
@@ -56,7 +56,7 @@ jobs:
           COPY --chown=builder vendor/ vendor/
           USER builder
           ENV HOME=/home/builder USER=builder LANG=C.UTF-8 CARGO_PROFILE_DEV_DEBUG=0
-          RUN rustup toolchain install stable --profile minimal && cargo +stable build --locked --workspace --bins --example app-pointer --example app-switch --example lock-cycle
+          RUN rustup toolchain install stable --profile minimal && cargo +stable build --locked --workspace --bins --example app-pointer --example app-switch --example lock-cycle --example audio-monitor
           RUN cargo +stable test --locked -p evergreen-session --bin evergreen-session --no-run
           EOF
       - name: Exercise isolated audio, lock, idle and sleep recovery

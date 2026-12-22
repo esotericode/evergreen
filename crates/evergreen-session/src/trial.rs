@@ -170,6 +170,7 @@ mod tests {
             .env("XDG_RUNTIME_DIR", "/tmp/private")
             .env("LC_ALL", "C");
         account.apply(&mut test);
+        let monitor = evergreen_test_support::build_example("evergreen-panel", "audio-monitor");
         let fixture = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../scripts/tests/audio.py");
         let status = test
             .args(["-k", "3", "60", "/usr/bin/bwrap"])
@@ -188,6 +189,9 @@ mod tests {
             .arg("--ro-bind")
             .arg(fixture)
             .arg("/check/audio.py")
+            .arg("--ro-bind")
+            .arg(monitor)
+            .arg("/check/observe")
             .args(["--", "dbus-run-session", "--"])
             .args(["python3", "-I", "/check/audio.py"])
             .status()

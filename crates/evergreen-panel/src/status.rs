@@ -4,6 +4,7 @@ use crate::{
     Message,
     direction::{Direction, flow},
 };
+use evergreen_panel::audio;
 use iced::{
     Alignment, Color, Element, Task,
     futures::{FutureExt, SinkExt, StreamExt, channel::mpsc::Sender, stream::select_all},
@@ -31,12 +32,14 @@ enum Source {
 pub enum Update {
     Network(&'static str),
     Power(Option<String>),
+    Audio(audio::Reading),
 }
 
 #[derive(Default)]
 pub struct Status {
     network: Option<&'static str>,
     power: Option<String>,
+    audio: Option<audio::Reading>,
 }
 
 impl Status {
@@ -44,6 +47,7 @@ impl Status {
         match update {
             Update::Network(label) => self.network = Some(label),
             Update::Power(label) => self.power = label,
+            Update::Audio(reading) => self.audio = Some(reading),
         }
     }
 
@@ -194,7 +198,7 @@ pub fn start(enabled: bool) -> Task<Message> {
     if !enabled {
         return Task::none();
     }
-    Task::batch([Source::Network, Source::Power].map(|source| {
+    let services = [Source::Network, Source::Power].map(|source| {
         Task::run(
             iced::stream::channel(1, async move |mut output| {
                 loop {
@@ -208,7 +212,11 @@ pub fn start(enabled: bool) -> Task<Message> {
             }),
             Message::Status,
         )
-    }))
+    });
+    let audio = Task::run(audio::observe(), |reading| {
+        Message::Status(Update::Audio(reading))
+    });
+    Task::batch(services.into_iter().chain([audio]))
 }
 
 #[cfg(test)]
