@@ -621,15 +621,18 @@ fn floating_move_resize_and_cancel() {
         mouse.move_to(640, 338);
         session.expect("second", "wl_pointer] enter:");
         let frames = session.read("wm");
-        let ids: Vec<_> = frames
-            .lines()
-            .filter_map(|l| l.strip_prefix("frame ")?.strip_suffix(" 320 98 640 480"))
-            .collect();
-        let first = format!("frame {} ", ids[0]);
-        assert!(ids.iter().any(|id| *id != ids[0]), "{frames}");
+        let mapped = |bounds: &str| {
+            frames
+                .lines()
+                .find_map(|l| l.strip_prefix("frame ")?.strip_suffix(bounds))
+                .unwrap_or_else(|| panic!("missing {bounds} in {frames}"))
+        };
+        let first_id = mapped(" 320 98 640 480");
+        assert_ne!(first_id, mapped(" 332 134 640 480"));
+        let first = format!("frame {first_id} ");
 
         begin_drag(session, &mut mouse, "second", 0x110);
-        mouse.drag_by(70, 32);
+        mouse.drag_by(58, -4);
         session.expect("wm", " 390 130 640 480");
         mouse.drag_by(50, 8);
         session.expect("wm", " 440 138 640 480");
@@ -693,10 +696,10 @@ fn floating_resize_stops_at_the_panel_and_close_during_move_releases_the_seat() 
         session.expect("second", "wl_pointer] enter:");
         begin_drag(session, &mut mouse, "second", 0x111);
         mouse.drag_by(100, 200);
-        session.expect("wm", " 320 98 740 578");
+        session.expect("wm", " 332 134 740 542");
         mouse.button(0x111, false);
         session.expect("wm", "drag commit");
-        session.expect("second", "width: 740; height: 578");
+        session.expect("second", "width: 740; height: 542");
 
         // The expanded strip only belongs to the resized window.
         let at = session.read("second").len();
@@ -704,7 +707,7 @@ fn floating_resize_stops_at_the_panel_and_close_during_move_releases_the_seat() 
         session.expect_after("second", at, "wl_pointer]");
         begin_drag(session, &mut mouse, "second", 0x110);
         mouse.drag_by(-140, -60);
-        session.expect("wm", " 180 38 740 578");
+        session.expect("wm", " 192 74 740 542");
         let at = session.read("wm").len();
         session.run(
             "wtype",

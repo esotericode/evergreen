@@ -105,7 +105,12 @@ impl Application {
             id: "evergreen-settings.desktop".into(),
             name: "Evergreen Settings".into(),
             lowercase: "evergreen settings".into(),
-            aliases: vec!["wallpaper".into(), "background".into()],
+            aliases: vec![
+                "wallpaper".into(),
+                "background".into(),
+                "touchpad".into(),
+                "tap to click".into(),
+            ],
             generic_name: None,
             icon: Some("preferences-system".into()),
             full_name: None,

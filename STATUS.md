@@ -2,7 +2,23 @@
 
 **2026-12-22 · M4 · Trial services**
 
-**L24-R · [Settings and shell review](docs/research/2026-12-22-settings-review.md).** Fixed clipped text in an empty Quick launch row and tested Undo. Use the [Settings review checklist](docs/QUALITY.md) as pages grow. The keyboard task menu can [restart the panel](docs/LIMITS.md) on Meteor Lake at 110% or 112.5%. Reproduced at 110% on the earlier main as well. Use 100% or 125% on this GPU while investigating.
+**W29 · [Cascading windows](docs/research/2026-12-22-window-cascade.md) verified on `feat/w29-window-cascade`.** Trial release 13 offsets repeated floating windows of the same app and size. Ten Konsole titles stayed visible on the built-in display. Ten-window selection passed with both Konsole and Alacritty. Physical HDMI is [queued](docs/tracking/SECOND-DISPLAY.md). L30 follows.
+
+**W28 · [Title-bar buttons](docs/research/2026-12-22-title-buttons.md) on `feat/w28-title-buttons`.** Trial release 12 adds Minimize and Maximize or Restore beside Close. Dolphin, Chrome with either frame, narrow windows and cancellation passed. Fixed a black-on-black Breeze palette in the trial account. The tester confirmed all three Firefox controls were visible and worked after reopening it.
+
+**L29 · [Tap to click](docs/research/2026-12-22-touchpad.md) verified on `feat/l29-touchpad`.** Settings → Mouse & Touchpad now controls tapping. One-finger clicks and two-finger right-clicks worked on the physical touchpad before and after signing back in. Physical clicks, dragging and two-finger scrolling passed. Tapping stays enabled for the trial account. Multiple touchpads and physical hotplug remain untested.
+
+**L28 · [Tray volume](docs/research/2026-12-22-tray-volume.md) verified on `feat/l28-tray-volume`.** The speaker beside the clock adjusts the active output. Super+B, End, Enter and Escape passed on the laptop. Changing outputs mid-drag passed on two Intel GPUs and software. HDMI audio and dedicated volume keys remain open.
+
+**L27 · [Audio monitoring](docs/research/2026-12-22-output-monitor.md) verified on `feat/l27-audio-monitor`.** The trial panel follows output, level and mute. L28 resolved a missed update on rapid device replacement.
+
+**L26 · [Trial audio](docs/research/2026-12-22-trial-audio.md) verified on `feat/l26-audio-output`.** Both PipeWire and Pulse playback were audible at the laptop. Virtual outputs covered default changes, volume, mute, unplug and provider restarts.
+
+**L25 · Uncommon scales deferred.** Both keyboard task menu paths passed at 100%, 125%, 150%, 175% and 200% on Meteor Lake and Iris Xe. [Extended checks](docs/DEVELOPMENT.md) retain all 14 levels on software and by request on GPUs. No renderer or display settings changed.
+
+**L22 · [Sandboxed links](docs/research/2026-12-22-portal-links.md) checked on `test/l22-portal-links`.** Flatpak OpenURI and three native clients followed Firefox → Chrome → Firefox. Verified chooser cancellation, focus return and missing-provider behavior separately. The [upgraded trial](docs/research/2026-12-22-settings-login.md) retained wallpaper, terminal, shortcuts and Firefox across logins. Use Choose image… for local pictures. Dragging from Dolphin failed.
+
+**L24-R · [Settings review](docs/research/2026-12-22-settings-review.md) merged via [#40](https://github.com/esotericode/evergreen/pull/40) at `82697f4`.** Use the [Settings checklist](docs/QUALITY.md) as pages grow. The keyboard task menu can [restart the panel](docs/LIMITS.md) on Intel Meteor Lake at 110% or 112.5%. A diagnostic build without compressed modifiers passed. The original build passed on Iris Xe. Use 100% or 125% on Meteor Lake for now.
 
 **L24 · [Start and taskbar details](docs/research/2026-12-22-shell-details.md) merged via [#39](https://github.com/esotericode/evergreen/pull/39) at `1f494fe`.** [PR checks](https://github.com/esotericode/evergreen/actions/runs/50997723261) passed. Refined hover, minimized tasks, quick launch hints, alignment and keyboard shortcuts.
 
@@ -103,17 +119,23 @@
 |---|---|---|
 | H01-F | Verified · Single display | [Launch checks](crates/evergreen-session/tests/private.rs) cover stacking and typing without a click. Watch for interruptions from background apps. |
 | W20-C | Verified · Scripted input | [Cursor restoration](docs/research/2026-12-20-cursors.md) passed on the physical display. Try quick movements between resize handles, application content and the desktop by hand. |
+| W29 | Trial installed | [Repeated launches](docs/research/2026-12-22-window-cascade.md) passed. Repeat on [HDMI](docs/tracking/SECOND-DISPLAY.md). |
+| W28 | Trial installed | [Button checks](docs/research/2026-12-22-title-buttons.md) cover client and manager frames. Repeat on [HDMI](docs/tracking/SECOND-DISPLAY.md). |
+| L29 | Verified · Built-in touchpad | [Settings and device checks](docs/research/2026-12-22-touchpad.md) passed across sign-in. Repeat the [probe](docs/DEVELOPMENT.md) on River updates. |
+| L28 | Checked · Tray volume | The [speaker](crates/evergreen-panel/src/volume.rs) adjusts the current playback output. Run `./scripts/check-apps volume` to verify dismissal, keyboard control and device replacement. |
+| L27 | Checked · Isolated output changes | [The observer](crates/evergreen-panel/src/audio.rs) tracks default, volume and mute. Repeat the [isolated audio test](docs/DEVELOPMENT.md) on service and control changes. |
+| L26 | Checked · Trial audio | [Session launcher](crates/evergreen-session/src/trial.rs) uses the login’s audio services. Repeat the [isolated check](docs/DEVELOPMENT.md) on connection changes. Queue [HDMI playback](docs/tracking/SECOND-DISPLAY.md). |
 | L24 | Merged · Start and taskbar details | [Visual review](docs/research/2026-12-22-settings-review.md). Check hover and dimming on a physical display. |
-| L23 | Merged · Settings polish | [New layout](docs/research/2026-12-22-settings-polish.md). Recheck on the physical display after an upgrade. |
-| L22 | Next · Sandboxed links | Compare portal OpenURI with [the native clients](scripts/tests/browser-defaults.py) in a disposable session. |
-| L21 | Checked · Browser selection | [Applications → Web links](docs/research/2026-12-21-web-links.md) passed on Intel and software. Real trial login pending. |
-| L20 | Checked · Browser defaults | [HTTP and HTTPS](docs/research/2026-12-21-browser-defaults.md) reached both browsers. Check real login persistence after adding the control. |
-| L19 | Checked · Taskbar shortcuts | [Choose, clear or follow the default terminal](docs/research/2026-12-21-taskbar-settings.md). Check discovery and login persistence after upgrading. |
-| L18 | Checked · Default terminal | [Applications and Automatic](docs/research/2026-12-21-default-terminal.md). Verify discovery and persistence after a trial login. |
-| L17 | Checked · Settings | [Customization and custom imports](docs/research/2026-12-21-settings.md). Verify a real login and physical HDMI later. |
+| L23 | Checked · Settings polish | [Built-in display](docs/research/2026-12-22-settings-login.md) and [layout review](docs/research/2026-12-22-settings-review.md). Check moving between displays later. |
+| L22 | Checked · Sandboxed links | [OpenURI from a Flatpak](docs/research/2026-12-22-portal-links.md) reached both native browsers. A working AppChooser provider is required on the tested stack. |
+| L21 | Verified · Single display | [Applications → Web links](docs/research/2026-12-21-web-links.md) survived a fresh login. Firefox opened a link from Konsole. |
+| L20 | Verified · Native dispatch | [HTTP and HTTPS](docs/research/2026-12-21-browser-defaults.md) reached both browsers. |
+| L19 | Verified · Single display | [Quick launch](docs/research/2026-12-21-taskbar-settings.md) retained KWrite and the default terminal. |
+| L18 | Verified · Single display | [Terminal](docs/research/2026-12-21-default-terminal.md) retained Konsole after sign-in. |
+| L17 | Partial · Settings | [Custom import](docs/research/2026-12-22-settings-login.md) worked through KDialog. File drops failed. Repeat on a Wayland windowing library update. |
 | L16 | Checked · Wallpaper | [Live settings, restart and independent crops](docs/research/2026-12-21-daybreak.md). Physical HDMI remains open. |
 | L15 | Checked · Menu proportions | [Regular and compact layouts](docs/research/2026-12-21-trial-polish.md) on Intel and software. L16 checked the menu over bright and dark images. |
-| L14 | Checked · Lock guidance | Packaged swaylock instruction and fallback. Check a real unlock after upgrading. |
+| L14 | Checked · Local unlock | Packaged swaylock and the first edit after unlock worked on the [upgraded trial](docs/research/2026-12-22-settings-login.md). |
 | L13 | First trial run complete | [Trial login](docs/research/2026-12-21-hdmi-resume.md) remains available. |
 | L12 | Verified on one laptop | [Two displays through sleep and HDMI reconnect](docs/research/2026-12-21-hdmi-resume.md). Check dock behavior separately. |
 | L11 | Checked with limits · Local login switches | [Six isolated checks and a physical return](docs/research/2026-12-21-session-switch.md). No first-frame or first-key guarantee during immediate reactivation. |
@@ -168,17 +190,22 @@
 
 ## Resume here
 
-**L17–L21 · Physical follow-up.** After a clean trial sign-out and upgrade, try a custom photo, a file drop, a different terminal, quick launch and a browser change. Check all four preferences after signing back in, then restore the previous choices. Keep HDMI checks in the [second-display session](docs/tracking/SECOND-DISPLAY.md).
+**L30 · Next for [M4](ROADMAP.md).** Review [Screen Lock in Settings](docs/QUALITY.md) and how [the session](crates/evergreen-session/src/main.rs) currently combines the five-minute idle timeout, sleep and login switching. Start with the [idle monitor](crates/evergreen-session/src/idle.rs) and isolated tests. Distinguish Never for idle from explicitly turning off all automatic locking. Keep the existing protections by default. Check that manual Lock and Super+L still work in each mode, and that changing a preference cannot dismiss an active lock.
 
-**L22 · Next for [M4](ROADMAP.md).** Run `./scripts/check-apps browser-defaults` for nine successful HTTP and HTTPS pairs. Use the [browser case](scripts/tests/browser-defaults.py) and [private portal setup](scripts/tests/applications.py) to compare OpenURI from a sandboxed application on the same disposable bus. Verify which browser receives a link after a change, what a cancelled chooser does and what happens without a provider. Record actual sandbox identity and any missing prerequisites. Keep native results separate.
+**L26-P · Daily laptop essentials for M4.** Prioritize [Evergreen Settings](docs/decisions/0007-settings-and-start.md) for these tasks alongside sound, brightness keys, session actions, Wi-Fi, notifications, authentication prompts and Bluetooth.
 
-**Trial installation.** The [dedicated account](docs/research/2026-12-21-trial-entry.md) still uses 0.1.0-2 from `8ecf63b`. L21 built and tested 0.1.0-7 separately. Preserve the trial home and keep input automation in disposable sessions. Verify a local unlock and the first edit without a click on the next upgrade. Keep Plasma available.
+- **Screen Lock.** Offer a timeout including **Never** and a clear way to disable automatic locking entirely. Explain what happens on idle, sleep and login switching. Keep automatic protection as the default and manual Lock available in every mode.
+- **Power.** Set idle dimming, screen off and automatic sleep independently, each with **Never**. Allow different choices on battery and plugged in. Check that disabling automatic sleep still permits manual sleep and that dimming alone never changes lock settings.
+
+**Physical follow-up.** Keep HDMI checks in the [second-display session](docs/tracking/SECOND-DISPLAY.md). Retest dragging from Dolphin when the [Wayland adapter](docs/research/2026-12-22-settings-login.md) supports file transfers.
+
+**Trial installation.** The [dedicated account](docs/research/2026-12-21-trial-entry.md) runs 0.1.0-13 (release binaries at `8e495c9`). Retained 0.1.0-12 (`bcbb263`) for rollback. Keep this dedicated test laptop updated as tested changes land. You may stop and restart its trial session as needed. Preserve its home, sign out before upgrades and keep automation in disposable sessions. Keep Plasma available.
 
 For the [M3 exceptions](docs/research/2026-12-21-m3-compatibility.md), recheck Q5 on browser or River changes or failed recovery. Repeat Q6 with a monitor and an input device on one dock when available.
 
 Read [AGENTS.md](AGENTS.md) and [Build and test](docs/DEVELOPMENT.md). [Prefer real hardware](docs/QUALITY.md) with `EVERGREEN_TEST_RENDER_NODE` set to the intended GPU render node. Use a dedicated account and disposable session for disruptive tests. The primary laptop is also available for development and installing build tools.
 
-- Run `./scripts/check-session --gtk`, `./scripts/check-f04` and `./scripts/check-f01` as in [CI](.github/workflows/session.yml). Expect 166 unit tests, one private provider test, 95 live session cases (69 without GTK), 32 live panel cases and one permission case. Twenty-two panel cases overlap. Add `--sandbox` to the permission check where supported.
+- Run `./scripts/check-session --gtk`, `./scripts/check-f04` and `./scripts/check-f01` as in [CI](.github/workflows/session.yml). Expect 181 unit tests, one private provider test, 96 live session cases (70 without GTK), 37 live panel cases and one permission case. Twenty-seven panel cases overlap. Add `--sandbox` to the permission check where supported.
 - Run `./scripts/check-apps --locks` for 43 isolated lock, idle, sleep and login switch checks. Run `./scripts/check-apps recovery-window` for two manager replacements and three panel restarts over a minute.
 - Run [`./scripts/check-m3`](scripts/check-m3) for the 22 browser and editor cases or `./scripts/check-m3 --full` for all 28 on the prepared KVM host. The summary separates recovery from first-attempt results. Reproduce an individual case with `./scripts/check-apps NAME` as below.
 - Run `cargo +stable test --locked -p evergreen-session --test private -- --ignored --nocapture display_reordered gtk_display` for the nine two-output cases, including three manager replacements. Compare the new cases with the [single-display controls](docs/research/2026-12-20-browser-tabs.md) using `./scripts/check-apps tabs-firefox` and `./scripts/check-apps tabs-chrome`.

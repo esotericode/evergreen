@@ -29,10 +29,11 @@ pub enum Symbol {
     Back,
     Next,
     Empty,
+    Touchpad,
     Check,
 }
 
-const PATHS: [&str; 9] = [
+const PATHS: [&str; 10] = [
     "M5 4h14q2 0 2 2v12q0 2-2 2H5q-2 0-2-2V6q0-2 2-2z M3 16l5-5 5 5 3-3 5 5 M15.5 8.5h.1",
     "M4 4h6v6H4z M14 4h6v6h-6z M4 14h6v6H4z M14 14h6v6h-6z",
     "M5 4h14q2 0 2 2v12q0 2-2 2H5q-2 0-2-2V6q0-2 2-2z M3 15h18 M6.5 17.5h3",
@@ -42,6 +43,7 @@ const PATHS: [&str; 9] = [
     "M20 12H4 M11 5l-7 7 7 7",
     "M9 5l7 7-7 7",
     "M21 12a9 9 0 1 1-18 0a9 9 0 1 1 18 0 M8 12h8",
+    "M4 4h16q2 0 2 2v12q0 2-2 2H4q-2 0-2-2V6q0-2 2-2z M2 15h20 M12 15v5",
 ];
 
 pub fn symbol(symbol: Symbol, size: u32) -> image::Image {

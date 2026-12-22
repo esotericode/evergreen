@@ -45,6 +45,9 @@ FULLSCREEN = {"fullscreen-firefox": "profiles", "fullscreen-chrome": "chrome"}
 SNAP = {"snap-firefox": "profiles", "snap-chrome": "chrome"}
 MAXIMIZE = {"maximize-kwrite": "documents", "maximize-firefox": "profiles",
             "maximize-chrome": "chrome"}
+TITLE_BUTTONS = {"buttons-kwrite": "documents", "buttons-chrome": "chrome",
+                 "buttons-system-chrome": "chrome", "buttons-firefox": "profiles",
+                 "buttons-breeze-firefox": "profiles"}
 WALKTHROUGH = {"walkthrough-firefox": "profiles", "walkthrough-chrome": "chrome"}
 LOGIN_EDITOR = ("seat-return", "seat-fast", "seat-relock", "sleep-save", "sleep-reauth", "sleep-draft")
 SLEEP = (*LOGIN_EDITOR, "seat-locked", "seat-delayed", "seat-sleep", "sleep-lock", "sleep-replug", "sleep-renew",
@@ -1389,6 +1392,135 @@ def fullscreen_application(case, gpu):
     assert app.wait(timeout=10) == 0
 
 
+def title_buttons(case, mouse, gpu):
+    target = TITLE_BUTTONS[case]
+    folder = Path("one").absolute()
+    framed = case in ("buttons-kwrite", "buttons-system-chrome")
+    if target != "documents":
+        # Exercise exactly the packaged default, even on an uninstalled
+        # checkout. Neither the test profile nor its schemas leave bwrap.
+        schemas = Path("schemas").absolute()
+        schemas.mkdir()
+        for source in Path("/usr/share/glib-2.0/schemas").glob("*.xml"):
+            (schemas / source.name).symlink_to(source)
+        (schemas / "50_evergreen.gschema.override").symlink_to("/check/buttons.override")
+        run("glib-compile-schemas", "--strict", str(schemas))
+        os.environ.update(GSETTINGS_SCHEMA_DIR=str(schemas), XDG_CURRENT_DESKTOP="Evergreen")
+        if case == "buttons-breeze-firefox":
+            assert Path("/usr/share/themes/Breeze/gtk-3.0/gtk.css").is_file(), "install breeze-gtk"
+            # Firefox also consults the session theme via GSettings.
+            # The private bus and disposable home keep this inside the test.
+            run("gsettings", "set", "org.gnome.desktop.interface", "gtk-theme", "Breeze")
+            os.environ["GTK_THEME"] = "Breeze"
+        if framed:
+            (folder / "Default").mkdir(parents=True)
+            (folder / "Default" / "Preferences").write_text('{"browser":{"custom_chrome_frame":false}}')
+
+    log = Path("application.log")
+    if target == "documents":
+        app = open_instance(target, folder, log)
+    else:
+        page = Path("owner.html").absolute()
+        page.write_text("""<!doctype html><title>Owner</title>
+            <body style="margin:0;height:100vh;background:teal"
+              onclick="window.open('small.html','utility','popup,width=190,height=130')">Open</body>""")
+        page.with_name("small.html").write_text(
+            "<title>Tiny utility with a deliberately long title</title><body>Utility</body>")
+        app = open_browser(target, folder, log, page.as_uri())
+    wait("first active task", lambda: enters(log) and buttons(1, 0, count=1), 22)
+    if target != "documents":
+        wait("owner page", lambda: screenshot(1)(640, 365, (0, 128, 128)))
+    verify_gpu(gpu)
+    handle, = windows(True)
+    full = (True, 4, 36, 1272, 636) if framed else (False, 0, 0, 1280, 676)
+
+    def center_of(slot):
+        # The two browsers supply their own hit targets. Count from Close.
+        ssd, x, y, width, _ = windows(True)[handle]
+        assert ssd == framed
+        if framed:
+            right, pitch, center = 14, 36, -18
+        elif target == "chrome":
+            right, pitch, center = 16, 32, 20
+        elif case == "buttons-breeze-firefox":
+            right, pitch, center = 20, 30, 22
+        else:
+            right, pitch, center = 26, 37, 22
+        return x + width - right - pitch * slot, y + center
+
+    def visible(slot):
+        # A black-on-black theme can leave a working but invisible target.
+        # Sample inside the control to avoid its border and the tab below.
+        x, y = center_of(slot)
+        data = sp.check_output(["grim", "-g", f"{x - 9},{y - 9} 18x18", "-t", "ppm", "-"],
+                               timeout=5)
+        magic, size, depth, pixels = data.split(b"\n", 3)
+        assert (magic, size, depth) == (b"P6", b"18 18", b"255")
+        levels = [sum(pixels[i:i + 3]) // 3 for i in range(0, len(pixels), 3)]
+        return max(levels) - min(levels) >= 55
+
+    def click(slot):
+        pointer(mouse, *center_of(slot), 1)
+
+    def zoom(maximize, expected):
+        offset = PROTOCOL.stat().st_size
+        click(1)
+        method = "maximized" if maximize else "unmaximized"
+
+        def settled():
+            data = PROTOCOL.read_bytes()[offset:]
+            after = data.partition(f"{handle}.inform_{method}()".encode())[2]
+            return (f"{handle}.dimensions(".encode() in after
+                    and (expected is None or windows(True)[handle] == expected))
+
+        wait(method, settled)
+
+    trace = PROTOCOL.read_bytes()
+    if trace.rfind(f"{handle}.inform_maximized()".encode()) > trace.rfind(f"{handle}.inform_unmaximized()".encode()):
+        zoom(False, None)
+
+    # Fresh Firefox can briefly supply a 700px-tall frame before accepting
+    # the fit above the 44px panel. Save the actual settled restore point.
+    def fitted():
+        rect = windows(True)[handle]
+        _, x, y, width, height = rect
+        if x + width <= full[1] + full[3] and y + height <= full[2] + full[4]:
+            return rect
+
+    initial = wait("window fitted before clicking Maximize", fitted)
+    for slot, label in enumerate(("Close", "Maximize", "Minimize")):
+        wait(f"visible {label} at rest", lambda: visible(slot))
+    zoom(True, full)
+    offset = PROTOCOL.stat().st_size
+    before = enters(log)
+    click(2)
+    wait("minimize button", lambda: f"{handle}.hide()".encode() in PROTOCOL.read_bytes()[offset:]
+         and buttons(1, None, count=1, minimized=0))
+    pointer(mouse, 320, 698, 1)
+    wait("task restore", lambda: enters(log) > before and buttons(1, 0, count=1)
+         and windows(True)[handle] == full)
+    zoom(False, initial)
+    if target != "documents":
+        # Chrome can choose a system frame for a small popup even when
+        # the owner supplied its own buttons. Check the actual new window.
+        wait("owner ready after restore", lambda: screenshot(1)(640, 365, (0, 128, 128)))
+        before = enters(log)
+        pointer(mouse, 640, 355, 1)
+        wait("utility focused", lambda: len(windows(True)) == 2 and enters(log) > before)
+        popup, = set(windows(True)) - {handle}
+        ssd, x, y, width, _ = windows(True)[popup]
+        assert width < 300, width
+        before = enters(log)
+        pointer(mouse, x + width - (14 if ssd else 18), y + (-18 if ssd else 21), 1)
+        wait("popup closed", lambda: f"{popup}.closed()".encode() in PROTOCOL.read_bytes()
+             and enters(log) > before and buttons(1, 0, count=1))
+        assert windows(True)[handle] == initial
+        print(f"Small popup width={width} Evergreen frame={ssd}, focus returned", flush=True)
+    click(0)
+    assert app.wait(timeout=10) == 0
+    print(f"Title controls passed on {target}, Evergreen frame={framed}, restored {initial[1:]}", flush=True)
+
+
 def maximize_application(case, gpu):
     log = Path("application.log")
     app = open_instance(case, Path("one").absolute(), log)
@@ -1621,6 +1753,47 @@ def matching_windows(case, mouse, gpu, tray_log=None):
     close(third)
     wait("single task on narrow output", lambda: buttons(2, 0, False, count=1))
     close(second)
+
+
+def cascade_terminals(case, mouse, gpu):
+    # Use the actual terminal shortcut. One scenario has a full-size
+    # laptop display and the other barely fits a terminal above the bar.
+    width, height = (1920, 1080) if case == "cascade-konsole" else (1280, 720)
+    if width != 1280:
+        run("wlr-randr", "--output", "HEADLESS-1", "--custom-mode", f"{width}x{height}")
+        wait("larger display", lambda: re.search(r"river_output_v1#\d+\.dimensions\(1920, 1080\)",
+                                                PROTOCOL.read_text(errors="replace")))
+
+    def frames():
+        handles = re.findall(r"(river_window_v1#\d+)\.get_node\(", PROTOCOL.read_text(errors="replace"))
+        return windows(True, handles=handles)
+
+    previous = {}
+    for count in range(1, 11):
+        run("wtype", "-s", "120", "-M", "logo", "-k", "3", "-m", "logo")
+        wait("newest terminal focused", lambda: panel_state(count - 1, count) and len(frames()) == count)
+        current = frames()
+        assert previous.items() <= current.items(), "opening a window displaced an older terminal"
+        previous = current
+
+    verify_gpu(gpu)
+    stack = list(previous.values())
+    print("Terminal origins", [r[1:3] for r in stack], flush=True)
+    assert all(fits_frame(r, 0, width, height - 44) for r in stack), stack
+    assert len({r[3:] for r in stack}) == 1, stack
+    assert len({r[1:3] for r in stack}) == 10, stack
+    assert stack[1][2] > stack[0][2]
+    assert any(b[2] < a[2] for a, b in zip(stack, stack[1:])), "no column break"
+
+    # The last one's already focused. Reach each older one through its
+    # exposed title, then verify that typing exits precisely that shell.
+    for i, (handle, (_, x, y, _, _)) in enumerate(previous.items()):
+        if i < 9:
+            pointer(mouse, (x + 3) * 1280 / width, (y - 18) * 720 / height, 1)
+            wait("old title focused", lambda: panel_state(0, 10 - i))
+        run("wtype", "-s", "120", "exit", "-k", "Return")
+        wait("selected terminal closed", lambda: f"{handle}.closed()".encode() in PROTOCOL.read_bytes())
+    wait("all terminals gone", lambda: panel_state(None, 0))
 
 
 def terminal(case, mouse, gpu):
@@ -2897,7 +3070,7 @@ def exercise(case, gpu):
     own_keyboards = case in FORMS or case in KEYBOARD_TABS or case in (*LOCK_CYCLES, *NORMAL_LOCK, *LOGIN_EDITOR, "save-as-devices")
     keyboard = None if own_keyboards else sp.Popen(["wtype", "-"], stdin=sp.PIPE)
     mouse = sp.Popen(["/check/pointer"], stdin=sp.PIPE, stdout=sp.PIPE, text=True)
-    if case in ("launch-chrome", "quick-chrome", "browser-defaults"):
+    if case in ("launch-chrome", "quick-chrome") or case.startswith("browser-"):
         profile = Path(".config/google-chrome")
         profile.mkdir(parents=True, exist_ok=True)
         (profile / "First Run").touch()
@@ -2905,7 +3078,10 @@ def exercise(case, gpu):
     if secondary:
         run("wlr-randr", "--output", secondary, "--off",
             "--output", "HEADLESS-1", "--pos", "0,0", "--custom-mode", "1280x720@60Hz")
-    if case == "recovery-window":
+    if case == "volume":
+        verify_gpu(gpu)
+        runpy.run_path("/check/volume.py")["exercise"](mouse, pointer, wait, screenshot, run, enters)
+    elif case == "recovery-window":
         verify_gpu(gpu)
         recovery_window()
     elif case in SLEEP:
@@ -2996,15 +3172,19 @@ def exercise(case, gpu):
         dialogs(DIALOGS[case], mouse, gpu)
     elif case in FULLSCREEN:
         fullscreen_application(FULLSCREEN[case], gpu)
+    elif case in TITLE_BUTTONS:
+        title_buttons(case, mouse, gpu)
     elif case in MAXIMIZE:
         maximize_application(MAXIMIZE[case], gpu)
     elif case == "resize-title":
         editor_gesture(mouse, gpu, resize_title)
     elif case == "drag-preview":
         editor_gesture(mouse, gpu, drag_preview)
-    elif case == "browser-defaults":
+    elif case.startswith("browser-"):
         verify_gpu(gpu)
-        runpy.run_path("/check/browser-defaults.py")["exercise"](wait, PROTOCOL, panel_state, screenshot)
+        runpy.run_path("/check/browser-defaults.py")["exercise"](case, wait, PROTOCOL, panel_state, screenshot)
+    elif case.startswith("cascade-"):
+        cascade_terminals(case, mouse, gpu)
     elif case in TERMINALS:
         terminal(case, mouse, gpu)
     elif case == "reuse":
@@ -3141,6 +3321,9 @@ def main(case):
     apps = {"profiles": ("firefox",), "documents": ("kwrite",), "chrome": ("google-chrome-stable",)}
     apps["browser-defaults"] = ("firefox", "google-chrome-stable", "xdg-mime", "xdg-open",
                                 "kde-open", "wl-paste")
+    apps["browser-portal"] = apps["browser-no-provider"] = apps["browser-defaults"] + (
+        "flatpak", "dbus-update-activation-environment", "dbus-monitor", "stdbuf")
+    apps["volume"] = ("wev", "pipewire", "wireplumber", "pipewire-pulse", "wpctl", "pactl")
     apps["recovery-window"] = ("wev",)
     apps["save-as"] = apps["save-as-unplug"] = apps["save-as-devices"] = apps["documents"]
     for name in (*LOCK_CYCLES, *NORMAL_LOCK):
@@ -3163,7 +3346,7 @@ def main(case):
         apps[name] = ("kwrite", "Xwayland", "xterm")
     apps["search"] = ()
     apps["tray"] = apps["resize-title"] = apps["drag-preview"] = apps["documents"]
-    for name, target in (MAXIMIZE | FULLSCREEN).items():
+    for name, target in (MAXIMIZE | FULLSCREEN | TITLE_BUTTONS).items():
         apps[name] = apps[target]
     for name, browser in (WALKTHROUGH | SNAP | DIALOGS | FORMS | AUTH | SWITCH | WORKSPACE | TABS | DISPLAY_TABS).items():
         apps[name] = apps["documents"] + apps[browser]
@@ -3172,6 +3355,7 @@ def main(case):
     if case in FORMS:
         apps[case] += ("dbus-monitor", "dbus-send", "stdbuf")
     apps.update({name: (name,) for name in TERMINALS})
+    apps.update({f"cascade-{name}": (name,) for name in TERMINALS})
     apps.update({name: (tool,) for name, (_, tool, _) in LAUNCH.items()})
     apps.update({name: (tool,) for name, (tool, _, _) in QUICK.items()})
     apps["reuse"] += ("kwrite", "dbus-send", "dbus-monitor", "stdbuf")
@@ -3220,8 +3404,9 @@ set -- -log-level warning -c 'echo "$DISPLAY" > "$XDG_RUNTIME_DIR/x-display"'
         env["EVERGREEN_TEST_RTL"] = "1"
     if case in TWO_OUTPUTS:
         env["EVERGREEN_TEST_OUTPUTS"] = "2"
-    if case in TERMINALS:
-        env["EVERGREEN_TERMINAL_DESKTOP"] = TERMINALS[case]
+    terminal_name = case.removeprefix("cascade-")
+    if terminal_name in TERMINALS:
+        env["EVERGREEN_TERMINAL_DESKTOP"] = TERMINALS[terminal_name]
     if case == "reuse":
         env["EVERGREEN_QUICK_LAUNCH"] = ":org.kde.plasma-systemmonitor.desktop:"
     if case in QUICK and QUICK[case][2]:

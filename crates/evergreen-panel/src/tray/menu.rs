@@ -10,6 +10,7 @@ pub const WIDTH: u32 = 224;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Target {
+    Volume,
     More,
     Item(u64),
 }
@@ -49,6 +50,7 @@ pub struct Menu {
 
 #[derive(Debug, PartialEq, Eq)]
 pub enum Action {
+    Volume,
     Stay,
     Resize,
     Close,
@@ -56,8 +58,20 @@ pub enum Action {
 }
 
 impl Menu {
+    fn groups(tray: &Tray, compact: bool) -> Groups {
+        let mut groups = Groups::new(&tray.items, compact);
+        if tray.volume {
+            groups.bar.push(Target::Volume);
+        }
+        groups
+    }
+
+    pub fn volume_selected(&self) -> bool {
+        self.selected == Target::Volume
+    }
+
     pub fn open(tray: &Tray, compact: bool, keyboard: bool) -> Option<Self> {
-        let groups = Groups::new(&tray.items, compact);
+        let groups = Self::groups(tray, compact);
         let selected = if keyboard {
             *groups.bar.first()?
         } else {
@@ -87,7 +101,7 @@ impl Menu {
     // A missing target must never transfer the next Enter to a neighbour.
     pub fn refresh(&mut self, tray: &Tray, compact: bool) -> Action {
         let old = self.height();
-        self.groups = Groups::new(&tray.items, compact);
+        self.groups = Self::groups(tray, compact);
         self.expanded = match self.selected {
             target if self.groups.bar.contains(&target) => false,
             Target::Item(id) if self.groups.hidden.contains(&id) => true,
@@ -114,6 +128,9 @@ impl Menu {
             self.expanded = true;
             self.selected = Target::Item(self.groups.hidden[0]);
             return Action::Resize;
+        }
+        if key == Enter && self.volume_selected() {
+            return Action::Volume;
         }
         if key == Enter
             && let Target::Item(id) = self.selected
@@ -167,6 +184,24 @@ mod tests {
             items: (1..=n).map(|id| (id, Icon::default())).collect(),
             ..Tray::default()
         }
+    }
+
+    #[test]
+    fn volume_stays_last_as_status_items_change() {
+        let mut tray = Tray::new(true);
+        let mut menu = Menu::open(&tray, false, true).unwrap();
+        assert!(menu.volume_selected());
+        tray.items = sample(4).items;
+        assert_eq!(menu.refresh(&tray, true), Action::Stay);
+        assert_eq!(menu.key(Enter), Action::Volume);
+        menu.key(Home);
+        assert_eq!(menu.selected, Target::More);
+        menu.key(End);
+        assert!(menu.volume_selected());
+        menu.key(ArrowLeft);
+        assert_eq!(menu.key(Enter), Action::Activate(2));
+        tray.items.clear();
+        assert_eq!(menu.refresh(&tray, true), Action::Close);
     }
 
     #[test]

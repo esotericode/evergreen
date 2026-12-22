@@ -66,7 +66,13 @@ impl Account {
     }
 
     pub fn apply(&self, command: &mut Command) {
+        // Wayland and the bus stay in the private runtime. The login's
+        // audio providers live under the verified account's UID and can
+        // appear or restart after the first application has launched.
+        let runtime = format!("/run/user/{}", rustix::process::getuid().as_raw());
         command
+            .env("PIPEWIRE_RUNTIME_DIR", &runtime)
+            .env("PULSE_SERVER", format!("unix:{runtime}/pulse/native"))
             .current_dir(&self.home)
             .env("PATH", "/usr/local/bin:/usr/bin")
             .env("HOME", &self.home)
@@ -149,6 +155,51 @@ mod tests {
     use std::os::unix::fs::{PermissionsExt, symlink};
 
     #[test]
+    #[ignore = "requires Bubblewrap, PipeWire, WirePlumber and the PulseAudio tools"]
+    fn trial_audio() {
+        // Exercise the actual trial environment, without an installed trial
+        // account. Bubblewrap replaces both the login runtime and the devices
+        // before the first audio command, including all failure paths.
+        let uid = rustix::process::getuid().as_raw();
+        let temp = tempfile::tempdir_in("/tmp").unwrap();
+        let home = temp.path();
+        let record = format!("{NAME}:x:{uid}:101::{}:/bin/bash", home.display());
+        let account = Account::validate(uid, &record, home).unwrap();
+        let mut test = Command::new("/usr/bin/timeout");
+        test.env_clear()
+            .env("XDG_RUNTIME_DIR", "/tmp/private")
+            .env("LC_ALL", "C");
+        account.apply(&mut test);
+        let monitor = evergreen_test_support::build_example("evergreen-panel", "audio-monitor");
+        let fixture = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../scripts/tests/audio.py");
+        let status = test
+            .args(["-k", "3", "60", "/usr/bin/bwrap"])
+            .args(["--die-with-parent", "--new-session", "--unshare-all"])
+            .args(["--ro-bind", "/usr", "/usr", "--ro-bind", "/etc", "/etc"])
+            .args(["--symlink", "usr/bin", "/bin"])
+            .args(["--symlink", "usr/lib", "/lib"])
+            .args(["--symlink", "usr/lib", "/lib64"])
+            .args(["--proc", "/proc", "--dev", "/dev", "--tmpfs", "/dev/shm"])
+            .args(["--tmpfs", "/run", "--tmpfs", "/tmp"])
+            .args(["--dir", "/var", "--dir", "/tmp/private"])
+            .arg("--dir")
+            .arg(home)
+            .arg("--chdir")
+            .arg(home)
+            .arg("--ro-bind")
+            .arg(fixture)
+            .arg("/check/audio.py")
+            .arg("--ro-bind")
+            .arg(monitor)
+            .arg("/check/observe")
+            .args(["--", "dbus-run-session", "--"])
+            .args(["python3", "-I", "/check/audio.py"])
+            .status()
+            .unwrap();
+        assert!(status.success(), "audio fixture failed with {status}");
+    }
+
+    #[test]
     fn wallet_handoff_accepts_only_the_login_socket() {
         let runtime = tempfile::tempdir().unwrap();
         let dir = runtime.path();
@@ -199,6 +250,16 @@ mod tests {
             vars[std::ffi::OsStr::new("XDG_RUNTIME_DIR")],
             Some(std::ffi::OsStr::new("/temporary-runtime"))
         );
+        let runtime = format!("/run/user/{uid}");
+        for (key, value) in [
+            ("PIPEWIRE_RUNTIME_DIR", runtime.clone()),
+            ("PULSE_SERVER", format!("unix:{runtime}/pulse/native")),
+        ] {
+            assert_eq!(
+                vars[std::ffi::OsStr::new(key)],
+                Some(std::ffi::OsStr::new(&value))
+            );
+        }
         assert!(app.arg("Keep").status().unwrap().success());
         drop(account);
         let _second = open().unwrap();

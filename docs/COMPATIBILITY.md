@@ -53,6 +53,8 @@ A1 and A2 are both core release checks. Test the Wayland path first. Record any 
 
 **W26 · [Physical keyboard](research/2026-12-21-tab-keyboard.md).** After a verified return to the original tab strip, Firefox counted the first physical X and Chrome missed it. Reselecting Chrome with Super+T and Enter restored typing. Both Chrome’s reattachment issue and Firefox’s occasional detachment issue also reproduced with one virtual keyboard connected throughout the drag.
 
+**W28 · [Title-bar controls](research/2026-12-22-title-buttons.md).** The [application checks](DEVELOPMENT.md) click Minimize, Maximize, Restore and Close in Firefox and Google Chrome. They cover both native Chrome and its system title-bar option. Each passed on Intel and software with a clean profile. Check the actual login too. The trial had [black controls on a black tab strip](research/2026-12-22-title-buttons.md) in Firefox until its generated GTK 3 palette was repaired.
+
 **W27 · [Compatibility review](research/2026-12-21-m3-compatibility.md).** Both browsers completed placement, dialog and fullscreen checks without recovery on Intel and software rendering. Both needed keyboard recovery after moving a tab between displays. The background link and windowed Firefox cancellation limits remain.
 
 **W09 and W24 · [Two displays](research/2026-12-20-display-changes.md).** Both browsers returned to the built-in panel maximized and accepted typing after removal of their virtual fullscreen display. A later reconnection preserved a right snap. [Both browsers also passed on physical screens](research/2026-12-20-m3-exit.md) when HDMI was disabled at 1440p and re-enabled at 4K. The cable stayed connected.
@@ -67,7 +69,9 @@ A1 and A2 are both core release checks. Test the Wayland path first. Record any 
 
 **L08 · [Clipboard and file selection](research/2026-12-21-browser-form.md).** Firefox and Chrome exchanged Unicode text with KWrite, pasted a PNG, cancelled and reopened a file chooser, then downloaded the exact draft. Both GTK and LXQt handled OpenFile. The private sessions also kept the draft through a panel restart under a synthetic lock.
 
-**L21 · [Choosing a browser](research/2026-12-21-web-links.md).** Switching in Settings changed both schemes for the three L20 openers. Automatic restored the inherited choices. A named browser shortcut still opened its own app. Checks used disposable accounts. Sandboxed portal requests and persistence across a trial login are open.
+**L22 · [Sandboxed links](research/2026-12-22-portal-links.md).** A Flatpak sender followed Firefox → Google Chrome → Firefox for HTTP and HTTPS with a GTK chooser provider. Cancelling a forced choice returned focus to Chrome without opening the link. With AppChooser disabled the portal lacked OpenURI and all three native clients still worked. Both recipients were native Wayland applications.
+
+**L21 · [Choosing a browser](research/2026-12-21-web-links.md).** Switching in Settings changed both schemes for the three L20 openers. Automatic restored the inherited choices. A named browser shortcut still opened its own app. The [installed trial](research/2026-12-22-settings-login.md) later retained Firefox and opened an HTTPS link after sign-in.
 
 **L20 · [Web links](research/2026-12-21-browser-defaults.md).** One running GIO client, xdg-open and kde-open each followed Firefox → Chrome → Firefox over HTTP and HTTPS. The test uses a private account configuration and verifies the receiving browser. It leaves the [cross-workspace attention limit](research/2026-12-20-workspace-attention.md) open.
 

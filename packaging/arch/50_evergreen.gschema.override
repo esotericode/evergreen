@@ -1,0 +1,3 @@
+# Only for applications using this desktop's default window controls.
+[org.gnome.desktop.wm.preferences:Evergreen]
+button-layout=':minimize,maximize,close'

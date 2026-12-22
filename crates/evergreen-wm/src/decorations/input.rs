@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-use super::{EDGE, Frame, HEIGHT, Resources, Surface};
+use super::{Button, EDGE, Frame, HEIGHT, Resources, Surface, buttons};
 use crate::{Action, State, river_window_v1::Edges};
 use evergreen_state::layout::Placement;
 use wayland_client::{
@@ -17,7 +17,7 @@ use wayland_protocols::wp::cursor_shape::v1::client::wp_cursor_shape_device_v1::
 #[derive(Clone, Copy, PartialEq, Debug)]
 enum Hit {
     Title,
-    Close,
+    Button(Button),
     Edge(Edges),
 }
 
@@ -25,7 +25,7 @@ impl Hit {
     fn cursor(self) -> Shape {
         match self {
             Self::Title => Shape::Default,
-            Self::Close => Shape::Pointer,
+            Self::Button(_) => Shape::Pointer,
             Self::Edge(edges) if edges == Edges::Top || edges == Edges::Bottom => Shape::NsResize,
             Self::Edge(edges) if edges == Edges::Left || edges == Edges::Right => Shape::EwResize,
             Self::Edge(edges) if edges.contains(Edges::Top) == edges.contains(Edges::Left) => {
@@ -46,11 +46,11 @@ fn horizontal(x: i32, width: i32) -> Edges {
     }
 }
 
-fn title_hit(x: i32, y: i32, width: i32) -> Hit {
+fn title_hit(x: i32, y: i32, width: i32, button: Option<Button>) -> Hit {
     if y < EDGE {
         Hit::Edge(Edges::Top | horizontal(x, width))
-    } else if x >= width - HEIGHT {
-        Hit::Close
+    } else if let Some(button) = button {
+        Hit::Button(button)
     } else if x < EDGE {
         Hit::Edge(Edges::Left)
     } else {
@@ -59,16 +59,24 @@ fn title_hit(x: i32, y: i32, width: i32) -> Hit {
 }
 
 impl Frame {
+    fn button(&self, surface: &Surface) -> Option<Button> {
+        self.buttons
+            .iter()
+            .zip(self.slots)
+            .find(|(strip, _)| strip.surface == *surface)
+            .and_then(|(_, button)| button)
+    }
+
     fn hit(&self, surface: &Surface, (x, y): (i32, i32), placed: bool) -> Option<Hit> {
         let strip = [
             &self.label,
             &self.gap,
-            &self.close,
             &self.bottom,
             &self.left,
             &self.right,
         ]
         .into_iter()
+        .chain(&self.buttons)
         .find(|s| s.surface == *surface)?;
         let rect = strip.rect?;
         // An implicit pointer grab can deliver motion outside the surface.
@@ -76,19 +84,18 @@ impl Frame {
             return None;
         }
         if placed {
-            // No resize handles at the screen edges. The title and its
-            // close button extend all the way to the top of the display.
-            return (rect.y == -HEIGHT).then_some(if surface == &self.close.surface {
-                Hit::Close
-            } else {
-                Hit::Title
-            });
+            // A maximized control reaches the very top of the display.
+            return (rect.y == -HEIGHT)
+                .then(|| self.button(surface).map_or(Hit::Title, Hit::Button));
         }
         if rect.y == -HEIGHT {
-            // Hit-test in bar coordinates so the top resize edge and its
-            // corners continue across the three independently cropped parts.
-            let end = self.close.rect?;
-            return Some(title_hit(x + rect.x + EDGE, y, end.x + EDGE + end.width));
+            // Preserve the continuous top resize edge across all strips.
+            return Some(title_hit(
+                x + rect.x + EDGE,
+                y,
+                self.bottom.rect?.width,
+                self.button(surface),
+            ));
         }
         if self.bottom.surface == *surface {
             return Some(Hit::Edge(Edges::Bottom | horizontal(x, rect.width)));
@@ -106,6 +113,11 @@ impl Frame {
     }
 }
 
+struct Press {
+    surface: Surface,
+    button: Button,
+}
+
 struct TitlePress {
     surface: Surface,
     position: (i32, i32),
@@ -121,8 +133,8 @@ pub struct FrameInput {
     serial: u32,
     position: (i32, i32),
     hit: Option<Hit>,
-    pressed: Option<Surface>,
-    close: Option<Surface>,
+    pressed: Option<Press>,
+    click: Option<Press>,
     title_press: Option<TitlePress>,
 }
 
@@ -159,7 +171,7 @@ impl FrameInput {
             self.update_cursor(None);
         }
         self.pressed = None;
-        self.close = None;
+        self.click = None;
         self.title_press = None;
     }
 
@@ -181,20 +193,35 @@ impl FrameInput {
     }
 
     // Recompute against the current surface size on button events too.
-    // A resize can move the close button without any pointer motion.
+    // A resize can move a button without any pointer motion.
     fn target<'a>(&self, clients: &'a [crate::Client]) -> Option<(&'a crate::Window, Hit)> {
         let surface = self.surface.as_ref()?;
-        clients.iter().filter(|c| c.visible()).find_map(|c| {
-            let hit = c
-                .chrome
-                .as_ref()?
-                .hit(surface, self.position, c.frame.placed())?;
-            Some((&c.window, hit))
-        })
+        clients
+            .iter()
+            .filter(|c| c.visible() && c.fullscreen.is_none() && c.wants_frame)
+            .find_map(|c| {
+                let hit = c
+                    .chrome
+                    .as_ref()?
+                    .hit(surface, self.position, c.frame.placed())?;
+                Some((&c.window, hit))
+            })
     }
 
-    pub fn hovering_close(&self, frame: &Frame) -> bool {
-        self.surface.as_ref() == Some(&frame.close.surface) && self.hit == Some(Hit::Close)
+    pub fn feedback(&self, frame: &Frame) -> Option<(Button, buttons::State)> {
+        let Hit::Button(button) = self.hit? else {
+            return None;
+        };
+        let surface = self.surface.as_ref()?;
+        if frame.button(surface) != Some(button) {
+            return None;
+        }
+        let state = match &self.pressed {
+            Some(p) if p.surface == *surface && p.button == button => buttons::State::Pressed,
+            Some(_) => return None,
+            None => buttons::State::Hover,
+        };
+        Some((button, state))
     }
 }
 
@@ -302,10 +329,12 @@ impl Dispatch<WlPointer, ()> for State {
                 };
                 let target = device.target(&state.clients);
                 if button == ButtonState::Released {
-                    if device.pressed.take().as_ref() == Some(surface)
-                        && matches!(target, Some((_, Hit::Close)))
-                    {
-                        device.close = Some(surface.clone());
+                    if let Some(press) = device.pressed.take() {
+                        if press.surface == *surface
+                            && matches!(target, Some((_, Hit::Button(b))) if b == press.button)
+                        {
+                            device.click = Some(press);
+                        }
                         state.decorations.manager.manage_dirty();
                     }
                     return;
@@ -347,7 +376,12 @@ impl Dispatch<WlPointer, ()> for State {
                     Hit::Edge(edges) => {
                         input.pointer.request(target.clone(), Action::Resize(edges))
                     }
-                    Hit::Close => device.pressed = Some(surface.clone()),
+                    Hit::Button(button) => {
+                        device.pressed = Some(Press {
+                            surface: surface.clone(),
+                            button,
+                        })
+                    }
                 }
                 state.decorations.manager.manage_dirty();
                 return;
@@ -360,26 +394,49 @@ impl Dispatch<WlPointer, ()> for State {
         }
         if previous_hit != device.hit {
             device.update_cursor(input.pointer.operation_edges());
-        }
-        if (previous_hit == Some(Hit::Close)) != (device.hit == Some(Hit::Close)) {
-            state.decorations.manager.manage_dirty();
+            if matches!(previous_hit, Some(Hit::Button(_)))
+                || matches!(device.hit, Some(Hit::Button(_)))
+            {
+                state.decorations.manager.manage_dirty();
+            }
         }
     }
 }
 
 impl State {
     pub fn manage_frame_clicks(&mut self) {
+        let panel = self.panel.is_some() && self.inputs.len() == 1;
         for input in &mut self.inputs {
-            if let Some(surface) = input.frame_input.close.take()
-                && !self.locked
-                && let Some(client) = self.clients.iter().find(|c| {
-                    c.chrome
+            let Some(press) = input.frame_input.click.take() else {
+                continue;
+            };
+            if self.locked || input.pointer.busy() || self.exit_deadline.is_some() {
+                continue;
+            }
+            let Some(client) = self.clients.iter_mut().find(|c| {
+                c.visible()
+                    && c.wants_frame
+                    && c.fullscreen.is_none()
+                    && input.focus.selected_window() == Some(&c.window)
+                    && c.chrome
                         .as_ref()
-                        .is_some_and(|f| f.close.surface == surface)
-                })
-                && input.focus.focused_window() == Some(&client.window)
-            {
-                client.window.close();
+                        .is_some_and(|f| f.button(&press.surface) == Some(press.button))
+            }) else {
+                continue;
+            };
+            // New limits, parentage or placement can invalidate a button
+            // between the pointer release and this manage sequence.
+            let Some(area) = client.screen(&self.screens).and_then(|s| s.area) else {
+                continue;
+            };
+            if !client.buttons(area, panel).contains(&Some(press.button)) {
+                continue;
+            }
+            match press.button {
+                Button::Close => client.window.close(),
+                Button::Minimize => client.minimize_requested = true,
+                Button::Maximize => client.frame.request = Some(Placement::Maximized),
+                Button::Restore => client.frame.request = Some(Placement::Normal),
             }
         }
     }
@@ -390,13 +447,15 @@ mod tests {
     use super::*;
 
     #[test]
-    fn top_edge_and_corner_take_precedence_over_close() {
+    fn top_edge_and_corner_take_precedence_over_controls() {
+        let title_hit =
+            |x, y, width| title_hit(x, y, width, (x >= width - HEIGHT).then_some(Button::Close));
         assert_eq!(title_hit(319, 3, 320), Hit::Edge(Edges::Top | Edges::Right));
         assert_eq!(title_hit(0, 0, 320), Hit::Edge(Edges::Top | Edges::Left));
         assert_eq!(title_hit(160, 3, 320), Hit::Edge(Edges::Top));
         assert_eq!(title_hit(3, 12, 320), Hit::Edge(Edges::Left));
         assert_eq!(title_hit(283, 4, 320), Hit::Title);
-        assert_eq!(title_hit(284, 4, 320), Hit::Close);
+        assert_eq!(title_hit(284, 4, 320), Hit::Button(Button::Close));
     }
 
     #[test]

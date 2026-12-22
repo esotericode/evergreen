@@ -293,7 +293,8 @@ fn manager_replacement_rejects_a_reused_handle_and_clears_missing_focus() {
         mouse.move_to(640, 338);
         session.expect("second", "wl_pointer] enter:");
         begin_drag(session, &mut mouse, "second", 0x110);
-        mouse.drag_by(180, 0);
+        session.expect("wm", " 332 156 640 480");
+        mouse.drag_by(168, -36);
         session.expect("wm", " 500 120 640 480");
         mouse.button(0x110, false);
         session.expect("wm", "drag commit");

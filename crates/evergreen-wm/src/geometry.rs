@@ -1,6 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! Floating geometry in global logical coordinates.
-use crate::{decorations::placement_content, policy::Rect, river_window_v1::Edges};
+use crate::{
+    decorations::{HEIGHT, placement_content},
+    policy::Rect,
+    river_window_v1::Edges,
+};
 use evergreen_state::layout::Placement;
 
 #[derive(Debug, Clone, Copy, Default)]
@@ -37,6 +41,58 @@ impl Rect {
             width: right(self).max(right(other)).saturating_sub(x),
             height: bottom(self).max(bottom(other)).saturating_sub(y),
         }
+    }
+
+    // Start at the usual center. Walk down one title at a time, then
+    // start another column near the top. Work in content coordinates:
+    // the frame and panel have already been reserved by the caller.
+    pub fn cascade(self, area: Rect, peers: impl Iterator<Item = Rect>) -> Self {
+        let mut occupied = std::collections::HashSet::new();
+        let mut next = self;
+        for r in peers.filter(|r| r.width == self.width && r.height == self.height) {
+            occupied.insert((r.x, r.y));
+            // A closed or minimized window can leave a hole at the start
+            // of the cascade. Avoid covering a later title by filling it.
+            if r.x >= self.x
+                && r.x.saturating_sub(self.x) < self.width
+                && r.y >= self.y
+                && r.y.saturating_sub(self.y) < self.height
+                && r.fit(area) == r
+            {
+                next = r;
+            }
+        }
+        if !occupied.contains(&(next.x, next.y)) {
+            return self;
+        }
+
+        let across = area.width.saturating_sub(self.width).max(0);
+        let down = area.height.saturating_sub(self.height).max(0);
+        let right = area.x.saturating_add(across);
+        let bottom = area.y.saturating_add(down);
+        // On a short display use partial title steps. Reserve more of the
+        // previous title at a column break than on an ordinary step.
+        let step = (down / 2).clamp(1, HEIGHT);
+        let column = (across / 10).clamp(HEIGHT / 3, 4 * HEIGHT);
+        // At most one advance per occupied origin, even if the windows
+        // fill the entire work area and every candidate repeats.
+        for _ in 0..occupied.len() {
+            if bottom.saturating_sub(next.y) >= step {
+                next.y += step;
+                next.x = next.x.saturating_add(HEIGHT / 3).min(right);
+            } else {
+                next.y = area.y;
+                next.x = if next.x == right {
+                    area.x
+                } else {
+                    next.x.saturating_add(column).min(right)
+                };
+            }
+            if !occupied.contains(&(next.x, next.y)) {
+                return next;
+            }
+        }
+        self
     }
 
     pub fn fit(mut self, area: Rect) -> Self {
@@ -480,6 +536,83 @@ mod tests {
         width: 300,
         height: 200,
     };
+
+    #[test]
+    fn cascade_keeps_ten_titles_exposed_and_wraps_within_the_work_area() {
+        for (width, height, w, h) in [
+            (1912, 996, 800, 524),
+            (1272, 636, 800, 600),
+            (1016, 492, 640, 400),
+        ] {
+            let area = Rect {
+                x: -width,
+                y: 36,
+                width,
+                height,
+            };
+            let (x, y) = area.center(w, h);
+            let first = Rect {
+                x,
+                y,
+                width: w,
+                height: h,
+            };
+            let mut stack = vec![first];
+            for _ in 1..10 {
+                let next = first.cascade(area, stack.iter().copied());
+                assert_eq!(next.fit(area), next);
+                // A piece of every older title remains available to grab.
+                for r in &stack {
+                    assert!(
+                        next.x >= r.x + 8 || next.y >= r.y + HEIGHT,
+                        "{stack:?} -> {next:?}"
+                    );
+                }
+                stack.push(next);
+            }
+            assert!(stack[1].y > first.y);
+            assert!(stack.windows(2).any(|pair| pair[1].y < pair[0].y));
+        }
+    }
+
+    #[test]
+    fn removing_a_peer_keeps_later_titles_clear_and_no_counter_survives() {
+        let (x, y) = AREA.center(START.width, START.height);
+        let first = Rect { x, y, ..START };
+        let second = first.cascade(AREA, [first].into_iter());
+        let third = first.cascade(AREA, [second].into_iter());
+        assert_eq!((second.x, second.y), (x + 12, y + HEIGHT));
+        assert_eq!((third.x, third.y), (x + 24, y + 2 * HEIGHT));
+        let different = Rect {
+            width: first.width - 60,
+            ..first
+        };
+        let moved = Rect { x: AREA.x, ..first };
+        assert_eq!(first.cascade(AREA, [different, moved].into_iter()), first);
+    }
+
+    #[test]
+    fn cascade_uses_remaining_axis_and_stops_when_there_is_no_room() {
+        let tall = Rect {
+            x: AREA.x + 100,
+            width: AREA.width - 200,
+            ..AREA
+        };
+        let wide = Rect {
+            y: AREA.y + 60,
+            height: AREA.height - 120,
+            ..AREA
+        };
+        assert!(tall.cascade(AREA, [tall].into_iter()).x > tall.x);
+        assert!(wide.cascade(AREA, [wide].into_iter()).y > wide.y);
+        assert_eq!(AREA.cascade(AREA, [AREA].into_iter()), AREA);
+        let oversized = Rect {
+            width: AREA.width + 1,
+            height: AREA.height + 1,
+            ..AREA
+        };
+        assert_eq!(oversized.cascade(AREA, [oversized].into_iter()), oversized);
+    }
 
     #[test]
     fn rearrangement_keeps_the_output_relative_restore_position() {

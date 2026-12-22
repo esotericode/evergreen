@@ -6,11 +6,11 @@
 
 ## Test environment
 
-Use the [designated test laptop](QUALITY.md) first. Install the development and test dependencies there as needed. Development work and installation of build tools are also authorized on the primary laptop. SSH can drive the build, private tests and setup of a local test login. For direct output the [console wrapper](../scripts/test-console) must run inside that active login with its real terminal attached. Verify a separate recovery path first.
+Use the [designated test laptop](QUALITY.md) first. Keep the [trial package](research/2026-12-21-trial-entry.md) up to date on that machine as tested changes land. You can stop the trial session for upgrades and install development and test dependencies there. Keep its home and preferences intact. Use disposable logins or isolated sessions for automation. Development work and installation of build tools are also authorized on the primary laptop. SSH can drive the build, private tests and setup of a local test login. For direct output the [console wrapper](../scripts/test-console) must run inside that active login with its real terminal attached. Verify a separate recovery path first.
 
 ## Build
 
-Use the latest stable Rust with rustup, rustfmt and Clippy. The initial Arch environment includes `base-devel`, `pkgconf`, `wayland`, `libxkbcommon`, `fontconfig`, a usable font such as `ttf-dejavu`, and the graphics drivers for the host. The desktop sources use a single [Cargo workspace](../Cargo.toml). Keep the [vendored Wayland event loop](../vendor/README.md) with the sources when copying a build tree. From the checkout, run
+Use the latest stable Rust with rustup, rustfmt and Clippy. The initial Arch environment includes `base-devel`, `pkgconf`, `libpulse`, `wayland`, `libxkbcommon`, `fontconfig`, a usable font such as `ttf-dejavu`, and the graphics drivers for the host. The desktop sources use a single [Cargo workspace](../Cargo.toml). Keep the [vendored Wayland event loop](../vendor/README.md) with the sources when copying a build tree. From the checkout, run
 
 ```sh
 rustc +stable -Vv
@@ -89,7 +89,7 @@ Install `wev`, `wtype`, `grim`, `wlr-randr`, `dbus-send`, coreutils and a POSIX 
 EVERGREEN_TEST_RENDER_NODE=/dev/dri/renderD128 ./scripts/check-session
 ```
 
-Omit the variable for software rendering. That path also selects Cairo and disables Vulkan for GTK clients on the private Pixman output. The script checks formatting, Clippy, the locked build, 166 unit tests, one private provider test, 69 [live session cases](../crates/evergreen-session/tests/private.rs) and 22 panel cases covering a stalled first frame, cursor changes, dialog stacking, fullscreen, focus during a drag, Alt+F4, move, resize, maximize, restore, snapping, both types of frame, title changes, stale panel requests and manager replacement.
+Omit the variable for software rendering. That path also selects Cairo and disables Vulkan for GTK clients on the private Pixman output. The script checks formatting, Clippy, the locked build, 181 unit tests, one private provider test, 70 [live session cases](../crates/evergreen-session/tests/private.rs) and 27 panel cases covering a stalled first frame, cursor changes, dialog stacking, fullscreen, focus during a drag, Alt+F4, move, resize, maximize, restore, snapping, both types of frame, title changes, stale panel requests and manager replacement.
 
 For the [trial polish check](research/2026-12-21-trial-polish.md), compare Home, All applications and `term` at 100%, 125% and 200%. Expect the same search position. Check six results on a 1080p screen and five on a 720p screen at 200%. Run `./scripts/check-apps search` for hit and miss timings.
 
@@ -105,7 +105,7 @@ Five of the twenty-six extra cases focus on a [Gio tray service](../crates/everg
 EVERGREEN_TEST_RENDER_NODE=/dev/dri/renderD128 ./scripts/check-session --gtk
 ```
 
-Use a work branch for changes. Open a pull request and wait for the private session job to pass on the current revision before merging into main. The [GitHub workflow](../.github/workflows/session.yml) runs this extended check with software rendering as an ordinary user on Arch Linux for pull requests and pushes to main. It also runs `./scripts/check-f04`, `./scripts/check-f01` and the short S08 measurement check. The separate locks job runs `./scripts/check-apps --locks` and `./scripts/check-apps recovery-window` with software rendering. Hardware rendering, the optional F01 sandbox and the isolated systemd check remain separate.
+Use a work branch for changes. Open a pull request and wait for the private session job to pass on the current revision before merging into main. The [GitHub workflow](../.github/workflows/session.yml) runs this extended check with software rendering as an ordinary user on Arch Linux for pull requests and pushes to main. It also runs `./scripts/check-f04`, `./scripts/check-f01` and the short S08 measurement check. The separate locks job checks [isolated audio](research/2026-12-22-trial-audio.md) and runs `./scripts/check-apps --locks` and `./scripts/check-apps recovery-window` with software rendering. Hardware rendering, the optional F01 sandbox and the isolated systemd check remain separate.
 
 ### Test crowded tasks · B11
 
@@ -155,7 +155,7 @@ Press Super+D or click the last 12 logical pixels at the right end of the bar, i
 
 ### Evergreen Settings and the desktop background · L16–L17
 
-Build the whole workspace. The supervised panel discovers `evergreen-settings` beside its own binary. Open **Evergreen Settings → Customization** and follow the [keyboard and pointer guide](INTERACTIONS.md). Try a supplied wallpaper, then **Choose image…** (Ctrl+O). The trial uses the optional `kdialog` package for browsing. The app also accepts a local file dropped on the window. Choose PNG, JPEG or WebP, up to 32 MiB, 24 million pixels and 16,384 pixels per side. Select a regular file directly. Symlinks are rejected.
+Build the whole workspace. The supervised panel discovers `evergreen-settings` beside its own binary. Open **Evergreen Settings → Customization** and follow the [keyboard and pointer guide](INTERACTIONS.md). Try a supplied wallpaper, then **Choose image…** (Ctrl+O). The trial uses the optional `kdialog` package for browsing. Use the picker for local files. [Dragging from Dolphin](research/2026-12-22-settings-login.md) fails with the current Wayland backend. Choose PNG, JPEG or WebP, up to 32 MiB, 24 million pixels and 16,384 pixels per side. Select a regular file directly. Symlinks are rejected.
 
 Apply imports the previewed bytes, including any embedded metadata, to a private file in the `wallpapers` directory beside `settings.toml`. The original can move or disappear. A generated `custom-…` value refers to the copy. Keep that directory with backups. Old imports are retained. A missing or damaged copy leaves a running desktop on the last image or a fresh one on Daybreak. Select a valid replacement to recover.
 
@@ -170,6 +170,16 @@ cargo +stable test --locked -p evergreen-session --test private -- --ignored --n
 Expect a separate Settings window, preview cancellation, an invalid edit and repair, rapid keyboard selection at 200%, a 125% and 100% pair, a restart with the selected image, a portrait crop, and a keyboard search that survives a wallpaper change. Track the [physical monitor checks](tracking/SECOND-DISPLAY.md) separately.
 
 ### Choose and test quick launch shortcuts · B07 and L19
+
+Open **Evergreen Settings → Mouse & Touchpad** in a physical login. Press Space to change the proposed value, then Escape to undo it. Apply with Enter and try the [one- and two-finger checks](research/2026-12-22-touchpad.md). A headless session should report no supported touchpad. It must preserve any existing preference. Check this path with `./scripts/check-session`.
+
+Set the top-level boolean `tap_to_click = true` or `false` in the TOML file below to change tapping externally. Omit it to use the device default. The [probe](../crates/evergreen-settings/examples/check-tapping.rs) reports River’s actual state. Run it as an ordinary user in the target Wayland session.
+
+```sh
+cargo +stable run --locked -p evergreen-settings --example check-tapping
+```
+
+On a **disposable physical console only**, start with one touchpad, tapping off by default, left/right/middle tap mapping and no saved preference. Append `-- --test-console` to enable tapping, confirm it through two connections and restore the default. This mode changes the device and assumes the disposable session can be ended if interrupted.
 
 Open **Evergreen Settings → Taskbar → Quick launch**. Follow the [pointer and keyboard guide](INTERACTIONS.md) to replace one shortcut, clear another and make the third follow the terminal setting. Verify the three keys before and after **Apply**. An unavailable app stays in its original position. Choosing a named terminal pins that app. Choosing **Default terminal** follows changes under Applications.
 
@@ -259,6 +269,8 @@ The panel reads XDG application directories at startup and watches for changes. 
 EVERGREEN_TERMINAL_DESKTOP=org.kde.konsole.desktop "$session" --private
 ```
 
+Run `./scripts/check-apps cascade-konsole` at 1920×1080 and `./scripts/check-apps cascade-alacritty` at 1280×720 for [repeated launches](research/2026-12-22-window-cascade.md). The harness sets the virtual resolution. Each case launches ten windows with Super+3, checks that all ten fit at distinct positions without moving earlier windows, then selects each older title and exits its shell. Run with and without `EVERGREEN_TEST_RENDER_NODE`.
+
 The three automated `launcher_terminal` cases create disposable desktop entries. They need no installed terminal. To check a real installation, run `./scripts/check-apps alacritty` or `./scripts/check-apps konsole` with the isolation tools below. Set `EVERGREEN_TEST_RENDER_NODE` for GPU rendering. Each test expects the chosen terminal to open from the menu and again with Super+3. It must receive typing, exit and leave an empty bar after each launch. See [results and limits](research/2026-12-19-terminal.md).
 
 ### Check real applications and session cleanup · S09, B01–B07, B14–B19, W01–W27, L01–L12 and L20–L21
@@ -284,6 +296,15 @@ For the [L20 dispatch check](research/2026-12-21-browser-defaults.md) through Se
 ```
 
 The runner gives Settings a catalog with just the two installed browsers and a separate Evergreen settings root. It uses the Applications page to change the account’s web links. Expect nine HTTP and HTTPS pairs. GIO, xdg-open and kde-open each reach Firefox, then Chrome, then Firefox again. The test checks the address of an intentionally unreachable HTTPS URL and chooses Automatic to restore the inherited choices while retaining the local HTML setting. It never needs an internet connection. Repeat with the render node above for a hardware run.
+
+For [L22](research/2026-12-22-portal-links.md) on Arch x86-64 also install `flatpak`, `xdg-desktop-portal`, `xdg-desktop-portal-gtk`, `dbus` and `coreutils`. The runner needs nested unprivileged Bubblewrap, `dbus-update-activation-environment`, `dbus-monitor` and `stdbuf`. It builds the test app and runtime offline. Use only these wrappers so the test Flatpak repository and portal configuration disappear with the disposable home.
+
+```sh
+./scripts/check-apps browser-portal
+./scripts/check-apps browser-no-provider
+```
+
+Expect twelve HTTP and HTTPS pairs with GTK, including three from the Flatpak. Cancelling Open With should return focus to Chrome without opening the URL. With the chooser backend disabled expect three pairs of `UnknownMethod` errors and nine successful native pairs. A missing test dependency or timeout fails the run. Repeat both cases with the render node above.
 
 Run `./scripts/check-apps --locks` for the 43 isolated cases covering locking, idle, sleep and [login switching](research/2026-12-21-session-switch.md). Install the dependencies through L05 below, including KWrite, the Arch `breeze` package for its Alt+F1 checks and mpv. The runner stops at the first failure. Run one named case to investigate.
 
@@ -391,6 +412,22 @@ For [persistent files](research/2026-12-21-trial-home.md) use only the dedicated
 
 For the [L13 personal trial](research/2026-12-21-hdmi-resume.md), keep the dedicated login and its home across sessions. Sign in through the existing greeter. Use an isolated session or a different machine for automated testing. Before updating the package, arrange a normal logout from Evergreen so that a restarted component cannot load a different build mid-session.
 
+For [L26 playback](research/2026-12-22-trial-audio.md) and the [L27 panel monitor](research/2026-12-22-output-monitor.md) use an ordinary user on Arch with user namespaces, `bubblewrap`, `dbus`, `coreutils`, `python`, `pipewire`, `pipewire-audio`, `pipewire-pulse`, `wireplumber` and `libpulse`. No trial account or sound device is needed. Run the Rust test from the checkout so the [fixture](../scripts/tests/audio.py) starts with isolated devices, sockets and services.
+
+```sh
+cargo +stable test --locked -p evergreen-session --bin evergreen-session -- --ignored --nocapture --exact trial::tests::trial_audio
+```
+
+Expect one passing test and four playback confirmations. Cargo builds the [panel probe](../crates/evergreen-panel/examples/audio-monitor.rs) as part of this test. It should report `offline` on a stalled service and `none` when there is no usable device. The observer and both reference clients must agree on the default output, stereo level and mute state. Removing the virtual headphones must restore the muted desk output. Fresh playback must succeed after restarting the services.
+
+For [L28 tray volume](research/2026-12-22-tray-volume.md), use the same prerequisites plus the private River tools including `wev`, `wtype`, `grim` and `wlr-randr`.
+
+```sh
+./scripts/check-apps volume
+```
+
+Expect `PASS volume`. The [test](../scripts/tests/volume.py) starts virtual speakers and headphones. A [test-only wrapper](../scripts/tests/volume-panel) connects the panel to the disposable Pulse socket. The test checks pointer and keyboard adjustments, mute, focus return, changing the output during a drag, device removal and the popup at 100%, 125% and 200%. The host audio service and devices stay outside the sandbox. Set `EVERGREEN_TEST_RENDER_NODE` as above to repeat on a GPU.
+
 For [L09](research/2026-12-21-trial-status.md) the trial login reads NetworkManager and UPower. To test service transitions without touching either daemon, run `./scripts/check-session --gtk`. In addition to the River cases this exercises both providers on a temporary D-Bus. Expect independent readings to recover when a service returns.
 
 For [L08](research/2026-12-21-browser-form.md) add GTK 4 with PyGObject, KWrite, both browsers, `dbus-monitor`, `dbus-send`, `stdbuf`, `xdg-desktop-portal` and `xdg-desktop-portal-gtk`. The second pair also needs `xdg-desktop-portal-lxqt`. Use the disposable session only. Its synthetic clipboard, private bus and lock fixture must stay separate from real logins.
@@ -430,6 +467,7 @@ For `./scripts/check-apps` without arguments, expect nine `PASS` lines. The [tes
 - Run `./scripts/check-apps auth-firefox` and `./scripts/check-apps auth-chrome` with KWrite and the standard keyboard layouts. Each [browser prompt check](research/2026-12-20-browser-prompts.md) uses a fresh profile and an HTTP challenge on private loopback. Keep both fields empty. Expect two tasks, an edit saved in KWrite while the prompt is pending and the first page key after one Escape. The test rejects any request carrying credentials.
 - Run `./scripts/check-apps dialog-firefox` and `./scripts/check-apps dialog-chrome` with KWrite and the GTK portal backend (`xdg-desktop-portal` and `xdg-desktop-portal-gtk` on Arch). These [dialog checks](research/2026-12-20-dialog-stacking.md) require the file chooser to report its browser parent. Each switches away from the chooser and the editor's save prompt, selects their owners and checks typing in the page and the saved file. The chooser runs twice, once with [a standard-layout Escape key](../crates/evergreen-test-support/examples/app-escape.rs) and once with Alt+F4. The Escape test uses libxkbcommon and the system XKB data (`libxkbcommon` and `xkeyboard-config` on Arch).
 - Run `./scripts/check-apps fullscreen-firefox` and `./scripts/check-apps fullscreen-chrome`. Each [browser check](research/2026-12-20-fullscreen.md) verifies page pixels over the bar and typing after exit. It uses F11 from floating, snapped and maximized states and also exits with Super+Down from a snapped window.
+- Run `./scripts/check-apps buttons-kwrite`, `buttons-chrome`, `buttons-system-chrome`, `buttons-firefox` and `buttons-breeze-firefox` (with `breeze-gtk` and `dconf`) separately to click the [window controls](research/2026-12-22-title-buttons.md) at 100%. Each case checks frame ownership, visible contrast at rest, maximize, minimize, taskbar activation, restore and close. Browsers also open a narrow utility and check that focus returns after closing it. The browsers use disposable profiles, `glib-compile-schemas`, `gsettings-desktop-schemas` and the packaged Evergreen default inside the sandbox. If a browser changes its control spacing, inspect the actual buttons before adjusting the test.
 - Run `./scripts/check-apps maximize-kwrite`, `./scripts/check-apps maximize-firefox` and `./scripts/check-apps maximize-chrome` separately with the named applications. Each [placement check](research/2026-12-20-maximize.md) compares the frame before and after repeated maximize and restore at 100%, 125% and 200%. It also checks the state requests when both rectangles are the same.
 - Run `./scripts/check-apps resize-title` with KWrite and grim for [rapid resizing](research/2026-12-20-m2-review.md). At 100%, 125% and 200% the title must match the resting image throughout four round trips. Expect multiple visible widths and a return to the original size. This checks KWrite with Evergreen decorations. Browser-drawn title bars are separate.
 - `walkthrough-firefox` and `walkthrough-chrome` each need KWrite, PyGObject and the named browser. Run both [B17 walkthroughs](research/2026-12-20-taskbar-walkthrough.md) separately. Each exercises menu search, a stalled tray item, two identically named documents, a local browser page, task reordering, Show Desktop and two panel replacements. Expect the browser to acknowledge typing and each edit to reach exactly one file at 125% and 200%.
@@ -517,7 +555,15 @@ EVERGREEN_TEST_RENDER_NODE=/dev/dri/renderD128 cargo +stable test --locked -p ev
 EVERGREEN_TEST_RENDER_NODE=/dev/dri/renderD128 cargo +stable test --locked -p evergreen-panel --test river -- --ignored --nocapture state::rejects_stale_actions
 ```
 
-Expect eight launcher cases and one direct panel case. Four cover keyboard selection, commands at 14 scales, scrolling and cancellation, target loss, expired shortcuts and panel replacement. The launcher cases check where typing goes after pressing each button, minimizing every window and replacing the panel and manager. They also check that a disappearing menu target cannot transfer its action to an identically titled replacement. The [task order case](research/2026-12-19-task-order.md) drags without pausing after pressing, moves a minimized task by keyboard, replaces the panel and manager, then closes the destination during a drag. The direct case submits obsolete actions and stalls a reader while ordinary window controls stay live. For diagnostics, set `EVERGREEN_TEST_TRACE_STATE=1` before starting the private launcher. It reports counts, focus position, revisions and acceptance without labels.
+The [keyboard task menu test](../crates/evergreen-session/tests/private.rs) exercises Shift+F10 on the active task and Home then Menu on the other task. Routine GPU runs cover 100%, 125%, 150%, 175% and 200%. Software runs keep all 14 scales. To opt into the wider GPU check after a graphics update, use a private session on the intended render node.
+
+```sh
+EVERGREEN_TEST_ALL_SCALES=1 EVERGREEN_TEST_RENDER_NODE=/dev/dri/renderD128 cargo +stable test --locked -p evergreen-session --test private -- --ignored --nocapture panel_state_keyboard_tasks_scale_and_menu
+```
+
+Expect one panel process throughout. The [known Meteor Lake failure](research/2026-12-22-settings-review.md) remains visible in the extended check. A routine pass says nothing about the additional levels.
+
+Expect eight launcher cases and one direct panel case. Four cover keyboard selection, task commands across display scales, scrolling and cancellation, target loss, expired shortcuts and panel replacement. The launcher cases check where typing goes after pressing each button, minimizing every window and replacing the panel and manager. They also check that a disappearing menu target cannot transfer its action to an identically titled replacement. The [task order case](research/2026-12-19-task-order.md) drags without pausing after pressing, moves a minimized task by keyboard, replaces the panel and manager, then closes the destination during a drag. The direct case submits obsolete actions and stalls a reader while ordinary window controls stay live. For diagnostics, set `EVERGREEN_TEST_TRACE_STATE=1` before starting the private launcher. It reports counts, focus position, revisions and acceptance without labels.
 
 For the [B14](research/2026-12-19-task-recovery.md) and [B15](research/2026-12-19-task-order.md) checks, install the GTK and application dependencies above. Run the following commands with the same render node or omit the export for software.
 
@@ -567,9 +613,9 @@ EVERGREEN_TEST_RENDER_NODE=/dev/dri/renderD128 ./scripts/check-f04
 
 Run `./scripts/check-f04` without the variable to compare Pixman and tiny-skia. On the prepared laptop the local wrappers are `../evergreen-dev/test-f04` and `../evergreen-dev/test-f04 --arch` respectively. They supply the tools and caches for this checkout. The [script](../scripts/check-f04) itself has no dependency on those wrappers.
 
-The script checks formatting and Clippy, builds the workspace and runs 166 unit tests. It then runs 32 live tests covering [launcher and first-frame focus](research/2026-12-20-review-focus.md), [cursor restoration](research/2026-12-20-cursors.md), [free movement](research/2026-12-20-free-drag.md), fullscreen, dialogs, launch focus, drag previews, snapping, maximize and restore, manager replacement, panel state, both frame types, floating windows, a shrinking display, Alt+F4, panel space, composition, outside clicks, focus return, loss of the previous window, panel restart and display removal. Each test starts its own headless River, private runtime directory, temporary home and D-Bus session. It discovers the socket inside that directory and clears inherited display variables before launching clients. The composition test writes a [temporary Fcitx profile](../crates/evergreen-panel/tests/fixtures/fcitx5-profile) and selects Hangul on the private bus.
+The script checks formatting and Clippy, builds the workspace and runs 181 unit tests. It then runs 37 live tests covering [launcher and first-frame focus](research/2026-12-20-review-focus.md), [cursor restoration](research/2026-12-20-cursors.md), [free movement](research/2026-12-20-free-drag.md), fullscreen, dialogs, launch focus, drag previews, snapping, maximize and restore, manager replacement, panel state, both frame types, [cascading windows](research/2026-12-22-window-cascade.md), floating windows, a shrinking display, Alt+F4, panel space, composition, outside clicks, focus return, loss of the previous window, panel restart and display removal. Each test starts its own headless River, private runtime directory, temporary home and D-Bus session. It discovers the socket inside that directory and clears inherited display variables before launching clients. The composition test writes a [temporary Fcitx profile](../crates/evergreen-panel/tests/fixtures/fcitx5-profile) and selects Hangul on the private bus.
 
-The tests use virtual outputs even when the renderer is hardware accelerated. Child processes are stopped on normal return or test failure. No display manager configuration is needed. River 0.5.2 logs an [inactive text input diagnostic](research/2026-12-18-composition.md) on menu dismissal with Fcitx. Check that all 32 tests pass, including reopening the menu and accepting a task press across a title change.
+The tests use virtual outputs even when the renderer is hardware accelerated. Child processes are stopped on normal return or test failure. No display manager configuration is needed. River 0.5.2 logs an [inactive text input diagnostic](research/2026-12-18-composition.md) on menu dismissal with Fcitx. Check that all 37 tests pass, including reopening the menu and accepting a task press across a title change.
 
 To check [the first menu frame](research/2026-12-20-menu-scale.md) alone, run
 
@@ -618,4 +664,4 @@ For a hardware claim, verify actual GPU activity independently of the requested 
 
 ## Protocol sources
 
-The [window management](../crates/evergreen-wm/protocols/river-window-management-v1.xml), [layer shell](../crates/evergreen-wm/protocols/river-layer-shell-v1.xml) and [XKB bindings](../crates/evergreen-wm/protocols/river-xkb-bindings-v1.xml) descriptions are unmodified files from the Arch `river 0.5.2-1` package under `usr/share/river-protocols/stable/`. Each carries its upstream MIT notice. [wayland-scanner bindings](../crates/evergreen-wm/src/protocol.rs) are generated during compilation. Review protocol version changes and rerun the integration checks when updating the files.
+The [window management](../crates/evergreen-wm/protocols/river-window-management-v1.xml), [layer shell](../crates/evergreen-wm/protocols/river-layer-shell-v1.xml) and [XKB bindings](../crates/evergreen-wm/protocols/river-xkb-bindings-v1.xml) descriptions are unmodified files from the Arch `river 0.5.2-1` package under `usr/share/river-protocols/stable/`. Each carries its upstream MIT notice. [wayland-scanner bindings](../crates/evergreen-wm/src/protocol.rs) are generated during compilation. The [input management](../crates/evergreen-settings/protocols/river-input-management-v1.xml) and [libinput configuration](../crates/evergreen-settings/protocols/river-libinput-config-v1.xml) descriptions match the same directory in the installed `river 0.5.2-1.1` package, including their MIT notices. [Touchpad bindings](../crates/evergreen-settings/src/touchpad.rs) also use the scanner. Review protocol version changes and rerun the integration checks when updating the files.

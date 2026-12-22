@@ -15,12 +15,20 @@ git status --short --branch
 git rev-parse HEAD
 out=$(mktemp -d "$HOME/evergreen-package.XXXXXXXX")
 (cd packaging/arch && PKGDEST="$out" BUILDDIR="$out" makepkg --clean)
-pkg="$out/evergreen-trial-0.1.0-7-x86_64.pkg.tar.zst"
+pkg="$out/evergreen-trial-0.1.0-13-x86_64.pkg.tar.zst"
 pacman -Qip "$pkg"
 pacman -Qlp "$pkg"
 ```
 
-Keep the value of `out` for the rollback check after reboot. Release 2 adds the [lock instruction](../../packaging/arch/lock-prompt.svg). Release 4 adds [Evergreen Settings](2026-12-21-settings.md). Release 5 adds the [default terminal picker](2026-12-21-default-terminal.md). Release 6 adds [Taskbar settings](2026-12-21-taskbar-settings.md). Install `kdialog` to browse for custom images. Expect four binaries and `lock-prompt.png` under `/usr/lib/evergreen-trial` and one entry under `/usr/share/wayland-sessions`. The original L07 checks used release 1. Check for an existing installation and record the current session entries before proceeding. Leave any existing package or conflicting files in place until their owner is known. For an upgrade, first sign out of Evergreen and keep a copy of the previous package for rollback. The package creates no account, changes no PAM rules and installs no background service.
+Keep the value of `out` for the rollback check after reboot. Release 2 adds the [lock instruction](../../packaging/arch/lock-prompt.svg). Release 4 adds [Evergreen Settings](2026-12-21-settings.md). Release 5 adds the [default terminal picker](2026-12-21-default-terminal.md). Release 6 adds [Taskbar settings](2026-12-21-taskbar-settings.md). Release 7 adds [web links](2026-12-21-web-links.md). Release 8 connects [trial audio](2026-12-22-trial-audio.md) and clarifies the image picker error. Release 9 requires `libpulse` for the [panel’s read-only output monitor](2026-12-22-output-monitor.md). Release 10 adds [tray volume and mute](2026-12-22-tray-volume.md). Release 11 adds [tap to click](2026-12-22-touchpad.md). Release 12 adds [title-bar controls](2026-12-22-title-buttons.md). Release 13 [cascades repeated windows](2026-12-22-window-cascade.md). Releases 11 through 13 share the same settings format for rollback.
+
+Before downgrading from release 11 to 10, sign out, back up the account’s `evergreen/settings.toml` and remove the `tap_to_click` key from the working copy. Release 10 rejects unknown keys when loading the file.
+
+Install `kdialog` to browse for custom images. For the tested audio setup use the account’s existing PipeWire, WirePlumber and PipeWire Pulse services. Expect four binaries and `lock-prompt.png` under `/usr/lib/evergreen-trial` and one entry under `/usr/share/wayland-sessions`. The [button layout default](../../packaging/arch/50_evergreen.gschema.override) installs under `/usr/share/glib-2.0/schemas`. Compatible applications can use it with `gsettings-desktop-schemas` in an Evergreen session. Pacman rebuilds the schema cache on install and removal. The original L07 checks used release 1.
+
+If a browser has a black title bar and invisible controls, check [the Breeze palette](2026-12-22-title-buttons.md) before changing its profile or decoration settings.
+
+Check for an existing installation and record the current session entries before proceeding. Leave any existing package or conflicting files in place until their owner is known. For an upgrade, first sign out of Evergreen and keep a copy of the previous package for rollback. The package creates no account, changes no PAM rules and installs no background service.
 
 ```sh
 sha256sum /usr/share/wayland-sessions/*.desktop >"$out/before"
