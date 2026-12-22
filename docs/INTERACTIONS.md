@@ -95,6 +95,12 @@ Typing filters only entries available through this menu, including applications 
 | Press Escape while filtering, then type again | Clear the filter and keep focus in search. The new query works without a click. |
 | Press Escape with the filter empty | Return from All applications to the two columns. From there, close the menu and restore focus to the previous window. |
 
+## Evergreen Settings
+
+Open **Evergreen Settings** from All applications or search for it by name. Start launches the app and closes. Keep preference controls inside the Settings window. The taskbar, Alt+Tab and Alt+F4 work as they do for other windows.
+
+**Customization → Wallpaper** shows the current picture with a check mark. Click another picture or use the arrow keys to preview it. Use **Choose image…** or Ctrl+O for a local image. Click **Apply** or press Enter to change all displays. Escape cancels the preview. Close the window to leave an unapplied choice behind. Ctrl+Tab switches categories. See the [file formats and recovery steps](DEVELOPMENT.md).
+
 ## Launchers, tray and dismissal
 
 - A [new independent window](decisions/0006-new-window-focus.md) comes to the front and receives typing once it has a [first frame](research/2026-12-20-review-focus.md), even when a background application opened it. While it is still blank, typing stays with the current task and Alt+Tab skips the waiting window. An open menu or a drag keeps control. Closing the new window normally returns you to the last visible window you used.

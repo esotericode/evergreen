@@ -13,7 +13,7 @@ use std::{
 };
 use tokio::process::Command;
 
-const PREFERENCE: &str = "EVERGREEN_TERMINAL_DESKTOP";
+use evergreen_settings::TERMINAL as PREFERENCE;
 pub const LAUNCH_TIMEOUT: Duration = Duration::from_secs(1);
 
 // Use the boot clock so suspend also ages a queued menu activation.
@@ -32,7 +32,7 @@ pub struct Application {
     terminal: bool,
     pub name: String,
     full_name: Option<String>,
-    file: PathBuf,
+    file: Option<PathBuf>,
     program: PathBuf,
     args: Vec<String>,
     directory: Option<PathBuf>,
@@ -105,7 +105,7 @@ impl Application {
             program: executable(program)?,
             args: args.to_vec(),
             directory,
-            file: entry.path,
+            file: Some(entry.path),
         })
     }
 
@@ -122,13 +122,45 @@ impl Application {
         title
     }
 
+    // The trial installs all Evergreen executables side by side, outside
+    // PATH. Offer Settings through the normal app list only in this session.
+    fn settings() -> Option<Self> {
+        if !env::args_os().any(|arg| arg == "--panel-state") {
+            return None;
+        }
+        let program = env::current_exe()
+            .ok()?
+            .with_file_name("evergreen-settings");
+        if !program.is_file() || access(&program, Access::EXEC_OK).is_err() {
+            return None;
+        }
+        Some(Self {
+            id: "evergreen-settings.desktop".into(),
+            name: "Evergreen Settings".into(),
+            lowercase: "evergreen settings".into(),
+            aliases: vec!["wallpaper".into(), "background".into()],
+            generic_name: None,
+            icon: Some("preferences-system".into()),
+            full_name: None,
+            file: None,
+            terminal: false,
+            program,
+            args: vec![],
+            directory: None,
+        })
+    }
+
     fn entries(
         paths: impl Iterator<Item = PathBuf>,
         target: Option<&str>,
     ) -> impl Iterator<Item = Self> {
         let languages = get_languages_from_env();
         let mut seen = HashSet::new();
-        Iter::new(paths)
+        let settings = Self::settings();
+        if settings.is_some() {
+            seen.insert("evergreen-settings".to_string());
+        }
+        let installed = Iter::new(paths)
             // Nested desktop IDs also include the directory prefixes.
             .filter(move |path| {
                 target.is_none_or(|id| {
@@ -143,7 +175,11 @@ impl Application {
                     // User entries mask lower priority copies, even when hidden.
                     .filter(|entry| seen.insert(entry.id().to_owned()))
                     .and_then(|entry| Self::from_entry(entry, &languages))
-            })
+            });
+        settings
+            .into_iter()
+            .filter(move |app| target.is_none_or(|id| app.id == id))
+            .chain(installed)
     }
 
     fn prepare(&self, paths: impl Iterator<Item = PathBuf>, deadline: Duration) -> Option<Command> {
@@ -193,11 +229,21 @@ impl Application {
             direct.stdout(Stdio::null()).stderr(Stdio::null());
             direct
         };
+        if self.file.is_none()
+            && let Some(root) = env::args_os()
+                .skip_while(|arg| arg != "--settings-root")
+                .nth(1)
+        {
+            cmd.arg("--settings-root").arg(root);
+        }
+        // Use the supervisor's renderer in Settings, including software
+        // sessions on hosts that cannot present GPU surfaces.
+        if self.file.is_some() {
+            cmd.env_remove("ICED_BACKEND").env_remove("WGPU_BACKEND");
+        }
         cmd.args(&self.args)
             .env_remove(PREFERENCE)
             .env_remove(crate::quick::PREFERENCE)
-            .env_remove("ICED_BACKEND")
-            .env_remove("WGPU_BACKEND")
             .stdin(Stdio::null());
         if let Some(dir) = &self.directory {
             cmd.current_dir(dir);
@@ -258,7 +304,6 @@ impl Catalog {
     }
 }
 
-mod settings;
 mod watch;
 pub use watch::catalogs;
 

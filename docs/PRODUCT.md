@@ -26,6 +26,7 @@ When goals compete, protect user data, secure session state and access to essent
 Follow [Grove](design/README.md) and [decision 0004](decisions/0004-grove.md). Evergreen is for people who want traditional controls with a contemporary finish. Borrow the familiar behaviors of earlier desktops while giving Evergreen a consistent identity of its own. Spend design effort on the default experience before adding customization.
 
 - Use solid, neutral dark grays for the menu, taskbar and shell controls. Avoid green casts, wallpaper-derived tints, decorative pine motifs and gratuitous effects. Reserve color for recognizable icons, content, wallpaper and meaningful signals.
+- Give preferences a home in the **Evergreen Settings** app. Group appearance controls under **Customization**. Keep Start focused on finding and launching apps and performing immediate desktop actions.
 - Set **Daybreak** on first login. Preserve a chosen background. Keep the shell readable over both bright and dark images in the [wallpaper collection](design/README.md).
 - Use readable system fonts, shared spacing and restrained corners. Align icon centers, label baselines, column edges and control heights. Test on small displays and at fractional scales.
 - Differentiate active, focused, pressed, minimized, disabled and attention states. A keyboard focus ring should remain visible on an already active item.

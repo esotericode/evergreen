@@ -27,28 +27,7 @@ use wayland_protocols_wlr::layer_shell::v1::client::{
     zwlr_layer_surface_v1::{self as layer, Anchor, ZwlrLayerSurfaceV1},
 };
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Deserialize)]
-#[serde(rename_all = "lowercase")]
-pub enum Wallpaper {
-    #[default]
-    Daybreak,
-    Drift,
-    Canopy,
-    Lagoon,
-    Summit,
-}
-
-impl Wallpaper {
-    fn png(self) -> &'static [u8] {
-        match self {
-            Self::Daybreak => include_bytes!("../wallpapers/evergreen-daybreak.png"),
-            Self::Drift => include_bytes!("../wallpapers/evergreen-drift.png"),
-            Self::Canopy => include_bytes!("../wallpapers/evergreen-canopy.png"),
-            Self::Lagoon => include_bytes!("../wallpapers/evergreen-lagoon.png"),
-            Self::Summit => include_bytes!("../wallpapers/evergreen-summit.png"),
-        }
-    }
-}
+pub use evergreen_settings::Wallpaper;
 
 pub struct Background {
     selected: Wallpaper,
@@ -89,9 +68,7 @@ impl Picture {
         shm: &WlShm,
         qh: &QueueHandle<State>,
     ) -> Result<Self, Box<dyn Error>> {
-        let mut pixels =
-            image::load_from_memory_with_format(wallpaper.png(), image::ImageFormat::Png)?
-                .into_rgba8();
+        let mut pixels = wallpaper.decode()?.into_rgba8();
         let (width, height) = pixels.dimensions();
         for pixel in pixels.pixels_mut() {
             let [r, g, b, a] = pixel.0;
@@ -281,7 +258,10 @@ fn run(first: Wallpaper, rx: channel::Channel<Wallpaper>) -> Result<(), Box<dyn 
         shell: globals.bind(&qh, 1..=1, ())?,
         viewporter: globals.bind(&qh, 1..=1, ())?,
         screens: HashMap::new(),
-        picture: Picture::load(first, &shm, &qh)?,
+        picture: Picture::load(first, &shm, &qh).or_else(|error| {
+            eprintln!("evergreen-panel: using default wallpaper: {error}");
+            Picture::load(Wallpaper::default(), &shm, &qh)
+        })?,
     };
     for global in globals.contents().clone_list() {
         if global.interface == WlOutput::interface().name && global.version >= 3 {

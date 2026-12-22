@@ -51,6 +51,8 @@ Instrument the input path for file, indexer, process and network calls. Filterin
 
 ### Q8 · Wallpaper and preferences
 
+In [Evergreen Settings](research/2026-12-21-settings.md), try a custom picture, remove its source, then reopen Settings and sign back in. Compare the desktop and preview. Cancel a second import and try a corrupt file. Both actions should preserve the working choice.
+
 On a fresh profile, check that [Daybreak](research/2026-12-21-daybreak.md) appears. Switch between bright and dark backgrounds. Check that the shell stays neutral, labels stay legible and keyboard focus stays visible. Make a graphical change with comments and unrelated keys in the TOML file. Check that the edit preserves them and that the chosen background survives a restart.
 
 ## Where to run checks

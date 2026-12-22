@@ -7,9 +7,9 @@ repository.workspace = true
 publish.workspace = true
 
 [dependencies]
+evergreen-settings = { path = "../evergreen-settings" }
 zbus = { version = "6.7", default-features = false, features = ["tokio", "service"] }
 serde = { version = "1", features = ["derive"] }
-toml = { version = "1", default-features = false, features = ["parse", "serde", "std"] }
 evergreen-state = { path = "../evergreen-state" }
 iced = { version = "0.14", default-features = false, features = ["wayland", "tokio", "wgpu", "tiny-skia", "selector", "image-without-codecs", "advanced"] }
 iced_exwlshell = { version = "0.21.4", default-features = false, features = ["macros"] }
@@ -29,6 +29,6 @@ wayland-protocols = { version = "0.32", features = ["client", "staging", "unstab
 wayland-protocols-wlr = { version = "0.3", features = ["client"] }
 
 [dev-dependencies]
+tempfile = "3"
 rustix = { version = "1", features = ["process"] }
 evergreen-test-support = { path = "../evergreen-test-support" }
-tempfile = "3"

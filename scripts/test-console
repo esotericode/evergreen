@@ -16,7 +16,7 @@ if [[ ! -t 0 || $EUID == 0 || -n ${DISPLAY-}${WAYLAND_DISPLAY-}${SSH_CONNECTION-
     echo "Usage from a dedicated local test VT: ./scripts/test-console PATH_TO_BUILD_DIRECTORY [--test-lock [--idle-seconds N] [--lock-before-sleep]]" >&2
     exit 2
 fi
-for program in evergreen-session evergreen-wm evergreen-panel; do
+for program in evergreen-session evergreen-wm evergreen-panel evergreen-settings; do
     [[ -x "$1/$program" ]] || { echo "Missing $program" >&2; exit 1; }
 done
 for program in loginctl wlr-randr river dbus-daemon timeout; do

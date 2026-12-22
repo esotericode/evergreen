@@ -15,10 +15,15 @@ use std::{
     time::{Duration, Instant},
 };
 
-fn binaries() -> &'static [PathBuf; 3] {
-    static BINS: OnceLock<[PathBuf; 3]> = OnceLock::new();
+fn binaries() -> &'static [PathBuf; 4] {
+    static BINS: OnceLock<[PathBuf; 4]> = OnceLock::new();
     BINS.get_or_init(|| {
-        evergreen_test_support::build(["evergreen-session", "evergreen-wm", "evergreen-panel"])
+        evergreen_test_support::build([
+            "evergreen-session",
+            "evergreen-wm",
+            "evergreen-panel",
+            "evergreen-settings",
+        ])
     })
 }
 
@@ -266,7 +271,7 @@ fn smoke_reserves_one_bar_and_stops() {
 #[test]
 #[ignore = "requires private River and D-Bus"]
 fn missing_panel_unwinds_partial_startup() {
-    let [launcher, manager, _] = binaries();
+    let [launcher, manager, ..] = binaries();
     // A concurrent fork can inherit a writable descriptor from fs::copy
     // and make exec fail with ETXTBSY. Give the built inode a fresh path
     // on the same filesystem without ever opening it for writing.
@@ -2090,6 +2095,147 @@ fn wallpaper_covers_both_outputs_and_follows_the_profile_on_restart() {
         (w, h) == (2000, 1280)
             && pixels[(800 * w + 22) * 3 + 2] > 195
             && meadow(pixels, w, 720 + 22, 450)
+    });
+    kill_process(Pid::from_child(&run.child), Signal::INT).unwrap();
+    run.finish(true);
+}
+
+fn open_settings(run: &Run) {
+    run.keys(LAUNCHER_KEYS);
+    expect_launcher(run, true);
+    run.keys(&["evergreen settings"]);
+    expect_launcher_row(run, RESULT_Y);
+    run.keys(&["-k", "Return"]);
+    expect_launcher(run, false);
+    expect_buttons(run, 0, 1);
+    expect_frame(run, "Customization tab in the Settings window", |p| {
+        let i = (135 * 1280 + 280) * 3;
+        p[i..i + 3] == [42, 55, 68]
+    });
+}
+
+#[test]
+#[ignore = "requires private River, grim and wtype"]
+fn wallpaper_settings_is_a_separate_application_and_previews_before_apply() {
+    let mut run = application_session();
+    let dir = run.root().join("home/.config/evergreen");
+    fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("settings.toml");
+    let original = "# my shortcuts\nquick_launch = [ '', '@terminal' ] # keep\nwallpaper = 'daybreak' # hill\n";
+    fs::write(&path, original).unwrap();
+    let mut mouse = Mouse::new(&run.socket());
+    mouse.move_to(1100, 570);
+    open_settings(&run);
+    let selected = |run: &Run, i: usize| {
+        expect_frame(run, "picture selected", |p| {
+            let at = ((265 + i * 55) * 1280 + 290) * 3;
+            p[at..at + 3] == [45, 58, 72]
+        });
+    };
+    selected(&run, 0);
+    run.keys(&["-k", "Down"]);
+    selected(&run, 1);
+    assert_eq!(fs::read_to_string(&path).unwrap(), original);
+    run.keys(&["-k", "Escape"]);
+    selected(&run, 0);
+    press_at(&mut mouse, 390, 485, 0x110);
+    selected(&run, 4);
+    mouse.move_to(930, 545);
+    mouse.button(0x110, true);
+    mouse.move_to(1080, 560);
+    mouse.button(0x110, false);
+    run.keys(&["-M", "ctrl", "-k", "Tab", "-m", "ctrl"]);
+    expect_frame(&run, "About page", |p| {
+        let at = (135 * 1280 + 404) * 3;
+        p[at..at + 3] == [42, 55, 68]
+    });
+    assert_eq!(fs::read_to_string(&path).unwrap(), original);
+    run.keys(&["-M", "ctrl", "-k", "Tab", "-m", "ctrl"]);
+    selected(&run, 4);
+    press_at(&mut mouse, 930, 545, 0x110);
+    run.keys(&["-M", "alt", "-k", "F4", "-m", "alt"]);
+    let summit = |run: &Run| {
+        expect_frame(run, "Summit after closing Settings", |p| {
+            let at = (360 * 1280 + 640) * 3;
+            p[at..at + 3].iter().all(|c| c.abs_diff(95) < 12)
+        })
+    };
+    summit(&run);
+    assert_eq!(
+        fs::read_to_string(&path).unwrap(),
+        original.replace("'daybreak'", "\"summit\"") + "schema_version = 1\n"
+    );
+    run.stop_component("Panel");
+    run.expect("events", "panel=44 restart=1");
+    summit(&run);
+    open_settings(&run);
+    selected(&run, 4);
+    kill_process(Pid::from_child(&run.child), Signal::INT).unwrap();
+    run.finish(true);
+}
+
+#[test]
+#[ignore = "requires private River, grim, wtype and wlr-randr"]
+fn wallpaper_settings_recover_from_invalid_edits_and_apply_fast_keys_at_double_scale() {
+    let run = application_session();
+    let path = run.root().join("home/.config/evergreen/settings.toml");
+    open_settings(&run);
+    run.keys(&["-k", "Down", "-k", "Return"]);
+    let sky = |rgb: [u8; 3]| {
+        expect_frame(&run, "new wallpaper in uncovered corner", |p| {
+            let at = (135 * 1280 + 100) * 3;
+            p[at..at + 3]
+                .iter()
+                .zip(rgb)
+                .all(|(&a, b)| a.abs_diff(b) < 20)
+        })
+    };
+    sky([5, 19, 77]);
+    assert!(
+        fs::read_to_string(&path)
+            .unwrap()
+            .contains("wallpaper = \"drift\"")
+    );
+    let bad = "wallpaper = 'broken'";
+    fs::write(&path, bad).unwrap();
+    let error = |visible: bool| {
+        expect_frame(&run, "Settings reports invalid edits", |p| {
+            let count = (519..565)
+                .flat_map(|y| (274..570).map(move |x| (y * 1280 + x) * 3))
+                .filter(|&i| {
+                    p[i] > 190 && p[i].saturating_sub(p[i + 1]) > 50 && p[i + 2] < p[i + 1]
+                })
+                .count();
+            (count > 10) == visible
+        })
+    };
+    error(true);
+    run.keys(&["-k", "Down", "-k", "Return"]);
+    error(true);
+    assert_eq!(fs::read_to_string(&path).unwrap(), bad);
+    fs::write(&path, "# repaired\nwallpaper = 'drift'").unwrap();
+    error(false);
+    run.display_command("wlr-randr", &["--output", "HEADLESS-1"], &["--scale", "2"]);
+    expect_frame(&run, "compact Settings", |p| {
+        let at = (110 * 1280 + 41) * 3;
+        p[at..at + 3] == [42, 55, 68]
+    });
+    run.keys(&["-k", "Home", "-k", "Down", "-k", "Down", "-k", "Return"]);
+    let until = Instant::now() + Duration::from_secs(5);
+    while !fs::read_to_string(&path)
+        .unwrap()
+        .starts_with("# repaired\nwallpaper = \"canopy\"")
+    {
+        assert!(Instant::now() < until, "missing selection");
+        sleep(Duration::from_millis(30));
+    }
+    run.keys(&["-M", "alt", "-k", "F4", "-m", "alt"]);
+    expect_frame(&run, "Canopy after exit", |p| {
+        let at = (135 * 1280 + 320) * 3;
+        p[at..at + 3]
+            .iter()
+            .zip([24, 26, 13])
+            .all(|(&a, b)| a.abs_diff(b) < 18)
     });
     kill_process(Pid::from_child(&run.child), Signal::INT).unwrap();
     run.finish(true);
