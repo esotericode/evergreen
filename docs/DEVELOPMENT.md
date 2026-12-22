@@ -89,7 +89,7 @@ Install `wev`, `wtype`, `grim`, `wlr-randr`, `dbus-send`, coreutils and a POSIX 
 EVERGREEN_TEST_RENDER_NODE=/dev/dri/renderD128 ./scripts/check-session
 ```
 
-Omit the variable for software rendering. That path also selects Cairo and disables Vulkan for GTK clients on the private Pixman output. The script checks formatting, Clippy, the locked build, 157 unit tests, one private provider test, 67 [live session cases](../crates/evergreen-session/tests/private.rs) and 22 panel cases covering a stalled first frame, cursor changes, dialog stacking, fullscreen, focus during a drag, Alt+F4, move, resize, maximize, restore, snapping, both types of frame, title changes, stale panel requests and manager replacement.
+Omit the variable for software rendering. That path also selects Cairo and disables Vulkan for GTK clients on the private Pixman output. The script checks formatting, Clippy, the locked build, 165 unit tests, one private provider test, 69 [live session cases](../crates/evergreen-session/tests/private.rs) and 22 panel cases covering a stalled first frame, cursor changes, dialog stacking, fullscreen, focus during a drag, Alt+F4, move, resize, maximize, restore, snapping, both types of frame, title changes, stale panel requests and manager replacement.
 
 For the [trial polish check](research/2026-12-21-trial-polish.md), compare Home, All applications and `term` at 100%, 125% and 200%. Expect the same search position. Check six results on a 1080p screen and five on a 720p screen at 200%. Run `./scripts/check-apps search` for hit and miss timings.
 
@@ -245,7 +245,7 @@ The last command uses the [offline runner](../scripts/check-apps) and PyGObject.
 
 ### Choose and test a terminal · B05 and L18
 
-In **Evergreen Settings → Applications → Default terminal**, choose a different terminal, click **Apply**, then use Start or an `@terminal` shortcut. Try **Automatic** to remove the override. This changes only Evergreen’s shortcuts. A separate shortcut pinned to a specific app keeps launching that app.
+In **Evergreen Settings → Applications → Terminal**, choose a different terminal, click **Apply**, then use Start or an `@terminal` shortcut. Try **Automatic** to remove the override. This changes only Evergreen’s shortcuts. A separate shortcut pinned to a specific app keeps launching that app.
 
 After building the workspace, run the [two private Settings cases](research/2026-12-21-default-terminal.md). They use disposable desktop entries and check the actual app launched, external edits, cancellation, a removed app and returning to Automatic.
 
@@ -261,7 +261,7 @@ EVERGREEN_TERMINAL_DESKTOP=org.kde.konsole.desktop "$session" --private
 
 The three automated `launcher_terminal` cases create disposable desktop entries. They need no installed terminal. To check a real installation, run `./scripts/check-apps alacritty` or `./scripts/check-apps konsole` with the isolation tools below. Set `EVERGREEN_TEST_RENDER_NODE` for GPU rendering. Each test expects the chosen terminal to open from the menu and again with Super+3. It must receive typing, exit and leave an empty bar after each launch. See [results and limits](research/2026-12-19-terminal.md).
 
-### Check real applications and session cleanup · S09, B01–B07, B14–B19, W01–W27 and L01–L12
+### Check real applications and session cleanup · S09, B01–B07, B14–B19, W01–W27, L01–L12 and L20–L21
 
 On an Arch host, install Firefox, KWrite (provided by `kate`), Python 3 and Bubblewrap alongside the launcher tools above. Use an ordinary account with unprivileged user namespaces and Linux PID descriptors. The [script](../scripts/check-apps) builds the locked debug binaries. It expects the usual Cargo output layout under `target` or `CARGO_TARGET_DIR`.
 
@@ -270,6 +270,20 @@ EVERGREEN_TEST_RENDER_NODE=/dev/dri/renderD128 ./scripts/check-apps
 ```
 
 Choose the correct render node. The GPU check requires readable per-process DRM engine times. Omit the variable for a software run. The isolated processes see system programs in `/usr/bin`. If you keep test tools outside `/usr`, set `EVERGREEN_TEST_TOOLS` to a dedicated prefix containing only those tools under `bin` and their private libraries. The script mounts it read-only at `/tools`.
+
+For [L21 browser selection](research/2026-12-21-web-links.md), run the following after a locked workspace build. Expect two private cases covering independent drafts, cancellation, conflicting edits, a removed browser and restoring Automatic at 200%.
+
+```sh
+cargo +stable test --locked -p evergreen-session --test private -- --ignored --nocapture web_settings
+```
+
+For the [L20 dispatch check](research/2026-12-21-browser-defaults.md) through Settings, add actual Google Chrome stable, `python-gobject`, `xdg-utils`, `kio` (for `kde-open`) and `wl-clipboard` (for `wl-paste`). The test expects the Arch desktop IDs `firefox.desktop` and `google-chrome.desktop`. Run the complete wrapper to isolate the browser profiles, clipboard, network and default applications.
+
+```sh
+./scripts/check-apps browser-defaults
+```
+
+The runner gives Settings a catalog with just the two installed browsers and a separate Evergreen settings root. It uses the Applications page to change the account’s web links. Expect nine HTTP and HTTPS pairs. GIO, xdg-open and kde-open each reach Firefox, then Chrome, then Firefox again. The test checks the address of an intentionally unreachable HTTPS URL and chooses Automatic to restore the inherited choices while retaining the local HTML setting. It never needs an internet connection. Repeat with the render node above for a hardware run.
 
 Run `./scripts/check-apps --locks` for the 43 isolated cases covering locking, idle, sleep and [login switching](research/2026-12-21-session-switch.md). Install the dependencies through L05 below, including KWrite, the Arch `breeze` package for its Alt+F1 checks and mpv. The runner stops at the first failure. Run one named case to investigate.
 
@@ -553,7 +567,7 @@ EVERGREEN_TEST_RENDER_NODE=/dev/dri/renderD128 ./scripts/check-f04
 
 Run `./scripts/check-f04` without the variable to compare Pixman and tiny-skia. On the prepared laptop the local wrappers are `../evergreen-dev/test-f04` and `../evergreen-dev/test-f04 --arch` respectively. They supply the tools and caches for this checkout. The [script](../scripts/check-f04) itself has no dependency on those wrappers.
 
-The script checks formatting and Clippy, builds the workspace and runs 157 unit tests. It then runs 32 live tests covering [launcher and first-frame focus](research/2026-12-20-review-focus.md), [cursor restoration](research/2026-12-20-cursors.md), [free movement](research/2026-12-20-free-drag.md), fullscreen, dialogs, launch focus, drag previews, snapping, maximize and restore, manager replacement, panel state, both frame types, floating windows, a shrinking display, Alt+F4, panel space, composition, outside clicks, focus return, loss of the previous window, panel restart and display removal. Each test starts its own headless River, private runtime directory, temporary home and D-Bus session. It discovers the socket inside that directory and clears inherited display variables before launching clients. The composition test writes a [temporary Fcitx profile](../crates/evergreen-panel/tests/fixtures/fcitx5-profile) and selects Hangul on the private bus.
+The script checks formatting and Clippy, builds the workspace and runs 165 unit tests. It then runs 32 live tests covering [launcher and first-frame focus](research/2026-12-20-review-focus.md), [cursor restoration](research/2026-12-20-cursors.md), [free movement](research/2026-12-20-free-drag.md), fullscreen, dialogs, launch focus, drag previews, snapping, maximize and restore, manager replacement, panel state, both frame types, floating windows, a shrinking display, Alt+F4, panel space, composition, outside clicks, focus return, loss of the previous window, panel restart and display removal. Each test starts its own headless River, private runtime directory, temporary home and D-Bus session. It discovers the socket inside that directory and clears inherited display variables before launching clients. The composition test writes a [temporary Fcitx profile](../crates/evergreen-panel/tests/fixtures/fcitx5-profile) and selects Hangul on the private bus.
 
 The tests use virtual outputs even when the renderer is hardware accelerated. Child processes are stopped on normal return or test failure. No display manager configuration is needed. River 0.5.2 logs an [inactive text input diagnostic](research/2026-12-18-composition.md) on menu dismissal with Fcitx. Check that all 32 tests pass, including reopening the menu and accepting a task press across a title change.
 

@@ -124,7 +124,13 @@ Open **Evergreen Settings** from All applications or search for it by name. Star
 
 **Customization → Wallpaper** shows the current picture with a check mark. Click another picture or use the arrow keys to preview it. Use **Choose image…** or Ctrl+O for a local image. Click **Apply** or press Enter to change all displays. Escape cancels the preview. Close the window to leave an unapplied choice behind. See the [file formats and recovery steps](DEVELOPMENT.md).
 
-**Applications → Default terminal** controls Evergreen’s Terminal action and any quick launch button that follows it. Select an installed terminal with the pointer or arrows. **Apply** or Enter saves the choice for the next launch. Escape restores the saved selection. **Automatic** returns to the session default. An unavailable saved app keeps its place in the settings file until you choose a replacement or Automatic. Existing terminal windows and other desktops keep their settings.
+Under **Applications**, click **Terminal** or **Web links**. Tab and Shift+Tab switch between them. Each remembers its own draft. Apply saves only the choice in view. Closing the window discards pending choices.
+
+**Applications → Terminal** controls Evergreen’s Terminal action and any quick launch button that follows it. Select an installed terminal with the pointer or arrows. **Apply** or Enter saves the choice for the next launch. Escape restores the saved selection. **Automatic** returns to the session default. An unavailable saved app keeps its place in the settings file until you choose a replacement or Automatic. Existing terminal windows and other desktops keep their settings.
+
+**Applications → Web links** chooses which browser opens HTTP and HTTPS links for this account. Click a browser or use the arrows. **Apply** or Enter saves both choices and keeps Settings open. Escape cancels. **Automatic** removes the two preferences and lets applications use their inherited defaults. It is unavailable if removing a preference would erase a custom fallback list. Local HTML files, named shortcuts and existing browser windows keep their previous behavior.
+
+If the two schemes have different preferences, compare both before choosing one browser for both. If an app disappears or another program changes the preferences, check the new state and choose again. See [limits and recovery](research/2026-12-21-web-links.md).
 
 **Taskbar → Quick launch** shows the three positions beside Start, in Super+1 through Super+3 order. Click a row, or move with Up and Down and press Enter. Type an app name, then click a result or press Enter on the highlighted result. **No shortcut** leaves that position empty. **Default terminal** follows the choice under Applications. **Back** or Escape leaves the chooser without changing the row.
 

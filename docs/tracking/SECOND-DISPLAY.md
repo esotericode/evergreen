@@ -10,6 +10,7 @@ Use a [dedicated session](../DEVELOPMENT.md) with synthetic documents, device ev
 
 | Open check | What to do and what to look for | Evidence so far |
 |---|---|---|
+| L21 · Q8 · Web links | In a disposable login, select a different browser on HDMI. Unplug before Apply. Verify the pending choice on the laptop, cancel and confirm a link still uses the original browser. Reconnect, apply and open a link from another app. Restore the original setting. | [Settings and browser checks](../research/2026-12-21-web-links.md) |
 | L19 · Q8 · Quick launch | With Settings on HDMI, search for another app for Super+2. Unplug with the search open. Check the selection and typing on the laptop before applying. Reconnect and verify the chosen app opens once from both the button and the key. | [Private sessions at three scales](../research/2026-12-21-taskbar-settings.md) |
 | L18 · Q8 · Default terminal | In Settings on HDMI, choose another terminal. Unplug before applying. Check the pending selection stays visible and Apply opens nothing. Launch Terminal from the laptop and verify focus and typing in the chosen app. Restore Automatic. | [Single-output and scale checks](../research/2026-12-21-default-terminal.md) |
 | L17 · Q8 · Settings and custom pictures | Move Evergreen Settings to HDMI. Under Customization, preview a portrait photo. Apply it and check both crops and taskbar contrast. Disconnect and reattach with Settings open. Check the window stays reachable, then sign back in and verify both screens. | [Private session evidence](../research/2026-12-21-settings.md) |

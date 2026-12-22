@@ -1,9 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! An ordinary Wayland application. The panel sees the same settings changes
 //! regardless of whether the user saved them here or in a text editor.
+mod applications;
+mod browser;
 mod quick;
 mod terminal;
-use evergreen_settings::{self as config, Settings, Wallpaper, Watch};
+use evergreen_settings::{self as config, Settings, Wallpaper, Watch, web::WebLinks};
 use iced::{
     Border, Center, Color, ContentFit, Element, Fill, Font, Size, Subscription, Task, Theme,
     futures::{SinkExt, Stream},
@@ -58,6 +60,11 @@ fn main() -> iced::Result {
                         ..
                     } if modifiers.control() => Some(Message::Cycle(modifiers.shift())),
                     keyboard::Event::KeyPressed {
+                        key: keyboard::Key::Named(Named::Tab),
+                        modifiers,
+                        ..
+                    } if modifiers.shift() => Some(Message::Key(Named::Tab)),
+                    keyboard::Event::KeyPressed {
                         key: keyboard::Key::Character(c),
                         modifiers,
                         ..
@@ -94,7 +101,14 @@ struct Snapshot {
 
 #[derive(Debug, Clone)]
 enum Message {
-    Loaded(Result<Snapshot>, Box<config::desktop::Choices>),
+    Loaded(
+        Result<Snapshot>,
+        Box<config::desktop::Choices>,
+        Result<WebLinks>,
+    ),
+    WebLinks(bool),
+    Browser(browser::Choice),
+    BrowserSaved(Result<WebLinks>),
     Quick(quick::Action),
     Icons(config::icons::Loaded),
     QuickSaved(Result<config::Slots>),
@@ -119,7 +133,8 @@ fn watch() -> impl Stream<Item = Message> {
         loop {
             let Ok((watch, result)) = tokio::task::spawn_blocking(move || {
                 let path = config::path();
-                let watch = Watch::new(path.as_deref(), default_paths()).ok();
+                let files = path.clone().into_iter().chain(WebLinks::watch_paths());
+                let watch = Watch::with_files(files, default_paths()).ok();
                 let defaults = Settings::initial();
                 let mut settings = Settings::default();
                 let result = settings
@@ -133,7 +148,10 @@ fn watch() -> impl Stream<Item = Message> {
                             .unwrap_or_default(),
                     });
                 let apps = config::desktop::choices(default_paths(), defaults.terminal());
-                (watch, Message::Loaded(result, Box::new(apps)))
+                (
+                    watch,
+                    Message::Loaded(result, Box::new(apps), WebLinks::read()),
+                )
             })
             .await
             else {
@@ -233,6 +251,8 @@ async fn browse(path: Option<PathBuf>) -> Result<Option<Preview>> {
 struct Preferences {
     page: Page,
     terminal: terminal::Picker,
+    web: bool,
+    browser: browser::Picker,
     quick: quick::Editor,
     browsing: bool,
     pending: Option<Preview>,
@@ -256,8 +276,11 @@ impl Preferences {
 
     fn update(&mut self, message: Message) -> Task<Message> {
         match message {
-            Message::Loaded(result, apps) => {
+            Message::Loaded(result, apps, links) => {
                 let before = self.terminal.index();
+                let link_before = self.browser.index();
+                self.browser.apps = apps.browsers;
+                self.browser.reload(links);
                 let terminal_id = match &result {
                     Ok(snapshot) => snapshot.terminal.as_ref(),
                     Err(_) => self.terminal.active_id(),
@@ -287,7 +310,15 @@ impl Preferences {
                     self.selected = active;
                 }
                 self.invalid = None;
-                let reveal = if self.page == Page::Applications && self.terminal.index() != before {
+                let reveal = if self.page == Page::Applications
+                    && self.web
+                    && link_before != self.browser.index()
+                {
+                    self.browser.reveal()
+                } else if self.page == Page::Applications
+                    && !self.web
+                    && self.terminal.index() != before
+                {
                     self.terminal.reveal()
                 } else if self.page == Page::Taskbar {
                     self.quick.load_icons()
@@ -317,6 +348,17 @@ impl Preferences {
                     Ok(slots) => self.quick.reload(slots),
                     Err(error) => {
                         self.quick.error = Some(error);
+                        self.closing = false;
+                    }
+                }
+            }
+            Message::BrowserSaved(result) => {
+                self.saving = false;
+                match result {
+                    Ok(_) if self.closing => return iced::exit(),
+                    Ok(saved) => self.browser.reload(Ok(saved)),
+                    Err(error) => {
+                        self.browser.error = Some(error);
                         self.closing = false;
                     }
                 }
@@ -378,7 +420,7 @@ impl Preferences {
                     return self.quick.load_icons();
                 }
                 if page == Page::Applications {
-                    return self.terminal.reveal();
+                    return self.reveal_application();
                 }
             }
             Message::Cycle(reverse) => {
@@ -400,8 +442,25 @@ impl Preferences {
                 self.saving = true;
                 return self.quick.save();
             }
+            Message::WebLinks(web) => {
+                self.web = web;
+                return self.reveal_application();
+            }
+            Message::Key(Named::Tab) if self.page == Page::Applications => {
+                return self.update(Message::WebLinks(!self.web));
+            }
+            Message::Browser(id) => self.browser.select(id),
             Message::Terminal(id) => self.terminal.select(id),
             Message::Key(Named::Enter | Named::Space) => return self.update(Message::Apply),
+            Message::Key(key) if self.page == Page::Applications && self.web => {
+                return self.browser.key(key);
+            }
+            Message::Apply if self.page == Page::Applications && self.web => {
+                if let Some(save) = self.browser.save() {
+                    self.saving = true;
+                    return save;
+                }
+            }
             Message::Key(key) if self.page == Page::Applications => return self.terminal.key(key),
             Message::Apply if self.page == Page::Applications && self.terminal_ready() => {
                 self.saving = true;

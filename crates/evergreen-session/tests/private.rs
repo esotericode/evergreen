@@ -2147,10 +2147,10 @@ fn terminal_settings_restore_automatic_after_a_missing_quick_launch_target() {
         })
     };
     expect_frame(&run, "Automatic selected", |p| {
-        let at = (272 * 1280 + 530) * 3;
+        let at = (272 * 1280 + 740) * 3;
         p[at..at + 3] == [45, 58, 72]
     });
-    press_at(&mut mouse, 380, 380, 0x110);
+    press_at(&mut mouse, 660, 380, 0x110);
     apply(true);
     run.keys(&["-k", "Escape"]);
     apply(false);
@@ -2207,7 +2207,7 @@ fn terminal_settings_follow_external_edits_and_preserve_a_pending_wallpaper() {
     let automatic = |selected: bool| {
         expect_frame(&run, "Terminal selection after live edit", |p| {
             let tab = (125 * 1280 + 435) * 3;
-            let first = (272 * 1280 + 530) * 3;
+            let first = (272 * 1280 + 740) * 3;
             p[tab..tab + 3] == [42, 55, 68] && (p[first..first + 3] == [45, 58, 72]) == selected
         })
     };
@@ -2415,6 +2415,112 @@ fn wallpaper_change_preserves_search_selection_and_neutral_controls() {
     expect_app(run, "quick");
 }
 
+fn web_settings() -> Run {
+    let run = application_session();
+    for id in ["000-a", "000-b"] {
+        install_app(
+            &run,
+            id,
+            &format!(
+                "{id}\nCategories=WebBrowser;\nMimeType=x-scheme-handler/http;x-scheme-handler/https;"
+            ),
+        );
+    }
+    install_app(&run, "000-term", "000-term\nCategories=TerminalEmulator;");
+    let dir = run.root().join("home/.config");
+    fs::create_dir_all(&dir).unwrap();
+    fs::write(dir.join("mimeapps.list"), WEB_DEFAULTS).unwrap();
+    open_settings(&run);
+    run
+}
+
+const WEB_DEFAULTS: &str = "[Default Applications]\n# Keep\ntext/html=local.desktop\n\
+    x-scheme-handler/http=000-a.desktop;\nx-scheme-handler/https=000-a.desktop;\n";
+
+#[test]
+#[ignore = "requires private River, wev, grim and wtype"]
+fn web_settings_apply_only_the_visible_role_and_escape_cancels() {
+    let run = web_settings();
+    let dir = run.root().join("home/.config");
+    let links = dir.join("mimeapps.list");
+    let settings = dir.join("evergreen/settings.toml");
+    let apply = |color| expect_settings_pixel(&run, "Apply state", 910, 548, color);
+    let mut mouse = Mouse::new(&run.socket());
+    run.keys(&["-M", "ctrl", "-k", "Tab", "-m", "ctrl", "-k", "Down"]);
+    apply([139, 196, 248]);
+    press_at(&mut mouse, 351, 272, 0x110);
+    expect_settings_pixel(&run, "Web links role", 295, 261, [42, 55, 68]);
+    expect_settings_pixel(&run, "Current browser", 740, 314, [45, 58, 72]);
+    apply([56; 3]);
+    press_at(&mut mouse, 660, 381, 0x110);
+    apply([139, 196, 248]);
+    run.keys(&["-k", "Escape"]);
+    apply([56; 3]);
+    assert_eq!(fs::read_to_string(&links).unwrap(), WEB_DEFAULTS);
+    run.keys(&["-k", "Down"]);
+    apply([139, 196, 248]);
+    let external = WEB_DEFAULTS.replace("local.desktop", "new.desktop");
+    fs::write(&links, &external).unwrap();
+    press_at(&mut mouse, 935, 548, 0x110);
+    apply([56; 3]);
+    let saved = external.replace("000-a", "000-b");
+    assert_eq!(fs::read_to_string(&links).unwrap(), saved);
+    assert!(!settings.exists());
+    mouse.move_to(100, 600);
+    run.keys(&["-k", "Tab"]);
+    apply([139, 196, 248]);
+    run.keys(&["-k", "Return"]);
+    apply([56; 3]);
+    assert!(
+        fs::read_to_string(settings)
+            .unwrap()
+            .contains("000-term.desktop")
+    );
+    assert_eq!(fs::read_to_string(links).unwrap(), saved);
+    run.keys(&["-M", "alt", "-k", "F4", "-m", "alt"]);
+    kill_process(Pid::from_child(&run.child), Signal::INT).unwrap();
+    run.finish(true);
+}
+
+#[test]
+#[ignore = "requires private River, wev, grim, wtype and wlr-randr"]
+fn web_settings_reject_conflicts_lost_apps_and_reset_at_double_scale() {
+    let run = web_settings();
+    let home = run.root().join("home");
+    let file = home.join(".config/mimeapps.list");
+    let apply = |color| expect_settings_pixel(&run, "Apply state", 910, 548, color);
+    run.keys(&[
+        "-M", "ctrl", "-k", "Tab", "-m", "ctrl", "-k", "Tab", "-k", "Down",
+    ]);
+    apply([139, 196, 248]);
+    let split = WEB_DEFAULTS.replacen("000-a", "000-b", 1);
+    fs::write(&file, &split).unwrap();
+    apply([56; 3]);
+    run.keys(&["-k", "Return", "-k", "Home", "-k", "Down"]);
+    apply([139, 196, 248]);
+    fs::remove_file(home.join(".local/share/applications/000-a.desktop")).unwrap();
+    apply([56; 3]);
+    run.keys(&["-k", "Return"]);
+    assert_eq!(fs::read_to_string(&file).unwrap(), split);
+
+    run.display_command("wlr-randr", &["--output", "HEADLESS-1"], &["--scale", "2"]);
+    expect_settings_pixel(&run, "compact web links", 705, 205, [42, 55, 68]);
+    run.keys(&["-k", "Home", "-k", "Return"]);
+    let until = Instant::now() + Duration::from_secs(5);
+    while fs::read_to_string(&file).unwrap()
+        != "[Default Applications]\n# Keep\ntext/html=local.desktop\n"
+    {
+        assert!(
+            Instant::now() < until,
+            "Automatic did not restore inherited links"
+        );
+        sleep(Duration::from_millis(25));
+    }
+    run.keys(&["-M", "alt", "-k", "F4", "-m", "alt"]);
+    kill_process(Pid::from_child(&run.child), Signal::INT).unwrap();
+    run.finish(true);
+}
+
 fn expect_settings_pixel(run: &Run, what: &str, x: usize, y: usize, color: [u8; 3]) {
     expect_frame(run, what, |pixels| {
         let at = (y * 1280 + x) * 3;
@@ -2465,10 +2571,11 @@ fn quick_settings_keyboard_preserves_gaps_and_follows_a_changed_terminal() {
     run.keys(QUICK_ONE);
     run.expect("events", "count=2 focus=2");
     run.keys(QUICK_TWO);
-    // Removing the old terminal makes the pinned role unavailable. Wait
-    // for a new live target before invoking the same numbered position.
-    fs::write(&file, saved.replace("fir.desktop", "absent.desktop")).unwrap();
+    // An enabled slot before pointer enter has the same tone as a disabled
+    // one. Observe the old hover first so neither wait can use stale frames.
     mouse.move_to(222, 698);
+    expect_quick(&run, 222, 1, 57);
+    fs::write(&file, saved.replace("fir.desktop", "absent.desktop")).unwrap();
     expect_quick(&run, 222, 1, 26);
     fs::write(&file, saved.replace("fir.desktop", "pine.desktop")).unwrap();
     expect_quick(&run, 222, 1, 57);
