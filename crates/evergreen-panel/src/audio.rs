@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! Read the login's default output through the Pulse service. All libpulse
+//! Monitor and adjust the login's default output through the Pulse service. All libpulse
 //! objects and callbacks belong to one worker, separate from Iced's executor.
 use iced::futures::{SinkExt, Stream};
 use libpulse_binding::{
@@ -9,12 +9,15 @@ use libpulse_binding::{
     mainloop::{api::Mainloop as _, events::io, standard::Mainloop},
     operation::{Operation, State as OpState},
     time::MicroSeconds,
-    volume::Volume,
+    volume::{ChannelVolumes, Volume},
 };
 use std::{
     cell::Cell,
+    collections::VecDeque,
+    io::{Read, Write},
     os::{fd::AsRawFd, unix::net::UnixStream},
     rc::Rc,
+    sync::{Arc, Mutex, Weak},
     thread,
     time::{Duration, Instant},
 };
@@ -59,6 +62,93 @@ fn output(name: &str, description: Option<&str>, channels: &[Volume], muted: boo
     }
 }
 
+// A handle is valid for one continuous selection on one live connection.
+// Never replay an edit against a reconnected or reselected device.
+#[derive(Clone, Debug)]
+pub struct Target {
+    port: Weak<Port>,
+    generation: Arc<()>,
+}
+
+impl PartialEq for Target {
+    fn eq(&self, other: &Self) -> bool {
+        Arc::ptr_eq(&self.generation, &other.generation)
+    }
+}
+impl Eq for Target {}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Snapshot {
+    pub reading: Reading,
+    pub target: Option<Target>,
+    pub failed: bool,
+}
+
+impl Snapshot {
+    fn offline() -> Self {
+        Self {
+            reading: Reading::Unavailable,
+            target: None,
+            failed: false,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Edit {
+    Level(u8),
+    Step(i8),
+    Mute(bool),
+}
+
+#[derive(Debug)]
+struct Port {
+    wake: UnixStream,
+    queue: Mutex<VecDeque<(Target, Edit)>>,
+}
+
+impl Target {
+    pub fn request(&self, edit: Edit) -> bool {
+        let Some(port) = self.port.upgrade() else {
+            return false;
+        };
+        let Ok(mut queue) = port.queue.lock() else {
+            return false;
+        };
+        // Keep only the latest point from a drag. Preserve ordering with mute.
+        if matches!(edit, Edit::Level(_))
+            && let Some((target, last @ Edit::Level(_))) = queue.back_mut()
+            && target == self
+        {
+            *last = edit;
+            return true;
+        }
+        if queue.len() >= 16 {
+            return false;
+        }
+        if queue.is_empty() && (&port.wake).write(&[1]).ok() != Some(1) {
+            return false;
+        }
+        queue.push_back((self.clone(), edit));
+        true
+    }
+}
+
+fn scaled(channels: &[u32], level: u8) -> ChannelVolumes {
+    let mut volumes = ChannelVolumes::default();
+    volumes.set_len(channels.len() as u8);
+    let goal = Volume((u32::from(level.min(100)) * Volume::NORMAL.0 + 50) / 100);
+    for (volume, raw) in volumes.get_mut().iter_mut().zip(channels) {
+        *volume = Volume(*raw);
+    }
+    if volumes.max().is_muted() {
+        volumes.set(volumes.len(), goal);
+    } else {
+        volumes.scale(goal);
+    }
+    volumes
+}
+
 struct Connection {
     events: Mainloop,
     context: Context,
@@ -94,7 +184,34 @@ impl Connection {
         done
     }
 
-    fn read(&mut self) -> Option<Reading> {
+    fn apply(&mut self, index: u32, current: &Reading, edit: Edit) -> Option<bool> {
+        let Reading::Output { channels, .. } = current else {
+            return Some(false);
+        };
+        let ok = Rc::new(Cell::new(false));
+        let reply = ok.clone();
+        let callback = Some(Box::new(move |value| reply.set(value)) as Box<dyn FnMut(bool)>);
+        // The default was refreshed just before this call. Use its exact index,
+        // never @DEFAULT_SINK@, even if policy changes during the round trip.
+        let mut api = self.context.introspect();
+        let op = match edit {
+            Edit::Mute(muted) => api.set_sink_mute_by_index(index, muted, callback),
+            Edit::Level(_) | Edit::Step(_) => {
+                let level = match edit {
+                    Edit::Step(step) => {
+                        (current.percent()? as i64 + i64::from(step)).clamp(0, 100) as u8
+                    }
+                    Edit::Level(value) => value,
+                    _ => unreachable!(),
+                };
+                api.set_sink_volume_by_index(index, &scaled(channels, level), callback)
+            }
+        };
+        self.finish(op)?;
+        Some(ok.get())
+    }
+
+    fn read(&mut self) -> Option<(u32, Reading)> {
         // Resolve the default and all of its fields in one server request.
         let result = Rc::new(Cell::new(None));
         let reply = result.clone();
@@ -103,11 +220,14 @@ impl Connection {
             .introspect()
             .get_sink_info_by_name("@DEFAULT_SINK@", move |item| {
                 if let ListResult::Item(sink) = item {
-                    reply.set(Some(output(
-                        sink.name.as_deref().unwrap_or_default(),
-                        sink.description.as_deref(),
-                        sink.volume.get(),
-                        sink.mute,
+                    reply.set(Some((
+                        sink.index,
+                        output(
+                            sink.name.as_deref().unwrap_or_default(),
+                            sink.description.as_deref(),
+                            sink.volume.get(),
+                            sink.mute,
+                        ),
                     )));
                 }
             });
@@ -116,20 +236,34 @@ impl Connection {
             // pa_context_errno returns a positive error number, whereas
             // PAErr::from(Code) negates it. Missing defaults during hotplug
             // do not mean the connection failed.
-            (self.context.errno().0 == Code::NoEntity as i32).then_some(Reading::NoOutput)
+            (self.context.errno().0 == Code::NoEntity as i32)
+                .then_some((u32::MAX, Reading::NoOutput))
         })
     }
 }
 
-fn listen(server: &str, stop: UnixStream, updates: watch::Sender<Reading>) -> Option<()> {
+fn listen(
+    server: &str,
+    stop: &UnixStream,
+    updates: &watch::Sender<Snapshot>,
+    port: &Weak<Port>,
+) -> Option<()> {
     let mut events = Mainloop::new()?;
     let stopped = Rc::new(Cell::new(false));
     let closed = stopped.clone();
     // Dropping the stream wakes even a completely idle mainloop.
+    let pending = Rc::new(Cell::new(true));
+    let notified = pending.clone();
+    let mut input = stop.try_clone().ok()?;
     let _cancel = events.new_io_event(
-        stop.as_raw_fd(),
+        input.as_raw_fd(),
         io::FlagSet::INPUT | io::FlagSet::HANGUP,
-        Box::new(move |_, _, _| closed.set(true)),
+        Box::new(move |_, _, _| match input.read(&mut [0; 64]) {
+            Ok(0) => closed.set(true),
+            Ok(_) => notified.set(true),
+            Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => (),
+            Err(_) => closed.set(true),
+        }),
     )?;
     let mut context = Context::new(&events, "Evergreen output monitor")?;
     context
@@ -144,8 +278,15 @@ fn listen(server: &str, stop: UnixStream, updates: watch::Sender<Reading>) -> Op
 
     let dirty = Rc::new(Cell::new(true));
     let changed = dirty.clone();
+    let attached = Rc::new(Cell::new(false));
+    let added = attached.clone();
     conn.context
-        .set_subscribe_callback(Some(Box::new(move |_, _, _| changed.set(true))));
+        .set_subscribe_callback(Some(Box::new(move |_, op, _| {
+            if op == Some(libpulse_binding::context::subscribe::Operation::New) {
+                added.set(true);
+            }
+            changed.set(true);
+        })));
     let accepted = Rc::new(Cell::new(false));
     let ack = accepted.clone();
     let op = conn
@@ -157,14 +298,20 @@ fn listen(server: &str, stop: UnixStream, updates: watch::Sender<Reading>) -> Op
     if !accepted.get() {
         return None;
     }
+    let mut selected = None;
+    let mut target = None;
+    let mut failed = false;
     loop {
-        while !dirty.replace(false) {
+        while !dirty.get() && !pending.get() {
             conn.dispatch(None)?;
         }
-        let mut current = conn.read()?;
-        if current == Reading::NoOutput {
-            // Removing a device can leave a short gap before the server
-            // selects a fallback. Confirm once before reporting no device.
+        dirty.set(false);
+        let mut sample = conn.read()?;
+        if sample.1 == Reading::NoOutput {
+            // Allow policy to pick the fallback. On PipeWire a long-lived
+            // connection can keep reporting NoEntity after a replacement
+            // appears. Reconnect once on this transition, never in a loop
+            // for a machine with no devices.
             let until = Instant::now() + Duration::from_millis(120);
             while !dirty.get()
                 && let Some(left) = until.checked_duration_since(Instant::now())
@@ -174,41 +321,92 @@ fn listen(server: &str, stop: UnixStream, updates: watch::Sender<Reading>) -> Op
             if dirty.get() {
                 continue;
             }
-            current = conn.read()?;
+            sample = conn.read()?;
+            if sample.0 == u32::MAX && (selected.is_some() || attached.get()) {
+                return Some(());
+            }
         }
-        // If another event arrived during the request, retry before publishing
-        // a snapshot that might describe a previous default.
-        if !dirty.get() {
-            updates.send_if_modified(|last| {
-                if *last == current {
-                    return false;
-                }
-                *last = current;
-                true
+        if dirty.get() {
+            continue;
+        }
+        attached.set(false);
+        let (index, reading) = sample;
+        let identity = match &reading {
+            Reading::Output { name, .. } => Some((index, name.clone())),
+            _ => None,
+        };
+        if identity != selected {
+            selected = identity;
+            target = selected.as_ref().map(|_| Target {
+                port: port.clone(),
+                generation: Arc::new(()),
             });
+            failed = false;
         }
+        if pending.get() {
+            let request = {
+                let port = port.upgrade()?;
+                let mut queue = port.queue.lock().ok()?;
+                let request = queue.pop_front();
+                pending.set(!queue.is_empty());
+                request
+            };
+            if let Some((expected, edit)) = request
+                && target.as_ref() == Some(&expected)
+            {
+                failed = !conn.apply(index, &reading, edit)?;
+                dirty.set(true);
+                continue;
+            }
+        }
+        let snapshot = Snapshot {
+            reading,
+            target: target.clone(),
+            failed,
+        };
+        updates.send_if_modified(|last| {
+            if *last == snapshot {
+                return false;
+            }
+            *last = snapshot;
+            true
+        });
     }
 }
 
-fn connect(server: String) -> Option<(UnixStream, watch::Receiver<Reading>)> {
-    let (guard, stop) = UnixStream::pair().ok()?;
-    let (updates, rx) = watch::channel(Reading::Unavailable);
+fn connect(server: String) -> Option<(Arc<Port>, watch::Receiver<Snapshot>)> {
+    let (wake, stop) = UnixStream::pair().ok()?;
+    wake.set_nonblocking(true).ok()?;
+    stop.set_nonblocking(true).ok()?;
+    let guard = Arc::new(Port {
+        wake,
+        queue: Mutex::default(),
+    });
+    let weak = Arc::downgrade(&guard);
+    let (updates, rx) = watch::channel(Snapshot::offline());
     thread::Builder::new()
         .name("evergreen-audio".into())
         .spawn(move || {
-            listen(&server, stop, updates);
+            while listen(&server, &stop, &updates, &weak).is_some() {
+                // Invalidate all controls before subscribing again.
+                updates.send_replace(Snapshot {
+                    reading: Reading::NoOutput,
+                    target: None,
+                    failed: false,
+                });
+            }
         })
         .ok()?;
     Some((guard, rx))
 }
 
 /// Start only in a supervised trial. Never fall back to a discovered server.
-pub fn observe() -> impl Stream<Item = Reading> {
+pub fn observe() -> impl Stream<Item = Snapshot> {
     iced::stream::channel(1, async |mut output| {
         let uid = rustix::process::getuid().as_raw();
         let server = format!("unix:/run/user/{uid}/pulse/native");
         if std::env::var("PULSE_SERVER").as_deref() != Ok(server.as_str()) {
-            let _ = output.send(Reading::Unavailable).await;
+            let _ = output.send(Snapshot::offline()).await;
             return;
         }
         // Failed connections retry after 1, 2, 4 and then 5 seconds.
@@ -225,7 +423,7 @@ pub fn observe() -> impl Stream<Item = Reading> {
                     offline = false;
                 }
             }
-            if !offline && output.send(Reading::Unavailable).await.is_err() {
+            if !offline && output.send(Snapshot::offline()).await.is_err() {
                 return;
             }
             offline = true;
@@ -283,6 +481,49 @@ mod tests {
             output("Desk", None, &[Volume(27_525)], false).percent(),
             Some(42)
         );
+    }
+
+    #[test]
+    fn volume_scaling_keeps_balance_and_caps_the_user_range() {
+        let stereo = [Volume::NORMAL.0, Volume::NORMAL.0 / 2];
+        assert_eq!(scaled(&stereo, 50).get(), &[Volume(32768), Volume(16384)]);
+        assert_eq!(scaled(&[0, 0], 50).get(), &[Volume(32768); 2]);
+        assert_eq!(scaled(&stereo, 0).get(), &[Volume(0); 2]);
+        assert_eq!(scaled(&stereo, 120).max(), Volume::NORMAL);
+    }
+
+    #[test]
+    fn queued_drags_coalesce_only_within_the_same_selection() {
+        let (wake, _peer) = UnixStream::pair().unwrap();
+        let port = Arc::new(Port {
+            wake,
+            queue: Mutex::default(),
+        });
+        let select = || Target {
+            port: Arc::downgrade(&port),
+            generation: Arc::new(()),
+        };
+        let first = select();
+        let second = select();
+        assert_ne!(first, second);
+        for n in 0..=100 {
+            assert!(first.request(Edit::Level(n)));
+        }
+        assert!(second.request(Edit::Level(23)));
+        assert!(second.request(Edit::Mute(true)));
+        assert!(second.request(Edit::Level(34)));
+        let commands = port.queue.lock().unwrap().drain(..).collect::<Vec<_>>();
+        assert_eq!(
+            commands,
+            [
+                (first.clone(), Edit::Level(100)),
+                (second.clone(), Edit::Level(23)),
+                (second.clone(), Edit::Mute(true)),
+                (second, Edit::Level(34)),
+            ]
+        );
+        drop(port);
+        assert!(!first.request(Edit::Mute(false)));
     }
 
     #[tokio::test]

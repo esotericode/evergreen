@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! Read-only trial indicators. Disposable sessions never connect to the host bus.
+//! Trial indicators and output controls. Disposable sessions never connect to the host bus.
 use crate::{
     Message,
     direction::{Direction, flow},
@@ -32,14 +32,14 @@ enum Source {
 pub enum Update {
     Network(&'static str),
     Power(Option<String>),
-    Audio(audio::Reading),
+    Audio(audio::Snapshot),
 }
 
 #[derive(Default)]
 pub struct Status {
     network: Option<&'static str>,
     power: Option<String>,
-    audio: Option<audio::Reading>,
+    pub audio: Option<audio::Snapshot>,
 }
 
 impl Status {

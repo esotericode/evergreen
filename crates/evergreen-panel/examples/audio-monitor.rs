@@ -6,7 +6,8 @@ use iced::futures::StreamExt;
 #[tokio::main(flavor = "current_thread")]
 async fn main() {
     let mut updates = std::pin::pin!(observe());
-    while let Some(reading) = updates.next().await {
+    while let Some(snapshot) = updates.next().await {
+        let reading = snapshot.reading;
         match &reading {
             Reading::Unavailable => println!("offline"),
             Reading::NoOutput => println!("none"),

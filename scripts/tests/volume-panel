@@ -1,0 +1,8 @@
+#!/bin/sh
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Only in the disposable check-apps namespace. Keep the private launcher
+# free of any test path to the real login's audio service.
+set -eu
+test "$0" = /check/evergreen-panel
+export PULSE_SERVER="unix:/run/user/$(id -u)/pulse/native"
+exec /check/panel --system-status "$@"
