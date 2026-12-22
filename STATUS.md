@@ -2,6 +2,8 @@
 
 **2026-12-22 · M4 · Trial services**
 
+**L27 · [Audio monitoring](docs/research/2026-12-22-output-monitor.md) verified on `feat/l27-audio-monitor`.** The trial panel follows output, level and mute through hotplug and service restarts in isolation. No visible controls yet. Built release 9 with `libpulse`. Release 8 remains installed.
+
 **L26 · [Trial audio](docs/research/2026-12-22-trial-audio.md) verified on `feat/l26-audio-output`.** Both PipeWire and Pulse playback were audible at the laptop. Virtual outputs covered default changes, volume, mute, unplug and provider restarts. Tray controls remain open.
 
 **L25 · Uncommon scales deferred.** Both keyboard task menu paths passed at 100%, 125%, 150%, 175% and 200% on Meteor Lake and Iris Xe. [Extended checks](docs/DEVELOPMENT.md) retain all 14 levels on software and by request on GPUs. No renderer or display settings changed.
@@ -109,6 +111,7 @@
 |---|---|---|
 | H01-F | Verified · Single display | [Launch checks](crates/evergreen-session/tests/private.rs) cover stacking and typing without a click. Watch for interruptions from background apps. |
 | W20-C | Verified · Scripted input | [Cursor restoration](docs/research/2026-12-20-cursors.md) passed on the physical display. Try quick movements between resize handles, application content and the desktop by hand. |
+| L27 | Checked · Isolated output changes | [The observer](crates/evergreen-panel/src/audio.rs) tracks default, volume and mute. Repeat the [isolated audio test](docs/DEVELOPMENT.md) on service and control changes. |
 | L26 | Checked · Trial audio | [Session launcher](crates/evergreen-session/src/trial.rs) uses the login’s audio services. Repeat the [isolated check](docs/DEVELOPMENT.md) on connection changes. Queue [HDMI playback](docs/tracking/SECOND-DISPLAY.md). |
 | L24 | Merged · Start and taskbar details | [Visual review](docs/research/2026-12-22-settings-review.md). Check hover and dimming on a physical display. |
 | L23 | Checked · Settings polish | [Built-in display](docs/research/2026-12-22-settings-login.md) and [layout review](docs/research/2026-12-22-settings-review.md). Check moving between displays later. |
@@ -175,7 +178,7 @@
 
 ## Resume here
 
-**L27 · Next for [M4](ROADMAP.md).** In `crates/evergreen-panel`, observe the default output, level and mute off the UI thread. Extend the [L26 fixture](scripts/tests/audio.py) to require live updates, an unavailable state and recovery after service restart. Start with the [isolated test](docs/DEVELOPMENT.md) and expect four playback confirmations. Do the [design check](docs/QUALITY.md) before adding tray controls.
+**L28 · Next for [M4](ROADMAP.md).** Do the [design check](docs/QUALITY.md) for [tray volume and mute](docs/INTERACTIONS.md). Use the [panel observer](crates/evergreen-panel/src/audio.rs) to show the affected output and confirmed state. Extend the [audio fixture](scripts/tests/audio.py) to verify changing and muting only the intended output, even if the default changes mid-action. Start with the [isolated check](docs/DEVELOPMENT.md) and expect four playback confirmations. Keep touchpad preferences first in the Settings queue.
 
 **L26-P · Daily laptop essentials for M4.** Prioritize [Evergreen Settings](docs/decisions/0007-settings-and-start.md) for these everyday tasks alongside sound, brightness keys, session actions, Wi-Fi, notifications, authentication prompts and Bluetooth. Start the next Settings work with the physical touchpad. These are planned controls.
 
@@ -191,7 +194,7 @@ For the [M3 exceptions](docs/research/2026-12-21-m3-compatibility.md), recheck Q
 
 Read [AGENTS.md](AGENTS.md) and [Build and test](docs/DEVELOPMENT.md). [Prefer real hardware](docs/QUALITY.md) with `EVERGREEN_TEST_RENDER_NODE` set to the intended GPU render node. Use a dedicated account and disposable session for disruptive tests. The primary laptop is also available for development and installing build tools.
 
-- Run `./scripts/check-session --gtk`, `./scripts/check-f04` and `./scripts/check-f01` as in [CI](.github/workflows/session.yml). Expect 166 unit tests, one private provider test, 95 live session cases (69 without GTK), 32 live panel cases and one permission case. Twenty-two panel cases overlap. Add `--sandbox` to the permission check where supported.
+- Run `./scripts/check-session --gtk`, `./scripts/check-f04` and `./scripts/check-f01` as in [CI](.github/workflows/session.yml). Expect 170 unit tests, one private provider test, 95 live session cases (69 without GTK), 32 live panel cases and one permission case. Twenty-two panel cases overlap. Add `--sandbox` to the permission check where supported.
 - Run `./scripts/check-apps --locks` for 43 isolated lock, idle, sleep and login switch checks. Run `./scripts/check-apps recovery-window` for two manager replacements and three panel restarts over a minute.
 - Run [`./scripts/check-m3`](scripts/check-m3) for the 22 browser and editor cases or `./scripts/check-m3 --full` for all 28 on the prepared KVM host. The summary separates recovery from first-attempt results. Reproduce an individual case with `./scripts/check-apps NAME` as below.
 - Run `cargo +stable test --locked -p evergreen-session --test private -- --ignored --nocapture display_reordered gtk_display` for the nine two-output cases, including three manager replacements. Compare the new cases with the [single-display controls](docs/research/2026-12-20-browser-tabs.md) using `./scripts/check-apps tabs-firefox` and `./scripts/check-apps tabs-chrome`.

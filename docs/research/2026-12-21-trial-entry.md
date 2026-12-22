@@ -15,12 +15,12 @@ git status --short --branch
 git rev-parse HEAD
 out=$(mktemp -d "$HOME/evergreen-package.XXXXXXXX")
 (cd packaging/arch && PKGDEST="$out" BUILDDIR="$out" makepkg --clean)
-pkg="$out/evergreen-trial-0.1.0-8-x86_64.pkg.tar.zst"
+pkg="$out/evergreen-trial-0.1.0-9-x86_64.pkg.tar.zst"
 pacman -Qip "$pkg"
 pacman -Qlp "$pkg"
 ```
 
-Keep the value of `out` for the rollback check after reboot. Release 2 adds the [lock instruction](../../packaging/arch/lock-prompt.svg). Release 4 adds [Evergreen Settings](2026-12-21-settings.md). Release 5 adds the [default terminal picker](2026-12-21-default-terminal.md). Release 6 adds [Taskbar settings](2026-12-21-taskbar-settings.md). Release 7 adds [web links](2026-12-21-web-links.md). Release 8 connects [trial audio](2026-12-22-trial-audio.md) and clarifies the image picker error.
+Keep the value of `out` for the rollback check after reboot. Release 2 adds the [lock instruction](../../packaging/arch/lock-prompt.svg). Release 4 adds [Evergreen Settings](2026-12-21-settings.md). Release 5 adds the [default terminal picker](2026-12-21-default-terminal.md). Release 6 adds [Taskbar settings](2026-12-21-taskbar-settings.md). Release 7 adds [web links](2026-12-21-web-links.md). Release 8 connects [trial audio](2026-12-22-trial-audio.md) and clarifies the image picker error. Release 9 requires `libpulse` for the [panel’s read-only output monitor](2026-12-22-output-monitor.md).
 
 Install `kdialog` to browse for custom images. For the tested audio setup use the account’s existing PipeWire, WirePlumber and PipeWire Pulse services. Expect four binaries and `lock-prompt.png` under `/usr/lib/evergreen-trial` and one entry under `/usr/share/wayland-sessions`. The original L07 checks used release 1.
 
