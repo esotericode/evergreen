@@ -2107,10 +2107,14 @@ fn open_settings(run: &Run) {
     expect_launcher_row(run, RESULT_Y);
     run.keys(&["-k", "Return"]);
     expect_launcher(run, false);
-    expect_buttons(run, 0, 1);
-    expect_frame(run, "Customization tab in the Settings window", |p| {
-        let i = (135 * 1280 + 280) * 3;
-        p[i..i + 3] == [42, 55, 68]
+    // The Settings title can extend into the area where expect_buttons
+    // looks for a duplicate number on the short "wev" test labels.
+    expect_frame(run, "one active Settings task and Customization tab", |p| {
+        let pixel = |x: usize, y: usize| {
+            let i = (y * 1280 + x) * 3;
+            &p[i..i + 3]
+        };
+        pixel(320, 687) == [62; 3] && pixel(500, 687) == [26; 3] && pixel(280, 135) == [42, 55, 68]
     });
 }
 

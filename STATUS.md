@@ -2,6 +2,8 @@
 
 **2026-12-21 · M4 · Trial services**
 
+**L17–L19 · [PR #36](https://github.com/esotericode/evergreen/pull/36) awaiting a fresh CI run.** Corrected a font-dependent assertion in the [Settings tests](crates/evergreen-session/tests/private.rs). All seven cases matching `settings_` passed with DejaVu Sans in an isolated Arch environment.
+
 **L19 · [Taskbar settings](docs/research/2026-12-21-taskbar-settings.md) checked on `feat/l19-quick-launch` above L18 at `01f2a99`.** Change any of the three shortcuts in Settings → Taskbar. The unpacked release passed on Intel, including a search across 1,024 extra entries. The installed trial is unchanged.
 
 **L18 · [Default terminal](docs/research/2026-12-21-default-terminal.md) checked on `feat/l18-default-terminal` above D07 at `4d8a810`.** Settings → Applications changes Evergreen’s terminal shortcuts. The packaged build launched Konsole and restored Alacritty through Automatic on Intel. Do the [design sanity check](docs/QUALITY.md) before implementing every user-facing UI change.

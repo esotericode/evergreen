@@ -933,3 +933,10 @@ Use a second entry for additional work on the same ID. Evidence should let anoth
 - Evidence — [Checks and results](../research/2026-12-21-taskbar-settings.md) include formatting, Clippy, locked build, 157 unit tests, one provider, 93 session cases, 32 panel cases and sandbox permissions on software and Intel. Repeated both new cases five times per renderer. The laptop passed 43 isolated locking cases, app launches in both browsers, KWrite and Dolphin, Start search under load, the input trace and the unpacked Arch release 6 checks at three scales. Inspected the normal and snapped layouts.
 - Remaining — Virtual outputs. Observe first use and login persistence after a clean upgrade. The installed personal trial is unchanged. [HDMI](SECOND-DISPLAY.md) remains queued. The deliberate missed unlock still requires recovery as documented in [L02](../research/2026-12-21-locked-recovery.md).
 - Resume — Follow [the shortcut guide](../DEVELOPMENT.md) to reproduce L19. Explore default browser behavior in disposable sessions for L20 per [STATUS](../../STATUS.md).
+
+### 2026-12-21 · L17–L19 · Settings with DejaVu Sans
+
+- State — [PR #36](https://github.com/esotericode/evergreen/pull/36) combines L16–L19. The [first run](https://github.com/esotericode/evergreen/actions/runs/50968305787) passed the locking job and failed six Settings cases in the Arch job.
+- Evidence — Reproduced the wallpaper failure in Arch and on a native host limited to DejaVu. In a 1280×720 capture the long Settings title reached columns 411–414 inside the test's duplicate-number region. [Opening Settings](../../crates/evergreen-session/tests/private.rs) now checks a single focused task and the Customization tab in one frame. The duplicate tests with short labels still check the number. Both environments passed all seven cases matching `settings_` after the change. Formatting and Clippy passed.
+- Remaining — No runtime change. Wait for both jobs on the corrected head before merging.
+- Resume — Run [check-session](../../scripts/check-session) with `--gtk` or repeat the private suite with the `settings_` filter. See [STATUS](../../STATUS.md) for the trial and L20.
