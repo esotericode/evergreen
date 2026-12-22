@@ -11,6 +11,7 @@ use zbus::{
 const SESSION: &str = "org.freedesktop.login1.Session";
 
 pub struct Watch {
+    pub automatic: bool,
     changes: SignalStream<'static>,
     locks: SignalStream<'static>,
     display: PathBuf,
@@ -64,6 +65,7 @@ impl Watch {
             return Err(io::Error::other("login inactive during startup"));
         }
         Ok(Self {
+            automatic: true,
             changes,
             locks,
             display,
@@ -79,7 +81,7 @@ impl Watch {
     }
 
     pub fn needs_lock(&self) -> bool {
-        self.cover.is_none() && (self.required || self.away)
+        self.cover.is_none() && (self.required || (self.automatic && self.away))
     }
 
     pub fn locked(&mut self) {
@@ -89,7 +91,7 @@ impl Watch {
 
     // Also handle authentication completing just as the user switches away.
     pub fn unlocked(&mut self) {
-        if self.away && self.cover.is_none() {
+        if self.automatic && self.away && self.cover.is_none() {
             self.required = true;
             let display = self.display.clone();
             self.cover = Some(Box::pin(async move { crate::cover::lock(&display).await }));
@@ -123,7 +125,7 @@ impl Watch {
                     if interface != SESSION { continue }
                     let active = match values.get("Active") {
                         Some(value) => bool::try_from(value).map_err(io::Error::other)?,
-                        None if invalidated.contains(&"Active") => {
+                        None if this.automatic && invalidated.contains(&"Active") => {
                             // An invalidation cannot establish that we kept the seat.
                             this.required = !locked;
                             return Ok(Action::Request);

@@ -695,6 +695,7 @@ dependencies = [
 name = "evergreen-session"
 version = "0.1.0"
 dependencies = [
+ "evergreen-settings",
  "evergreen-state",
  "evergreen-test-support",
  "futures-util",

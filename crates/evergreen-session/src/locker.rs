@@ -61,6 +61,7 @@ impl Policy {
 }
 
 pub struct Locker {
+    pub preferences: Option<tokio::sync::watch::Receiver<evergreen_settings::ScreenLock>>,
     pub idle: Option<Monitor>,
     pub sleep: Option<Guard>,
     pub seat: Option<seat::Watch>,
@@ -118,6 +119,7 @@ impl Locker {
             .process_group(0);
         Self {
             command,
+            preferences: None,
             idle: None,
             sleep: None,
             seat: None,
@@ -127,6 +129,24 @@ impl Locker {
             policy: Policy::default(),
             retry_at: None,
         }
+    }
+
+    // Only change the sources of future requests. No preference change
+    // may reset an existing lock, its readiness checks or recovery.
+    pub fn configure(&mut self, next: evergreen_settings::ScreenLock) {
+        if let Some(idle) = &mut self.idle {
+            idle.set_timeout(next.idle_ms());
+        }
+        if let Some(guard) = &mut self.sleep {
+            guard.automatic = next.automatic;
+        }
+        if let Some(seat) = &mut self.seat {
+            seat.automatic = next.automatic;
+        }
+        eprintln!(
+            "screen lock automatic={} idle_minutes={}",
+            next.automatic, next.idle_minutes
+        );
     }
 
     // Discard messages from the old generation. In particular a late unlock
@@ -314,6 +334,7 @@ impl Locker {
                     }
                 }
             }
+            next = crate::preferences::changed(&mut self.preferences) => self.configure(next),
             result = Monitor::wait(&mut self.idle) => {
                 match result {
                     Ok(()) => {

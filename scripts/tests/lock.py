@@ -127,7 +127,9 @@ exec sleep 30
 import subprocess as sp
 import time
 from pathlib import Path
-n = 2 if Path('/tmp/finished-1').exists() else 1
+n = 1
+while Path(f'/tmp/finished-{n}').exists():
+    n += 1
 with sp.Popen(['/check/lock-cycle'], stdin=sp.PIPE, stdout=sp.PIPE) as p:
     assert p.stdout.readline() == b'locked\\n'
     print(flush=True)

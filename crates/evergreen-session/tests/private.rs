@@ -2131,6 +2131,100 @@ fn expect_settings(run: &Run) {
 
 #[test]
 #[ignore = "requires private River, grim, wev and wtype"]
+fn screen_lock_settings_separate_idle_from_manual_and_keep_other_drafts() {
+    let run = application_session();
+    let dir = run.root().join("home/.config/evergreen");
+    fs::create_dir_all(&dir).unwrap();
+    let file = dir.join("settings.toml");
+    let original = "tap_to_click = true # keep\nwallpaper = 'daybreak'\n";
+    fs::write(&file, original).unwrap();
+    let mut mouse = Mouse::new(&run.socket());
+    mouse.move_to(1100, 570);
+    open_settings(&run);
+    run.keys(&["-k", "Down"]);
+    let apply = |color| expect_settings_pixel(&run, "Apply", 940, 618, color);
+    apply(APPLY_ON);
+    let mut click = |x, y, sample| {
+        mouse.move_to(x, y);
+        expect_settings_pixel(&run, "pointer over control", sample, y as usize, POINTED);
+        mouse.button(0x110, true);
+        mouse.button(0x110, false);
+    };
+    click(270, 244, 247);
+    expect_settings_pixel(&run, "Screen Lock", 247, 244, CHOSEN);
+    apply(APPLY_OFF);
+    expect_settings_pixel(&run, "five minutes", 757, 260, CHOSEN);
+    click(923, 304, 892);
+    apply(APPLY_ON);
+    mouse.move_to(1100, 570);
+    expect_settings_pixel(&run, "Never", 892, 302, CHOSEN);
+    apply(APPLY_ON);
+    run.keys(&["-k", "Escape"]);
+    apply(APPLY_OFF);
+    assert_eq!(fs::read_to_string(&file).unwrap(), original);
+    run.keys(&["-k", "End", "-k", "Return"]);
+    apply(APPLY_OFF);
+    let saved = || fs::read_to_string(&file).unwrap();
+    let has = |automatic, minutes| {
+        let text = saved();
+        text.starts_with(original)
+            && text.contains(&format!("automatic_lock = {automatic}"))
+            && text.contains(&format!("idle_lock_minutes = {minutes}"))
+    };
+    let wait_saved = |automatic, minutes| {
+        let end = Instant::now() + Duration::from_secs(5);
+        while !has(automatic, minutes) {
+            assert!(Instant::now() < end, "lock options still {}", saved());
+            std::thread::sleep(Duration::from_millis(15));
+        }
+    };
+    wait_saved(true, 0);
+    mouse.move_to(500, 157);
+    expect_settings_pixel(&run, "Lock automatically hover", 475, 157, POINTED);
+    mouse.button(0x110, true);
+    mouse.button(0x110, false);
+    apply(APPLY_ON);
+    run.keys(&["-M", "ctrl", "-k", "Tab", "-m", "ctrl"]);
+    expect_settings_pixel(&run, "About", 247, 282, CHOSEN);
+    run.keys(&[
+        "-M", "ctrl", "-M", "shift", "-k", "Tab", "-m", "shift", "-m", "ctrl",
+    ]);
+    expect_settings_pixel(&run, "back to draft", 247, 244, CHOSEN);
+    apply(APPLY_ON);
+    assert!(has(true, 0));
+    run.keys(&["-k", "Return"]);
+    wait_saved(false, 0);
+    apply(APPLY_OFF);
+    run.keys(&["-k", "space", "-k", "Home", "-k", "Return"]);
+    wait_saved(true, 1);
+    apply(APPLY_OFF);
+    let text = saved();
+    fs::write(&file, "automatic_lock = false\nidle_lock_minutes = 99").unwrap();
+    expect_frame(&run, "invalid lock setting warning", |p| {
+        (600..636).any(|y| {
+            (464..715).any(|x| {
+                let at = (y * 1280 + x) * 3;
+                p[at] > 200 && p[at].saturating_sub(p[at + 1]) > 50
+            })
+        })
+    });
+    expect_settings_pixel(&run, "retained timeout", 495, 260, CHOSEN);
+    run.keys(&["-k", "End", "-k", "Return"]);
+    assert!(saved().contains("99"));
+    fs::write(&file, text.replace("minutes = 1", "minutes = 10")).unwrap();
+    expect_settings_pixel(&run, "external repair", 900, 260, CHOSEN);
+    mouse.move_to(270, 92);
+    expect_settings_pixel(&run, "Customization hover", 247, 92, POINTED);
+    mouse.button(0x110, true);
+    mouse.button(0x110, false);
+    expect_settings_pixel(&run, "Customization", 247, 92, CHOSEN);
+    apply(APPLY_ON);
+    kill_process(Pid::from_child(&run.child), Signal::INT).unwrap();
+    run.finish(true);
+}
+
+#[test]
+#[ignore = "requires private River, grim, wev and wtype"]
 fn touchpad_settings_without_a_device_leave_preferences_and_other_drafts_alone() {
     let run = application_session();
     let dir = run.root().join("home/.config/evergreen");
@@ -2153,7 +2247,9 @@ fn touchpad_settings_without_a_device_leave_preferences_and_other_drafts_alone()
     run.keys(&[
         "-k", "space", "-k", "Return", "-M", "ctrl", "-k", "Tab", "-m", "ctrl",
     ]);
-    expect_settings_pixel(&run, "About remains reachable", 247, 244, CHOSEN);
+    expect_settings_pixel(&run, "Screen Lock follows Touchpad", 247, 244, CHOSEN);
+    run.keys(&["-M", "ctrl", "-k", "Tab", "-m", "ctrl"]);
+    expect_settings_pixel(&run, "About remains reachable", 247, 282, CHOSEN);
     assert_eq!(fs::read_to_string(&file).unwrap(), original);
     run.keys(&["-M", "ctrl", "-k", "Tab", "-m", "ctrl"]);
     expect_settings_pixel(&run, "wallpaper draft retained", 940, 618, APPLY_ON);

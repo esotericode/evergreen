@@ -51,7 +51,7 @@ struct State {
     loaded: bool,
     notifier: Option<(u32, Notifier)>,
     seats: Vec<Seat>,
-    ms: u32,
+    ms: Option<u32>,
     armed: bool,
     fired: bool,
 }
@@ -63,7 +63,7 @@ pub struct Monitor {
 }
 
 impl Monitor {
-    pub async fn connect(path: &Path, ms: u32) -> io::Result<Self> {
+    pub async fn connect(path: &Path, ms: Option<u32>) -> io::Result<Self> {
         timeout(Duration::from_secs(5), async {
             let socket = UnixStream::connect(path).await?;
             let stream = socket.as_fd().try_clone_to_owned()?.into();
@@ -103,16 +103,27 @@ impl Monitor {
         }
     }
 
+    pub fn set_timeout(&mut self, ms: Option<u32>) {
+        if self.state.ms != ms {
+            let armed = self.state.armed;
+            self.pause();
+            self.state.ms = ms;
+            if armed {
+                self.arm();
+            }
+        }
+    }
+
     pub fn arm(&mut self) {
         // A lock can span many idle periods. Start anew on actual unlock,
         // regardless of keyboard activity or time spent at the prompt.
-        if let Some((_, notifier)) = &self.state.notifier {
+        self.state.armed = true;
+        self.state.fired = false;
+        if let (Some((_, notifier)), Some(ms)) = (&self.state.notifier, self.state.ms) {
             for seat in &mut self.state.seats {
-                seat.arm(notifier, self.state.ms, &self.queue.handle());
+                seat.arm(notifier, ms, &self.queue.handle());
             }
-            self.state.armed = true;
-            self.state.fired = false;
-            eprintln!("idle timer armed for {} ms", self.state.ms);
+            eprintln!("idle timer armed for {ms} ms");
         }
     }
 
@@ -221,9 +232,10 @@ impl Dispatch<wl_registry::WlRegistry, ()> for State {
                     idle: false,
                 };
                 if state.armed
+                    && let Some(ms) = state.ms
                     && let Some((_, notifier)) = &state.notifier
                 {
-                    seat.arm(notifier, state.ms, qh);
+                    seat.arm(notifier, ms, qh);
                 }
                 state.seats.push(seat);
             }

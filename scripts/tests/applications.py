@@ -49,7 +49,7 @@ TITLE_BUTTONS = {"buttons-kwrite": "documents", "buttons-chrome": "chrome",
                  "buttons-system-chrome": "chrome", "buttons-firefox": "profiles",
                  "buttons-breeze-firefox": "profiles"}
 WALKTHROUGH = {"walkthrough-firefox": "profiles", "walkthrough-chrome": "chrome"}
-LOGIN_EDITOR = ("seat-return", "seat-fast", "seat-relock", "sleep-save", "sleep-reauth", "sleep-draft")
+LOGIN_EDITOR = ("sleep-settings", "seat-return", "seat-fast", "seat-relock", "sleep-save", "sleep-reauth", "sleep-draft")
 SLEEP = (*LOGIN_EDITOR, "seat-locked", "seat-delayed", "seat-sleep", "sleep-lock", "sleep-replug", "sleep-renew",
          "sleep-prompt", "sleep-prompt-fallback",
          "sleep-deadline", "sleep-video", "sleep-delayed", "sleep-cycle",
@@ -3105,7 +3105,14 @@ def exercise(case, gpu):
                     key("right")
                     wait("snapped on external", lambda: (True, 1796, 36, 504, 536) in windows(True).values())
                 before = enters(log)
-                exercise_sleep(case, wait, events, crash, PROTOCOL, lock, DONE, key=key)
+                def menu():
+                    key("menu")
+                    wait("launcher shown", lambda: screenshot(1)(13, 70, 35))
+                    key("lock-query")
+                    wait("Lock selected", lambda: screenshot(1)(22, first_result(1), (45, 58, 72)))
+                    key("enter")
+
+                exercise_sleep(case, wait, events, crash, PROTOCOL, lock, DONE, key=key, menu=menu)
                 wait("input restored", lambda: enters(log) > before and panel_state(0, 1))
                 if case == "sleep-draft":
                     wait("draft stayed on the laptop", lambda: list(windows(True).values()) == [(True, 644, 36, 632, 636)])
@@ -3385,7 +3392,7 @@ set -- -log-level warning -c 'echo "$DISPLAY" > "$XDG_RUNTIME_DIR/x-display"'
         cmd.append("--test-lock")
         if case == "sleep-video":
             cmd.extend(["--idle-seconds", str(sleep["VIDEO_IDLE_SECONDS"])])
-        cmd.append("--lock-before-sleep")
+        cmd.append("--lock-settings" if case == "sleep-settings" else "--lock-before-sleep")
     elif case in IDLE:
         if case == "idle-rearm":
             runpy.run_path("/check/lock.py")["prepare"]("lock-retry")

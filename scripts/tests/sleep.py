@@ -28,7 +28,7 @@ FATAL = {
 def prepare(case, wrapper):
     shared = {"sleep-early": "lock-early", "sleep-cycle": "lock-retry", "sleep-reauth": "lock-retry"}
     real = shutil.which("swaylock")
-    if case in ("seat-return", "seat-fast", "seat-relock", "sleep-draft"):
+    if case in ("seat-return", "seat-fast", "seat-relock", "sleep-draft", "sleep-settings"):
         wrapper("lock-retry")
         if case == "seat-relock":
             # Authentication finishes away from the seat, but the process
@@ -214,7 +214,7 @@ def fixture(case, env, wait, done):
 def count(case):
     if case in FATAL or (case.startswith("seat-") and case != "seat-sleep"):
         return 1
-    return 3 if case in ("sleep-cycle", "sleep-lock", "sleep-renew") else 2
+    return 3 if case in ("sleep-settings", "sleep-cycle", "sleep-lock", "sleep-renew") else 2
 
 
 def request(command):
@@ -398,7 +398,81 @@ def exercise_prompt(case, wait, events, signal, released, lock):
     assert events().count("started Locker ") == 1 and "River reported unlock" not in events()
 
 
-def exercise(case, wait, events, crash, trace, lock, done, *, key=None):
+def exercise_preferences(wait, events, signal, released, lock, menu):
+    path = Path.home() / ".config/evergreen/settings.toml"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    default = "screen lock automatic=true idle_minutes=5"
+    manual = "screen lock automatic=false idle_minutes=5"
+    never = "screen lock automatic=true idle_minutes=0"
+
+    def write(text, expected):
+        before = len(events())
+        new = path.with_suffix(".new")
+        new.write_text(text)
+        new.replace(path)
+        wait(expected, lambda: expected in events()[before:])
+
+    def unlock(n):
+        wait("locked", lambda: events().count("River reported lock") == n)
+        with lock["supervised_cycle"](wait, events, n, shortcut=False):
+            assert events().count("River reported unlock") == n - 1
+        wait("unlocked", lambda: events().count("River reported unlock") == n)
+        wait("reaped", lambda: events().count("locker exited") == n)
+
+    assert default in events() and "idle timer armed for 300000 ms" in events()
+    write("automatic_lock = false\nwallpaper = 'bad'", "keeping screen lock settings")
+    assert manual not in events()
+    write("idle_lock_minutes = 1", "idle timer armed for 60000 ms")
+    write("automatic_lock = false", manual)
+    signal("away")
+    wait("away", lambda: "local login inactive" in events())
+    signal("back")
+    wait("back", lambda: "local login active again" in events())
+    signal("prepare")
+    wait("manual sleep", lambda: released(1))
+    assert "sleep delay released in manual-only mode" in events()
+    signal("resume")
+    wait("guard retained", lambda: events().count("sleep delay acquired") == 2)
+    assert "started Locker" not in events() and "River confirmed seat cover" not in events()
+
+    for n, (text, expected) in enumerate([
+        (None, manual), ("idle_lock_minutes = 0", never), ("", default)
+    ]):
+        if text is not None:
+            write(text, expected)
+        lock["request"]()
+        unlock(n * 2 + 1)
+        menu()
+        unlock(n * 2 + 2)
+        assert events().count("panel action accepted=true") >= n + 1
+        if n < 2:
+            assert events().count("idle timer armed") == 2
+
+    write("idle_lock_minutes = 0", never)
+    signal("prepare")
+    wait("protected sleep", lambda: released(2))
+    assert "sleep delay released after confirmed lock" in events()
+    signal("resume")
+    wait("renewal", lambda: events().count("sleep delay acquired") == 3)
+    # Changing the preference while locked must never release the lock.
+    write("automatic_lock = false", manual)
+    signal("Unlock")
+    assert not Path("/tmp/finished-7").exists()
+    unlock(7)
+    signal("Lock")
+    unlock(8)
+    write("idle_lock_minutes = 0", never)
+    signal("away")
+    wait("seat protected", lambda: "River confirmed seat cover" in events())
+    signal("back")
+    wait("returned", lambda: events().count("local login active again") == 2)
+    unlock(9)
+    before = len(events())
+    path.unlink()
+    wait("defaults restored", lambda: "idle timer armed for 300000 ms" in events()[before:])
+
+
+def exercise(case, wait, events, crash, trace, lock, done, *, key=None, menu=None):
     def released(n):
         return (ROOT / f"released-{n}").exists()
 
@@ -425,6 +499,9 @@ def exercise(case, wait, events, crash, trace, lock, done, *, key=None):
             assert lock["covered"](lock["EXTERNAL"], (960, 600), color)
 
     assert "sleep delay acquired" in events() and not released(1)
+    if case == "sleep-settings":
+        exercise_preferences(wait, events, signal, released, lock, menu)
+        return
     if case in ("sleep-prompt", "sleep-prompt-fallback"):
         exercise_prompt(case, wait, events, signal, released, lock)
         return

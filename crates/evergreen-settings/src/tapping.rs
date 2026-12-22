@@ -8,7 +8,7 @@ use iced::{
     Border, Center, Element, Fill, Task,
     futures::{SinkExt, Stream},
     keyboard::key::Named,
-    widget::{button, column, container, image, mouse_area, row, space, text},
+    widget::{button, column, container, image, mouse_area, row, text},
 };
 use std::sync::LazyLock;
 use tokio::sync::watch;
@@ -161,27 +161,7 @@ impl Preferences {
             return chrome::page(fit, chrome::WIDTH, header, body, None);
         };
         let checked = editor.selected();
-        let check = container(
-            checked
-                .then(|| chrome::symbol(Symbol::Check, 16))
-                .map(Element::from)
-                .unwrap_or_else(|| space().into()),
-        )
-        .center_x(20)
-        .center_y(20)
-        .style(move |_| {
-            container::Style::default()
-                .background(if checked {
-                    chrome::SELECTED
-                } else {
-                    chrome::SURFACE
-                })
-                .border(Border::default().rounded(5).width(1.5).color(if checked {
-                    ACCENT
-                } else {
-                    MUTED
-                }))
-        });
+        let check = chrome::checkbox(checked);
         let description = if fingers >= 2 {
             "One finger to click, two to right-click."
         } else {
