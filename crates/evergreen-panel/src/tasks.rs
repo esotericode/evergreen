@@ -2,11 +2,11 @@
 //! A panel only displays manager-confirmed windows. Each click captures the
 //! handle and revision at button-down, before a later redraw can reuse a slot.
 mod layout;
-mod pointer;
 mod switcher;
 use crate::{
     Message,
     direction::{Direction, flow},
+    pointer,
 };
 use evergreen_state::{self as wire, Event, TaskAccess, TaskAction, TaskRequest, View};
 use iced::futures::SinkExt;

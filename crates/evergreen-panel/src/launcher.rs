@@ -76,8 +76,7 @@ pub enum Entry {
     All,
     Lock,
     Desktop(bool),
-    Workspaces,
-    Workspace(Workspace),
+    Workspaces(Workspace),
     Shortcuts,
     About,
     Dismiss,
@@ -92,9 +91,7 @@ impl Entry {
             Self::Lock => "Lock screen",
             Self::Desktop(false) => "Show desktop",
             Self::Desktop(true) => "Restore windows",
-            Self::Workspaces => "Workspaces",
-            Self::Workspace(Workspace::One) => "Workspace 1",
-            Self::Workspace(Workspace::Two) => "Workspace 2",
+            Self::Workspaces(_) => "Workspaces",
             Self::Shortcuts => "Keyboard shortcuts",
             Self::About => "About Evergreen",
             Self::Dismiss => "Close menu",
@@ -168,9 +165,7 @@ impl Launcher {
             items.push(Entry::Lock);
         }
         items.extend(self.desktop.map(Entry::Desktop));
-        if self.workspace.is_some() {
-            items.push(Entry::Workspaces);
-        }
+        items.extend(self.workspace.map(Entry::Workspaces));
         items.extend([Entry::Shortcuts, Entry::About, Entry::Dismiss]);
         if self.standalone {
             items.push(Entry::Exit);
@@ -188,10 +183,6 @@ impl Launcher {
         self.pressed = None;
         self.hover = None;
         self.entries.clear();
-        if self.info == Some(Entry::Workspaces) {
-            self.entries
-                .extend([Workspace::One, Workspace::Two].map(Entry::Workspace));
-        }
         if self.info.is_some() {
             return;
         }
@@ -294,9 +285,6 @@ impl Launcher {
 
     pub fn show_info(&mut self, page: Entry) {
         self.home();
-        if page == Entry::Workspaces {
-            self.selected = self.workspace.map(Entry::Workspace);
-        }
         self.info = Some(page);
         self.rebuild();
     }
@@ -318,6 +306,21 @@ impl Launcher {
         self.index()
             .filter(|&i| (!self.all && self.query.is_empty()) || self.visible(i))
             .map(|i| self.entries[i].clone())
+    }
+
+    // Horizontal arrows belong to the search field whenever it has text.
+    pub fn workspace_step(&self, key: Named) -> Option<Entry> {
+        if self.query.is_empty()
+            && matches!(
+                (&self.selected, key),
+                (Some(Entry::Workspaces(Workspace::One)), Named::ArrowRight)
+                    | (Some(Entry::Workspaces(Workspace::Two)), Named::ArrowLeft)
+            )
+        {
+            self.choice()
+        } else {
+            None
+        }
     }
 
     pub fn navigate(&mut self, key: Named) -> Task<Message> {
@@ -387,7 +390,7 @@ impl Launcher {
             Entry::Lock => Symbol::Lock,
             Entry::Desktop(false) => Symbol::Desktop,
             Entry::Desktop(true) => Symbol::Restore,
-            Entry::Workspaces | Entry::Workspace(_) => Symbol::Workspaces,
+            Entry::Workspaces(_) => Symbol::Workspaces,
             Entry::Shortcuts => Symbol::Keys,
             Entry::Dismiss => Symbol::Close,
             Entry::Exit => Symbol::Exit,
@@ -426,7 +429,10 @@ impl Launcher {
         let home = !self.all && self.query.is_empty();
         let terminal = matches!(item, Entry::App(app) if self.catalog.terminal.as_ref()==Some(app));
         let detailed = home && self.layout == Layout::REGULAR && matches!(item, Entry::App(_));
-        let title = if home && item == &Entry::Lock {
+        let workspace = matches!(item, Entry::Workspaces(_));
+        let title = if home && workspace {
+            "Workspace"
+        } else if home && item == &Entry::Lock {
             "Lock"
         } else if home && terminal && !detailed {
             "Terminal"
@@ -484,20 +490,14 @@ impl Launcher {
                 Some(app.name.as_str())
             }
             Entry::App(_) if !home && terminal && !self.query.is_empty() => Some("Terminal"),
-            Entry::Workspace(w) if self.workspace == Some(*w) => Some("Current"),
-            Entry::Workspaces => self.workspace.map(|w| {
-                if w == Workspace::One {
-                    "1 of 2"
-                } else {
-                    "2 of 2"
-                }
-            }),
             Entry::Dismiss => Some("Esc"),
             Entry::Lock if !home => Some("Super+L"),
             Entry::Desktop(_) => Some("Super+D"),
             _ => None,
         };
-        if let Some(hint) = hint {
+        if let Entry::Workspaces(current) = item {
+            content.push(self.workspace_control(id, *current, dir));
+        } else if let Some(hint) = hint {
             content.push(
                 container(
                     text(hint)
@@ -513,10 +513,7 @@ impl Launcher {
         } else if item == &Entry::All {
             content.push(text(self.catalog.apps.len()).size(12).color(MUTED).into());
         }
-        if matches!(
-            item,
-            Entry::All | Entry::Workspaces | Entry::Shortcuts | Entry::About
-        ) {
+        if matches!(item, Entry::All | Entry::Shortcuts | Entry::About) {
             content.push(icon(
                 if dir == Direction::Rtl {
                     Symbol::Back
@@ -529,13 +526,17 @@ impl Launcher {
         let surface = container(dir.row(content).width(Fill).spacing(10).align_y(Center))
             .width(Fill)
             .center_y(height)
-            .padding([0, 8])
+            .padding(
+                dir.padding(if workspace { 4. } else { 8. }, 8.)
+                    .top(0)
+                    .bottom(0),
+            )
             .style(move |_| {
-                let color = if pressed && hovered {
+                let color = if pressed && hovered && !workspace {
                     Color::from_rgb8(64, 75, 86)
                 } else if active {
                     Color::from_rgb8(45, 58, 72)
-                } else if hovered {
+                } else if hovered && !workspace {
                     Color::from_rgb8(57, 57, 57)
                 } else if lock_button {
                     Color::from_rgb8(50, 50, 50)
@@ -559,12 +560,73 @@ impl Launcher {
                 }
                 .background(color)
             });
+        if workspace {
+            // Only the active arrow takes presses. The number and the
+            // unavailable direction must never trigger a switch.
+            surface.into()
+        } else {
+            Self::clickable(id, item, surface.into())
+        }
+    }
+
+    fn clickable<'a>(
+        id: window::Id,
+        item: &Entry,
+        surface: Element<'a, Message>,
+    ) -> Element<'a, Message> {
         mouse_area(surface)
             .interaction(mouse::Interaction::Pointer)
             .on_enter(Message::Hover(id, item.clone(), true))
             .on_exit(Message::Hover(id, item.clone(), false))
             .on_press(Message::Press(id, item.clone()))
             .on_release(Message::Release(id, item.clone()))
+            .into()
+    }
+
+    fn workspace_control(
+        &self,
+        id: window::Id,
+        current: Workspace,
+        dir: Direction,
+    ) -> Element<'static, Message> {
+        let item = Entry::Workspaces(current);
+        let arrow = |next: bool| -> Element<'static, Message> {
+            let enabled = next == (current == Workspace::One);
+            let symbol = if next == (dir == Direction::Ltr) {
+                Symbol::Next
+            } else {
+                Symbol::Back
+            };
+            let glyph =
+                symbols::graphic(symbol, 16).opacity(if enabled { 1.0_f32 } else { 0.34_f32 });
+            let cell = container(glyph).center(26);
+            if !enabled {
+                return cell.into();
+            }
+            let color = if self.pressed.as_ref() == Some(&item) {
+                Color::from_rgb8(64, 75, 86)
+            } else if self.hover.as_ref() == Some(&item) {
+                Color::from_rgb8(72, 72, 72)
+            } else {
+                Color::from_rgb8(53, 53, 53)
+            };
+            let cell = cell.style(move |_| {
+                container::Style {
+                    border: Border::default().rounded(5),
+                    ..Default::default()
+                }
+                .background(color)
+            });
+            Self::clickable(id, &item, cell.into())
+        };
+        let count = if current == Workspace::One {
+            "1 / 2"
+        } else {
+            "2 / 2"
+        };
+        let count = container(text(count).size(13).color(Color::WHITE)).center_x(36);
+        flow![dir, arrow(false), count, arrow(true)]
+            .align_y(Center)
             .into()
     }
 
@@ -738,28 +800,7 @@ impl Launcher {
     fn information(&self, id: window::Id, page: &Entry, dir: Direction) -> Element<'_, Message> {
         let mut body = column![header(id, page.label(), None, dir, self.layout.header)]
             .height(self.layout.content());
-        if page == &Entry::Workspaces {
-            body = body
-                .extend(
-                    self.entries
-                        .iter()
-                        .map(|entry| self.item(id, entry, dir, self.layout.row as u32)),
-                )
-                .push(space::vertical())
-                .push(shortcut(
-                    dir,
-                    "Switch workspace",
-                    "Super + PgUp / PgDn",
-                    self.layout.row as u32,
-                ))
-                .push(shortcut(
-                    dir,
-                    "Move focused window",
-                    "Super + Shift + PgUp / PgDn",
-                    self.layout.row as u32,
-                ))
-                .push(space::vertical().height(4));
-        } else if page == &Entry::Shortcuts {
+        if page == &Entry::Shortcuts {
             for (label, keys) in [
                 ("Open the menu", "Alt + F1"),
                 ("Switch windows", "Alt + Tab  /  Alt + Shift + Tab"),
@@ -767,12 +808,14 @@ impl Launcher {
                 ("Focus the tray", "Super + B"),
                 ("Show or restore the desktop", "Super + D"),
                 ("Quick launch", "Super + 1, 2 or 3"),
+                ("Switch workspace", "Super + PgUp / PgDn"),
+                ("Move focused window", "Super + Shift + PgUp / PgDn"),
             ] {
                 body = body.push(shortcut(
                     dir,
                     label,
                     keys,
-                    (self.layout.page * self.layout.row / 6) as u32,
+                    (self.layout.page * self.layout.row / 8) as u32,
                 ));
             }
         } else {
@@ -833,12 +876,14 @@ fn shortcut(
     keys: &'static str,
     height: u32,
 ) -> Element<'static, Message> {
+    let compact = height <= 20;
+    let cap = crate::key_cap(keys);
     container(
         flow![
             dir,
-            text(label).size(14),
+            text(label).size(if compact { 13 } else { 14 }),
             space::horizontal(),
-            crate::key_cap(keys)
+            if compact { cap.padding([0, 5]) } else { cap }
         ]
         .align_y(Center),
     )

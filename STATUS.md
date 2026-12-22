@@ -2,6 +2,8 @@
 
 **2026-12-21 · M4 · Trial services**
 
+**L16-W · [Inline workspace controls](docs/INTERACTIONS.md) checked on `feat/inline-workspaces` above L16.** Start shows the active workspace between two arrows. The enabled arrow switches directly. The [rapid-click test](crates/evergreen-session/tests/private.rs) required [preserving the entry coordinates](vendor/README.md). Intel and software passed at 100%, 125% and mirrored 200%. Include the workspace switch in the [second-display session](docs/tracking/SECOND-DISPLAY.md).
+
 **L16 · [Daybreak](docs/research/2026-12-21-daybreak.md) checked on `feat/l16-daybreak`.** The supervised panel fills each screen from one of five built-in images. A valid TOML edit updates every output. A bad name keeps the last working setting. Verified on the physical laptop and two virtual outputs on Intel. Batch remaining [physical second-display checks](docs/tracking/SECOND-DISPLAY.md) for a later session.
 
 **L14–L15 · [PR #35](https://github.com/esotericode/evergreen/pull/35) merged at `e75e32e`.** Both [PR](https://github.com/esotericode/evergreen/actions/runs/50932362055) and [main](https://github.com/esotericode/evergreen/actions/runs/50933580794) checks passed. [Start menu proportions and lock guidance](docs/research/2026-12-21-trial-polish.md) shipped in the installed trial.
@@ -160,7 +162,7 @@ For the [M3 exceptions](docs/research/2026-12-21-m3-compatibility.md), recheck Q
 
 Read [AGENTS.md](AGENTS.md) and [Build and test](docs/DEVELOPMENT.md). [Prefer real hardware](docs/QUALITY.md) with `EVERGREEN_TEST_RENDER_NODE` set to the intended GPU render node. Use a dedicated account and disposable session for disruptive tests. The primary laptop is also available for development and installing build tools.
 
-- Run `./scripts/check-session --gtk`, `./scripts/check-f04` and `./scripts/check-f01` as in [CI](.github/workflows/session.yml). Expect 143 unit tests, one private provider test, 85 live session cases (59 without GTK), 32 live panel cases and one permission case. Twenty-two panel cases overlap. Add `--sandbox` to the permission check where supported.
+- Run `./scripts/check-session --gtk`, `./scripts/check-f04` and `./scripts/check-f01` as in [CI](.github/workflows/session.yml). Expect 143 unit tests, one private provider test, 87 live session cases (61 without GTK), 32 live panel cases and one permission case. Twenty-two panel cases overlap. Add `--sandbox` to the permission check where supported.
 - Run `./scripts/check-apps --locks` for 43 isolated lock, idle, sleep and login switch checks. Run `./scripts/check-apps recovery-window` for two manager replacements and three panel restarts over a minute.
 - Run [`./scripts/check-m3`](scripts/check-m3) for the 22 browser and editor cases or `./scripts/check-m3 --full` for all 28 on the prepared KVM host. The summary separates recovery from first-attempt results. Reproduce an individual case with `./scripts/check-apps NAME` as below.
 - Run `cargo +stable test --locked -p evergreen-session --test private -- --ignored --nocapture display_reordered gtk_display` for the nine two-output cases, including three manager replacements. Compare the new cases with the [single-display controls](docs/research/2026-12-20-browser-tabs.md) using `./scripts/check-apps tabs-firefox` and `./scripts/check-apps tabs-chrome`.

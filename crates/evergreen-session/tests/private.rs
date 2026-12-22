@@ -1573,21 +1573,98 @@ fn workspace_move_keeps_desktop_groups_separate_across_recovery() {
 }
 
 #[test]
+#[ignore = "requires private River, grim, wtype and wlr-randr"]
+fn workspace_arrows_switch_directly_and_cancel_outside_the_button() {
+    for (scale, rtl) in [(1_f32, false), (1.25, false), (2., true)] {
+        let mut run = application_session_with_layout(rtl);
+        let mut mouse = Mouse::new(&run.socket());
+        run.display_command(
+            "wlr-randr",
+            &["--output", "HEADLESS-1"],
+            &["--scale", &scale.to_string()],
+        );
+        let x = |logical: f32| {
+            let x = (logical * scale).round() as u32;
+            if rtl { 1280 - x } else { x }
+        };
+        let y = 720 - ((if scale == 2. { 225. } else { 286.5 }) * scale).round() as u32;
+        let (prev, count, next) = (x(411.), x(442.), x(473.));
+        let check = |run: &Run, enabled: u32, disabled: u32, tone: u8| {
+            expect_frame(
+                run,
+                &format!("inline workspace at {scale}x, arrow {enabled} tone {tone}"),
+                |pixels| {
+                    let cell = |x: u32| {
+                        let offset = ((y - (8. * scale) as u32) * 1280 + x) as usize * 3;
+                        &pixels[offset..offset + 3]
+                    };
+                    cell(enabled) == [tone; 3] && cell(disabled) == [35; 3]
+                },
+            );
+        };
+        mouse.move_to(640, 360);
+        run.keys(LAUNCHER_KEYS);
+        check(&run, next, prev, 53);
+        // Race the click with a move onto the enabled arrow. The adapter
+        // can batch these events together and supply only the final cursor.
+        press_at(&mut mouse, prev, y, 0x110);
+        press_at(&mut mouse, count, y, 0x110);
+        mouse.move_to(next, y);
+        check(&run, next, prev, 72);
+        mouse.button(0x110, true);
+        mouse.move_to(count, y);
+        check(&run, next, prev, 53);
+        mouse.button(0x110, false);
+        check(&run, next, prev, 53);
+        run.expect_new_event("workspace=Two", |_| press_at(&mut mouse, next, y, 0x110));
+        mouse.move_to(640, 360);
+        run.keys(LAUNCHER_KEYS);
+        check(&run, prev, next, 53);
+        run.expect_new_event("workspace=One", |_| press_at(&mut mouse, prev, y, 0x110));
+        kill_process(Pid::from_child(&run.child), Signal::INT).unwrap();
+        run.finish(true);
+    }
+}
+
+#[test]
+#[ignore = "requires private River, grim and wtype"]
+fn workspace_arrows_use_the_selected_home_row_and_leave_search_editable() {
+    let mut run = application_session();
+    for (disabled, enabled, event) in [
+        ("Left", "Right", "workspace=Two"),
+        ("Right", "Left", "workspace=One"),
+    ] {
+        run.keys(LAUNCHER_KEYS);
+        expect_launcher(&run, true);
+        // Count from Close menu to stay independent of application shortcuts.
+        run.keys(&[
+            "-k", "Up", "-k", "Up", "-k", "Up", "-k", "Up", "-k", disabled,
+        ]);
+        expect_frame(&run, "workspace row selected", |pixels| {
+            let p = (433 * 1280 + 270) * 3;
+            pixels[p..p + 3] == [45, 58, 72]
+        });
+        run.expect_new_event(event, |run| run.keys(&["-k", enabled]));
+        expect_launcher(&run, false);
+    }
+    run.keys(LAUNCHER_KEYS);
+    expect_launcher(&run, true);
+    run.keys(&["workspaces", "-k", "Left", "-k", "Right"]);
+    expect_launcher_row(&run, RESULT_Y);
+    run.keys(&["-k", "Escape", "-k", "Escape"]);
+    expect_launcher(&run, false);
+    kill_process(Pid::from_child(&run.child), Signal::INT).unwrap();
+    run.finish(true);
+}
+
+#[test]
 #[ignore = "requires private River, wev, grim and wtype"]
 fn workspace_menus_can_send_a_minimized_task_and_return_from_an_empty_desktop() {
-    let choose_workspace = |run: &Run, direction, row| {
+    let choose_workspace = |run: &Run| {
         run.keys(LAUNCHER_KEYS);
         expect_launcher(run, true);
         run.keys(&["workspaces"]);
         expect_launcher_row(run, RESULT_Y);
-        run.keys(&["-k", "Return"]);
-        // On the way back, the search result and Workspace 1 share a
-        // highlight position. Observe Workspace 2 before moving up.
-        if direction == "Up" {
-            expect_launcher_row(run, RESULT_Y + RESULT_STEP);
-        }
-        run.keys(&["-k", direction]);
-        expect_launcher_row(run, row);
         run.keys(&["-k", "Return"]);
     };
     let mut run = two_clients(false);
@@ -1599,14 +1676,14 @@ fn workspace_menus_can_send_a_minimized_task_and_return_from_an_empty_desktop() 
         "-k", "Right", "-k", "Menu", "-k", "Down", "-k", "Down", "-k", "Return",
     ]);
     expect_tasks(&run, Some(0), 1, &[]);
-    choose_workspace(&run, "Down", RESULT_Y + RESULT_STEP);
+    choose_workspace(&run);
     expect_tasks(&run, None, 1, &[0]);
     run.keys(&["-M", "alt", "-k", "Tab", "-m", "alt"]);
     expect_tasks(&run, Some(0), 1, &[]);
     run.type_in("k", "second", &["first"]);
     run.keys(MOVE_WORKSPACE);
     expect_tasks(&run, None, 0, &[]);
-    choose_workspace(&run, "Up", RESULT_Y);
+    choose_workspace(&run);
     expect_tasks(&run, Some(1), 2, &[]);
     run.type_in("j", "second", &["first"]);
     kill_process(Pid::from_child(&run.child), Signal::INT).unwrap();
