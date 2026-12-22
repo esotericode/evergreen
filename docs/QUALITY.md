@@ -18,10 +18,10 @@ For the [wallpaper example](research/2026-12-21-desktop-design.md), run the [lau
 
 ```sh
 cargo +stable test --locked -p evergreen-panel --bin evergreen-panel wallpaper_search_hands_off
-cargo +stable test --locked -p evergreen-session --test private -- --ignored wallpaper_settings terminal_settings workspace_arrows
+cargo +stable test --locked -p evergreen-session --test private -- --ignored wallpaper_settings terminal_settings quick_settings workspace_arrows
 ```
 
-Expect one unit case and six live cases. With a matching Settings entry, Start hands off to an application. A missing entry offers no built-in picker. Preview, cancel, save and repair stay in Settings. Workspace switching remains a direct action. These tests check behavior. Finding the right control unaided still needs observation.
+Expect one unit case and eight live cases. With a matching Settings entry, Start hands off to an application. A missing entry offers no built-in picker. Preview, cancel, save and repair stay in Settings. Workspace switching remains a direct action. These tests check behavior. Finding the right control unaided still needs observation.
 
 ## Periodic polish check-ins
 
@@ -69,6 +69,8 @@ Instrument the input path for file, indexer, process and network calls. Filterin
 3. **Display preferences.** Test high contrast, larger text and reduced motion independently. Verify that controls, focus and task states remain distinguishable over all five [wallpapers](design/README.md).
 
 ### Q8 · Wallpaper and preferences
+
+In [Taskbar settings](research/2026-12-21-taskbar-settings.md), assign a different app, clear the middle position and set the last to Default terminal. Cancel, repeat and apply. Confirm the same shortcuts on the bar and with the keyboard. Change the terminal and check that the last position follows. Remove an app while its choice is pending. An exact selection must never move to another app on refresh.
 
 Choose a [default terminal](research/2026-12-21-default-terminal.md) while a wallpaper preview is pending. Verify that only the terminal changes. Try both Start and a quick launch button that follows the default. Remove the chosen app and check that the shortcut stays unavailable. Restore Automatic. Edit the file outside Settings with the window open and check the next launch.
 

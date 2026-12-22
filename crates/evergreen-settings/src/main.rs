@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! An ordinary Wayland application. The panel sees the same settings changes
 //! regardless of whether the user saved them here or in a text editor.
+mod quick;
 mod terminal;
 use evergreen_settings::{self as config, Settings, Wallpaper, Watch};
 use iced::{
@@ -31,13 +32,26 @@ fn main() -> iced::Result {
                 Subscription::run(watch),
                 Subscription::run(previews),
                 window::close_requests().map(|_| Message::Close),
-                iced::event::listen_with(|event, _, _| match event {
+                iced::event::listen_with(|event, status, _| match event {
+                    // The search field consumes Escape to clear keyboard focus.
+                    iced::Event::Keyboard(keyboard::Event::KeyPressed {
+                        key: keyboard::Key::Named(Named::Escape),
+                        modifiers,
+                        ..
+                    }) if status == iced::event::Status::Captured && modifiers.is_empty() => {
+                        Some(Message::Key(Named::Escape))
+                    }
                     iced::Event::Window(window::Event::FileDropped(path)) => {
                         Some(Message::Browse(Some(path)))
                     }
                     _ => None,
                 }),
                 keyboard::listen().filter_map(|event| match event {
+                    keyboard::Event::KeyPressed {
+                        key: keyboard::Key::Named(Named::Enter),
+                        modifiers,
+                        ..
+                    } if modifiers.control() => Some(Message::Apply),
                     keyboard::Event::KeyPressed {
                         key: keyboard::Key::Named(Named::Tab),
                         modifiers,
@@ -67,15 +81,23 @@ enum Page {
     #[default]
     Customization,
     Applications,
+    Taskbar,
     About,
 }
 
 #[derive(Debug, Clone)]
+struct Snapshot {
+    wallpaper: Wallpaper,
+    terminal: Option<String>,
+    shortcuts: config::Slots,
+}
+
+#[derive(Debug, Clone)]
 enum Message {
-    Loaded(
-        Result<(Wallpaper, Option<String>)>,
-        config::desktop::Terminals,
-    ),
+    Loaded(Result<Snapshot>, Box<config::desktop::Choices>),
+    Quick(quick::Action),
+    Icons(config::icons::Loaded),
+    QuickSaved(Result<config::Slots>),
     Image(Wallpaper, image::Handle),
     Select(Wallpaper),
     Key(Named),
@@ -98,13 +120,20 @@ fn watch() -> impl Stream<Item = Message> {
             let Ok((watch, result)) = tokio::task::spawn_blocking(move || {
                 let path = config::path();
                 let watch = Watch::new(path.as_deref(), default_paths()).ok();
+                let defaults = Settings::initial();
                 let mut settings = Settings::default();
                 let result = settings
                     .reload(path.as_deref(), &Settings::default())
-                    .map(|_| (settings.picture(), settings.terminal().map(str::to_owned)));
-                let apps =
-                    config::desktop::terminals(default_paths(), Settings::initial().terminal());
-                (watch, Message::Loaded(result, apps))
+                    .map(|_| Snapshot {
+                        wallpaper: settings.picture(),
+                        terminal: settings.terminal().map(str::to_owned),
+                        shortcuts: settings
+                            .shortcuts()
+                            .or_else(|| defaults.shortcuts())
+                            .unwrap_or_default(),
+                    });
+                let apps = config::desktop::choices(default_paths(), defaults.terminal());
+                (watch, Message::Loaded(result, Box::new(apps)))
             })
             .await
             else {
@@ -168,6 +197,7 @@ async fn browse(path: Option<PathBuf>) -> Result<Option<Preview>> {
                 "Images (*.png *.jpg *.jpeg *.webp *.PNG *.JPG *.JPEG *.WEBP)",
             ])
             .env_remove(config::TERMINAL)
+            .env_remove(config::QUICK_LAUNCH)
             .kill_on_drop(true)
             .output()
             .await
@@ -203,6 +233,7 @@ async fn browse(path: Option<PathBuf>) -> Result<Option<Preview>> {
 struct Preferences {
     page: Page,
     terminal: terminal::Picker,
+    quick: quick::Editor,
     browsing: bool,
     pending: Option<Preview>,
     active: Option<Wallpaper>,
@@ -227,8 +258,23 @@ impl Preferences {
         match message {
             Message::Loaded(result, apps) => {
                 let before = self.terminal.index();
-                self.terminal.apps = apps;
-                let (active, id) = match result {
+                let terminal_id = match &result {
+                    Ok(snapshot) => snapshot.terminal.as_ref(),
+                    Err(_) => self.terminal.active_id(),
+                }
+                .or(apps.terminals.automatic_id.as_ref());
+                let terminal = apps
+                    .terminals
+                    .items
+                    .iter()
+                    .find(|app| Some(&app.id) == terminal_id);
+                self.quick.refresh(apps.apps, terminal);
+                self.terminal.apps = apps.terminals;
+                let Snapshot {
+                    wallpaper: active,
+                    terminal: id,
+                    shortcuts,
+                } = match result {
                     Ok(values) => values,
                     Err(error) => {
                         self.invalid = Some(error);
@@ -236,12 +282,15 @@ impl Preferences {
                     }
                 };
                 self.terminal.reload(id);
+                self.quick.reload(shortcuts);
                 if self.active.is_none_or(|previous| previous == self.selected) {
                     self.selected = active;
                 }
                 self.invalid = None;
                 let reveal = if self.page == Page::Applications && self.terminal.index() != before {
                     self.terminal.reveal()
+                } else if self.page == Page::Taskbar {
+                    self.quick.load_icons()
                 } else {
                     Task::none()
                 };
@@ -259,6 +308,18 @@ impl Preferences {
                     return Task::batch([reveal, preview]);
                 }
                 return reveal;
+            }
+            Message::Icons(batch) => return self.quick.icons.receive(batch).map(Message::Icons),
+            Message::QuickSaved(result) => {
+                self.saving = false;
+                match result {
+                    Ok(_) if self.closing => return iced::exit(),
+                    Ok(slots) => self.quick.reload(slots),
+                    Err(error) => {
+                        self.quick.error = Some(error);
+                        self.closing = false;
+                    }
+                }
             }
             Message::TerminalSaved(result) => {
                 self.saving = false;
@@ -311,7 +372,11 @@ impl Preferences {
             }
             _ if self.saving || self.browsing => (),
             Message::Page(page) => {
+                self.quick.back();
                 self.page = page;
+                if page == Page::Taskbar {
+                    return self.quick.load_icons();
+                }
                 if page == Page::Applications {
                     return self.terminal.reveal();
                 }
@@ -319,11 +384,21 @@ impl Preferences {
             Message::Cycle(reverse) => {
                 use Page::*;
                 let page = match (self.page, reverse) {
-                    (Customization, false) | (About, true) => Applications,
-                    (Applications, false) | (Customization, true) => About,
+                    (Customization, false) | (Taskbar, true) => Applications,
+                    (Applications, false) | (About, true) => Taskbar,
+                    (Taskbar, false) | (Customization, true) => About,
                     (About, false) | (Applications, true) => Customization,
                 };
                 return self.update(Message::Page(page));
+            }
+            Message::Quick(action) if self.page == Page::Taskbar => {
+                return self.quick.update(action);
+            }
+            Message::Quick(_) => (),
+            Message::Key(key) if self.page == Page::Taskbar => return self.quick.key(key),
+            Message::Apply if self.page == Page::Taskbar && self.quick_ready() => {
+                self.saving = true;
+                return self.quick.save();
             }
             Message::Terminal(id) => self.terminal.select(id),
             Message::Key(Named::Enter | Named::Space) => return self.update(Message::Apply),
@@ -432,11 +507,11 @@ impl Preferences {
         }
     }
 
-    fn view(&self) -> Element<'_, Message> {
+    fn tabs(&self, compact: bool) -> Element<'_, Message> {
         let tab = |name: &'static str, page: Page| {
             let active = self.page == page;
-            button(text(name).size(14))
-                .padding([7, 7])
+            button(text(name).size(if compact { 12 } else { 14 }))
+                .padding([7, if compact { 4 } else { 7 }])
                 .on_press_maybe((!active).then_some(Message::Page(page)))
                 .style(move |_, status| button::Style {
                     text_color: if active { ACCENT } else { Color::WHITE },
@@ -454,20 +529,30 @@ impl Preferences {
                     ..Default::default()
                 })
         };
-        let bar = container(
+        container(
             row![
                 tab("Customization", Page::Customization),
                 tab("Applications", Page::Applications),
+                tab("Taskbar", Page::Taskbar),
                 tab("About", Page::About)
             ]
-            .spacing(6),
+            .spacing(if compact { 2 } else { 6 }),
         )
         .width(Fill)
-        .padding([6, 12])
-        .style(|_| container::Style::default().background(rgb(25, 25, 25)));
+        .center_y(Fill)
+        .padding([6, if compact { 4 } else { 12 }])
+        .style(|_| container::Style::default().background(rgb(25, 25, 25)))
+        .into()
+    }
+
+    fn view(&self) -> Element<'_, Message> {
+        let bar = container(responsive(|size| self.tabs(size.width < 376.)))
+            .height(44)
+            .width(Fill);
         let page: Element<'_, Message> = match self.page {
             Page::Customization => responsive(|size| self.wallpaper(size)).into(),
             Page::Applications => responsive(|size| self.applications(size)).into(),
+            Page::Taskbar => responsive(|size| self.taskbar(size)).into(),
             Page::About => container(
                 column![
                     text("Evergreen Desktop").size(23),

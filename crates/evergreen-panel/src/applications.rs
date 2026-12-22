@@ -189,12 +189,11 @@ impl Application {
         // sessions on hosts that cannot present GPU surfaces.
         if self.file.is_some() {
             cmd.env_remove(PREFERENCE)
+                .env_remove(crate::quick::PREFERENCE)
                 .env_remove("ICED_BACKEND")
                 .env_remove("WGPU_BACKEND");
         }
-        cmd.args(&self.args)
-            .env_remove(crate::quick::PREFERENCE)
-            .stdin(Stdio::null());
+        cmd.args(&self.args).stdin(Stdio::null());
         if let Some(dir) = &self.directory {
             cmd.current_dir(dir);
         }

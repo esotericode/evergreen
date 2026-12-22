@@ -674,7 +674,6 @@ dependencies = [
  "evergreen-state",
  "evergreen-test-support",
  "freedesktop-desktop-entry",
- "freedesktop-icons",
  "iced",
  "iced_exwlshell",
  "image",
@@ -711,8 +710,10 @@ name = "evergreen-settings"
 version = "0.1.0"
 dependencies = [
  "freedesktop-desktop-entry",
+ "freedesktop-icons",
  "iced",
  "image",
+ "resvg",
  "rustix 1.1.6",
  "serde",
  "tempfile",

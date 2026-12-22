@@ -101,41 +101,93 @@ pub fn installed(
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Terminal {
+pub struct App {
     pub id: String,
     pub name: String,
+    pub icon: Option<String>,
+    pub detail: Option<String>,
 }
 
 #[derive(Clone, Debug, Default)]
 pub struct Terminals {
     pub automatic: String,
-    pub items: Vec<Terminal>,
+    pub automatic_id: Option<String>,
+    pub items: Vec<App>,
     pub duplicates: HashSet<String>,
 }
 
-/// Compute Automatic before filtering out IDs that cannot be saved in TOML.
-pub fn terminals(paths: impl Iterator<Item = PathBuf>, fallback: Option<&str>) -> Terminals {
-    let mut items: Vec<_> = installed(paths, None, true)
-        .filter(|app| app.terminal)
-        .map(|app| Terminal {
-            id: app.id(),
-            name: app.name,
-        })
+#[derive(Clone, Debug, Default)]
+pub struct Choices {
+    pub terminals: Terminals,
+    pub apps: Vec<App>,
+}
+
+/// Build both lists on the worker from the same scan. Compute Automatic
+/// before filtering out IDs that cannot be saved in TOML.
+pub fn choices(paths: impl Iterator<Item = PathBuf>, fallback: Option<&str>) -> Choices {
+    let languages = get_languages_from_env();
+    let mut items = Vec::new();
+    let mut apps = Vec::new();
+    for entry in installed(paths, None, true) {
+        let app = App {
+            id: entry.id(),
+            icon: entry.entry.icon().map(str::to_owned),
+            detail: entry
+                .entry
+                .generic_name(&languages)
+                .map(|name| name.trim().to_owned())
+                .filter(|name| {
+                    !name.is_empty()
+                        && !name.eq_ignore_ascii_case(&entry.name)
+                        && !name.contains(char::is_control)
+                }),
+            name: entry.name,
+        };
+        if entry.terminal {
+            items.push(app.clone());
+        }
+        if crate::desktop_id(&app.id) {
+            apps.push(app);
+        }
+    }
+    // The supervisor also publishes Settings as a built-in application.
+    if let Ok(program) = env::current_exe().map(|path| path.with_file_name("evergreen-settings"))
+        && program.is_file()
+        && access(&program, Access::EXEC_OK).is_ok()
+    {
+        apps.push(App {
+            id: "evergreen-settings.desktop".into(),
+            name: "Evergreen Settings".into(),
+            icon: Some("preferences-system".into()),
+            detail: None,
+        });
+    }
+    apps.sort_by_cached_key(|app| (app.name.to_lowercase(), app.id.clone()));
+    let duplicates: HashSet<String> = apps
+        .windows(2)
+        .filter(|pair| pair[0].name == pair[1].name)
+        .map(|pair| pair[0].name.clone())
         .collect();
-    let automatic = items
+    for app in &mut apps {
+        if duplicates.contains(&app.name) {
+            app.detail = Some(app.id.clone());
+        }
+    }
+    let default_app = items
         .iter()
         .filter(|app| fallback.is_none_or(|id| app.id == id))
-        .min_by_key(|app| &app.id)
-        .map_or_else(
-            || {
-                if fallback.is_some() {
-                    "Session default unavailable".into()
-                } else {
-                    "No terminal available".into()
-                }
-            },
-            |app| format!("Uses {}", app.name),
-        );
+        .min_by_key(|app| &app.id);
+    let automatic_id = default_app.map(|app| app.id.clone());
+    let automatic = default_app.map_or_else(
+        || {
+            if fallback.is_some() {
+                "Session default unavailable".into()
+            } else {
+                "No terminal available".into()
+            }
+        },
+        |app| format!("Uses {}", app.name),
+    );
     items.retain(|app| crate::desktop_id(&app.id));
     items.sort_by_cached_key(|app| (app.name.to_lowercase(), app.id.clone()));
     let duplicates = items
@@ -143,10 +195,14 @@ pub fn terminals(paths: impl Iterator<Item = PathBuf>, fallback: Option<&str>) -
         .filter(|pair| pair[0].name == pair[1].name)
         .map(|pair| pair[0].name.clone())
         .collect();
-    Terminals {
-        automatic,
-        items,
-        duplicates,
+    Choices {
+        apps,
+        terminals: Terminals {
+            automatic,
+            automatic_id,
+            items,
+            duplicates,
+        },
     }
 }
 
@@ -170,14 +226,16 @@ mod tests {
             "[Desktop Entry]\nHidden=true\n",
         )
         .unwrap();
-        let apps = terminals([user, system].into_iter(), None);
+        let apps = choices([user, system].into_iter(), None).terminals;
         assert!(apps.duplicates.contains("Console"));
         assert_eq!(apps.automatic, "Uses Console");
         assert_eq!(
             apps.items,
-            ["a.desktop", "b.desktop"].map(|id| Terminal {
+            ["a.desktop", "b.desktop"].map(|id| App {
                 id: id.into(),
-                name: "Console".into()
+                name: "Console".into(),
+                icon: None,
+                detail: None
             })
         );
     }

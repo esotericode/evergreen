@@ -17,6 +17,10 @@ pub(super) struct Picker {
 }
 
 impl Picker {
+    pub fn active_id(&self) -> Option<&String> {
+        self.active.as_ref()
+    }
+
     pub fn reload(&mut self, id: Option<String>) {
         if self.active != id {
             let conflict = self.selected != self.active && self.selected != id;

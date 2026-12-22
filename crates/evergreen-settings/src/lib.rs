@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! Validate the whole snapshot on both external reload and graphical edits.
 pub mod desktop;
+pub mod icons;
 mod watch;
 use rustix::fs::{FlockOperation, OFlags, flock};
 use serde::Deserialize;
@@ -15,6 +16,9 @@ pub use watch::Watch;
 pub const QUICK_LAUNCH: &str = "EVERGREEN_QUICK_LAUNCH";
 pub const TERMINAL: &str = "EVERGREEN_TERMINAL_DESKTOP";
 
+pub type Slots = [String; 3];
+type ShortcutArray = toml::Spanned<Vec<toml::Spanned<String>>>;
+
 mod pictures;
 pub use pictures::{Import, Wallpaper};
 
@@ -26,7 +30,7 @@ pub struct Settings {
     terminal: Option<toml::Spanned<String>>,
     schema_version: Option<u32>,
     wallpaper: Option<toml::Spanned<Wallpaper>>,
-    pub quick_launch: Option<Vec<String>>,
+    quick_launch: Option<ShortcutArray>,
 }
 
 pub fn path() -> Option<PathBuf> {
@@ -59,15 +63,16 @@ impl Settings {
         defaults.terminal = env::var_os(TERMINAL)
             .map(|s| toml::Spanned::new(0..0, s.into_string().unwrap_or_default()));
         if let Some(value) = env::var_os(QUICK_LAUNCH) {
-            defaults.quick_launch = Some(
+            defaults.quick_launch = Some(toml::Spanned::new(
+                0..0,
                 value
                     .into_string()
                     .unwrap_or_default()
                     .split(':')
                     .take(3)
-                    .map(str::to_owned)
+                    .map(|s| toml::Spanned::new(0..0, s.to_owned()))
                     .collect(),
-            );
+            ));
         }
         defaults
     }
@@ -81,14 +86,21 @@ impl Settings {
             return Err("Invalid terminal setting");
         }
         if let Some(ids) = &settings.quick_launch
-            && (ids.len() > 3
-                || ids
-                    .iter()
-                    .any(|id| !id.is_empty() && id != "@terminal" && !desktop_id(id)))
+            && (ids.get_ref().len() > 3 || ids.get_ref().iter().any(|id| !valid_slot(id.get_ref())))
         {
             return Err("Invalid quick_launch setting");
         }
         Ok(settings)
+    }
+
+    pub fn shortcuts(&self) -> Option<Slots> {
+        let slots = self.quick_launch.as_ref()?.get_ref();
+        Some(std::array::from_fn(|index| {
+            slots
+                .get(index)
+                .map(|slot| slot.get_ref().clone())
+                .unwrap_or_default()
+        }))
     }
 
     pub fn terminal(&self) -> Option<&str> {
@@ -167,9 +179,74 @@ pub fn save_terminal(expected: Option<&str>, next: Option<&str>) -> Result<(), &
     edit_at(&path, Change::Terminal(expected, next))
 }
 
+fn valid_slot(id: &str) -> bool {
+    id.is_empty() || id == "@terminal" || desktop_id(id)
+}
+
+pub fn save_shortcuts(expected: &Slots, next: &Slots) -> Result<(), &'static str> {
+    let path = path().ok_or("Missing config directory")?;
+    let defaults = Settings::initial().shortcuts().unwrap_or_default();
+    // Keep old missing entries in place, but never silently pin a new stale ID.
+    let needs_app =
+        |i: usize| next[i] != expected[i] && !next[i].is_empty() && next[i] != "@terminal";
+    if (0..3).any(needs_app) {
+        let apps = desktop::choices(freedesktop_desktop_entry::default_paths(), None);
+        if (0..3).any(|i| needs_app(i) && !apps.apps.iter().any(|app| app.id == next[i])) {
+            return Err("App unavailable. Choose another.");
+        }
+    }
+    edit_at(&path, Change::Shortcuts(expected, next, &defaults))
+}
+
+// All supported strings exclude control characters.
+fn quote(s: &str) -> String {
+    format!("\"{}\"", s.replace('\\', "\\\\").replace('"', "\\\""))
+}
+
+// Only splice the individual values that changed. In particular, keep
+// comments attached to each slot, even when appending to a short array.
+fn shortcut_text(text: &str, old: Option<&ShortcutArray>, next: &Slots) -> String {
+    let Some(old) = old else {
+        return format!("[{}]", next.each_ref().map(|id| quote(id)).join(", "));
+    };
+    let range = old.span();
+    let slot_values = old.get_ref();
+    let mut array = text[range.clone()].to_owned();
+    let extra = &next[slot_values.len()..];
+    if let Some(last) = extra.iter().rposition(|s| !s.is_empty()) {
+        let tail = slot_values.last().map_or(1, |v| v.span().end - range.start);
+        // Only comments and punctuation can follow the last parsed value.
+        let has_comma = array[tail..]
+            .lines()
+            .any(|line| line.trim_start().starts_with(','));
+        if !slot_values.is_empty() && !has_comma {
+            array.insert(tail, ',');
+        }
+        let mut append = extra[..=last]
+            .iter()
+            .map(|s| quote(s))
+            .collect::<Vec<_>>()
+            .join(", ");
+        if array[..array.len() - 1].ends_with(',') {
+            append.insert(0, ' ');
+        }
+        array.insert_str(array.len() - 1, &append);
+    }
+    for (old, id) in slot_values.iter().zip(next).rev() {
+        if old.get_ref() != id {
+            array.replace_range(
+                old.span().start - range.start..old.span().end - range.start,
+                &quote(id),
+            );
+        }
+    }
+    array
+}
+
 enum Change<'a> {
     Wallpaper(Wallpaper, Wallpaper),
     Terminal(Option<&'a str>, Option<&'a str>),
+    Shortcuts(&'a Slots, &'a Slots, &'a Slots),
 }
 
 fn edit_at(path: &Path, change: Change<'_>) -> Result<(), &'static str> {
@@ -182,11 +259,11 @@ fn edit_at(path: &Path, change: Change<'_>) -> Result<(), &'static str> {
     let original = source(path, true)?;
     let text = original.as_deref().unwrap_or_default();
     let settings = Settings::parse(text)?;
-    let (key, span, next) = match change {
+    let (key, span, value) = match change {
         Change::Wallpaper(expected, next) if settings.picture() == expected => (
             "wallpaper",
             settings.wallpaper.as_ref().map(|v| v.span()),
-            Some(next.key().to_string()),
+            Some(quote(&next.key())),
         ),
         Change::Terminal(expected, next) if settings.terminal() == expected => {
             if next.is_some_and(|id| !desktop_id(id)) {
@@ -195,14 +272,23 @@ fn edit_at(path: &Path, change: Change<'_>) -> Result<(), &'static str> {
             (
                 "terminal",
                 settings.terminal.as_ref().map(|v| v.span()),
-                next.map(str::to_owned),
+                next.map(quote),
+            )
+        }
+        Change::Shortcuts(expected, next, defaults)
+            if settings.shortcuts().as_ref().unwrap_or(defaults) == expected =>
+        {
+            if !next.iter().all(|id| valid_slot(id)) {
+                return Err("Invalid quick_launch setting");
+            }
+            (
+                "quick_launch",
+                settings.quick_launch.as_ref().map(|v| v.span()),
+                Some(shortcut_text(text, settings.quick_launch.as_ref(), next)),
             )
         }
         _ => return Err(CONFLICT),
     };
-    // Both fields reject control characters. Only quotes and backslashes
-    // need escaping in these single-line TOML basic strings.
-    let value = next.map(|s| format!("\"{}\"", s.replace('\\', "\\\\").replace('"', "\\\"")));
     let newline = if text.contains("\r\n") { "\r\n" } else { "\n" };
     let mut updated = text.to_owned();
     if let Some(range) = &span {
@@ -250,6 +336,7 @@ fn edit_at(path: &Path, change: Change<'_>) -> Result<(), &'static str> {
     match change {
         Change::Wallpaper(_, next) if saved.picture() == next => (),
         Change::Terminal(_, next) if saved.terminal() == next => (),
+        Change::Shortcuts(_, next, _) if saved.shortcuts().as_ref() == Some(next) => (),
         _ => return Err(WRITE_FAILED),
     }
     let mut stage = tempfile::NamedTempFile::new_in(dir).map_err(|_| WRITE_FAILED)?;
@@ -288,6 +375,64 @@ fn publish(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn shortcut_edits_preserve_comments_gaps_and_other_preferences() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("settings.toml");
+        let slots = |ids: [&str; 3]| ids.map(str::to_owned);
+        let defaults = slots(["one.desktop", "", "@terminal"]);
+        let save =
+            |old: &Slots, next: &Slots| edit_at(&path, Change::Shortcuts(old, next, &defaults));
+        let next = slots(["", "two.desktop", "@terminal"]);
+        save(&defaults, &next).unwrap();
+        let read = || fs::read_to_string(&path).unwrap();
+        assert_eq!(
+            read(),
+            "schema_version = 1\nquick_launch = [\"\", \"two.desktop\", \"@terminal\"]\n"
+        );
+        assert_eq!(save(&defaults, &next), Err(CONFLICT));
+        let legacy = "wallpaper = 'drift'\r\n'quick_launch' = [\r\n  'one.desktop', # first\r\n  '', # keep gap\r\n  '@terminal',\r\n] # slots";
+        fs::write(&path, legacy).unwrap();
+        save(&defaults, &next).unwrap();
+        assert_eq!(
+            read(),
+            legacy
+                .replace("'one.desktop'", "\"\"")
+                .replace("''", "\"two.desktop\"")
+                + "\r\nschema_version = 1\r\n"
+        );
+        let before = read();
+        assert!(save(&next, &slots(["../bad.desktop", "", ""])).is_err());
+        assert_eq!(read(), before);
+    }
+
+    #[test]
+    fn extending_a_short_array_preserves_its_existing_comments() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("settings.toml");
+        let next = ["a.desktop", "", "b\"c.desktop"].map(str::to_owned);
+        for array in [
+            "[]",
+            "[ # value, here\n]",
+            "['a.desktop']",
+            "['a.desktop',]",
+            "['a.desktop' # keep\n]",
+            "['a.desktop', # keep\n]",
+            "['a.desktop' # keep\n , # trailing\n]",
+        ] {
+            let text = format!("quick_launch = {array}\n");
+            fs::write(&path, &text).unwrap();
+            let old = Settings::parse(&text).unwrap().shortcuts().unwrap();
+            edit_at(&path, Change::Shortcuts(&old, &next, &Slots::default())).unwrap();
+            let updated = fs::read_to_string(&path).unwrap();
+            assert_eq!(updated.matches('#').count(), text.matches('#').count());
+            assert_eq!(
+                Settings::parse(&updated).unwrap().shortcuts().unwrap(),
+                next
+            );
+        }
+    }
 
     #[test]
     fn terminal_edits_preserve_other_fields_and_reset_to_omission() {
@@ -431,14 +576,14 @@ mod tests {
             assert!(current.reload(Some(&path), &defaults).is_err());
             assert_eq!(current.picture(), Wallpaper::Drift);
             assert_eq!(current.terminal(), Some("test.desktop"));
-            assert_eq!(current.quick_launch.as_ref().unwrap(), &["", "@terminal"]);
+            assert_eq!(current.shortcuts().unwrap(), ["", "@terminal", ""]);
         }
         fs::write(&path, " ".repeat(LIMIT as usize + 1)).unwrap();
         assert!(current.reload(Some(&path), &defaults).is_err());
         fs::remove_file(&path).unwrap();
         current.reload(Some(&path), &defaults).unwrap();
         assert!(current.terminal.is_none());
-        assert_eq!(current.quick_launch, defaults.quick_launch);
+        assert_eq!(current.shortcuts(), defaults.shortcuts());
         assert_eq!(current.picture(), Wallpaper::Daybreak);
     }
 }

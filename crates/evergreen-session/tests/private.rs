@@ -2411,6 +2411,143 @@ fn wallpaper_change_preserves_search_selection_and_neutral_controls() {
     expect_app(run, "quick");
 }
 
+fn expect_settings_pixel(run: &Run, what: &str, x: usize, y: usize, color: [u8; 3]) {
+    expect_frame(run, what, |pixels| {
+        let at = (y * 1280 + x) * 3;
+        pixels[at..at + 3] == color
+    });
+}
+
+#[test]
+#[ignore = "requires private River, wev, grim and wtype"]
+fn quick_settings_keyboard_preserves_gaps_and_follows_a_changed_terminal() {
+    let mut run = application_session();
+    let home = run.root().join("home");
+    let dir = home.join(".config/evergreen");
+    fs::create_dir_all(&dir).unwrap();
+    let file = dir.join("settings.toml");
+    let original = "schema_version = 1\nterminal = 'fir.desktop'\nquick_launch = [\n  'absent.desktop', # one\n  'oak.desktop', # two\n  '', # three\n]\n";
+    fs::write(&file, original).unwrap();
+    install_app(&run, "oak", "Everoak");
+    install_app(&run, "fir", "Fir\nCategories=TerminalEmulator;");
+    install_app(&run, "pine", "Pine\nCategories=TerminalEmulator;");
+    open_settings(&run);
+    run.keys(&["-M", "ctrl", "-k", "Tab", "-k", "Tab", "-m", "ctrl"]);
+    expect_settings_pixel(&run, "Taskbar page", 520, 125, [42, 55, 68]);
+    run.keys(&["-k", "Return"]);
+    expect_settings_pixel(&run, "shortcut choices", 295, 299, [41; 3]);
+    run.keys(&["everoak"]);
+    expect_settings_pixel(&run, "filtered application", 295, 299, [45, 58, 72]);
+    run.keys(&["-k", "Return"]);
+    expect_settings_pixel(&run, "first draft", 910, 548, [139, 196, 248]);
+    run.keys(&["-k", "Down", "-k", "Delete", "-k", "Down", "-k", "Return"]);
+    expect_settings_pixel(&run, "last shortcut choices", 295, 299, [41; 3]);
+    run.keys(&["default terminal"]);
+    expect_settings_pixel(&run, "terminal role", 295, 299, [45, 58, 72]);
+    run.keys(&["-k", "Return"]);
+    expect_settings_pixel(&run, "draft has three positions", 295, 420, [45, 58, 72]);
+    assert_eq!(fs::read_to_string(&file).unwrap(), original);
+    run.keys(&["-M", "ctrl", "-k", "Return", "-m", "ctrl"]);
+    // Apply is disabled during the write too. Wait for panel confirmation.
+    let mut mouse = Mouse::new(&run.socket());
+    mouse.move_to(150, 698);
+    expect_quick(&run, 150, 1, 57);
+    expect_settings_pixel(&run, "saved shortcuts", 910, 548, [56; 3]);
+    let saved = fs::read_to_string(&file).unwrap();
+    assert_eq!(
+        saved,
+        "schema_version = 1\nterminal = 'fir.desktop'\nquick_launch = [\n  \"oak.desktop\", # one\n  \"\", # two\n  \"@terminal\", # three\n]\n"
+    );
+    run.keys(QUICK_ONE);
+    run.expect("events", "count=2 focus=2");
+    run.keys(QUICK_TWO);
+    // Removing the old terminal makes the pinned role unavailable. Wait
+    // for a new live target before invoking the same numbered position.
+    fs::write(&file, saved.replace("fir.desktop", "absent.desktop")).unwrap();
+    mouse.move_to(222, 698);
+    expect_quick(&run, 222, 1, 26);
+    fs::write(&file, saved.replace("fir.desktop", "pine.desktop")).unwrap();
+    expect_quick(&run, 222, 1, 57);
+    run.keys(&["-M", "logo", "-k", "3", "-m", "logo"]);
+    run.expect("events", "count=3 focus=3");
+    assert_eq!(
+        fs::read_to_string(home.join("launches")).unwrap(),
+        "oak\npine\n"
+    );
+    run.type_in("z", "launch-2", &["launch-1"]);
+    kill_process(Pid::from_child(&run.child), Signal::INT).unwrap();
+    run.finish(true);
+}
+
+#[test]
+#[ignore = "requires private River, grim, wev and wtype"]
+fn quick_settings_pointer_cancel_removal_and_conflicting_edit() {
+    let run = application_session();
+    let home = run.root().join("home");
+    let file = home.join(".config/evergreen/settings.toml");
+    let entry = install_app(&run, "new", "BirchFixture");
+    install_app(&run, "second", "Second");
+    let mut mouse = Mouse::new(&run.socket());
+    open_settings(&run);
+    let click = |mouse: &mut Mouse, x: u32, y: u32, sample, hover| {
+        mouse.move_to(x, y);
+        expect_settings_pixel(
+            &run,
+            &format!("pointer ready at {x},{y}"),
+            sample,
+            y as usize,
+            hover,
+        );
+        press_at(mouse, x, y, 0x110);
+    };
+    click(&mut mouse, 520, 125, 510, [52; 3]);
+    expect_settings_pixel(&run, "first shortcut", 295, 280, [45, 58, 72]);
+    click(&mut mouse, 900, 350, 295, [58; 3]);
+    expect_settings_pixel(&run, "choose second position", 295, 299, [41; 3]);
+    run.keys(&["birchfixture"]);
+    expect_settings_pixel(&run, "one candidate", 295, 299, [45, 58, 72]);
+    click(&mut mouse, 430, 299, 295, [52, 70, 88]);
+    expect_settings_pixel(&run, "ready to save", 910, 548, [139, 196, 248]);
+    fs::remove_file(&entry).unwrap();
+    expect_settings_pixel(&run, "cannot pin a vanished app", 910, 548, [56; 3]);
+    run.keys(&["-M", "ctrl", "-k", "Return", "-m", "ctrl", "-k", "Escape"]);
+    assert!(!file.exists());
+    click(&mut mouse, 900, 350, 295, [52, 70, 88]);
+    expect_settings_pixel(&run, "open chooser", 295, 299, [41; 3]);
+    mouse.move_to(1100, 590);
+    run.keys(&["no-such-app-101", "-k", "Return", "-k", "Escape"]);
+    expect_settings_pixel(&run, "cancelled chooser", 295, 350, [45, 58, 72]);
+    assert!(!file.exists());
+    run.keys(&["-k", "Delete"]);
+    expect_settings_pixel(
+        &run,
+        "draft before external edit",
+        910,
+        548,
+        [139, 196, 248],
+    );
+    fs::create_dir_all(file.parent().unwrap()).unwrap();
+    let external = "quick_launch = ['new.desktop','second.desktop','absent.desktop']\n";
+    fs::write(&file, external).unwrap();
+    expect_settings_pixel(&run, "external change cancelled draft", 910, 548, [56; 3]);
+    click(&mut mouse, 900, 350, 295, [52, 70, 88]);
+    expect_settings_pixel(&run, "open after conflict", 295, 299, [41; 3]);
+    click(&mut mouse, 445, 299, 295, [58; 3]);
+    expect_settings_pixel(&run, "clear position two", 910, 548, [139, 196, 248]);
+    click(&mut mouse, 935, 548, 910, [166, 209, 252]);
+    expect_frame(&run, "position cleared and saved", |p| {
+        let at = (548 * 1280 + 910) * 3;
+        p[at..at + 3] == [56; 3] && fs::read_to_string(&file).is_ok_and(|s| s != external)
+    });
+    assert_eq!(
+        fs::read_to_string(&file).unwrap(),
+        external.replace("'second.desktop'", "\"\"") + "schema_version = 1\n"
+    );
+    assert!(!home.join("launches").exists());
+    kill_process(Pid::from_child(&run.child), Signal::INT).unwrap();
+    run.finish(true);
+}
+
 #[test]
 #[ignore = "requires private River, wev, grim and wtype"]
 fn quick_launch_live_settings_retain_last_valid_entry_and_recover() {

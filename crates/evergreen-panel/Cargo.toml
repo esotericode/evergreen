@@ -17,7 +17,6 @@ chrono = { version = "0.4", default-features = false, features = ["clock"] }
 tokio = { version = "1", features = ["macros", "net", "process", "sync", "time"] }
 rustix = { version = "1", features = ["fs", "time"] }
 freedesktop-desktop-entry = { version = "0.8.4", default-features = false }
-freedesktop-icons = "0.4"
 image = { version = "0.25", default-features = false, features = ["png"] }
 resvg = { version = "0.51", default-features = false }
 unicode-segmentation = "1.14"

@@ -89,7 +89,7 @@ Install `wev`, `wtype`, `grim`, `wlr-randr`, `dbus-send`, coreutils and a POSIX 
 EVERGREEN_TEST_RENDER_NODE=/dev/dri/renderD128 ./scripts/check-session
 ```
 
-Omit the variable for software rendering. That path also selects Cairo and disables Vulkan for GTK clients on the private Pixman output. The script checks formatting, Clippy, the locked build, 152 unit tests, one private provider test, 65 [live session cases](../crates/evergreen-session/tests/private.rs) and 22 panel cases covering a stalled first frame, cursor changes, dialog stacking, fullscreen, focus during a drag, Alt+F4, move, resize, maximize, restore, snapping, both types of frame, title changes, stale panel requests and manager replacement.
+Omit the variable for software rendering. That path also selects Cairo and disables Vulkan for GTK clients on the private Pixman output. The script checks formatting, Clippy, the locked build, 157 unit tests, one private provider test, 67 [live session cases](../crates/evergreen-session/tests/private.rs) and 22 panel cases covering a stalled first frame, cursor changes, dialog stacking, fullscreen, focus during a drag, Alt+F4, move, resize, maximize, restore, snapping, both types of frame, title changes, stale panel requests and manager replacement.
 
 For the [trial polish check](research/2026-12-21-trial-polish.md), compare Home, All applications and `term` at 100%, 125% and 200%. Expect the same search position. Check six results on a 1080p screen and five on a 720p screen at 200%. Run `./scripts/check-apps search` for hit and miss timings.
 
@@ -169,7 +169,9 @@ cargo +stable test --locked -p evergreen-session --test private -- --ignored --n
 
 Expect a separate Settings window, preview cancellation, an invalid edit and repair, rapid keyboard selection at 200%, a 125% and 100% pair, a restart with the selected image, a portrait crop, and a keyboard search that survives a wallpaper change. Track the [physical monitor checks](tracking/SECOND-DISPLAY.md) separately.
 
-### Choose and test quick launch shortcuts · B07
+### Choose and test quick launch shortcuts · B07 and L19
+
+Open **Evergreen Settings → Taskbar → Quick launch**. Follow the [pointer and keyboard guide](INTERACTIONS.md) to replace one shortcut, clear another and make the third follow the terminal setting. Verify the three keys before and after **Apply**. An unavailable app stays in its original position. Choosing a named terminal pins that app. Choosing **Default terminal** follows changes under Applications.
 
 Build the manager, session and panel together for private channel version 12 and recovery version 10. Copy or edit the [TOML defaults](../crates/evergreen-settings/defaults.toml) at `$XDG_CONFIG_HOME/evergreen/settings.toml`, falling back to `$HOME/.config/evergreen/settings.toml`. Use the dedicated account’s path for the console test. For `--private`, use the disposable home under the printed session directory. Its settings disappear when the session ends. Create the directory if missing.
 
@@ -180,12 +182,12 @@ quick_launch = ["org.kde.dolphin.desktop", "google-chrome.desktop", "@terminal"]
 
 Use up to three installed desktop IDs. An empty string leaves a gap. Missing or hidden targets are disabled and omitted positions stay empty. `@terminal` follows the terminal preference. Changes apply live, including a save by atomic rename. Malformed TOML, unknown keys, invalid IDs and files over 64 KiB show an error on the bar and keep the running panel’s previous values. On first start with invalid settings the panel uses the defaults. Removing the file restores the startup choices. Only **Apply** in Settings writes the file. It preserves comments and other fields, adding `schema_version = 1` on the first edit of an unversioned file. Repair errors in your editor before retrying. Make a backup before downgrading to an earlier build that rejects unfamiliar keys.
 
-The old `EVERGREEN_QUICK_LAUNCH` colon-separated list and `EVERGREEN_TERMINAL_DESKTOP` remain compatible as fallbacks for omitted keys. The built-in Settings app receives the terminal fallback to describe Automatic. The panel strips both variables when launching other applications. Without overrides the positions are Dolphin, Firefox and the selected terminal.
+The old `EVERGREEN_QUICK_LAUNCH` colon-separated list and `EVERGREEN_TERMINAL_DESKTOP` remain compatible as fallbacks for omitted keys. The built-in Settings app receives both fallbacks so it can show the same shortcuts and terminal as the panel. The panel strips both variables when launching other applications. Without overrides the positions are Dolphin, Firefox and the selected terminal.
 
-The five `quick_launch` cases use disposable entries. Check pointer and keyboard launches, held clicks, unavailable entries, key expiry, live settings, narrow layout and panel recovery with the [session tests](../crates/evergreen-session/tests/private.rs).
+The following filters select eight private cases including the [two Taskbar editor tests](research/2026-12-21-taskbar-settings.md) and the terminal reset test. Check pointer and keyboard launches, held clicks, unavailable entries, key expiry, live settings, narrow layout and panel recovery with the [session tests](../crates/evergreen-session/tests/private.rs).
 
 ```sh
-EVERGREEN_TEST_RENDER_NODE=/dev/dri/renderD128 cargo +stable test --locked -p evergreen-session --test private -- --ignored quick_launch
+EVERGREEN_TEST_RENDER_NODE=/dev/dri/renderD128 cargo +stable test --locked -p evergreen-session --test private -- --ignored quick_launch quick_settings
 ```
 
 ### Verify focus after Close and menu dismissal · Q3-R
@@ -551,7 +553,7 @@ EVERGREEN_TEST_RENDER_NODE=/dev/dri/renderD128 ./scripts/check-f04
 
 Run `./scripts/check-f04` without the variable to compare Pixman and tiny-skia. On the prepared laptop the local wrappers are `../evergreen-dev/test-f04` and `../evergreen-dev/test-f04 --arch` respectively. They supply the tools and caches for this checkout. The [script](../scripts/check-f04) itself has no dependency on those wrappers.
 
-The script checks formatting and Clippy, builds the workspace and runs 152 unit tests. It then runs 32 live tests covering [launcher and first-frame focus](research/2026-12-20-review-focus.md), [cursor restoration](research/2026-12-20-cursors.md), [free movement](research/2026-12-20-free-drag.md), fullscreen, dialogs, launch focus, drag previews, snapping, maximize and restore, manager replacement, panel state, both frame types, floating windows, a shrinking display, Alt+F4, panel space, composition, outside clicks, focus return, loss of the previous window, panel restart and display removal. Each test starts its own headless River, private runtime directory, temporary home and D-Bus session. It discovers the socket inside that directory and clears inherited display variables before launching clients. The composition test writes a [temporary Fcitx profile](../crates/evergreen-panel/tests/fixtures/fcitx5-profile) and selects Hangul on the private bus.
+The script checks formatting and Clippy, builds the workspace and runs 157 unit tests. It then runs 32 live tests covering [launcher and first-frame focus](research/2026-12-20-review-focus.md), [cursor restoration](research/2026-12-20-cursors.md), [free movement](research/2026-12-20-free-drag.md), fullscreen, dialogs, launch focus, drag previews, snapping, maximize and restore, manager replacement, panel state, both frame types, floating windows, a shrinking display, Alt+F4, panel space, composition, outside clicks, focus return, loss of the previous window, panel restart and display removal. Each test starts its own headless River, private runtime directory, temporary home and D-Bus session. It discovers the socket inside that directory and clears inherited display variables before launching clients. The composition test writes a [temporary Fcitx profile](../crates/evergreen-panel/tests/fixtures/fcitx5-profile) and selects Hangul on the private bus.
 
 The tests use virtual outputs even when the renderer is hardware accelerated. Child processes are stopped on normal return or test failure. No display manager configuration is needed. River 0.5.2 logs an [inactive text input diagnostic](research/2026-12-18-composition.md) on menu dismissal with Fcitx. Check that all 32 tests pass, including reopening the menu and accepting a task press across a title change.
 
