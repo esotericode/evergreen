@@ -887,6 +887,105 @@ fn dialogs_follow_the_active_parent_and_a_new_window_cannot_interrupt_a_drag() {
 }
 
 #[test]
+#[ignore = "requires private River"]
+fn cascade_starts_independently_on_each_output() {
+    super::support::with_outputs(2, |session| {
+        session.expect("wm", " 1280 0 1280 720");
+        let mut d = Driver::new(session);
+        let qh = d.queue.handle();
+        // The virtual pointer's normalized width is 1280 across both
+        // outputs. Alternate between their centers with the same app ID.
+        for (x, expected) in [
+            (320, " 480 260 320 200"),
+            (960, " 1760 260 320 200"),
+            (320, " 492 296 320 200"),
+            (960, " 1772 296 320 200"),
+        ] {
+            d.point(x, 360);
+            // The pointer and the test client have separate connections.
+            // Wait for entry on the previous window (or empty desktop).
+            let previous = d.pair.apps.len().checked_sub(2);
+            d.until("pointer crossed to target output", |p| p.over == previous);
+            let mark = session.read("wm").len();
+            d.pair.open_with(&qh, Mode::ClientSide, |app| {
+                app.set_app_id("terminal".into())
+            });
+            d.frame(mark, expected);
+            // A traced frame is a request. Wait for River to present it
+            // under the pointer before crossing to the other output.
+            let index = d.pair.apps.len() - 1;
+            d.until("pointer on new window", |p| p.over == Some(index));
+        }
+    });
+}
+
+#[test]
+#[ignore = "requires private River and grim"]
+fn cascade_separates_new_tasks_and_preserves_their_restore_points() {
+    let (_control, manager) = std::os::unix::net::UnixDatagram::pair().unwrap();
+    super::support::with_manager(1, Some(manager), |session| {
+        let _panel = start_panel(session);
+        let mut keys = evergreen_test_support::keyboard::Keys::new(&session.socket);
+        let mut d = Driver::new(session);
+        let qh = d.queue.handle();
+        d.pair.seat.get_keyboard(&qh, ());
+        let terminal = |app: &xdg_toplevel::XdgToplevel| app.set_app_id("terminal".into());
+        // Commit three initial buffers together. The titles vary but size
+        // and application match. All three need independent grab targets.
+        for title in ["Shell", "Editor", "Build"] {
+            d.pair.open_with(&qh, Mode::ServerSide, |app| {
+                terminal(app);
+                app.set_title(title.into());
+            });
+        }
+        d.until("newest task active", |p| p.keyboard == Some(2));
+        d.frame(0, " 480 254 320 200");
+        d.frame(0, " 492 290 320 200");
+        d.frame(0, " 504 326 320 200");
+
+        let selected = d.pair.apps[2].toplevel.clone();
+        let mark = session.read("wm").len();
+        selected.set_maximized();
+        d.frame(mark, " 4 36 1272 636");
+        let mark = session.read("wm").len();
+        selected.unset_maximized();
+        d.frame(mark, " 504 326 320 200");
+        d.click(575, 272);
+        d.until("second exposed title", |p| p.keyboard == Some(1));
+        d.click(575, 236);
+        d.until("first exposed title", |p| p.keyboard == Some(0));
+
+        // A new workspace has its own center. A minimized window should
+        // likewise leave the center free for the next instance.
+        keys.chord(64, 109); // Super+PageDown
+        d.until("empty workspace", |p| p.keyboard.is_none());
+        d.pair.open_with(&qh, Mode::ServerSide, terminal);
+        d.until("first task here", |p| p.keyboard == Some(3));
+        d.pixels(&[(482, 256, CONTENT)]);
+        d.click(714, 236);
+        d.until("no visible task", |p| p.keyboard.is_none());
+        d.pair.open_with(&qh, Mode::ServerSide, terminal);
+        d.until("new task over a minimized one", |p| p.keyboard == Some(4));
+        d.pixels(&[(482, 256, CONTENT)]);
+        // A different application and a child of the same application both
+        // keep their normal placement even over a matching-size terminal.
+        d.pair
+            .open_with(&qh, Mode::ServerSide, |app| app.set_app_id("other".into()));
+        d.until("other application", |p| p.keyboard == Some(5));
+        d.point(482, 256);
+        d.until("other application at center", |p| p.over == Some(5));
+        let parent = d.pair.apps[5].toplevel.clone();
+        d.pair.open_with(&qh, Mode::ServerSide, |app| {
+            app.set_app_id("other".into());
+            app.set_parent(Some(&parent));
+        });
+        d.until("dialog active", |p| p.keyboard == Some(6));
+        d.point(484, 258);
+        d.until("centered dialog", |p| p.over == Some(6));
+    });
+}
+
+#[test]
 #[ignore = "requires private River and grim"]
 fn title_buttons_cancel_restore_and_share_client_minimize() {
     let (_control, manager) = std::os::unix::net::UnixDatagram::pair().unwrap();

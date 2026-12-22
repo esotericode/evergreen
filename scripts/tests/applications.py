@@ -1755,6 +1755,47 @@ def matching_windows(case, mouse, gpu, tray_log=None):
     close(second)
 
 
+def cascade_terminals(case, mouse, gpu):
+    # Use the actual terminal shortcut. One scenario has a full-size
+    # laptop display and the other barely fits a terminal above the bar.
+    width, height = (1920, 1080) if case == "cascade-konsole" else (1280, 720)
+    if width != 1280:
+        run("wlr-randr", "--output", "HEADLESS-1", "--custom-mode", f"{width}x{height}")
+        wait("larger display", lambda: re.search(r"river_output_v1#\d+\.dimensions\(1920, 1080\)",
+                                                PROTOCOL.read_text(errors="replace")))
+
+    def frames():
+        handles = re.findall(r"(river_window_v1#\d+)\.get_node\(", PROTOCOL.read_text(errors="replace"))
+        return windows(True, handles=handles)
+
+    previous = {}
+    for count in range(1, 11):
+        run("wtype", "-s", "120", "-M", "logo", "-k", "3", "-m", "logo")
+        wait("newest terminal focused", lambda: panel_state(count - 1, count) and len(frames()) == count)
+        current = frames()
+        assert previous.items() <= current.items(), "opening a window displaced an older terminal"
+        previous = current
+
+    verify_gpu(gpu)
+    stack = list(previous.values())
+    print("Terminal origins", [r[1:3] for r in stack], flush=True)
+    assert all(fits_frame(r, 0, width, height - 44) for r in stack), stack
+    assert len({r[3:] for r in stack}) == 1, stack
+    assert len({r[1:3] for r in stack}) == 10, stack
+    assert stack[1][2] > stack[0][2]
+    assert any(b[2] < a[2] for a, b in zip(stack, stack[1:])), "no column break"
+
+    # The last one's already focused. Reach each older one through its
+    # exposed title, then verify that typing exits precisely that shell.
+    for i, (handle, (_, x, y, _, _)) in enumerate(previous.items()):
+        if i < 9:
+            pointer(mouse, (x + 3) * 1280 / width, (y - 18) * 720 / height, 1)
+            wait("old title focused", lambda: panel_state(0, 10 - i))
+        run("wtype", "-s", "120", "exit", "-k", "Return")
+        wait("selected terminal closed", lambda: f"{handle}.closed()".encode() in PROTOCOL.read_bytes())
+    wait("all terminals gone", lambda: panel_state(None, 0))
+
+
 def terminal(case, mouse, gpu):
     scale = 1.25 if case == "alacritty" else 2
     scale_output(scale)
@@ -3142,6 +3183,8 @@ def exercise(case, gpu):
     elif case.startswith("browser-"):
         verify_gpu(gpu)
         runpy.run_path("/check/browser-defaults.py")["exercise"](case, wait, PROTOCOL, panel_state, screenshot)
+    elif case.startswith("cascade-"):
+        cascade_terminals(case, mouse, gpu)
     elif case in TERMINALS:
         terminal(case, mouse, gpu)
     elif case == "reuse":
@@ -3312,6 +3355,7 @@ def main(case):
     if case in FORMS:
         apps[case] += ("dbus-monitor", "dbus-send", "stdbuf")
     apps.update({name: (name,) for name in TERMINALS})
+    apps.update({f"cascade-{name}": (name,) for name in TERMINALS})
     apps.update({name: (tool,) for name, (_, tool, _) in LAUNCH.items()})
     apps.update({name: (tool,) for name, (tool, _, _) in QUICK.items()})
     apps["reuse"] += ("kwrite", "dbus-send", "dbus-monitor", "stdbuf")
@@ -3360,8 +3404,9 @@ set -- -log-level warning -c 'echo "$DISPLAY" > "$XDG_RUNTIME_DIR/x-display"'
         env["EVERGREEN_TEST_RTL"] = "1"
     if case in TWO_OUTPUTS:
         env["EVERGREEN_TEST_OUTPUTS"] = "2"
-    if case in TERMINALS:
-        env["EVERGREEN_TERMINAL_DESKTOP"] = TERMINALS[case]
+    terminal_name = case.removeprefix("cascade-")
+    if terminal_name in TERMINALS:
+        env["EVERGREEN_TERMINAL_DESKTOP"] = TERMINALS[terminal_name]
     if case == "reuse":
         env["EVERGREEN_QUICK_LAUNCH"] = ":org.kde.plasma-systemmonitor.desktop:"
     if case in QUICK and QUICK[case][2]:

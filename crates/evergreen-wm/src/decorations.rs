@@ -39,7 +39,7 @@ use wayland_protocols::wp::{
     },
 };
 
-const HEIGHT: i32 = 36;
+pub(crate) const HEIGHT: i32 = 36;
 const EDGE: i32 = 4;
 
 // A strip can reattach to its immutable pool after it was too narrow to map.

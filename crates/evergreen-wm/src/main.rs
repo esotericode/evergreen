@@ -238,6 +238,10 @@ impl Client {
         self.window.show();
     }
 
+    fn floating_root(&self) -> bool {
+        self.visible() && self.parent.is_none() && self.fullscreen.is_none() && !self.frame.placed()
+    }
+
     fn visible_parent<'a>(&self, clients: &'a [Client]) -> Option<&'a Window> {
         let handle = self.parent?;
         clients
@@ -407,7 +411,9 @@ impl State {
             preview.render(&self.decorations, rect);
         }
         self.decorations.receive(&mut self.clients);
-        for client in &mut self.clients {
+        for index in 0..self.clients.len() {
+            let (before, rest) = self.clients.split_at_mut(index);
+            let (client, after) = rest.split_first_mut().unwrap();
             if client.fullscreen.is_some() {
                 continue;
             }
@@ -417,7 +423,25 @@ impl State {
             let Some(area) = screen.area else { continue };
             let origin = screen.origin;
             let moving = self.inputs.iter().any(|i| i.pointer.moving(&client.window));
-            if let Some(rect) = client.frame.place(client.content_area(area), moving) {
+            let content = client.content_area(area);
+            let opening = client.frame.rect.is_none() && client.frame.proposal.is_none();
+            if let Some(mut rect) = client.frame.place(content, moving) {
+                // Only the first real floating buffer participates. Already
+                // placed peers include windows mapped earlier in this batch.
+                if opening && !moving && client.floating_root() && !client.app_id.is_empty() {
+                    let peers = before
+                        .iter()
+                        .chain(after.iter())
+                        .filter(|c| {
+                            c.floating_root()
+                                && c.app_id == client.app_id
+                                && c.screen(&self.screens)
+                                    .is_some_and(|s| s.output == screen.output)
+                        })
+                        .filter_map(|c| c.frame.rect);
+                    rect = rect.cascade(content, peers);
+                    client.frame.rect = Some(rect);
+                }
                 let buttons = client.buttons(area, self.panel.is_some() && self.inputs.len() == 1);
                 if let Some(frame) = &mut client.chrome {
                     let active = self
