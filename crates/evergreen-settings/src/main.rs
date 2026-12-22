@@ -4,6 +4,7 @@
 mod applications;
 mod browser;
 mod chrome;
+mod power;
 mod quick;
 mod screen_lock;
 mod tapping;
@@ -99,6 +100,7 @@ enum Page {
     Taskbar,
     Input,
     Lock,
+    Power,
     About,
 }
 
@@ -109,6 +111,8 @@ struct Snapshot {
     shortcuts: config::Slots,
     tapping: Option<bool>,
     lock: config::ScreenLock,
+    dim: config::Dimming,
+    power: config::PowerState,
 }
 
 #[derive(Debug, Clone)]
@@ -128,6 +132,8 @@ enum Message {
     TapSaved(Result<bool>),
     Timeout(u8),
     LockSaved(Result<config::ScreenLock>),
+    Dim(power::Profile, u16),
+    DimSaved(Result<config::Dimming>),
     TestClick(tapping::Click),
     ClearTest(std::time::Instant),
     Image(Wallpaper, image::Handle),
@@ -151,7 +157,12 @@ fn watch() -> impl Stream<Item = Message> {
         loop {
             let Ok((watch, result)) = tokio::task::spawn_blocking(move || {
                 let path = config::path();
-                let files = path.clone().into_iter().chain(WebLinks::watch_paths());
+                let power = config::PowerState::path();
+                let files = path
+                    .clone()
+                    .into_iter()
+                    .chain(WebLinks::watch_paths())
+                    .chain(power.clone());
                 let watch = Watch::with_files(files, default_paths()).ok();
                 let defaults = Settings::initial();
                 let mut settings = Settings::default();
@@ -161,6 +172,8 @@ fn watch() -> impl Stream<Item = Message> {
                         wallpaper: settings.picture(),
                         tapping: settings.tapping(),
                         lock: settings.screen_lock(),
+                        dim: settings.dimming(),
+                        power: config::PowerState::read(power.as_deref()),
                         terminal: settings.terminal().map(str::to_owned),
                         shortcuts: settings
                             .shortcuts()
@@ -279,6 +292,7 @@ struct Preferences {
     quick: quick::Editor,
     tapping: tapping::Editor,
     lock: screen_lock::Editor,
+    power: power::Editor,
     browsing: bool,
     pending: Option<Preview>,
     active: Option<Wallpaper>,
@@ -324,6 +338,8 @@ impl Preferences {
                     shortcuts,
                     tapping,
                     lock,
+                    dim,
+                    power,
                 } = match result {
                     Ok(values) => values,
                     Err(error) => {
@@ -335,6 +351,8 @@ impl Preferences {
                 self.quick.reload(shortcuts);
                 self.tapping.reload(tapping);
                 self.lock.reload(lock);
+                self.power.state = power;
+                self.power.reload(dim);
                 if self.active.is_none_or(|previous| previous == self.selected) {
                     self.selected = active;
                 }
@@ -431,6 +449,17 @@ impl Preferences {
                 }
             }
             Message::Input(status) => self.tapping.update(status),
+            Message::DimSaved(result) => {
+                self.saving = false;
+                match result {
+                    Ok(_) if self.closing => return iced::exit(),
+                    Ok(dim) => self.power.reload(dim),
+                    Err(error) => {
+                        self.power.error = Some(error);
+                        self.closing = false;
+                    }
+                }
+            }
             Message::LockSaved(result) => {
                 self.saving = false;
                 match result {
@@ -480,8 +509,9 @@ impl Preferences {
                     (Customization, false) | (Taskbar, true) => Applications,
                     (Applications, false) | (Input, true) => Taskbar,
                     (Taskbar, false) | (Lock, true) => Input,
-                    (Input, false) | (About, true) => Lock,
-                    (Lock, false) | (Customization, true) => About,
+                    (Input, false) | (Power, true) => Lock,
+                    (Lock, false) | (About, true) => Power,
+                    (Power, false) | (Customization, true) => About,
                     (About, false) | (Applications, true) => Customization,
                 };
                 return self.update(Message::Page(page));
@@ -501,6 +531,27 @@ impl Preferences {
                     .is_some_and(|(_, started)| time == started)
                 {
                     self.tapping.click = None;
+                }
+            }
+            Message::Dim(profile, seconds) => {
+                if self.page == Page::Power && self.power_editable() {
+                    self.power.choose(profile, seconds);
+                }
+            }
+            Message::Key(key) if self.page == Page::Power => {
+                if key == Named::Enter {
+                    return self.update(Message::Apply);
+                }
+                if key == Named::Escape || self.power_editable() {
+                    self.power.key(key);
+                }
+            }
+            Message::Apply if self.page == Page::Power => {
+                if self.power_editable()
+                    && let Some(save) = self.power.save()
+                {
+                    self.saving = true;
+                    return save;
                 }
             }
             Message::Timeout(minutes) if self.page == Page::Lock => self.lock.timeout(minutes),
@@ -642,7 +693,9 @@ impl Preferences {
                 self.quick.load_icons(first)
             }
             Page::Taskbar => self.quick.load_icons(std::iter::empty()),
-            Page::Customization | Page::Input | Page::Lock | Page::About => Task::none(),
+            Page::Customization | Page::Input | Page::Lock | Page::Power | Page::About => {
+                Task::none()
+            }
         }
     }
 
@@ -769,6 +822,7 @@ impl Preferences {
             item("Taskbar", Symbol::Taskbar, Page::Taskbar),
             item("Mouse & Touchpad", Symbol::Touchpad, Page::Input),
             item("Screen Lock", Symbol::Lock, Page::Lock),
+            item("Power", Symbol::Power, Page::Power),
             item("About", Symbol::About, Page::About),
         ];
         let bar = if tabs.is_some() {
@@ -796,11 +850,12 @@ impl Preferences {
                     Page::Taskbar => self.taskbar(fit),
                     Page::Input => self.touchpad(fit),
                     Page::Lock => self.screen_lock(fit),
+                    Page::Power => self.power(fit),
                     Page::About => self.about(fit),
                 }
             });
-            if window.width < 660. {
-                column![self.navigation(Some(window.width < 600.)), page].into()
+            if window.width < 660. || window.height < 290. {
+                column![self.navigation(Some(window.width < 650.)), page].into()
             } else {
                 row![self.navigation(None), page].into()
             }

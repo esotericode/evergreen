@@ -2131,6 +2131,86 @@ fn expect_settings(run: &Run) {
 
 #[test]
 #[ignore = "requires private River, grim, wev and wtype"]
+fn power_settings_follow_the_charger_without_losing_edits_or_changing_lock() {
+    let run = application_session();
+    let dir = run.root().join("home/.config/evergreen");
+    fs::create_dir_all(&dir).unwrap();
+    let file = dir.join("settings.toml");
+    let original = "automatic_lock = false # keep\nidle_lock_minutes = 15\n";
+    fs::write(&file, original).unwrap();
+    let status = run.root().join("run/evergreen-dimming");
+    let mut mouse = Mouse::new(&run.socket());
+    mouse.move_to(1100, 570);
+    open_settings(&run);
+    mouse.move_to(270, 282);
+    expect_settings_pixel(&run, "Power hover", 247, 282, POINTED);
+    mouse.button(0x110, true);
+    mouse.button(0x110, false);
+    expect_settings_pixel(&run, "Power selected", 247, 282, CHOSEN);
+    let apply = |label, color| expect_settings_pixel(&run, label, 940, 618, color);
+    let saved = || fs::read_to_string(&file).unwrap();
+    let battery = |plugged| {
+        expect_frame(&run, "active power source", |p| {
+            // The accent text alongside the active profile follows the charger.
+            let y0 = if plugged { 267 } else { 167 };
+            (y0..y0 + 24).any(|y| {
+                (595..655).any(|x| {
+                    let i = (y * 1280 + x) * 3;
+                    p[i + 2] > 210 && p[i + 2].saturating_sub(p[i]) > 60
+                })
+            })
+        })
+    };
+    run.keys(&["-k", "Home", "-k", "Return"]);
+    apply("unavailable", APPLY_OFF);
+    assert_eq!(saved(), original);
+    fs::write(&status, "plugged").unwrap();
+    battery(true);
+    mouse.move_to(520, 218);
+    expect_settings_pixel(&run, "battery 30 seconds", 490, 218, POINTED);
+    mouse.button(0x110, true);
+    mouse.button(0x110, false);
+    apply("battery draft", APPLY_ON);
+    mouse.move_to(1100, 570);
+    fs::write(&status, "battery").unwrap();
+    battery(false);
+    expect_settings_pixel(&run, "draft retained", 490, 218, CHOSEN);
+    run.keys(&["-k", "Down", "-k", "Left", "-k", "Escape"]);
+    apply("after undo", APPLY_OFF);
+    assert_eq!(saved(), original);
+    run.keys(&[
+        "-k", "Up", "-k", "Home", "-k", "Tab", "-k", "Left", "-k", "Return",
+    ]);
+    apply("saved", APPLY_OFF);
+    let end = Instant::now() + Duration::from_secs(5);
+    while !saved().contains("dim_plugged_seconds = 600") {
+        assert!(Instant::now() < end, "power settings still {}", saved());
+        std::thread::sleep(Duration::from_millis(15));
+    }
+    assert!(saved().starts_with(original) && saved().contains("dim_battery_seconds = 30"));
+    run.keys(&["-k", "End"]);
+    apply("AC draft", APPLY_ON);
+    fs::write(&file, saved().replace("seconds = 600", "seconds = 60")).unwrap();
+    apply("external change", APPLY_OFF);
+    expect_settings_pixel(&run, "external update", 580, 318, CHOSEN);
+    fs::write(&status, "no-backlight").unwrap();
+    expect_frame(&run, "backlight unavailable", |p| {
+        (600..636).any(|y| {
+            (464..620).any(|x| {
+                let i = (y * 1280 + x) * 3;
+                p[i] > 200 && p[i].saturating_sub(p[i + 1]) > 50
+            })
+        })
+    });
+    run.keys(&["-k", "End", "-k", "Return"]);
+    apply("after removal", APPLY_OFF);
+    assert!(saved().contains("dim_plugged_seconds = 60"));
+    kill_process(Pid::from_child(&run.child), Signal::INT).unwrap();
+    run.finish(true);
+}
+
+#[test]
+#[ignore = "requires private River, grim, wev and wtype"]
 fn screen_lock_settings_separate_idle_from_manual_and_keep_other_drafts() {
     let run = application_session();
     let dir = run.root().join("home/.config/evergreen");
@@ -2185,7 +2265,7 @@ fn screen_lock_settings_separate_idle_from_manual_and_keep_other_drafts() {
     mouse.button(0x110, false);
     apply(APPLY_ON);
     run.keys(&["-M", "ctrl", "-k", "Tab", "-m", "ctrl"]);
-    expect_settings_pixel(&run, "About", 247, 282, CHOSEN);
+    expect_settings_pixel(&run, "Power", 247, 282, CHOSEN);
     run.keys(&[
         "-M", "ctrl", "-M", "shift", "-k", "Tab", "-m", "shift", "-m", "ctrl",
     ]);
@@ -2249,7 +2329,9 @@ fn touchpad_settings_without_a_device_leave_preferences_and_other_drafts_alone()
     ]);
     expect_settings_pixel(&run, "Screen Lock follows Touchpad", 247, 244, CHOSEN);
     run.keys(&["-M", "ctrl", "-k", "Tab", "-m", "ctrl"]);
-    expect_settings_pixel(&run, "About remains reachable", 247, 282, CHOSEN);
+    expect_settings_pixel(&run, "Power follows Screen Lock", 247, 282, CHOSEN);
+    run.keys(&["-M", "ctrl", "-k", "Tab", "-m", "ctrl"]);
+    expect_settings_pixel(&run, "About remains reachable", 247, 320, CHOSEN);
     assert_eq!(fs::read_to_string(&file).unwrap(), original);
     run.keys(&["-M", "ctrl", "-k", "Tab", "-m", "ctrl"]);
     expect_settings_pixel(&run, "wallpaper draft retained", 940, 618, APPLY_ON);

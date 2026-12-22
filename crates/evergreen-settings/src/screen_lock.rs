@@ -1,11 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 use super::{
     Message, Preferences,
-    chrome::{self, ACCENT, Actions, Fit, MUTED, SEMIBOLD, Symbol},
+    chrome::{self, Actions, Fit, MUTED, SEMIBOLD, Symbol},
     config::{self, ScreenLock},
 };
 use iced::{
-    Border, Center, Element, Fill, Task,
+    Center, Element, Fill, Task,
     keyboard::key::Named,
     widget::{button, column, container, row, text},
 };
@@ -116,24 +116,14 @@ impl Preferences {
         let mut controls = column![toggle];
         if enabled {
             let choice = |minutes| {
-                let current = selected.idle_minutes == minutes;
-                let label = text(duration(minutes)).size(if fit.narrow { 13 } else { 14 });
-                button(container(label).center_x(Fill))
-                    .width(Fill)
-                    .padding([if tight { 4 } else { 9 }, 2])
-                    .on_press_maybe(editable.then_some(Message::Timeout(minutes)))
-                    .style(move |_, status| {
-                        let mut style = chrome::row_style(current, status);
-                        style.border = Border::default().rounded(6).width(1.).color(if current {
-                            ACCENT
-                        } else {
-                            chrome::LINE
-                        });
-                        if current {
-                            style.text_color = ACCENT;
-                        }
-                        style
-                    })
+                chrome::interval(
+                    duration(minutes),
+                    if fit.narrow { 13 } else { 14 },
+                    tight,
+                    selected.idle_minutes == minutes,
+                    false,
+                    editable.then_some(Message::Timeout(minutes)),
+                )
             };
             let gap = if tight || fit.narrow { 4 } else { 8 };
             let mut times = column![
@@ -143,8 +133,7 @@ impl Preferences {
             ]
             .spacing(gap);
             for group in ScreenLock::MINUTES.chunks(4) {
-                times = times
-                    .push(row(group.iter().map(|&minutes| choice(minutes).into())).spacing(gap));
+                times = times.push(row(group.iter().map(|&minutes| choice(minutes))).spacing(gap));
             }
             controls = controls
                 .push(chrome::line())

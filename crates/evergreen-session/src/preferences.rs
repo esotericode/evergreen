@@ -1,12 +1,18 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! Observe the same validated snapshot as Settings, independently of the
 //! panel. Never do filesystem work on the launcher's lock or sleep path.
-use evergreen_settings::{ScreenLock, Settings, Watch};
+use evergreen_settings::{Dimming, ScreenLock, Settings, Watch};
 use std::{future::pending, io, path::PathBuf, time::Duration};
 use tokio::sync::watch::{self, Receiver};
 
-pub async fn observe(path: PathBuf) -> io::Result<Receiver<ScreenLock>> {
-    let (tx, mut rx) = watch::channel(ScreenLock::default());
+#[derive(Clone, Copy, Default, PartialEq, Eq)]
+pub struct Preferences {
+    pub lock: ScreenLock,
+    pub dim: Dimming,
+}
+
+pub async fn observe(path: PathBuf) -> io::Result<Receiver<Preferences>> {
+    let (tx, mut rx) = watch::channel(Preferences::default());
     tokio::spawn(async move {
         let mut initial = true;
         loop {
@@ -16,7 +22,10 @@ pub async fn observe(path: PathBuf) -> io::Result<Receiver<ScreenLock>> {
                 let mut settings = Settings::default();
                 let result = settings
                     .reload(Some(&file), &Settings::default())
-                    .map(|()| settings.screen_lock());
+                    .map(|()| Preferences {
+                        lock: settings.screen_lock(),
+                        dim: settings.dimming(),
+                    });
                 (watch, result)
             })
             .await
@@ -34,9 +43,9 @@ pub async fn observe(path: PathBuf) -> io::Result<Receiver<ScreenLock>> {
                     });
                 }
                 Err(error) => {
-                    eprintln!("keeping screen lock settings: {error}");
+                    eprintln!("keeping screen lock settings and dimming: {error}");
                     if initial {
-                        tx.send_replace(ScreenLock::default());
+                        tx.send_replace(Preferences::default());
                     }
                 }
             }
@@ -58,7 +67,7 @@ pub async fn observe(path: PathBuf) -> io::Result<Receiver<ScreenLock>> {
     Ok(rx)
 }
 
-pub async fn changed(rx: &mut Option<Receiver<ScreenLock>>) -> ScreenLock {
+pub async fn changed(rx: &mut Option<Receiver<Preferences>>) -> ScreenLock {
     let Some(watch) = rx else {
         return pending().await;
     };
@@ -68,5 +77,5 @@ pub async fn changed(rx: &mut Option<Receiver<ScreenLock>>) -> ScreenLock {
         eprintln!("screen lock settings unavailable, restoring defaults");
         return ScreenLock::default();
     }
-    *watch.borrow_and_update()
+    watch.borrow_and_update().lock
 }

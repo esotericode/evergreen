@@ -50,7 +50,7 @@ TITLE_BUTTONS = {"buttons-kwrite": "documents", "buttons-chrome": "chrome",
                  "buttons-breeze-firefox": "profiles"}
 WALKTHROUGH = {"walkthrough-firefox": "profiles", "walkthrough-chrome": "chrome"}
 LOGIN_EDITOR = ("sleep-settings", "seat-return", "seat-fast", "seat-relock", "sleep-save", "sleep-reauth", "sleep-draft")
-SLEEP = (*LOGIN_EDITOR, "seat-locked", "seat-delayed", "seat-sleep", "sleep-lock", "sleep-replug", "sleep-renew",
+SLEEP = (*LOGIN_EDITOR, "sleep-dimming", "seat-locked", "seat-delayed", "seat-sleep", "sleep-lock", "sleep-replug", "sleep-renew",
          "sleep-prompt", "sleep-prompt-fallback",
          "sleep-deadline", "sleep-video", "sleep-delayed", "sleep-cycle",
          "sleep-failure", "sleep-early", "sleep-lost", "sleep-no-lock")
@@ -3338,7 +3338,7 @@ def main(case):
     for name in ("lock-supervised", "lock-early", "lock-failure"):
         apps[name] = ("swaylock", "wev")
     for name in (*IDLE, *SLEEP):
-        apps[name] = ("swaylock", "mpv") if name in ("idle-video", "idle-manual", "sleep-video") else ("swaylock",)
+        apps[name] = ("swaylock", "mpv") if name in ("idle-video", "idle-manual", "sleep-video", "sleep-dimming") else ("swaylock",)
     for name in LOGIN_EDITOR:
         apps[name] = ("kwrite",)
     for name in ("sleep-failure", "sleep-no-lock"):
@@ -3392,7 +3392,7 @@ set -- -log-level warning -c 'echo "$DISPLAY" > "$XDG_RUNTIME_DIR/x-display"'
         cmd.append("--test-lock")
         if case == "sleep-video":
             cmd.extend(["--idle-seconds", str(sleep["VIDEO_IDLE_SECONDS"])])
-        cmd.append("--lock-settings" if case == "sleep-settings" else "--lock-before-sleep")
+        cmd.append("--lock-settings" if case in ("sleep-settings", "sleep-dimming") else "--lock-before-sleep")
     elif case in IDLE:
         if case == "idle-rearm":
             runpy.run_path("/check/lock.py")["prepare"]("lock-retry")

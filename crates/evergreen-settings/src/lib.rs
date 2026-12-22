@@ -16,6 +16,51 @@ use std::{
 };
 pub use watch::Watch;
 
+/// Status from the current session. A reader can only display it, never
+/// request a brightness change through this file.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum PowerState {
+    Battery,
+    Plugged,
+    NoBacklight,
+    Failed,
+    #[default]
+    Unavailable,
+}
+
+impl PowerState {
+    pub const FILE: &str = "evergreen-dimming";
+
+    pub fn path() -> Option<PathBuf> {
+        env::var_os("XDG_RUNTIME_DIR")
+            .map(PathBuf::from)
+            .filter(|path| path.is_absolute())
+            .map(|path| path.join(Self::FILE))
+    }
+
+    pub fn token(self) -> &'static str {
+        match self {
+            Self::Battery => "battery",
+            Self::Plugged => "plugged",
+            Self::NoBacklight => "no-backlight",
+            Self::Failed => "failed",
+            Self::Unavailable => "unavailable",
+        }
+    }
+
+    pub fn read(path: Option<&Path>) -> Self {
+        let state = path.and_then(|p| source(p, false).ok().flatten());
+        [
+            Self::Battery,
+            Self::Plugged,
+            Self::NoBacklight,
+            Self::Failed,
+        ]
+        .into_iter()
+        .find(|item| state.as_deref() == Some(item.token()))
+        .unwrap_or_default()
+    }
+}
 pub const QUICK_LAUNCH: &str = "EVERGREEN_QUICK_LAUNCH";
 pub const TERMINAL: &str = "EVERGREEN_TERMINAL_DESKTOP";
 
@@ -37,6 +82,28 @@ pub struct Settings {
     tap_to_click: Option<toml::Spanned<bool>>,
     automatic_lock: Option<toml::Spanned<bool>>,
     idle_lock_minutes: Option<toml::Spanned<u8>>,
+    dim_battery_seconds: Option<toml::Spanned<u16>>,
+    dim_plugged_seconds: Option<toml::Spanned<u16>>,
+}
+
+/// Inactivity before dimming the built-in display. Zero means Never.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Dimming {
+    pub battery: u16,
+    pub plugged: u16,
+}
+
+impl Dimming {
+    pub const SECONDS: [u16; 6] = [30, 60, 120, 300, 600, 0];
+
+    pub fn delay(self, on_battery: bool) -> Option<u32> {
+        let seconds = if on_battery {
+            self.battery
+        } else {
+            self.plugged
+        };
+        (seconds != 0).then(|| u32::from(seconds) * 1000)
+    }
 }
 
 /// Zero disables the inactivity timer alone. Manual-only mode remembers
@@ -128,7 +195,24 @@ impl Settings {
         if !ScreenLock::MINUTES.contains(&settings.screen_lock().idle_minutes) {
             return Err("Invalid idle_lock_minutes");
         }
+        let dim = settings.dimming();
+        if !Dimming::SECONDS.contains(&dim.battery) || !Dimming::SECONDS.contains(&dim.plugged) {
+            return Err("Invalid dimming interval");
+        }
         Ok(settings)
+    }
+
+    pub fn dimming(&self) -> Dimming {
+        Dimming {
+            battery: self
+                .dim_battery_seconds
+                .as_ref()
+                .map_or(0, |v| *v.get_ref()),
+            plugged: self
+                .dim_plugged_seconds
+                .as_ref()
+                .map_or(0, |v| *v.get_ref()),
+        }
     }
 
     pub fn screen_lock(&self) -> ScreenLock {
@@ -176,6 +260,8 @@ impl Settings {
         self.tap_to_click = next.tap_to_click;
         self.automatic_lock = next.automatic_lock;
         self.idle_lock_minutes = next.idle_lock_minutes;
+        self.dim_battery_seconds = next.dim_battery_seconds;
+        self.dim_plugged_seconds = next.dim_plugged_seconds;
         Ok(())
     }
 }
@@ -213,6 +299,13 @@ fn source(path: &Path, editing: bool) -> Result<Option<String>, &'static str> {
         return Err("Settings file too large");
     }
     Ok(Some(text))
+}
+
+pub fn save_dimming(expected: Dimming, next: Dimming) -> Result<(), &'static str> {
+    edit_at(
+        &path().ok_or("Missing config directory")?,
+        Change::Dimming(expected, next),
+    )
 }
 
 pub fn save_screen_lock(expected: ScreenLock, next: ScreenLock) -> Result<(), &'static str> {
@@ -314,6 +407,7 @@ fn shortcut_text(text: &str, old: Option<&ShortcutArray>, next: &Slots) -> Strin
 }
 
 enum Change<'a> {
+    Dimming(Dimming, Dimming),
     ScreenLock(ScreenLock, ScreenLock),
     Tapping(Option<bool>, bool),
     Wallpaper(Wallpaper, Wallpaper),
@@ -341,6 +435,18 @@ fn edit_at(path: &Path, change: Change<'_>) -> Result<(), &'static str> {
         edits.push(("schema_version", None, Some("1".into())));
     }
     let edit = match change {
+        Change::Dimming(expected, next) if settings.dimming() == expected => {
+            edits.push((
+                "dim_battery_seconds",
+                settings.dim_battery_seconds.as_ref().map(|v| v.span()),
+                Some(next.battery.to_string()),
+            ));
+            (
+                "dim_plugged_seconds",
+                settings.dim_plugged_seconds.as_ref().map(|v| v.span()),
+                Some(next.plugged.to_string()),
+            )
+        }
         Change::ScreenLock(expected, next) if settings.screen_lock() == expected => {
             edits.push((
                 "automatic_lock",
@@ -393,7 +499,7 @@ fn edit_at(path: &Path, change: Change<'_>) -> Result<(), &'static str> {
     };
     edits.push(edit);
     // Replace existing values from the end, then append missing keys.
-    // Both lock preferences are validated and published as one snapshot.
+    // Both fields on the edited page are validated and published as one snapshot.
     edits.sort_by_key(|(_, span, _)| std::cmp::Reverse(span.as_ref().map(|r| r.start)));
     let newline = if updated.contains("\r\n") {
         "\r\n"
@@ -429,6 +535,7 @@ fn edit_at(path: &Path, change: Change<'_>) -> Result<(), &'static str> {
     }
     let saved = Settings::parse(&updated)?;
     match change {
+        Change::Dimming(_, next) if saved.dimming() == next => (),
         Change::ScreenLock(_, next) if saved.screen_lock() == next => (),
         Change::Tapping(_, next) if saved.tapping() == Some(next) => (),
         Change::Wallpaper(_, next) if saved.picture() == next => (),
@@ -487,6 +594,46 @@ fn publish(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn dimming_is_opt_in_and_edits_preserve_lock_choices() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("settings.toml");
+        let initial = Settings::default().dimming();
+        assert_eq!((initial.delay(false), initial.delay(true)), (None, None));
+        let next = Dimming {
+            battery: 30,
+            plugged: 600,
+        };
+        assert_eq!(
+            (next.delay(true), next.delay(false)),
+            (Some(30_000), Some(600_000))
+        );
+        fs::write(
+            &path,
+            "dim_plugged_seconds = 0 # AC\nautomatic_lock = false\nidle_lock_minutes = 10\n",
+        )
+        .unwrap();
+        edit_at(&path, Change::Dimming(initial, next)).unwrap();
+        let text = fs::read_to_string(&path).unwrap();
+        assert!(text.contains("600 # AC"));
+        let settings = Settings::parse(&text).unwrap();
+        assert_eq!(settings.dimming(), next);
+        assert_eq!(
+            settings.screen_lock(),
+            ScreenLock {
+                automatic: false,
+                idle_minutes: 10
+            }
+        );
+        assert_eq!(
+            edit_at(&path, Change::Dimming(initial, initial)),
+            Err(CONFLICT)
+        );
+        for bad in ["-1", "20", "65536", "false"] {
+            assert!(Settings::parse(&format!("dim_battery_seconds = {bad}")).is_err());
+        }
+    }
 
     #[test]
     fn lock_defaults_and_invalid_external_edits_preserve_protection() {

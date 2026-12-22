@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! Direct launcher for private, disposable console and dedicated trial sessions.
+mod backlight;
 mod console;
 mod cover;
+mod dimming;
 mod idle;
 mod locker;
 mod notify;
@@ -90,6 +92,7 @@ struct Session {
     render: Option<PathBuf>,
     display: Option<PathBuf>,
     launched: bool,
+    dimming: Option<dimming::Worker>,
     panel_restarts: Restarts<2>,
     notify: notify::Notify,
 }
@@ -165,6 +168,7 @@ impl Session {
             render,
             display: None,
             launched: false,
+            dimming: None,
             panel_restarts: Restarts::default(),
             notify: notify::Notify::from_env()?,
         })
@@ -303,8 +307,23 @@ impl Session {
                 locker.seat = Some(seat);
             }
             if let Some(rx) = &mut locker.preferences {
-                let policy = *rx.borrow_and_update();
+                let policy = rx.borrow_and_update().lock;
                 locker.configure(policy);
+            }
+            if let (Some(rx), Some(seat)) = (&locker.preferences, &locker.seat) {
+                // Private fixtures have a private login1 bus and a synthetic
+                // backlight in the disposable home. Never use host devices.
+                let root = if self.console {
+                    PathBuf::from("/sys/class/backlight")
+                } else {
+                    self.dir.path().join("home/backlight")
+                };
+                self.dimming = Some(dimming::Worker::start(
+                    self.display.clone().expect("started display"),
+                    root,
+                    seat,
+                    rx.clone(),
+                ));
             }
             children.locker = Some(locker);
         }
@@ -713,6 +732,9 @@ async fn main() -> io::Result<()> {
     };
     if session.launched {
         session.notify.stopping();
+    }
+    if let Some(worker) = session.dimming.take() {
+        worker.stop().await;
     }
     children.shutdown().await?;
     session.dir.close()?;

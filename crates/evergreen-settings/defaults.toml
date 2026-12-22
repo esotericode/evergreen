@@ -10,3 +10,6 @@ quick_launch = ["org.kde.dolphin.desktop", "firefox.desktop", "@terminal"]
 # automatic_lock = true
 # 1, 2, 5, 10, 15, 30 or 60 minutes. Zero disables inactivity alone.
 # idle_lock_minutes = 5
+# Built-in display dimming. Use 30, 60, 120, 300 or 600 seconds, or 0 for Never.
+# dim_battery_seconds = 0
+# dim_plugged_seconds = 0
