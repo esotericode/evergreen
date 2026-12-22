@@ -177,6 +177,12 @@
 
 **L27 · Next for [M4](ROADMAP.md).** In `crates/evergreen-panel`, observe the default output, level and mute off the UI thread. Extend the [L26 fixture](scripts/tests/audio.py) to require live updates, an unavailable state and recovery after service restart. Start with the [isolated test](docs/DEVELOPMENT.md) and expect four playback confirmations. Do the [design check](docs/QUALITY.md) before adding tray controls.
 
+**L26-P · Daily laptop essentials for M4.** Prioritize [Evergreen Settings](docs/decisions/0007-settings-and-start.md) for these everyday tasks alongside sound, brightness keys, session actions, Wi-Fi, notifications, authentication prompts and Bluetooth. Start the next Settings work with the physical touchpad. These are planned controls.
+
+- **Mouse & Touchpad.** Enable tap to click with one finger for a primary click and two fingers for a right-click. Check two-finger scrolling, dragging and physical clicks still work. Verify the choice survives sign-in.
+- **Screen Lock.** Offer a timeout including **Never** and a clear way to disable automatic locking entirely. Explain what happens on idle, sleep and login switching. Keep automatic protection as the default and manual Lock available in every mode.
+- **Power.** Set idle dimming, screen off and automatic sleep independently, each with **Never**. Allow different choices on battery and plugged in. Check that disabling automatic sleep still permits manual sleep and that dimming alone never changes lock settings.
+
 **Physical follow-up.** Keep HDMI checks in the [second-display session](docs/tracking/SECOND-DISPLAY.md). Retest dragging from Dolphin when the [Wayland adapter](docs/research/2026-12-22-settings-login.md) supports file transfers.
 
 **Trial installation.** The [dedicated account](docs/research/2026-12-21-trial-entry.md) runs 0.1.0-8 (release binaries at `f9c6a98`), including the picker guidance. Retained 0.1.0-7 (`82697f4`) for rollback. Preserve its home, arrange a clean sign-out before upgrades and keep automation in disposable sessions. Keep Plasma available.
