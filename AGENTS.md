@@ -32,6 +32,8 @@ You may be taking over from a different agent with no earlier conversation. Leav
 
 ## While working
 
+- Before adding or moving a user-facing control, apply the [placement review](docs/QUALITY.md) and [interaction guide](docs/INTERACTIONS.md). State the user's task, why they would look there first and what happens on dismissal. Keep preference editors in [Evergreen Settings](docs/decisions/0007-settings-and-start.md). Start can launch Settings. If placement is unclear, compare relevant desktop precedents and explain the tradeoff before coding.
+
 - For multi-step work, record the active ID, scope and affected paths in STATUS early. If work overlaps, check current branches or existing claims and coordinate boundaries. Do not undo another contributor’s work or silently replace their next step.
 - Prefer one reviewable outcome at a time. Keep the code, tests and documentation that explain the change together. Update relevant decisions when assumptions change. Use established build and test commands once available. If no software exists yet, run documentation and evidence checks. Do not invent build commands or test results.
 - Collect outstanding physical multi-display checks in the [second-display checklist](docs/tracking/SECOND-DISPLAY.md) for one later session. Continue with the built-in screen and virtual outputs on the GPU in the meantime.

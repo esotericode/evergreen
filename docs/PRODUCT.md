@@ -18,6 +18,7 @@ These are the product directions to preserve across engineering decisions.
 4. **Make a coherent Linux desktop.** Run natively on Wayland. Follow established desktop standards and support existing GTK, Qt and legacy applications. Reuse good services. Own the details people touch every day.
 5. **Build for the long term.** Maintain one Rust desktop on upstream River. Resolve high-cost uncertainties before writing dependent production code. Keep investigations small and save useful tests, evidence and decisions.
 6. **Earn performance claims.** Aim to match or beat GNOME and Plasma on comparable common tasks. Publish the hardware, versions, workload, raw measurements and regressions behind any comparison.
+7. **Put controls where people look for them.** Let Start launch apps and perform immediate desktop actions. Keep preferences in [Evergreen Settings](decisions/0007-settings-and-start.md). Use the [interaction guide](INTERACTIONS.md) to choose where a task begins and where it finishes.
 
 When goals compete, protect user data, secure session state and access to essential controls first. Preserve responsiveness and predictable behavior ahead of decoration. Declining an effect is a valid design choice. Removing keyboard access to save a redraw is a regression.
 
@@ -26,7 +27,6 @@ When goals compete, protect user data, secure session state and access to essent
 Follow [Grove](design/README.md) and [decision 0004](decisions/0004-grove.md). Evergreen is for people who want traditional controls with a contemporary finish. Borrow the familiar behaviors of earlier desktops while giving Evergreen a consistent identity of its own. Spend design effort on the default experience before adding customization.
 
 - Use solid, neutral dark grays for the menu, taskbar and shell controls. Avoid green casts, wallpaper-derived tints, decorative pine motifs and gratuitous effects. Reserve color for recognizable icons, content, wallpaper and meaningful signals.
-- Give preferences a home in the **Evergreen Settings** app. Group appearance controls under **Customization**. Keep Start focused on finding and launching apps and performing immediate desktop actions.
 - Set **Daybreak** on first login. Preserve a chosen background. Keep the shell readable over both bright and dark images in the [wallpaper collection](design/README.md).
 - Use readable system fonts, shared spacing and restrained corners. Align icon centers, label baselines, column edges and control heights. Test on small displays and at fractional scales.
 - Differentiate active, focused, pressed, minimized, disabled and attention states. A keyboard focus ring should remain visible on an already active item.

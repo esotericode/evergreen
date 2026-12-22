@@ -6,6 +6,27 @@
 
 **Working defaults** — The exact shortcuts, click rules, dimensions, overflow behavior and multi-monitor policy are proposals for implementation and testing. Record changes with the relevant test.
 
+## Where a control belongs
+
+Start with the task in the user’s words. Identify what they’re acting on and what should happen after the click. A control belongs where the person can see its target and understand the result. The component that implements it may live elsewhere. See [why Start opens Settings](decisions/0007-settings-and-start.md).
+
+| User’s intent | First place to look | Where the task ends |
+|---|---|---|
+| “Open Terminal” or “Find Settings” | Start or an existing quick launcher | Launch the app and dismiss Start. Keep search limited to known entries. |
+| “Go back to my draft” or “Close this window” | Labeled task, Alt+Tab or that window’s menu | Act on the chosen window. Leave unsaved changes to its application’s prompt. |
+| “Switch workspace” or “Lock now” | The existing desktop or session command and its keyboard shortcut | Issue the action and dismiss the menu. Use the manager or locker’s actual result. |
+| “Mute this call” or “Silence the speakers” | The call’s microphone button or the system volume control, respectively | Make the affected device and scope clear. Show the confirmed state. Keep policy and device setup in Settings. |
+| “Use this terminal by default” or “Change the wallpaper” | Evergreen Settings, grouped by purpose | Keep comparisons, validation, previews and recovery together. An extra shortcut should open the same editor. |
+| “Use this picture as my background” | The selected image’s context menu | The target is already chosen. A direct action or a handoff to Customization can use that selection. |
+| “Save this draft before signing out” | A prompt tied to its document | Identify the document and the consequence of each choice. Cancellation returns to the work. |
+| “What just happened?” | A status indicator or notification | Explain the event briefly. Let the user open the responsible app for detail. Preserve focus during ordinary updates. |
+
+These examples include future work. The sections below describe current behavior. For example, network and power indicators are read-only in the trial.
+
+**When two places seem plausible**, try dismissing the first one. If the task is finished or a window has taken over, the shortcut makes sense. If a draft, a preview or an error still needs attention, leave it in a window the person can return to. Saving a value alone tells you little. A volume adjustment may persist, yet reaching for the speaker control during playback is natural.
+
+Use familiar labels and consistent cues. Keep an action beside its target, distinguish the current value from a pending choice, and keep controls steady when nearby status changes. Prefer a useful default. Show uncommon detail when requested and keep one discoverable route that works without memorizing a shortcut.
+
 ## The bar
 
 ```text
@@ -83,11 +104,12 @@ Escape clears a filter first. With an empty field it returns from All applicatio
 
 **Full menu target.** Open a compact menu directly above the Evergreen button. Keep the account and lock control at the top. In left-to-right layouts, show Favorites and All applications on the left, Places and System on the right. Align **Search menu** and the power controls along the bottom. Mirror the layout for right-to-left text.
 
-Typing filters only entries available through this menu, including applications beyond Favorites, place shortcuts, settings and session actions. Search labels in memory first. On an application name miss, also match cached generic names and keywords from those same entries. Keep selection stable as icons arrive. Clearing the query restores the normal menu. A miss shows an empty state and Enter does nothing.
+Typing filters only entries available through this menu, including applications beyond Favorites, place shortcuts, the Settings app and session actions. Search labels in memory first. On an application name miss, also match cached generic names and keywords from those same entries. Keep selection stable as icons arrive. Clearing the query restores the normal menu. A miss shows an empty state and Enter does nothing.
 
 | Example | Expected result |
 |---|---|
 | Type `term` with Terminal installed | Offer Terminal. Arrow keys change the selection. Enter activates the selected entry. |
+| Type `wallpaper` | If no application name matches, cached keywords can offer Evergreen Settings. Activating it closes Start and opens the app. No pictures are listed or read by search. |
 | Type `Documents` | Offer the Documents shortcut if present. Open it in the file manager only on activation. |
 | Type a name unique to an open file or recent document | No match. Neither file contents nor task titles contribute results. |
 | Paste an unmatched URL or query | No match. Never open a browser, submit a query, run a command or call a search provider. |

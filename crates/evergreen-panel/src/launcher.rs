@@ -1064,6 +1064,41 @@ mod tests {
     }
 
     #[test]
+    fn wallpaper_search_hands_off_to_an_application() {
+        // A keyword can lead to Settings. Start owns neither the preference
+        // nor a fallback editor when the application is unavailable.
+        let mut panel = crate::Panel::new(crate::shell::channel().1, false, false);
+        let _ = panel.update(Message::OutputAdded(1));
+        let _ = panel.update(Message::Toggle);
+        let id = panel.menu.popup.unwrap();
+        let _ = panel.update(Message::Search(id, "wallpaper".into()));
+        assert!(panel.launcher.entries.is_empty());
+        let _ = panel.update(Message::Submit(id));
+        assert_eq!(panel.menu.popup, Some(id));
+
+        let dir = tempfile::tempdir().unwrap();
+        put(
+            dir.path(),
+            "evergreen-settings",
+            "Evergreen Settings\nKeywords=wallpaper;background;",
+        );
+        let catalog = read(dir.path());
+        let settings = Entry::App(catalog.apps[0].clone());
+        let _ = panel.launcher.refresh(catalog);
+        // Installing an app must not arm a previous miss.
+        assert_eq!(panel.launcher.choice(), None);
+        let _ = panel.update(Message::Search(id, "background".into()));
+        assert_eq!(panel.launcher.choice().as_ref(), Some(&settings));
+        let _ = panel.update(Message::Search(id, "wallpaper".into()));
+        assert_eq!(panel.launcher.entries, [settings]);
+        // Leave the launch task unpolled. No external program runs here.
+        let _launch = panel.update(Message::Submit(id));
+        assert!(matches!(panel.launch, crate::Launch::Running));
+        assert!(panel.menu.popup.is_none());
+        assert!(!panel.launcher.in_subpage());
+    }
+
+    #[test]
     fn search_uses_cached_desktop_metadata_after_names() {
         let dir = tempfile::tempdir().unwrap();
         put(dir.path(), "browser", "Browser");
