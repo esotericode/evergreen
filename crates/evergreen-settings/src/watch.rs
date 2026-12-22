@@ -103,3 +103,67 @@ impl Watch {
         .await
     }
 }
+
+impl Watch {
+    /// Watch a projection of the validated file. Install the watch before reading
+    /// and keep the last good value through invalid or incomplete edits.
+    pub async fn observe<T: Default + PartialEq + Send + Sync + 'static>(
+        path: PathBuf,
+        description: &'static str,
+        project: fn(&crate::Settings) -> T,
+    ) -> io::Result<tokio::sync::watch::Receiver<T>> {
+        use crate::Settings;
+        use std::time::Duration;
+        use tokio::sync::watch;
+        let (tx, mut rx) = watch::channel(T::default());
+        tokio::spawn(async move {
+            let mut initial = true;
+            loop {
+                let file = path.clone();
+                let Ok((watch, result)) = tokio::task::spawn_blocking(move || {
+                    let watch = Watch::new(Some(&file), std::iter::empty()).ok();
+                    let mut settings = Settings::default();
+                    let result = settings
+                        .reload(Some(&file), &Settings::default())
+                        .map(|()| project(&settings));
+                    (watch, result)
+                })
+                .await
+                else {
+                    return;
+                };
+                match result {
+                    Ok(next) => {
+                        tx.send_if_modified(|current| {
+                            if !initial && *current == next {
+                                return false;
+                            }
+                            *current = next;
+                            true
+                        });
+                    }
+                    Err(error) => {
+                        eprintln!("keeping {description}: {error}");
+                        if initial {
+                            tx.send_replace(T::default());
+                        }
+                    }
+                }
+                initial = false;
+                let changed = match watch {
+                    Some(watch) => tokio::select! {
+                        _ = tx.closed() => return,
+                        event = watch.changed() => event.is_ok(),
+                    },
+                    None => false,
+                };
+                tokio::time::sleep(Duration::from_millis(if changed { 50 } else { 5000 })).await;
+                if tx.is_closed() {
+                    return;
+                }
+            }
+        });
+        rx.changed().await.map_err(io::Error::other)?;
+        Ok(rx)
+    }
+}

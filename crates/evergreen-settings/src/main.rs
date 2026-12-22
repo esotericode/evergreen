@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! An ordinary Wayland application. The panel sees the same settings changes
 //! regardless of whether the user saved them here or in a text editor.
+mod appearance;
 mod applications;
 mod browser;
 mod chrome;
@@ -10,7 +11,7 @@ mod screen_lock;
 mod tapping;
 mod terminal;
 use chrome::{Actions, Fit, Symbol, symbol};
-use evergreen_settings::{self as config, Settings, Wallpaper, Watch, web::WebLinks};
+use evergreen_settings::{self as config, AppColors, Settings, Wallpaper, Watch, web::WebLinks};
 use iced::{
     Border, Center, Color, ContentFit, Element, Fill, Size, Subscription, Task, Theme,
     futures::{SinkExt, Stream},
@@ -107,6 +108,7 @@ enum Page {
 #[derive(Debug, Clone)]
 struct Snapshot {
     wallpaper: Wallpaper,
+    colors: AppColors,
     terminal: Option<String>,
     shortcuts: config::Slots,
     tapping: Option<bool>,
@@ -138,6 +140,9 @@ enum Message {
     PowerSaved(Result<config::Power>),
     TestClick(tapping::Click),
     ClearTest(std::time::Instant),
+    ShowColors(bool),
+    Color(AppColors),
+    ColorsSaved(Result<AppColors>),
     Image(Wallpaper, image::Handle),
     Select(Wallpaper),
     Key(Named),
@@ -174,6 +179,7 @@ fn watch() -> impl Stream<Item = Message> {
                     .reload(path.as_deref(), &Settings::default())
                     .map(|_| Snapshot {
                         wallpaper: settings.picture(),
+                        colors: settings.app_colors(),
                         tapping: settings.tapping(),
                         lock: settings.screen_lock(),
                         power: settings.power(),
@@ -291,6 +297,8 @@ async fn browse(path: Option<PathBuf>) -> Result<Option<Preview>> {
 #[derive(Default)]
 struct Preferences {
     page: Page,
+    colors: appearance::Editor,
+    show_colors: bool,
     terminal: terminal::Picker,
     web: bool,
     browser: browser::Picker,
@@ -339,6 +347,7 @@ impl Preferences {
                 self.terminal.apps = apps.terminals;
                 let Snapshot {
                     wallpaper: active,
+                    colors,
                     terminal: id,
                     shortcuts,
                     tapping,
@@ -353,6 +362,7 @@ impl Preferences {
                         return Task::none();
                     }
                 };
+                self.colors.reload(colors);
                 self.terminal.reload(id);
                 self.quick.reload(shortcuts);
                 self.tapping.reload(tapping);
@@ -394,6 +404,17 @@ impl Preferences {
                 return reveal;
             }
             Message::Icons(batch) => return self.quick.icons.receive(batch).map(Message::Icons),
+            Message::ColorsSaved(result) => {
+                self.saving = false;
+                match result {
+                    Ok(_) if self.closing => return iced::exit(),
+                    Ok(colors) => self.colors.reload(colors),
+                    Err(error) => {
+                        self.colors.error = Some(error);
+                        self.closing = false;
+                    }
+                }
+            }
             Message::QuickSaved(result) => {
                 self.saving = false;
                 match result {
@@ -631,7 +652,20 @@ impl Preferences {
                 return self.terminal.save();
             }
             _ if self.page != Page::Customization => (),
+            Message::ShowColors(show) => self.show_colors = show,
+            Message::Key(Named::Tab) => self.show_colors = !self.show_colors,
+            Message::Color(next) => self.colors.choose(next),
+            Message::Key(key) if self.show_colors => self.colors.key(key),
+            Message::Apply if self.show_colors => {
+                if self.invalid.is_none()
+                    && let Some(save) = self.colors.save()
+                {
+                    self.saving = true;
+                    return save;
+                }
+            }
             Message::Browse(path) => {
+                self.show_colors = false;
                 self.browsing = true;
                 self.error = None;
                 return Task::perform(browse(path), Message::Imported);
@@ -857,7 +891,7 @@ impl Preferences {
             let page = responsive(|size| {
                 let fit = Fit::new(size);
                 match self.page {
-                    Page::Customization => self.wallpaper(fit),
+                    Page::Customization => self.customization(fit),
                     Page::Applications => self.applications(fit),
                     Page::Taskbar => self.taskbar(fit),
                     Page::Input => self.touchpad(fit),
@@ -919,17 +953,7 @@ impl Preferences {
         chrome::page(fit, chrome::WIDTH, name.into(), facts, None)
     }
 
-    fn wallpaper(&self, fit: Fit) -> Element<'_, Message> {
-        let header = row![
-            chrome::heading(fit, "Wallpaper", None),
-            space::horizontal(),
-            button(text("Choose image…").size(13))
-                .padding([6, 12])
-                .on_press_maybe((!self.browsing && !self.saving).then_some(Message::Browse(None)))
-                .style(chrome::quiet)
-        ]
-        .align_y(Center);
-        let body = responsive(|room| self.gallery(room));
+    fn customization(&self, fit: Fit) -> Element<'_, Message> {
         // Size the page so the preview, the strip and the heading share both
         // edges. Take the fixed parts of the frame and the captions from the
         // height, then split the rest between the preview and the strip.
@@ -940,6 +964,29 @@ impl Preferences {
             let rest = fit.size.height - 142. - 44. + (10. * (n - 1.) / n + 6.) * 9. / 16.;
             (rest * 16. / 9. / (1. + 1. / n)).clamp(440., 1000.).floor()
         };
+        let tabs = appearance::tabs(fit, self.show_colors);
+        if self.show_colors {
+            return self
+                .colors
+                .view(fit, width, tabs, self.invalid, self.saving);
+        }
+        let header = row![
+            tabs,
+            space::horizontal(),
+            button(
+                text(if fit.narrow {
+                    "Choose…"
+                } else {
+                    "Choose image…"
+                })
+                .size(13)
+            )
+            .padding([6, 12])
+            .on_press_maybe((!self.browsing && !self.saving).then_some(Message::Browse(None)))
+            .style(chrome::quiet)
+        ]
+        .align_y(Center);
+        let body = responsive(|room| self.gallery(room));
         let dirty =
             self.pending.is_some() || self.active.is_some_and(|picture| picture != self.selected);
         let error = self.invalid.or(self.error);

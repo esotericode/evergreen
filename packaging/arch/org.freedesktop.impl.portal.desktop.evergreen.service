@@ -1,0 +1,3 @@
+[D-BUS Service]
+Name=org.freedesktop.impl.portal.desktop.evergreen
+Exec=/usr/lib/evergreen-trial/evergreen-appearance

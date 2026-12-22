@@ -80,6 +80,7 @@ pub struct Settings {
     terminal: Option<toml::Spanned<String>>,
     schema_version: Option<u32>,
     wallpaper: Option<toml::Spanned<Wallpaper>>,
+    app_color_scheme: Option<toml::Spanned<AppColors>>,
     quick_launch: Option<ShortcutArray>,
     tap_to_click: Option<toml::Spanned<bool>>,
     automatic_lock: Option<toml::Spanned<bool>>,
@@ -88,6 +89,24 @@ pub struct Settings {
     dim_plugged_seconds: Option<toml::Spanned<u16>>,
     off_battery_seconds: Option<toml::Spanned<u16>>,
     off_plugged_seconds: Option<toml::Spanned<u16>>,
+}
+
+/// A preference for applications that follow the desktop.
+#[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub enum AppColors {
+    #[default]
+    Dark,
+    Light,
+}
+
+impl AppColors {
+    fn key(self) -> &'static str {
+        match self {
+            Self::Dark => "dark",
+            Self::Light => "light",
+        }
+    }
 }
 
 /// Independent inactivity timers. Zero means Never.
@@ -259,6 +278,13 @@ impl Settings {
         self.terminal.as_ref().map(|v| v.get_ref().as_str())
     }
 
+    pub fn app_colors(&self) -> AppColors {
+        self.app_color_scheme
+            .as_ref()
+            .map(|v| *v.get_ref())
+            .unwrap_or_default()
+    }
+
     pub fn picture(&self) -> Wallpaper {
         self.wallpaper
             .as_ref()
@@ -269,6 +295,7 @@ impl Settings {
     pub fn reload(&mut self, path: Option<&Path>, defaults: &Self) -> Result<(), &'static str> {
         let text = source(path.ok_or("Missing config directory")?, false)?;
         let next = Self::parse(text.as_deref().unwrap_or_default())?;
+        self.app_color_scheme = next.app_color_scheme;
         self.wallpaper = next.wallpaper.or_else(|| defaults.wallpaper.clone());
         self.terminal = next.terminal.or_else(|| defaults.terminal.clone());
         self.quick_launch = next.quick_launch.or_else(|| defaults.quick_launch.clone());
@@ -316,6 +343,13 @@ fn source(path: &Path, editing: bool) -> Result<Option<String>, &'static str> {
         return Err("Settings file too large");
     }
     Ok(Some(text))
+}
+
+pub fn save_app_colors(expected: AppColors, next: AppColors) -> Result<(), &'static str> {
+    edit_at(
+        &path().ok_or("Missing config directory")?,
+        Change::AppColors(expected, next),
+    )
 }
 
 pub fn save_power(expected: Power, next: Power) -> Result<(), &'static str> {
@@ -424,6 +458,7 @@ fn shortcut_text(text: &str, old: Option<&ShortcutArray>, next: &Slots) -> Strin
 }
 
 enum Change<'a> {
+    AppColors(AppColors, AppColors),
     Power(Power, Power),
     ScreenLock(ScreenLock, ScreenLock),
     Tapping(Option<bool>, bool),
@@ -452,6 +487,11 @@ fn edit_at(path: &Path, change: Change<'_>) -> Result<(), &'static str> {
         edits.push(("schema_version", None, Some("1".into())));
     }
     let edit = match change {
+        Change::AppColors(expected, next) if settings.app_colors() == expected => (
+            "app_color_scheme",
+            settings.app_color_scheme.as_ref().map(|v| v.span()),
+            Some(quote(next.key())),
+        ),
         Change::Power(expected, next) if settings.power() == expected => {
             for (key, old, seconds) in [
                 (
@@ -570,6 +610,7 @@ fn edit_at(path: &Path, change: Change<'_>) -> Result<(), &'static str> {
     }
     let saved = Settings::parse(&updated)?;
     match change {
+        Change::AppColors(_, next) if saved.app_colors() == next => (),
         Change::Power(_, next) if saved.power() == next => (),
         Change::ScreenLock(_, next) if saved.screen_lock() == next => (),
         Change::Tapping(_, next) if saved.tapping() == Some(next) => (),
@@ -629,6 +670,33 @@ fn publish(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn app_colors_default_to_dark_and_keep_the_last_valid_choice() {
+        use AppColors::*;
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("settings.toml");
+        let defaults = Settings::initial();
+        let mut settings = defaults.clone();
+        assert_eq!(defaults.app_colors(), Dark);
+        let other = "wallpaper = 'lagoon' # keep\ntap_to_click = true\n";
+        fs::write(&path, other).unwrap();
+        edit_at(&path, Change::AppColors(Dark, Light)).unwrap();
+        assert_eq!(
+            edit_at(&path, Change::AppColors(Dark, Light)),
+            Err(CONFLICT)
+        );
+        let saved = fs::read_to_string(&path).unwrap();
+        assert!(saved.contains(other));
+        settings.reload(Some(&path), &defaults).unwrap();
+        assert_eq!(settings.app_colors(), Light);
+        fs::write(&path, saved.replace("light", "unknown")).unwrap();
+        assert!(settings.reload(Some(&path), &defaults).is_err());
+        assert_eq!(settings.app_colors(), Light);
+        fs::remove_file(&path).unwrap();
+        settings.reload(Some(&path), &defaults).unwrap();
+        assert_eq!(settings.app_colors(), Dark);
+    }
 
     #[test]
     fn display_timers_are_opt_in_and_edits_preserve_lock_choices() {

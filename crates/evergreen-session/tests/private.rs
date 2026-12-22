@@ -2484,6 +2484,47 @@ fn terminal_settings_follow_external_edits_and_preserve_a_pending_wallpaper() {
 
 #[test]
 #[ignore = "requires private River, grim and wtype"]
+fn app_colors_keep_wallpaper_and_color_drafts_separate() {
+    let run = application_session();
+    let path = run.root().join("home/.config/evergreen/settings.toml");
+    let mut mouse = Mouse::new(&run.socket());
+    mouse.move_to(1100, 570);
+    open_settings(&run);
+    let apply = |color| expect_settings_pixel(&run, "Apply state", 940, 618, color);
+    run.keys(&["-k", "Right"]);
+    apply(APPLY_ON);
+    press_at(&mut mouse, 615, 103, 0x110);
+    apply(APPLY_OFF);
+    press_at(&mut mouse, 863, 232, 0x110);
+    apply(APPLY_ON);
+    run.keys(&["-k", "Escape"]);
+    apply(APPLY_OFF);
+    assert!(!path.exists());
+    run.keys(&["-k", "Right", "-k", "Tab"]);
+    expect_settings_pixel(&run, "wallpaper draft", 470, 103, CHOSEN);
+    apply(APPLY_ON);
+    run.keys(&["-k", "Tab"]);
+    expect_settings_pixel(&run, "color draft", 567, 103, CHOSEN);
+    apply(APPLY_ON);
+    run.keys(&["-k", "Return"]);
+    apply(APPLY_OFF);
+    let saved = fs::read_to_string(&path).unwrap();
+    assert!(
+        saved.contains("app_color_scheme = \"light\"") && !saved.contains("wallpaper"),
+        "{saved}"
+    );
+    run.keys(&["-k", "Home"]);
+    apply(APPLY_ON);
+    fs::remove_file(&path).unwrap();
+    apply(APPLY_OFF);
+    run.keys(&["-k", "Tab"]);
+    apply(APPLY_ON);
+    kill_process(Pid::from_child(&run.child), Signal::INT).unwrap();
+    run.finish(true);
+}
+
+#[test]
+#[ignore = "requires private River, grim and wtype"]
 fn wallpaper_settings_is_a_separate_application_and_previews_before_apply() {
     let mut run = application_session();
     let dir = run.root().join("home/.config/evergreen");
@@ -2496,10 +2537,12 @@ fn wallpaper_settings_is_a_separate_application_and_previews_before_apply() {
     open_settings(&run);
     let selected = |run: &Run, i: usize| {
         expect_frame(run, "picture selected", |p| {
-            // The outer row of the ring around one thumbnail. A graphics card
-            // smooths the inner row.
-            let at = (458 * 1280 + 515 + i * 113) * 3;
-            p[at..at + 3] == [136, 202, 255]
+            // The tab header can round a pixel differently across renderers.
+            // Check the selected thumbnail's top edge, away from the image.
+            (458..=460).any(|y| {
+                let at = (y * 1280 + 515 + i * 113) * 3;
+                p[at..at + 3] == [136, 202, 255]
+            })
         });
     };
     selected(&run, 0);

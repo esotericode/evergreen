@@ -245,9 +245,18 @@ impl Session {
 
         // Start the bus once activated helpers can inherit the private display.
         let bus = run.join("bus");
+        let mut daemon = self.command("dbus-daemon");
+        if self.trial.is_some() {
+            // Only this login's bus and activated services discover our
+            // settings provider. Other desktops keep their own portal choices.
+            daemon.env(
+                "XDG_DATA_DIRS",
+                "/usr/lib/evergreen-trial/share:/usr/local/share:/usr/share",
+            );
+        }
         children.start(
             Role::Bus,
-            self.command("dbus-daemon")
+            daemon
                 .args(["--session", "--nofork", "--nopidfile"])
                 .arg(format!("--address=unix:path={}", bus.display())),
         )?;

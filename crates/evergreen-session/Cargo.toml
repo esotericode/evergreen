@@ -1,5 +1,6 @@
 [package]
 name = "evergreen-session"
+default-run = "evergreen-session"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -8,7 +9,7 @@ publish.workspace = true
 
 [dependencies]
 futures-util = { version = "0.3", default-features = false, features = ["alloc"] }
-zbus = { version = "6.7", default-features = false, features = ["tokio", "proxy"] }
+zbus = { version = "6.7", default-features = false, features = ["tokio", "proxy", "service"] }
 evergreen-settings = { path = "../evergreen-settings" }
 evergreen-state = { path = "../evergreen-state" }
 rustix = { version = "1", features = ["net", "process", "termios", "thread"] }

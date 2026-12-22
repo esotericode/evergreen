@@ -366,12 +366,12 @@ def tray_icon(log, scale, attempt, color):
     return wait(f"one status icon at {scale}x", center)
 
 
-def open_browser(case, folder, log, url):
+def open_browser(case, folder, log, url, *, chrome_flags=()):
     if case == "chrome":
         return open_window(log, ["google-chrome-stable", "--ozone-platform=wayland",
                                  f"--user-data-dir={folder}", "--no-first-run",
                                  "--no-default-browser-check", "--disable-background-networking",
-                                 url])
+                                 *chrome_flags, url])
     return open_firefox(folder, log, url)
 
 
@@ -3171,6 +3171,10 @@ def exercise(case, gpu):
     elif case in AUTH:
         with switch_keyboard() as key:
             authentication(AUTH[case], mouse, gpu, key)
+    elif case.startswith("appearance-"):
+        verify_gpu(gpu)
+        runpy.run_path("/check/appearance.py")["exercise"](
+            case.removeprefix("appearance-"), open_browser, attribute, wait, enters, windows)
     elif case in FORMS:
         verify_gpu(gpu)
         with switch_keyboard() as key:
@@ -3326,6 +3330,8 @@ def recovery(case, gpu, keyboard, mouse):
 def main(case):
     assert os.getpid() <= 3 and Path.cwd() == Path("/home/test")
     apps = {"profiles": ("firefox",), "documents": ("kwrite",), "chrome": ("google-chrome-stable",)}
+    for browser, tool in (("firefox", "firefox"), ("chrome", "google-chrome-stable")):
+        apps["appearance-" + browser] = (tool, "dbus-run-session", "gsettings", "busctl")
     apps["browser-defaults"] = ("firefox", "google-chrome-stable", "xdg-mime", "xdg-open",
                                 "kde-open", "wl-paste")
     apps["browser-portal"] = apps["browser-no-provider"] = apps["browser-defaults"] + (
@@ -3405,7 +3411,14 @@ set -- -log-level warning -c 'echo "$DISPLAY" > "$XDG_RUNTIME_DIR/x-display"'
     if replacements or case in (*SLEEP, *IDLE, "river", "lock-failure", *NORMAL_LOCK):
         cmd.append("--recover-manager")
     gpu = os.environ.get("EVERGREEN_TEST_RENDER_NODE", "")
-    cmd.extend(["--", sys.executable, "-I", __file__, case, "client", gpu])
+    cmd.append("--")
+    if case.startswith("appearance-"):
+        # Recreate trial bus activation, still inside the disposable HOME,
+        # private River and offline namespace. Never inherit a host bus.
+        cmd.extend(["env", "XDG_CURRENT_DESKTOP=Evergreen",
+                    "XDG_DATA_DIRS=/check/share:/usr/local/share:/usr/share",
+                    "dbus-run-session", "--"])
+    cmd.extend([sys.executable, "-I", __file__, case, "client", gpu])
     env = dict(os.environ, PATH="/tmp:" + os.environ["PATH"], EVERGREEN_TEST_TRACE_STATE="1")
     if case == "lock-menu-rtl":
         env["EVERGREEN_TEST_RTL"] = "1"
