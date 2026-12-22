@@ -261,7 +261,7 @@ EVERGREEN_TERMINAL_DESKTOP=org.kde.konsole.desktop "$session" --private
 
 The three automated `launcher_terminal` cases create disposable desktop entries. They need no installed terminal. To check a real installation, run `./scripts/check-apps alacritty` or `./scripts/check-apps konsole` with the isolation tools below. Set `EVERGREEN_TEST_RENDER_NODE` for GPU rendering. Each test expects the chosen terminal to open from the menu and again with Super+3. It must receive typing, exit and leave an empty bar after each launch. See [results and limits](research/2026-12-19-terminal.md).
 
-### Check real applications and session cleanup · S09, B01–B07, B14–B19, W01–W27 and L01–L12
+### Check real applications and session cleanup · S09, B01–B07, B14–B19, W01–W27, L01–L12 and L20
 
 On an Arch host, install Firefox, KWrite (provided by `kate`), Python 3 and Bubblewrap alongside the launcher tools above. Use an ordinary account with unprivileged user namespaces and Linux PID descriptors. The [script](../scripts/check-apps) builds the locked debug binaries. It expects the usual Cargo output layout under `target` or `CARGO_TARGET_DIR`.
 
@@ -270,6 +270,14 @@ EVERGREEN_TEST_RENDER_NODE=/dev/dri/renderD128 ./scripts/check-apps
 ```
 
 Choose the correct render node. The GPU check requires readable per-process DRM engine times. Omit the variable for a software run. The isolated processes see system programs in `/usr/bin`. If you keep test tools outside `/usr`, set `EVERGREEN_TEST_TOOLS` to a dedicated prefix containing only those tools under `bin` and their private libraries. The script mounts it read-only at `/tools`.
+
+For [L20 web links](research/2026-12-21-browser-defaults.md), add actual Google Chrome stable, `python-gobject`, `xdg-utils`, `kio` (for `kde-open`) and `wl-clipboard` (for `wl-paste`). The test expects the Arch desktop IDs `firefox.desktop` and `google-chrome.desktop`. Run the complete wrapper to isolate the browser profiles, clipboard, network and default applications.
+
+```sh
+./scripts/check-apps browser-defaults
+```
+
+Expect nine HTTP and HTTPS pairs. GIO, xdg-open and kde-open each reach Firefox, then Chrome, then Firefox again. The test checks the address of an intentionally unreachable HTTPS URL and restores the original choices. It never needs an internet connection. Repeat with the render node above for a hardware run.
 
 Run `./scripts/check-apps --locks` for the 43 isolated cases covering locking, idle, sleep and [login switching](research/2026-12-21-session-switch.md). Install the dependencies through L05 below, including KWrite, the Arch `breeze` package for its Alt+F1 checks and mpv. The runner stops at the first failure. Run one named case to investigate.
 

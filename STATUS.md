@@ -2,19 +2,9 @@
 
 **2026-12-21 · M4 · Trial services**
 
-**L17–L19 · [PR #36](https://github.com/esotericode/evergreen/pull/36) awaiting a fresh CI run.** Corrected a font-dependent assertion in the [Settings tests](crates/evergreen-session/tests/private.rs). All seven cases matching `settings_` passed with DejaVu Sans in an isolated Arch environment.
+**L20 · [Web link defaults](docs/research/2026-12-21-browser-defaults.md) checked on `test/l20-browser-defaults` above `e881674`.** The [new offline test](scripts/tests/browser-defaults.py) verified Firefox → Chrome → Firefox on two Intel GPUs and software rendering. Split defaults produced different results across clients. No browser setting has shipped.
 
-**L19 · [Taskbar settings](docs/research/2026-12-21-taskbar-settings.md) checked on `feat/l19-quick-launch` above L18 at `01f2a99`.** Change any of the three shortcuts in Settings → Taskbar. The unpacked release passed on Intel, including a search across 1,024 extra entries. The installed trial is unchanged.
-
-**L18 · [Default terminal](docs/research/2026-12-21-default-terminal.md) checked on `feat/l18-default-terminal` above D07 at `4d8a810`.** Settings → Applications changes Evergreen’s terminal shortcuts. The packaged build launched Konsole and restored Alacritty through Automatic on Intel. Do the [design sanity check](docs/QUALITY.md) before implementing every user-facing UI change.
-
-**D07 · [Desktop design review](docs/research/2026-12-21-desktop-design.md) on `docs/d07-desktop-design` above L17.** [0007](docs/decisions/0007-settings-and-start.md) keeps preference editors in Settings. Use the [placement check](docs/QUALITY.md) before adding controls. Launcher handoff test and four live cases passed. Review the two About routes during the next polish pass.
-
-**L17 · [Evergreen Settings](docs/research/2026-12-21-settings.md) checked on `feat/l17-wallpaper-picker` above `7d7bf80`.** Customization opens in a normal app window. Preview and apply built-in or custom pictures. The release package passed two private sessions on Intel with the same saved picture after removing the source. The installed personal trial is unchanged.
-
-**L16-W · [Inline workspace controls](docs/INTERACTIONS.md) checked on `feat/inline-workspaces` above L16.** Start shows the active workspace between two arrows. The enabled arrow switches directly. The [rapid-click test](crates/evergreen-session/tests/private.rs) required [preserving the entry coordinates](vendor/README.md). Intel and software passed at 100%, 125% and mirrored 200%. Include the workspace switch in the [second-display session](docs/tracking/SECOND-DISPLAY.md).
-
-**L16 · [Daybreak](docs/research/2026-12-21-daybreak.md) checked on `feat/l16-daybreak`.** The supervised panel fills each screen from one of five built-in images. A valid TOML edit updates every output. A bad name keeps the last working setting. Verified on the physical laptop and two virtual outputs on Intel. Batch remaining [physical second-display checks](docs/tracking/SECOND-DISPLAY.md) for a later session.
+**L16–L19 · [PR #36](https://github.com/esotericode/evergreen/pull/36) merged at `e881674`.** The [PR checks](https://github.com/esotericode/evergreen/actions/runs/50969437254) passed after correcting a font-dependent test. [Main checks](https://github.com/esotericode/evergreen/actions/runs/50970702500) also passed. Start switches workspaces directly. [Evergreen Settings](docs/research/2026-12-21-settings.md) handles wallpaper, the default terminal and quick launch. Follow [0007](docs/decisions/0007-settings-and-start.md) and [review placement](docs/QUALITY.md) before each user-facing change.
 
 **L14–L15 · [PR #35](https://github.com/esotericode/evergreen/pull/35) merged at `e75e32e`.** Both [PR](https://github.com/esotericode/evergreen/actions/runs/50932362055) and [main](https://github.com/esotericode/evergreen/actions/runs/50933580794) checks passed. [Start menu proportions and lock guidance](docs/research/2026-12-21-trial-polish.md) shipped in the installed trial.
 
@@ -107,6 +97,8 @@
 |---|---|---|
 | H01-F | Verified · Single display | [Launch checks](crates/evergreen-session/tests/private.rs) cover stacking and typing without a click. Watch for interruptions from background apps. |
 | W20-C | Verified · Scripted input | [Cursor restoration](docs/research/2026-12-20-cursors.md) passed on the physical display. Try quick movements between resize handles, application content and the desktop by hand. |
+| L21 | Next · Web link preferences | Test the two per-account scheme handlers together in temporary directories before wiring them into Applications. |
+| L20 | Checked · Browser defaults | [HTTP and HTTPS](docs/research/2026-12-21-browser-defaults.md) reached both browsers. Check real login persistence after adding the control. |
 | L19 | Checked · Taskbar shortcuts | [Choose, clear or follow the default terminal](docs/research/2026-12-21-taskbar-settings.md). Check discovery and login persistence after upgrading. |
 | L18 | Checked · Default terminal | [Applications and Automatic](docs/research/2026-12-21-default-terminal.md). Verify discovery and persistence after a trial login. |
 | L17 | Checked · Settings | [Customization and custom imports](docs/research/2026-12-21-settings.md). Verify a real login and physical HDMI later. |
@@ -169,7 +161,7 @@
 
 **L17–L19 · Physical follow-up.** After a clean trial sign-out and upgrade, try a custom photo, a file drop, a different terminal and a quick launch change. Check all three preferences after signing back in. Keep HDMI checks in the [second-display session](docs/tracking/SECOND-DISPLAY.md).
 
-**L20 · Suggested next step for [M4](ROADMAP.md).** Investigate default browser handling in a disposable home. Start with the [browser cases](docs/COMPATIBILITY.md). Check which handler opens HTTP and HTTPS links from another app in the trial environment, then switch between Firefox and Chrome and restore the prior choice. Check placement and scope before adding controls to Settings. Avoid writing the host’s defaults.
+**L21 · Next for [M4](ROADMAP.md).** In [evergreen-settings](crates/evergreen-settings/src/lib.rs), prototype reading and updating the HTTP and HTTPS defaults together in a disposable `mimeapps.list`. Start with [L20’s recommendations](docs/research/2026-12-21-browser-defaults.md). Preserve other entries and user edits. Test split, missing and overridden handlers, cancellation and write failures. Repeat `./scripts/check-apps browser-defaults` for nine successful pairs. Keep the graphical choice in Settings → Applications.
 
 **Trial installation.** The [dedicated account](docs/research/2026-12-21-trial-entry.md) still uses 0.1.0-2 from `8ecf63b`. L19 built and tested 0.1.0-6 separately. Preserve the trial home and keep input automation in disposable sessions. Verify a local unlock and the first edit without a click on the next upgrade. Keep Plasma available.
 

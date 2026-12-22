@@ -70,6 +70,8 @@ Instrument the input path for file, indexer, process and network calls. Filterin
 
 ### Q8 · Wallpaper and preferences
 
+For [web links](research/2026-12-21-browser-defaults.md), check HTTP and HTTPS separately from a running client before switching, after switching and after restoring the original handler. Keep local HTML files and explicitly assigned shortcuts independent. Record delivery and focus separately.
+
 In [Taskbar settings](research/2026-12-21-taskbar-settings.md), assign a different app, clear the middle position and set the last to Default terminal. Cancel, repeat and apply. Confirm the same shortcuts on the bar and with the keyboard. Change the terminal and check that the last position follows. Remove an app while its choice is pending. An exact selection must never move to another app on refresh.
 
 Choose a [default terminal](research/2026-12-21-default-terminal.md) while a wallpaper preview is pending. Verify that only the terminal changes. Try both Start and a quick launch button that follows the default. Remove the chosen app and check that the shortcut stays unavailable. Restore Automatic. Edit the file outside Settings with the window open and check the next launch.
