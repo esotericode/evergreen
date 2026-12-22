@@ -975,3 +975,10 @@ Use a second entry for additional work on the same ID. Evidence should let anoth
 - Evidence — [Design check and results](../research/2026-12-22-shell-details.md). On the Iris Xe laptop: formatting, Clippy, 166 unit tests, 95 session cases, 32 panel cases, sandbox permissions and ten `check-apps` cases passed with software rendering. 49 taskbar and menu session cases passed on Iris Xe.
 - Remaining — Virtual outputs only. The full suites were not repeated on Iris Xe, and the complete `--locks` set was not run.
 - Resume — Merge L23 first, then this. Return to L22 per [STATUS](../../STATUS.md).
+
+### 2026-12-22 · L24-R · Review the Settings and shell redesigns
+
+- State — Merged [L23](https://github.com/esotericode/evergreen/pull/38) and [L24](https://github.com/esotericode/evergreen/pull/39) in order. On `fix/l24-compact-settings`, removed clipped helper text from [empty shortcut rows](../../crates/evergreen-settings/src/quick.rs), added [Undo coverage](../../crates/evergreen-session/tests/private.rs) and recorded [future page checks](../QUALITY.md) following [0007](../decisions/0007-settings-and-start.md).
+- Evidence — Both PR workflows passed. [Review results](../research/2026-12-22-settings-review.md) include visual and interaction checks, 95 session cases on software, 94 on Intel, 32 panel cases on both and independent runs at 14 scales. The 110% task menu failure also reproduced on the previous main.
+- Remaining — [Panel restart at 110% and 112.5%](../LIMITS.md) on Meteor Lake. The second laptop went offline during the build. The installed trial was left alone. Keep [physical checks](SECOND-DISPLAY.md) queued.
+- Resume — Recheck the keyboard task menu on another GPU with the command in the review. Continue L22 from [STATUS](../../STATUS.md).

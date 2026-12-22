@@ -294,6 +294,8 @@ impl Preferences {
         for (i, id) in editor.draft.iter().enumerate() {
             let app = editor.find(id);
             let (name, detail) = match app {
+                // The chooser explains the action. The slot only needs its state.
+                Some(app) if id.is_empty() => (app.name.as_str(), None),
                 Some(app) => (app.name.as_str(), app.detail.as_deref()),
                 None => ("Unavailable", Some(id.as_str())),
             };

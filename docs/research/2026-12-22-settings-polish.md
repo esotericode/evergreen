@@ -46,4 +46,3 @@ The Settings cases sample new positions. Opening the shortcut chooser is now rec
 - Physical display, real login and the installed trial are untouched. Judge the result by eye there.
 - Right-to-left layout was checked for Start only.
 - Without Breeze or Adwaita installed, more applications show a letter.
-

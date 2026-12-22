@@ -2,13 +2,13 @@
 
 **2026-12-22 · M4 · Trial services**
 
-**L24 · [Start and taskbar details](docs/research/2026-12-22-shell-details.md) checked on `feat/l24-shell-details` above L23 at `06f1b3b`.** Maintainer request for very fine refinements: quieter hover, dimmed minimized tasks, a hint that fits its text and aligned search and shortcuts. Behavior is unchanged. The trial install is unchanged.
+**L24-R · [Settings and shell review](docs/research/2026-12-22-settings-review.md).** Fixed clipped text in an empty Quick launch row and tested Undo. Use the [Settings review checklist](docs/QUALITY.md) as pages grow. The keyboard task menu can [restart the panel](docs/LIMITS.md) on Meteor Lake at 110% or 112.5%. Reproduced at 110% on the earlier main as well. Use 100% or 125% on this GPU while investigating.
 
-**L23 · [Settings polish](docs/research/2026-12-22-settings-polish.md) checked on `feat/l23-settings-polish` above `031c80d`.** Maintainer request: Settings looked unpolished. It now has a category sidebar, a large wallpaper preview, tiles that name each default application and a visible Undo. Start offers Settings in the Desktop column in place of About. Preferences and Apply rules are unchanged. Software and Iris Xe passed the Settings cases and the browser walkthrough. The trial install is unchanged.
+**L24 · [Start and taskbar details](docs/research/2026-12-22-shell-details.md) merged via [#39](https://github.com/esotericode/evergreen/pull/39) at `1f494fe`.** [PR checks](https://github.com/esotericode/evergreen/actions/runs/50997723261) passed. Refined hover, minimized tasks, quick launch hints, alignment and keyboard shortcuts.
 
-**L21 · [Web links](docs/research/2026-12-21-web-links.md) checked on `feat/l21-web-links` above L20 at `ed3a3a3`.** Settings → Applications chooses one browser for HTTP and HTTPS. Automatic restores inherited preferences when safe. Both laptops passed the offline Firefox → Chrome → Firefox case through Settings and the full session suite. The trial install is unchanged.
+**L23 · [Settings polish](docs/research/2026-12-22-settings-polish.md) merged via [#38](https://github.com/esotericode/evergreen/pull/38) at `54636a4`.** [PR checks](https://github.com/esotericode/evergreen/actions/runs/50991040388) passed. Start opens Settings. The app has responsive categories, a larger wallpaper preview, tiles for application defaults and a visible Undo.
 
-**L20 · [Web link defaults](docs/research/2026-12-21-browser-defaults.md) checked on `test/l20-browser-defaults` above `e881674`.** Split defaults produced different results across clients. This led to L21’s paired change.
+**L20–L21 · [Web links](docs/research/2026-12-21-web-links.md) merged via [#37](https://github.com/esotericode/evergreen/pull/37) at `031c80d`.** Both [PR](https://github.com/esotericode/evergreen/actions/runs/50981331753) and [main checks](https://github.com/esotericode/evergreen/actions/runs/50982641333) passed. [Split defaults](docs/research/2026-12-21-browser-defaults.md) produced different results across clients. Applications chooses one browser for HTTP and HTTPS.
 
 **L16–L19 · [PR #36](https://github.com/esotericode/evergreen/pull/36) merged at `e881674`.** The [PR checks](https://github.com/esotericode/evergreen/actions/runs/50969437254) passed after correcting a font-dependent test. [Main checks](https://github.com/esotericode/evergreen/actions/runs/50970702500) also passed. Start switches workspaces directly. [Evergreen Settings](docs/research/2026-12-21-settings.md) handles wallpaper, the default terminal and quick launch. Follow [0007](docs/decisions/0007-settings-and-start.md) and [review placement](docs/QUALITY.md) before each user-facing change.
 
@@ -103,8 +103,8 @@
 |---|---|---|
 | H01-F | Verified · Single display | [Launch checks](crates/evergreen-session/tests/private.rs) cover stacking and typing without a click. Watch for interruptions from background apps. |
 | W20-C | Verified · Scripted input | [Cursor restoration](docs/research/2026-12-20-cursors.md) passed on the physical display. Try quick movements between resize handles, application content and the desktop by hand. |
-| L24 | Checked · Start and taskbar details | [Small visual corrections](docs/research/2026-12-22-shell-details.md). Merge after L23, then judge hover and dimming on the physical display. |
-| L23 | Checked · Settings polish | [New layout](docs/research/2026-12-22-settings-polish.md) approved by the maintainer from captures. Merge after CI, then look at it on the physical display. |
+| L24 | Merged · Start and taskbar details | [Visual review](docs/research/2026-12-22-settings-review.md). Check hover and dimming on a physical display. |
+| L23 | Merged · Settings polish | [New layout](docs/research/2026-12-22-settings-polish.md). Recheck on the physical display after an upgrade. |
 | L22 | Next · Sandboxed links | Compare portal OpenURI with [the native clients](scripts/tests/browser-defaults.py) in a disposable session. |
 | L21 | Checked · Browser selection | [Applications → Web links](docs/research/2026-12-21-web-links.md) passed on Intel and software. Real trial login pending. |
 | L20 | Checked · Browser defaults | [HTTP and HTTPS](docs/research/2026-12-21-browser-defaults.md) reached both browsers. Check real login persistence after adding the control. |
@@ -178,7 +178,7 @@ For the [M3 exceptions](docs/research/2026-12-21-m3-compatibility.md), recheck Q
 
 Read [AGENTS.md](AGENTS.md) and [Build and test](docs/DEVELOPMENT.md). [Prefer real hardware](docs/QUALITY.md) with `EVERGREEN_TEST_RENDER_NODE` set to the intended GPU render node. Use a dedicated account and disposable session for disruptive tests. The primary laptop is also available for development and installing build tools.
 
-- Run `./scripts/check-session --gtk`, `./scripts/check-f04` and `./scripts/check-f01` as in [CI](.github/workflows/session.yml). Expect 165 unit tests, one private provider test, 95 live session cases (69 without GTK), 32 live panel cases and one permission case. Twenty-two panel cases overlap. Add `--sandbox` to the permission check where supported.
+- Run `./scripts/check-session --gtk`, `./scripts/check-f04` and `./scripts/check-f01` as in [CI](.github/workflows/session.yml). Expect 166 unit tests, one private provider test, 95 live session cases (69 without GTK), 32 live panel cases and one permission case. Twenty-two panel cases overlap. Add `--sandbox` to the permission check where supported.
 - Run `./scripts/check-apps --locks` for 43 isolated lock, idle, sleep and login switch checks. Run `./scripts/check-apps recovery-window` for two manager replacements and three panel restarts over a minute.
 - Run [`./scripts/check-m3`](scripts/check-m3) for the 22 browser and editor cases or `./scripts/check-m3 --full` for all 28 on the prepared KVM host. The summary separates recovery from first-attempt results. Reproduce an individual case with `./scripts/check-apps NAME` as below.
 - Run `cargo +stable test --locked -p evergreen-session --test private -- --ignored --nocapture display_reordered gtk_display` for the nine two-output cases, including three manager replacements. Compare the new cases with the [single-display controls](docs/research/2026-12-20-browser-tabs.md) using `./scripts/check-apps tabs-firefox` and `./scripts/check-apps tabs-chrome`.

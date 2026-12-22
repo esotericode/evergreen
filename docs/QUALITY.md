@@ -23,6 +23,14 @@ cargo +stable test --locked -p evergreen-session --test private -- --ignored wal
 
 Expect one unit case and eight live cases. With a matching Settings entry, Start hands off to an application. A missing entry offers no built-in picker. Preview, cancel, save and repair stay in Settings. Workspace switching remains a direct action. These tests check behavior. Finding the right control unaided still needs observation.
 
+## Adding a Settings page
+
+Start with the task and its existing category. Check whether someone can find the page from [Start → Settings](INTERACTIONS.md), recognize the saved value and predict what the next click or Enter will do. Use the [shared page frame](../crates/evergreen-settings/src/chrome.rs) and [Grove theme](../crates/evergreen-settings/src/theme.rs) so navigation, headings, selection, errors and actions stay familiar. Keep related controls together. Make the most important choice easy to see before adding explanations.
+
+- For a draft, make the saved choice, preview and keyboard highlight distinguishable. Switch pages and back. Check Undo, Escape and Apply with a second draft pending. State the scope clearly for changes that affect other applications or displays.
+- Look at the running page beside its neighbors at the default size, maximized, snapped and at the smallest supported size. Check 100%, 125% and 200%. Let secondary detail yield space before labels, choices or actions become unreadable. When adding a category, check that every category remains reachable with both pointer and keyboard.
+- Try a long app name, an empty list, a missing service and an unsuccessful save where relevant. Confirm the page preserves the working choice and explains how to recover. Include a capture with synthetic content or describe what you saw and fixed.
+
 ## Periodic polish check-ins
 
 After a group of related features is working, take a short pass through the whole workflow on a physical display when available. Compare it with [Grove](design/README.md) and watch for awkward spacing, unclear focus and visual jumps during use. Record what stood out and which refinements can wait. Fix defects that interfere with use as they arise. The [first check-in](research/2026-12-19-first-polish.md) covers the launcher, crowded bar and tray together. The [search checks](research/2026-12-19-search-under-load.md) cover filtering and time to captured results. The [mirrored layout preview](research/2026-12-19-mirrored-layout.md) covers both directions with injected input. See the [M2 review](research/2026-12-20-m2-review.md) for the combined checks, rapid resizing and keyboard delivery.
