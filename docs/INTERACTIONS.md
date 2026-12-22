@@ -120,9 +120,11 @@ Typing filters only entries available through this menu, including applications 
 
 ## Evergreen Settings
 
-Open **Settings** from the Desktop column in Start, from All applications or by name. Start launches the app and closes. Keep preference controls inside the Settings window. The taskbar, Alt+Tab and Alt+F4 work as they do for other windows. Categories are listed down the side, or along the top of a narrow window. Click one or press Ctrl+Tab to advance and Ctrl+Shift+Tab to go back. Apply saves just the current page. **Undo** appears beside it while a page has unsaved changes and does the same as Escape.
+Open **Settings** from the Desktop column in Start, from All applications or by name. Start launches the app and closes. Keep preference controls inside the Settings window. The taskbar, Alt+Tab and Alt+F4 work as they do for other windows. Categories are listed down the side, or along the top of a narrow window. In the smallest windows, hover over a category icon to see its name. Click one or press Ctrl+Tab to advance and Ctrl+Shift+Tab to go back. Apply saves just the current page. **Undo** appears beside it while a page has unsaved changes and does the same as Escape.
 
 **Customization → Wallpaper** shows a large preview above a strip of pictures. A check mark follows the name of the current one. Click another picture or use the arrow keys to preview it. Use **Choose image…** or Ctrl+O for a local image. Click **Apply** or press Enter to change all displays. Escape cancels the preview. Close the window to leave an unapplied choice behind. See the [file formats and recovery steps](DEVELOPMENT.md).
+
+Under **Mouse & Touchpad**, select **Tap to click** or press Space. Use **Apply** or Enter to save. One finger taps to click and two fingers tap to right-click on a supported pad. Try both in the test area. Escape or Undo discards an unapplied change. The [preference](research/2026-12-22-touchpad.md) applies to all supported touchpads in Evergreen. Scrolling, dragging and physical button settings stay as they were.
 
 Under **Applications**, click **Terminal** or **Web links**. Tab and Shift+Tab switch between them. Each remembers its own draft. Apply saves only the choice in view. Closing the window discards pending choices.
 

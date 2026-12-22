@@ -2,7 +2,9 @@
 
 **2026-12-22 · M4 · Trial services**
 
-**L28 · [Tray volume](docs/research/2026-12-22-tray-volume.md) installed on the test laptop from `feat/l28-tray-volume`.** The speaker beside the clock adjusts the active output. The touchpad and keyboard checks passed on the built-in display. Super+B, End, Enter opened the popup and Escape returned typing to KWrite. Changing outputs mid-drag passed on two Intel GPUs and software. HDMI audio and dedicated volume keys remain open.
+**L29 · [Tap to click](docs/research/2026-12-22-touchpad.md) verified on `feat/l29-touchpad`.** Settings → Mouse & Touchpad now controls tapping. One-finger clicks and two-finger right-clicks worked on the physical touchpad before and after signing back in. Physical clicks, dragging and two-finger scrolling passed. Tapping stays enabled for the trial account. Multiple touchpads and physical hotplug remain untested.
+
+**L28 · [Tray volume](docs/research/2026-12-22-tray-volume.md) verified on `feat/l28-tray-volume`.** The speaker beside the clock adjusts the active output. Super+B, End, Enter and Escape passed on the laptop. Changing outputs mid-drag passed on two Intel GPUs and software. HDMI audio and dedicated volume keys remain open.
 
 **L27 · [Audio monitoring](docs/research/2026-12-22-output-monitor.md) verified on `feat/l27-audio-monitor`.** The trial panel follows output, level and mute. L28 resolved a missed update on rapid device replacement.
 
@@ -113,6 +115,7 @@
 |---|---|---|
 | H01-F | Verified · Single display | [Launch checks](crates/evergreen-session/tests/private.rs) cover stacking and typing without a click. Watch for interruptions from background apps. |
 | W20-C | Verified · Scripted input | [Cursor restoration](docs/research/2026-12-20-cursors.md) passed on the physical display. Try quick movements between resize handles, application content and the desktop by hand. |
+| L29 | Verified · Built-in touchpad | [Settings and device checks](docs/research/2026-12-22-touchpad.md) passed across sign-in. Repeat the [probe](docs/DEVELOPMENT.md) on River updates. |
 | L28 | Checked · Tray volume | The [speaker](crates/evergreen-panel/src/volume.rs) adjusts the current playback output. Run `./scripts/check-apps volume` to verify dismissal, keyboard control and device replacement. |
 | L27 | Checked · Isolated output changes | [The observer](crates/evergreen-panel/src/audio.rs) tracks default, volume and mute. Repeat the [isolated audio test](docs/DEVELOPMENT.md) on service and control changes. |
 | L26 | Checked · Trial audio | [Session launcher](crates/evergreen-session/src/trial.rs) uses the login’s audio services. Repeat the [isolated check](docs/DEVELOPMENT.md) on connection changes. Queue [HDMI playback](docs/tracking/SECOND-DISPLAY.md). |
@@ -181,23 +184,22 @@
 
 ## Resume here
 
-**L29 · Next for [M4](ROADMAP.md).** Start [Mouse & Touchpad](crates/evergreen-settings/src/main.rs) with the [design check](docs/QUALITY.md). On the test laptop, `libinput list-devices` reported tap support with tapping off by default and left/right/middle mapping. Probe River’s `river_libinput_config_v1` in a disposable physical login for the supported finger count and current mapping. Verify a reversible change before exposing it in Settings. Confirm one-finger click and two-finger right-click after a fresh sign-in. Leave the existing trial preferences intact.
+**L30 · Next for [M4](ROADMAP.md).** Review [Screen Lock in Settings](docs/QUALITY.md) and how [the session](crates/evergreen-session/src/main.rs) currently combines the five-minute idle timeout, sleep and login switching. Start with the [idle monitor](crates/evergreen-session/src/idle.rs) and isolated tests. Distinguish Never for idle from explicitly turning off all automatic locking. Keep the existing protections by default. Check that manual Lock and Super+L still work in each mode, and that changing a preference cannot dismiss an active lock.
 
-**L26-P · Daily laptop essentials for M4.** Prioritize [Evergreen Settings](docs/decisions/0007-settings-and-start.md) for these everyday tasks alongside sound, brightness keys, session actions, Wi-Fi, notifications, authentication prompts and Bluetooth. Start the next Settings work with the physical touchpad. These are planned controls.
+**L26-P · Daily laptop essentials for M4.** Prioritize [Evergreen Settings](docs/decisions/0007-settings-and-start.md) for these tasks alongside sound, brightness keys, session actions, Wi-Fi, notifications, authentication prompts and Bluetooth.
 
-- **Mouse & Touchpad.** Enable tap to click with one finger for a primary click and two fingers for a right-click. Check two-finger scrolling, dragging and physical clicks still work. Verify the choice survives sign-in.
 - **Screen Lock.** Offer a timeout including **Never** and a clear way to disable automatic locking entirely. Explain what happens on idle, sleep and login switching. Keep automatic protection as the default and manual Lock available in every mode.
 - **Power.** Set idle dimming, screen off and automatic sleep independently, each with **Never**. Allow different choices on battery and plugged in. Check that disabling automatic sleep still permits manual sleep and that dimming alone never changes lock settings.
 
 **Physical follow-up.** Keep HDMI checks in the [second-display session](docs/tracking/SECOND-DISPLAY.md). Retest dragging from Dolphin when the [Wayland adapter](docs/research/2026-12-22-settings-login.md) supports file transfers.
 
-**Trial installation.** The [dedicated account](docs/research/2026-12-21-trial-entry.md) runs 0.1.0-10 (release binaries at `7f2ea4d`). Retained 0.1.0-8 (`f9c6a98`) for rollback. Preserve its home, arrange a clean sign-out before upgrades and keep automation in disposable sessions. Keep Plasma available.
+**Trial installation.** The [dedicated account](docs/research/2026-12-21-trial-entry.md) runs 0.1.0-11 (release binaries at `ca57eac`). Retained 0.1.0-10 (`7f2ea4d`) for rollback. The trial session on the designated test laptop may be stopped and restarted for testing. Preserve its home, sign out before upgrades and keep automation in disposable sessions. Keep Plasma available.
 
 For the [M3 exceptions](docs/research/2026-12-21-m3-compatibility.md), recheck Q5 on browser or River changes or failed recovery. Repeat Q6 with a monitor and an input device on one dock when available.
 
 Read [AGENTS.md](AGENTS.md) and [Build and test](docs/DEVELOPMENT.md). [Prefer real hardware](docs/QUALITY.md) with `EVERGREEN_TEST_RENDER_NODE` set to the intended GPU render node. Use a dedicated account and disposable session for disruptive tests. The primary laptop is also available for development and installing build tools.
 
-- Run `./scripts/check-session --gtk`, `./scripts/check-f04` and `./scripts/check-f01` as in [CI](.github/workflows/session.yml). Expect 170 unit tests, one private provider test, 95 live session cases (69 without GTK), 32 live panel cases and one permission case. Twenty-two panel cases overlap. Add `--sandbox` to the permission check where supported.
+- Run `./scripts/check-session --gtk`, `./scripts/check-f04` and `./scripts/check-f01` as in [CI](.github/workflows/session.yml). Expect 177 unit tests, one private provider test, 96 live session cases (70 without GTK), 32 live panel cases and one permission case. Twenty-two panel cases overlap. Add `--sandbox` to the permission check where supported.
 - Run `./scripts/check-apps --locks` for 43 isolated lock, idle, sleep and login switch checks. Run `./scripts/check-apps recovery-window` for two manager replacements and three panel restarts over a minute.
 - Run [`./scripts/check-m3`](scripts/check-m3) for the 22 browser and editor cases or `./scripts/check-m3 --full` for all 28 on the prepared KVM host. The summary separates recovery from first-attempt results. Reproduce an individual case with `./scripts/check-apps NAME` as below.
 - Run `cargo +stable test --locked -p evergreen-session --test private -- --ignored --nocapture display_reordered gtk_display` for the nine two-output cases, including three manager replacements. Compare the new cases with the [single-display controls](docs/research/2026-12-20-browser-tabs.md) using `./scripts/check-apps tabs-firefox` and `./scripts/check-apps tabs-chrome`.

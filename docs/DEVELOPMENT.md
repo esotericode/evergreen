@@ -89,7 +89,7 @@ Install `wev`, `wtype`, `grim`, `wlr-randr`, `dbus-send`, coreutils and a POSIX 
 EVERGREEN_TEST_RENDER_NODE=/dev/dri/renderD128 ./scripts/check-session
 ```
 
-Omit the variable for software rendering. That path also selects Cairo and disables Vulkan for GTK clients on the private Pixman output. The script checks formatting, Clippy, the locked build, 173 unit tests, one private provider test, 69 [live session cases](../crates/evergreen-session/tests/private.rs) and 22 panel cases covering a stalled first frame, cursor changes, dialog stacking, fullscreen, focus during a drag, Alt+F4, move, resize, maximize, restore, snapping, both types of frame, title changes, stale panel requests and manager replacement.
+Omit the variable for software rendering. That path also selects Cairo and disables Vulkan for GTK clients on the private Pixman output. The script checks formatting, Clippy, the locked build, 177 unit tests, one private provider test, 70 [live session cases](../crates/evergreen-session/tests/private.rs) and 22 panel cases covering a stalled first frame, cursor changes, dialog stacking, fullscreen, focus during a drag, Alt+F4, move, resize, maximize, restore, snapping, both types of frame, title changes, stale panel requests and manager replacement.
 
 For the [trial polish check](research/2026-12-21-trial-polish.md), compare Home, All applications and `term` at 100%, 125% and 200%. Expect the same search position. Check six results on a 1080p screen and five on a 720p screen at 200%. Run `./scripts/check-apps search` for hit and miss timings.
 
@@ -170,6 +170,16 @@ cargo +stable test --locked -p evergreen-session --test private -- --ignored --n
 Expect a separate Settings window, preview cancellation, an invalid edit and repair, rapid keyboard selection at 200%, a 125% and 100% pair, a restart with the selected image, a portrait crop, and a keyboard search that survives a wallpaper change. Track the [physical monitor checks](tracking/SECOND-DISPLAY.md) separately.
 
 ### Choose and test quick launch shortcuts · B07 and L19
+
+Open **Evergreen Settings → Mouse & Touchpad** in a physical login. Press Space to change the proposed value, then Escape to undo it. Apply with Enter and try the [one- and two-finger checks](research/2026-12-22-touchpad.md). A headless session should report no supported touchpad. It must preserve any existing preference. Check this path with `./scripts/check-session`.
+
+Set the top-level boolean `tap_to_click = true` or `false` in the TOML file below to change tapping externally. Omit it to use the device default. The [probe](../crates/evergreen-settings/examples/check-tapping.rs) reports River’s actual state. Run it as an ordinary user in the target Wayland session.
+
+```sh
+cargo +stable run --locked -p evergreen-settings --example check-tapping
+```
+
+On a **disposable physical console only**, start with one touchpad, tapping off by default, left/right/middle tap mapping and no saved preference. Append `-- --test-console` to enable tapping, confirm it through two connections and restore the default. This mode changes the device and assumes the disposable session can be ended if interrupted.
 
 Open **Evergreen Settings → Taskbar → Quick launch**. Follow the [pointer and keyboard guide](INTERACTIONS.md) to replace one shortcut, clear another and make the third follow the terminal setting. Verify the three keys before and after **Apply**. An unavailable app stays in its original position. Choosing a named terminal pins that app. Choosing **Default terminal** follows changes under Applications.
 
@@ -600,7 +610,7 @@ EVERGREEN_TEST_RENDER_NODE=/dev/dri/renderD128 ./scripts/check-f04
 
 Run `./scripts/check-f04` without the variable to compare Pixman and tiny-skia. On the prepared laptop the local wrappers are `../evergreen-dev/test-f04` and `../evergreen-dev/test-f04 --arch` respectively. They supply the tools and caches for this checkout. The [script](../scripts/check-f04) itself has no dependency on those wrappers.
 
-The script checks formatting and Clippy, builds the workspace and runs 173 unit tests. It then runs 32 live tests covering [launcher and first-frame focus](research/2026-12-20-review-focus.md), [cursor restoration](research/2026-12-20-cursors.md), [free movement](research/2026-12-20-free-drag.md), fullscreen, dialogs, launch focus, drag previews, snapping, maximize and restore, manager replacement, panel state, both frame types, floating windows, a shrinking display, Alt+F4, panel space, composition, outside clicks, focus return, loss of the previous window, panel restart and display removal. Each test starts its own headless River, private runtime directory, temporary home and D-Bus session. It discovers the socket inside that directory and clears inherited display variables before launching clients. The composition test writes a [temporary Fcitx profile](../crates/evergreen-panel/tests/fixtures/fcitx5-profile) and selects Hangul on the private bus.
+The script checks formatting and Clippy, builds the workspace and runs 177 unit tests. It then runs 32 live tests covering [launcher and first-frame focus](research/2026-12-20-review-focus.md), [cursor restoration](research/2026-12-20-cursors.md), [free movement](research/2026-12-20-free-drag.md), fullscreen, dialogs, launch focus, drag previews, snapping, maximize and restore, manager replacement, panel state, both frame types, floating windows, a shrinking display, Alt+F4, panel space, composition, outside clicks, focus return, loss of the previous window, panel restart and display removal. Each test starts its own headless River, private runtime directory, temporary home and D-Bus session. It discovers the socket inside that directory and clears inherited display variables before launching clients. The composition test writes a [temporary Fcitx profile](../crates/evergreen-panel/tests/fixtures/fcitx5-profile) and selects Hangul on the private bus.
 
 The tests use virtual outputs even when the renderer is hardware accelerated. Child processes are stopped on normal return or test failure. No display manager configuration is needed. River 0.5.2 logs an [inactive text input diagnostic](research/2026-12-18-composition.md) on menu dismissal with Fcitx. Check that all 32 tests pass, including reopening the menu and accepting a task press across a title change.
 
@@ -651,4 +661,4 @@ For a hardware claim, verify actual GPU activity independently of the requested 
 
 ## Protocol sources
 
-The [window management](../crates/evergreen-wm/protocols/river-window-management-v1.xml), [layer shell](../crates/evergreen-wm/protocols/river-layer-shell-v1.xml) and [XKB bindings](../crates/evergreen-wm/protocols/river-xkb-bindings-v1.xml) descriptions are unmodified files from the Arch `river 0.5.2-1` package under `usr/share/river-protocols/stable/`. Each carries its upstream MIT notice. [wayland-scanner bindings](../crates/evergreen-wm/src/protocol.rs) are generated during compilation. Review protocol version changes and rerun the integration checks when updating the files.
+The [window management](../crates/evergreen-wm/protocols/river-window-management-v1.xml), [layer shell](../crates/evergreen-wm/protocols/river-layer-shell-v1.xml) and [XKB bindings](../crates/evergreen-wm/protocols/river-xkb-bindings-v1.xml) descriptions are unmodified files from the Arch `river 0.5.2-1` package under `usr/share/river-protocols/stable/`. Each carries its upstream MIT notice. [wayland-scanner bindings](../crates/evergreen-wm/src/protocol.rs) are generated during compilation. The [input management](../crates/evergreen-settings/protocols/river-input-management-v1.xml) and [libinput configuration](../crates/evergreen-settings/protocols/river-libinput-config-v1.xml) descriptions match the same directory in the installed `river 0.5.2-1.1` package, including their MIT notices. [Touchpad bindings](../crates/evergreen-settings/src/touchpad.rs) also use the scanner. Review protocol version changes and rerun the integration checks when updating the files.
