@@ -4,3 +4,5 @@ wallpaper = "daybreak"
 # Omit terminal to select the first available terminal by desktop ID.
 # terminal = "Alacritty.desktop"
 quick_launch = ["org.kde.dolphin.desktop", "firefox.desktop", "@terminal"]
+# Omit for the device default. With tapping enabled, two fingers right-click.
+# tap_to_click = true

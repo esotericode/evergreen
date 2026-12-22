@@ -710,6 +710,7 @@ dependencies = [
 name = "evergreen-settings"
 version = "0.1.0"
 dependencies = [
+ "bitflags 2.13.2",
  "freedesktop-desktop-entry",
  "freedesktop-icons",
  "iced",
@@ -720,6 +721,9 @@ dependencies = [
  "tempfile",
  "tokio",
  "toml",
+ "wayland-backend",
+ "wayland-client",
+ "wayland-scanner",
 ]
 
 [[package]]

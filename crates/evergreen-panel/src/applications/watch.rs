@@ -7,6 +7,13 @@ use std::{sync::Arc, time::Duration};
 
 pub fn catalogs() -> impl Stream<Item = Arc<Catalog>> {
     iced::stream::channel(1, async |mut output| {
+        // Keep one connection across reloads to follow hotplug, even when
+        // the settings window is closed. Standalone panel previews are inert.
+        let (tapping, changes) = tokio::sync::watch::channel(None);
+        let (status, _lifetime) = tokio::sync::watch::channel(settings::touchpad::Status::Checking);
+        if std::env::args_os().any(|arg| arg == "--panel-state") {
+            tokio::spawn(settings::touchpad::run(Some(changes), status));
+        }
         let mut last = None;
         let defaults = settings::Settings::initial();
         let mut current = defaults.clone();
@@ -27,6 +34,14 @@ pub fn catalogs() -> impl Stream<Item = Arc<Catalog>> {
                 return;
             };
             current = next;
+            tapping.send_if_modified(|last| {
+                let enabled = current.tapping();
+                if *last == enabled {
+                    return false;
+                }
+                *last = enabled;
+                true
+            });
             if last.as_ref() != Some(&catalog) {
                 if output.send(catalog.clone()).await.is_err() {
                     return;

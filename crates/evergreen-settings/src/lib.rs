@@ -3,6 +3,7 @@
 pub mod desktop;
 pub mod icons;
 pub mod theme;
+pub mod touchpad;
 mod watch;
 pub mod web;
 use rustix::fs::{FlockOperation, OFlags, flock};
@@ -33,6 +34,7 @@ pub struct Settings {
     schema_version: Option<u32>,
     wallpaper: Option<toml::Spanned<Wallpaper>>,
     quick_launch: Option<ShortcutArray>,
+    tap_to_click: Option<toml::Spanned<bool>>,
 }
 
 fn config_home(redirect: Option<std::ffi::OsString>) -> Option<PathBuf> {
@@ -99,6 +101,10 @@ impl Settings {
         Ok(settings)
     }
 
+    pub fn tapping(&self) -> Option<bool> {
+        self.tap_to_click.as_ref().map(|v| *v.get_ref())
+    }
+
     pub fn shortcuts(&self) -> Option<Slots> {
         let slots = self.quick_launch.as_ref()?.get_ref();
         Some(std::array::from_fn(|index| {
@@ -126,6 +132,7 @@ impl Settings {
         self.wallpaper = next.wallpaper.or_else(|| defaults.wallpaper.clone());
         self.terminal = next.terminal.or_else(|| defaults.terminal.clone());
         self.quick_launch = next.quick_launch.or_else(|| defaults.quick_launch.clone());
+        self.tap_to_click = next.tap_to_click;
         Ok(())
     }
 }
@@ -163,6 +170,13 @@ fn source(path: &Path, editing: bool) -> Result<Option<String>, &'static str> {
         return Err("Settings file too large");
     }
     Ok(Some(text))
+}
+
+pub fn save_tapping(expected: Option<bool>, next: bool) -> Result<(), &'static str> {
+    edit_at(
+        &path().ok_or("Missing config directory")?,
+        Change::Tapping(expected, next),
+    )
 }
 
 pub fn save_wallpaper(expected: Wallpaper, next: Wallpaper) -> Result<(), &'static str> {
@@ -250,6 +264,7 @@ fn shortcut_text(text: &str, old: Option<&ShortcutArray>, next: &Slots) -> Strin
 }
 
 enum Change<'a> {
+    Tapping(Option<bool>, bool),
     Wallpaper(Wallpaper, Wallpaper),
     Terminal(Option<&'a str>, Option<&'a str>),
     Shortcuts(&'a Slots, &'a Slots, &'a Slots),
@@ -271,6 +286,11 @@ fn edit_at(path: &Path, change: Change<'_>) -> Result<(), &'static str> {
     let text = original.as_deref().unwrap_or_default();
     let settings = Settings::parse(text)?;
     let (key, span, value) = match change {
+        Change::Tapping(expected, next) if settings.tapping() == expected => (
+            "tap_to_click",
+            settings.tap_to_click.as_ref().map(|v| v.span()),
+            Some(next.to_string()),
+        ),
         Change::Wallpaper(expected, next) if settings.picture() == expected => (
             "wallpaper",
             settings.wallpaper.as_ref().map(|v| v.span()),
@@ -345,6 +365,7 @@ fn edit_at(path: &Path, change: Change<'_>) -> Result<(), &'static str> {
     }
     let saved = Settings::parse(&updated)?;
     match change {
+        Change::Tapping(_, next) if saved.tapping() == Some(next) => (),
         Change::Wallpaper(_, next) if saved.picture() == next => (),
         Change::Terminal(_, next) if saved.terminal() == next => (),
         Change::Shortcuts(_, next, _) if saved.shortcuts().as_ref() == Some(next) => (),
@@ -540,6 +561,39 @@ mod tests {
         fs::set_permissions(&file, perms).unwrap();
         assert!(save_at(&file, Daybreak, Drift).is_err());
         assert_eq!(fs::read_to_string(file).unwrap(), "# keep");
+    }
+
+    #[test]
+    fn tapping_preserves_other_settings_and_rejects_stale_or_invalid_writes() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("settings.toml");
+        let defaults = Settings::initial();
+        let mut settings = Settings::default();
+        assert_eq!(defaults.tapping(), None);
+        let original = "wallpaper = 'drift'\ntap_to_click = false # local\n";
+        fs::write(&path, original).unwrap();
+        assert_eq!(edit_at(&path, Change::Tapping(None, true)), Err(CONFLICT));
+        edit_at(&path, Change::Tapping(Some(false), true)).unwrap();
+        assert!(
+            fs::read_to_string(&path)
+                .unwrap()
+                .starts_with(&original.replace("false", "true"))
+        );
+        settings.reload(Some(&path), &defaults).unwrap();
+        assert_eq!(settings.tapping(), Some(true));
+        fs::write(&path, "tap_to_click = 'yes'").unwrap();
+        assert!(settings.reload(Some(&path), &defaults).is_err());
+        assert!(edit_at(&path, Change::Tapping(Some(true), false)).is_err());
+        assert_eq!(settings.tapping(), Some(true));
+        fs::remove_file(&path).unwrap();
+        settings.reload(Some(&path), &defaults).unwrap();
+        assert_eq!(settings.tapping(), None);
+        edit_at(&path, Change::Tapping(None, false)).unwrap();
+        assert!(
+            fs::read_to_string(&path)
+                .unwrap()
+                .contains("tap_to_click = false")
+        );
     }
 
     #[test]

@@ -5,6 +5,7 @@ mod applications;
 mod browser;
 mod chrome;
 mod quick;
+mod tapping;
 mod terminal;
 use chrome::{Actions, Fit, Symbol, symbol};
 use evergreen_settings::{self as config, Settings, Wallpaper, Watch, web::WebLinks};
@@ -35,6 +36,7 @@ fn main() -> iced::Result {
             Subscription::batch([
                 Subscription::run(watch),
                 Subscription::run(previews),
+                Subscription::run(tapping::observe),
                 window::close_requests().map(|_| Message::Close),
                 iced::event::listen_with(|event, status, _| match event {
                     // The search field consumes Escape to clear keyboard focus.
@@ -74,8 +76,11 @@ fn main() -> iced::Result {
                     keyboard::Event::KeyPressed {
                         key: keyboard::Key::Named(key),
                         modifiers,
+                        repeat,
                         ..
-                    } if modifiers.is_empty() => Some(Message::Key(key)),
+                    } if modifiers.is_empty() && (key != Named::Space || !repeat) => {
+                        Some(Message::Key(key))
+                    }
                     _ => None,
                 }),
             ])
@@ -91,6 +96,7 @@ enum Page {
     Customization,
     Applications,
     Taskbar,
+    Input,
     About,
 }
 
@@ -99,6 +105,7 @@ struct Snapshot {
     wallpaper: Wallpaper,
     terminal: Option<String>,
     shortcuts: config::Slots,
+    tapping: Option<bool>,
 }
 
 #[derive(Debug, Clone)]
@@ -114,6 +121,10 @@ enum Message {
     Quick(quick::Action),
     Icons(config::icons::Loaded),
     QuickSaved(Result<config::Slots>),
+    Input(config::touchpad::Status),
+    TapSaved(Result<bool>),
+    TestClick(tapping::Click),
+    ClearTest(std::time::Instant),
     Image(Wallpaper, image::Handle),
     Select(Wallpaper),
     Key(Named),
@@ -143,6 +154,7 @@ fn watch() -> impl Stream<Item = Message> {
                     .reload(path.as_deref(), &Settings::default())
                     .map(|_| Snapshot {
                         wallpaper: settings.picture(),
+                        tapping: settings.tapping(),
                         terminal: settings.terminal().map(str::to_owned),
                         shortcuts: settings
                             .shortcuts()
@@ -259,6 +271,7 @@ struct Preferences {
     web: bool,
     browser: browser::Picker,
     quick: quick::Editor,
+    tapping: tapping::Editor,
     browsing: bool,
     pending: Option<Preview>,
     active: Option<Wallpaper>,
@@ -302,6 +315,7 @@ impl Preferences {
                     wallpaper: active,
                     terminal: id,
                     shortcuts,
+                    tapping,
                 } = match result {
                     Ok(values) => values,
                     Err(error) => {
@@ -311,6 +325,7 @@ impl Preferences {
                 };
                 self.terminal.reload(id);
                 self.quick.reload(shortcuts);
+                self.tapping.reload(tapping);
                 if self.active.is_none_or(|previous| previous == self.selected) {
                     self.selected = active;
                 }
@@ -406,6 +421,18 @@ impl Preferences {
                     }
                 }
             }
+            Message::Input(status) => self.tapping.update(status),
+            Message::TapSaved(result) => {
+                self.saving = false;
+                match result {
+                    Ok(_) if self.closing => return iced::exit(),
+                    Ok(enabled) => self.tapping.saved(enabled),
+                    Err(error) => {
+                        self.tapping.error = Some(error);
+                        self.closing = false;
+                    }
+                }
+            }
             Message::Close if self.saving => self.closing = true,
             Message::Close => return iced::exit(),
             Message::Imported(result) => {
@@ -420,6 +447,7 @@ impl Preferences {
             Message::Page(page) => {
                 self.quick.back();
                 self.page = page;
+                self.tapping.click = None;
                 let icons = self.load_icons();
                 if page == Page::Applications {
                     return Task::batch([self.reveal_application(), icons]);
@@ -430,11 +458,43 @@ impl Preferences {
                 use Page::*;
                 let page = match (self.page, reverse) {
                     (Customization, false) | (Taskbar, true) => Applications,
-                    (Applications, false) | (About, true) => Taskbar,
-                    (Taskbar, false) | (Customization, true) => About,
+                    (Applications, false) | (Input, true) => Taskbar,
+                    (Taskbar, false) | (About, true) => Input,
+                    (Input, false) | (Customization, true) => About,
                     (About, false) | (Applications, true) => Customization,
                 };
                 return self.update(Message::Page(page));
+            }
+            Message::TestClick(click) => {
+                let now = std::time::Instant::now();
+                self.tapping.click = Some((click, now));
+                return Task::perform(
+                    async { tokio::time::sleep(Duration::from_millis(1400)).await },
+                    move |_| Message::ClearTest(now),
+                );
+            }
+            Message::ClearTest(time) => {
+                if self
+                    .tapping
+                    .click
+                    .is_some_and(|(_, started)| time == started)
+                {
+                    self.tapping.click = None;
+                }
+            }
+            Message::Key(key) if self.page == Page::Input => {
+                if key == Named::Enter {
+                    return self.update(Message::Apply);
+                }
+                self.tapping.key(key);
+            }
+            Message::Apply if self.page == Page::Input => {
+                if self.invalid.is_none()
+                    && let Some(save) = self.tapping.save()
+                {
+                    self.saving = true;
+                    return save;
+                }
             }
             Message::Quick(action) if self.page == Page::Taskbar => {
                 return self.quick.update(action);
@@ -544,7 +604,7 @@ impl Preferences {
                 self.quick.load_icons(first)
             }
             Page::Taskbar => self.quick.load_icons(std::iter::empty()),
-            Page::Customization | Page::About => Task::none(),
+            Page::Customization | Page::Input | Page::About => Task::none(),
         }
     }
 
@@ -627,8 +687,10 @@ impl Preferences {
     fn navigation(&self, tabs: Option<bool>) -> Element<'_, Message> {
         let item = |name: &'static str, icon: Symbol, page: Page| {
             let active = self.page == page;
-            let label = text(name).size(if tabs == Some(true) { 12 } else { 14 });
-            let content: Element<'_, Message> = if tabs.is_some() {
+            let label = text(name).size(if tabs == Some(false) { 13 } else { 14 });
+            let content: Element<'_, Message> = if tabs == Some(true) {
+                container(symbol(icon, 18)).center_x(Fill).into()
+            } else if tabs.is_some() {
                 label.into()
             } else {
                 row![symbol(icon, 18), label]
@@ -637,10 +699,10 @@ impl Preferences {
                     .width(Fill)
                     .into()
             };
-            button(content)
+            let tab = button(content)
                 .padding(match tabs {
                     Some(true) => [6, 5],
-                    Some(false) => [6, 9],
+                    Some(false) => [6, 7],
                     None => [9, 11],
                 })
                 .on_press_maybe((!active).then_some(Message::Page(page)))
@@ -650,15 +712,26 @@ impl Preferences {
                     } else {
                         chrome::plain(theme, status)
                     }
-                })
+                });
+            if tabs == Some(true) {
+                iced::widget::tooltip(
+                    tab.width(Fill),
+                    text(name).size(13),
+                    iced::widget::tooltip::Position::Bottom,
+                )
+                .style(|_| container::Style::default().background(config::theme::CARD))
+                .into()
+            } else {
+                Element::from(tab)
+            }
         };
         let items = [
             item("Customization", Symbol::Picture, Page::Customization),
             item("Applications", Symbol::Grid, Page::Applications),
             item("Taskbar", Symbol::Taskbar, Page::Taskbar),
+            item("Mouse & Touchpad", Symbol::Touchpad, Page::Input),
             item("About", Symbol::About, Page::About),
-        ]
-        .map(Element::from);
+        ];
         let bar = if tabs.is_some() {
             container(row(items).spacing(2))
                 .width(Fill)
@@ -666,7 +739,7 @@ impl Preferences {
                 .padding([0, 7])
         } else {
             container(column(items).spacing(2))
-                .width(184)
+                .width(204)
                 .height(Fill)
                 .padding([10, 8])
         };
@@ -682,11 +755,12 @@ impl Preferences {
                     Page::Customization => self.wallpaper(fit),
                     Page::Applications => self.applications(fit),
                     Page::Taskbar => self.taskbar(fit),
+                    Page::Input => self.touchpad(fit),
                     Page::About => self.about(fit),
                 }
             });
             if window.width < 660. {
-                column![self.navigation(Some(window.width < 376.)), page].into()
+                column![self.navigation(Some(window.width < 504.)), page].into()
             } else {
                 row![self.navigation(None), page].into()
             }

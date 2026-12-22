@@ -2131,6 +2131,45 @@ fn expect_settings(run: &Run) {
 
 #[test]
 #[ignore = "requires private River, grim, wev and wtype"]
+fn touchpad_settings_without_a_device_leave_preferences_and_other_drafts_alone() {
+    let run = application_session();
+    let dir = run.root().join("home/.config/evergreen");
+    fs::create_dir_all(&dir).unwrap();
+    let file = dir.join("settings.toml");
+    let original = "tap_to_click = true # keep\nwallpaper = 'daybreak'\n";
+    fs::write(&file, original).unwrap();
+    let mut mouse = Mouse::new(&run.socket());
+    mouse.move_to(1100, 570);
+    open_settings(&run);
+    run.keys(&["-k", "Down"]);
+    expect_settings_pixel(&run, "pending wallpaper", 940, 618, APPLY_ON);
+    mouse.move_to(270, 207);
+    expect_settings_pixel(&run, "pointer over Touchpad", 247, 206, POINTED);
+    mouse.button(0x110, true);
+    mouse.button(0x110, false);
+    expect_settings_pixel(&run, "Touchpad selected", 247, 206, CHOSEN);
+    mouse.move_to(1100, 570);
+    expect_settings_pixel(&run, "no Apply without a device", 940, 618, [35; 3]);
+    run.keys(&[
+        "-k", "space", "-k", "Return", "-M", "ctrl", "-k", "Tab", "-m", "ctrl",
+    ]);
+    expect_settings_pixel(&run, "About remains reachable", 247, 244, CHOSEN);
+    assert_eq!(fs::read_to_string(&file).unwrap(), original);
+    run.keys(&["-M", "ctrl", "-k", "Tab", "-m", "ctrl"]);
+    expect_settings_pixel(&run, "wallpaper draft retained", 940, 618, APPLY_ON);
+    run.keys(&["-k", "Return"]);
+    expect_settings_pixel(&run, "wallpaper saved", 940, 618, APPLY_OFF);
+    assert!(
+        fs::read_to_string(&file)
+            .unwrap()
+            .starts_with("tap_to_click = true # keep\nwallpaper = \"drift\"")
+    );
+    kill_process(Pid::from_child(&run.child), Signal::INT).unwrap();
+    run.finish(true);
+}
+
+#[test]
+#[ignore = "requires private River, grim, wev and wtype"]
 fn terminal_settings_restore_automatic_after_a_missing_quick_launch_target() {
     let mut run = application_session();
     let home = run.root().join("home");
@@ -2261,7 +2300,7 @@ fn wallpaper_settings_is_a_separate_application_and_previews_before_apply() {
         expect_frame(run, "picture selected", |p| {
             // The outer row of the ring around one thumbnail. A graphics card
             // smooths the inner row.
-            let at = (469 * 1280 + 498 + i * 117) * 3;
+            let at = (458 * 1280 + 515 + i * 113) * 3;
             p[at..at + 3] == [136, 202, 255]
         });
     };
