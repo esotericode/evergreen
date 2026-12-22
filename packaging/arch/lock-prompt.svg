@@ -1,0 +1,12 @@
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+<!-- swaylock fits the square to the shorter edge and draws its own indicator at the centre. -->
+<svg xmlns="http://www.w3.org/2000/svg" width="1440" height="1440" viewBox="0 0 1080 1080">
+  <g text-anchor="middle" font-family="DejaVu Sans">
+    <text x="540" y="376" font-size="38" font-weight="bold" fill="#f5faf7">Screen locked</text>
+    <text x="540" y="726" font-size="26" fill="#deeee9">Type your password and press Enter</text>
+  </g>
+  <g transform="translate(540,540) scale(0.75) translate(-540,-540)" fill="none" stroke="#d0efdf" stroke-width="3.5" stroke-linecap="round">
+    <rect x="525" y="537" width="30" height="21" rx="5"/>
+    <path d="M531 537v-6a9 9 0 0 1 18 0v6M540 546v4"/>
+  </g>
+</svg>

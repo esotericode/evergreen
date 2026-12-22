@@ -42,6 +42,8 @@ The [local login switch check](2026-12-21-session-switch.md) preserved both edit
 
 Keep swaylock. The green screen gives little indication that typing can start immediately. For a polish check, evaluate a readable instruction such as “Type your password and press Enter” on the background. The [swaylock 1.8.6 options](https://github.com/swaywm/swaylock/blob/v1.8.6/swaylock.1.scd) support an image and a configurable indicator. They provide no conventional password field. Keep password handling in the locker and verify readability at different scales. The physical test used the unchanged green screen.
 
+**L14 follow-up · 2026-12-21.** Release 2 of the [trial package](2026-12-21-trial-entry.md) supplies that instruction and a padlock on the green background. The [launcher](../../crates/evergreen-session/src/locker.rs) asks swaylock to keep its live indicator visible. The packaging step renders the artwork once. It contains no editable field or user-specific information. Only swaylock handles typing and authentication. The [private checks](../DEVELOPMENT.md) include the fallback if the image cannot load.
+
 ## When to offer a first personal trial
 
 **Proposed checkpoint · 2026-12-20.** Notify the maintainer as soon as a short, repeatable work session is ready on the dedicated laptop. Keep Plasma selectable and use a separate trial account. Start with copies of non-sensitive files and a fresh browser profile. The [console test](../../scripts/test-console) remains disposable and expires after ten minutes.

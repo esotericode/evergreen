@@ -289,6 +289,7 @@ fn press(session: &Session, key: &str) {
 #[ignore = "requires the private River test tools"]
 fn focus_recovery_when_menu_target_closes() {
     with_river(|session| {
+        let _keyboard = keep_keyboard(session);
         let _first = open_client(session, "first");
         session.expect("first", "activated");
         press(session, "a");
@@ -307,21 +308,20 @@ fn focus_recovery_when_menu_target_closes() {
         let _late = open_client(session, "late");
         drop(original);
         session.expect("wm", "window closed");
-        session.run(
-            "wtype",
-            &["-s", "180", "-k", "Escape", "-s", "200", "-k", "z"],
-        );
+        // River can restore keyboard focus in a later manage sequence.
+        // Require a fresh enter on the survivor before sending a single key.
+        let start = session.read("first").len();
+        assert_menu_active(session);
+        session.run("wtype", &["-k", "Escape"]);
         session.expect("wm", "layer-focus None");
-        wait_for("key following menu dismissal", || {
-            ["first", "late"]
-                .iter()
-                .any(|name| session.read(name).contains("utf8: 'z'"))
-        });
+        session.expect_after("first", start, "wl_keyboard] enter:");
+        session.run("wtype", &["-k", "z"]);
+        session.expect_after("first", start, "utf8: 'z'");
         assert!(
-            !session.read("late").contains("utf8: 'z'"),
-            "an unfocused newcomer got the next key"
+            !session.read("late").contains("wl_keyboard] enter:"),
+            "an unfocused newcomer took keyboard focus"
         );
-        session.expect("first", "utf8: 'z'");
+        assert!(!session.read("late").contains("utf8: 'z'"));
     });
 }
 

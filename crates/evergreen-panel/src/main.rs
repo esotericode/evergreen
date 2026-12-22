@@ -110,7 +110,7 @@ enum Message {
     TaskOverflow(TaskRequest),
     TaskPointer(window::Id, u64, tasks::Pointer),
     TaskMenuAt(TaskRequest, i32),
-    SurfaceWidth(window::Id, i32),
+    SurfaceSize(window::Id, i32, u32),
     TaskMenu(TaskRequest),
     HoverEntry(window::Id),
     Choose(window::Id, TaskAction),
@@ -121,7 +121,7 @@ enum Message {
 struct Menu {
     lost_focus: std::cell::Cell<bool>,
     popup: Option<window::Id>,
-    show: Option<Task<Message>>,
+    show: Option<NewLayerShellSettings>,
     backgrounds: Vec<window::Id>,
     task: Option<tasks::Menu>,
     tray: Option<tray::Menu>,
@@ -201,7 +201,11 @@ impl Panel {
             event::listen_with(|event, status, id| match event {
                 Event::Window(
                     window::Event::Opened { size, .. } | window::Event::Resized(size),
-                ) => Some(Message::SurfaceWidth(id, size.width as i32)),
+                ) => Some(Message::SurfaceSize(
+                    id,
+                    size.width as i32,
+                    size.height as u32,
+                )),
                 Event::Window(window::Event::Focused) => Some(Message::Focused(id)),
                 Event::Window(window::Event::Unfocused) => Some(Message::Dismiss(id)),
                 Event::Mouse(iced::mouse::Event::ButtonPressed(iced::mouse::Button::Left)) => {
@@ -366,14 +370,14 @@ impl Panel {
                 self.menu.desktop.as_ref().map(|v| v.state.workspace),
                 self.tasks.lock_available(),
             );
-            (LayerSize::px(480, 264), 6, "evergreen-menu")
+            (LayerSize::FILL, 6, "evergreen-menu")
         };
         let edge = if self.menu.tray.is_some() {
             self.direction.opposite()
         } else {
             self.direction
         };
-        let (id, task) = Message::layershell_open(NewLayerShellSettings {
+        let settings = NewLayerShellSettings {
             size,
             layer: Layer::Top,
             anchor: edge.anchor(),
@@ -383,12 +387,12 @@ impl Panel {
             output_option: OutputOption::GlobalName(output),
             namespace: Some(namespace.into()),
             ..Default::default()
-        });
-        self.menu.popup = Some(id);
+        };
+        self.menu.popup = Some(window::Id::unique());
         self.menu.task = menu;
         // The desktop must accept outside clicks as soon as the menu
         // appears. Wait for the bar output's background to open first.
-        self.menu.show = Some(task);
+        self.menu.show = Some(settings);
         let outputs = self.outputs.clone();
         Task::batch(
             outputs
@@ -703,7 +707,7 @@ impl Panel {
             // A burst of keys can arrive in the same batch as keyboard
             // enter. Focus on creation and retry on enter in case the
             // initial event preceded the search widget.
-            Message::SurfaceWidth(id, _) | Message::Focused(id)
+            Message::SurfaceSize(id, ..) | Message::Focused(id)
                 if Some(id) == self.menu.popup && self.menu.launcher() =>
             {
                 return self.focus_search();
@@ -798,12 +802,26 @@ impl Panel {
             }
             Message::Escape(_) => return self.dismiss(),
             Message::Trace(event) if self.trace => println!("{event}"),
-            Message::SurfaceWidth(id, _) if self.menu.backgrounds.first() == Some(&id) => {
-                if let Some(show) = self.menu.show.take() {
-                    return show;
+            Message::SurfaceSize(bg, _, height) if self.menu.backgrounds.first() == Some(&bg) => {
+                let Some(id) = self.menu.popup else {
+                    return Task::none();
+                };
+                let layout = launcher::Layout::for_height(height);
+                if let Some(mut settings) = self.menu.show.take() {
+                    if self.menu.launcher() {
+                        self.launcher.layout = layout;
+                        settings.size = LayerSize::px(launcher::Layout::WIDTH, layout.height());
+                    }
+                    return Task::done(Message::NewLayerShell { settings, id });
+                }
+                if self.menu.launcher() && layout != self.launcher.layout {
+                    // Dismiss before the rows under a pressed pointer can move.
+                    return self.dismiss();
                 }
             }
-            Message::SurfaceWidth(id, width) if Some(id) == self.bar && width != self.bar_width => {
+            Message::SurfaceSize(id, width, _)
+                if Some(id) == self.bar && width != self.bar_width =>
+            {
                 self.bar_width = width;
                 self.tasks.cancel();
                 self.tray.cancel();
@@ -1017,6 +1035,34 @@ fn stripe(width: u32) -> Element<'static, Message> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn launcher_fits_the_bar_output_and_cancels_before_a_layout_change() {
+        let mut panel = Panel::new(shell::channel().1, true, false);
+        let _ = panel.update(Message::OutputAdded(7));
+        let _ = panel.update(Message::OutputAdded(9));
+        let _ = panel.update(Message::Toggle);
+        let primary = panel.menu.backgrounds[0];
+        let other = panel.menu.backgrounds[1];
+        let _ = panel.update(Message::SurfaceSize(other, 1920, 1036));
+        assert!(panel.menu.show.is_some());
+        let _ = panel.update(Message::SurfaceSize(primary, 640, 316));
+        assert!(panel.menu.show.is_none());
+        assert_eq!(panel.launcher.layout.height(), 268);
+        let popup = panel.menu.popup.unwrap();
+        let _ = panel.update(Message::Press(popup, Entry::All));
+        let _ = panel.update(Message::SurfaceSize(primary, 640, 320));
+        assert_eq!(panel.menu.popup, Some(popup));
+        let _ = panel.update(Message::SurfaceSize(primary, 1280, 676));
+        assert!(panel.menu.popup.is_none() && panel.launcher.pressed.is_none());
+        let _ = panel.update(Message::Toggle);
+        let new = panel.menu.backgrounds[0];
+        let _ = panel.update(Message::SurfaceSize(new, 1280, 676));
+        assert_eq!(panel.launcher.layout.height(), 360);
+        let _ = panel.update(Message::Release(popup, Entry::All));
+        assert!(!panel.launcher.all);
+    }
+
     #[test]
     fn output_changes_keep_one_bar_and_discard_a_lost_menu() {
         let mut panel = Panel::new(shell::channel().1, true, false);

@@ -275,7 +275,7 @@ impl Session {
             } else {
                 "swaylock"
             };
-            let mut locker = locker::Locker::new(self.command(program));
+            let mut locker = locker::Locker::new(self.command(program), &self.bin);
             if let Some(ms) = lock.idle_ms {
                 let path = self.display.as_deref().expect("started private display");
                 locker.idle = Some(idle::Monitor::connect(path, ms).await?);

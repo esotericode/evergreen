@@ -1570,12 +1570,12 @@ fn workspace_menus_can_send_a_minimized_task_and_return_from_an_empty_desktop() 
         run.keys(LAUNCHER_KEYS);
         expect_launcher(run, true);
         run.keys(&["workspaces"]);
-        expect_launcher_row(run, 466);
+        expect_launcher_row(run, RESULT_Y);
         run.keys(&["-k", "Return"]);
         // On the way back, the search result and Workspace 1 share a
         // highlight position. Observe Workspace 2 before moving up.
         if direction == "Up" {
-            expect_launcher_row(run, 498);
+            expect_launcher_row(run, RESULT_Y + RESULT_STEP);
         }
         run.keys(&["-k", direction]);
         expect_launcher_row(run, row);
@@ -1590,14 +1590,14 @@ fn workspace_menus_can_send_a_minimized_task_and_return_from_an_empty_desktop() 
         "-k", "Right", "-k", "Menu", "-k", "Down", "-k", "Down", "-k", "Return",
     ]);
     expect_tasks(&run, Some(0), 1, &[]);
-    choose_workspace(&run, "Down", 498);
+    choose_workspace(&run, "Down", RESULT_Y + RESULT_STEP);
     expect_tasks(&run, None, 1, &[0]);
     run.keys(&["-M", "alt", "-k", "Tab", "-m", "alt"]);
     expect_tasks(&run, Some(0), 1, &[]);
     run.type_in("k", "second", &["first"]);
     run.keys(MOVE_WORKSPACE);
     expect_tasks(&run, None, 0, &[]);
-    choose_workspace(&run, "Up", 466);
+    choose_workspace(&run, "Up", RESULT_Y);
     expect_tasks(&run, Some(1), 2, &[]);
     run.type_in("j", "second", &["first"]);
     kill_process(Pid::from_child(&run.child), Signal::INT).unwrap();
@@ -1905,9 +1905,20 @@ fn install_app(run: &Run, id: &str, label: &str) -> PathBuf {
     path
 }
 
+// Centers in the 1280×720 fixture. At 200% the 640×360 logical output
+// uses the compact menu with five shorter result rows.
+const RESULT_Y: usize = 386;
+const RESULT_STEP: usize = 40;
+const HOME_APP_Y: usize = 396;
+
 fn expect_app_selection(run: &Run, row: usize, scale: usize) {
     expect_frame(run, "highlighted application", |pixels| {
-        let at = ((720 - (254 - row * 32) * scale) * 1280 + 21 * scale) * 3;
+        let y = match scale {
+            1 => RESULT_Y + row * RESULT_STEP,
+            2 => 720 - (254 - row * 32) * 2,
+            _ => unreachable!(),
+        };
+        let at = (y * 1280 + 21 * scale) * 3;
         pixels[at..at + 3] == [45, 58, 72]
     });
 }
@@ -2173,16 +2184,17 @@ fn mirrored_launcher_stays_at_the_start_edge_and_keeps_shortcut_ids() {
                     &pixels[(y * w + x) * 3..(y * w + x + 1) * 3]
                 };
                 if !open {
-                    return at(14., 33.) == [72; 3] && at(16., 292.) == [0; 3];
+                    return at(14., 33.) == [72; 3]
+                        && at(16., if scale == 2. { 304. } else { 396. }) == [0; 3];
                 }
                 // The same top edge and search well on both pages.
-                at(16., 292.) == [35; 3]
+                at(16., if scale == 2. { 304. } else { 396. }) == [35; 3]
                     && at(460., 80.) == [25; 3]
                     && if selected {
-                        at(22., 254.) == [45, 58, 72]
+                        at(22., if scale == 2. { 254. } else { 334. }) == [45, 58, 72]
                     } else {
                         // A one-pixel divider can fall between rounded logical coordinates.
-                        let mid = (246. * scale).round() as usize;
+                        let mid = (254. * scale).round() as usize;
                         let y = h - (200. * scale).round() as usize;
                         (mid - 2..=mid + 2).any(|x| pixels[(y * w + w - x) * 3] > 48)
                     }
@@ -2266,7 +2278,7 @@ fn gtk_launcher_search_excludes_open_documents_recent_items_and_urls() {
     install_app(&run, "pond", "B12 Pond");
     // A new entry under the cursor must wait for a deliberate choice.
     expect_frame(&run, "new unselected result", |pixels| {
-        let at = (466 * 1280 + 21) * 3;
+        let at = (RESULT_Y * 1280 + 21) * 3;
         pixels[at..at + 3] == [35; 3] && result_label(pixels)
     });
     run.keys(&["-k", "Return", "-k", "Down"]);
@@ -2282,7 +2294,7 @@ fn gtk_launcher_search_excludes_open_documents_recent_items_and_urls() {
 }
 
 fn result_label(pixels: &[u8]) -> bool {
-    (458..474).any(|y| {
+    (RESULT_Y - 8..RESULT_Y + 8).any(|y| {
         pixels[(y * 1280 + 54) * 3..(y * 1280 + 180) * 3]
             .iter()
             .any(|&v| v > 150)
@@ -2301,9 +2313,9 @@ fn expect_no_matches(run: &Run) {
             .filter(|p| p[0] > 150)
             .count()
         };
-        bright(473..504, 232..260) > 12
-            && bright(504..540, 212..280) > 20
-            && bright(450..610, 20..85) == 0
+        bright(441..472, 240..268) > 12
+            && bright(472..508, 220..288) > 20
+            && bright(366..606, 20..85) == 0
     });
 }
 
@@ -2319,15 +2331,15 @@ fn launcher_back_returns_home_and_keeps_search_ready() {
         run.keys(&["inspect w14"]);
         expect_app_selection(&run, 0, 1);
         // Both the arrow and the label return directly to the two columns.
-        mouse.move_to(x, 429);
+        mouse.move_to(x, 342);
         expect_frame(&run, "Back hover", |pixels| {
-            let at = (429 * 1280 + 22) * 3;
+            let at = (342 * 1280 + 22) * 3;
             pixels[at..at + 3] == [57; 3]
         });
         mouse.button(0x110, true);
         mouse.button(0x110, false);
         expect_frame(&run, "home column divider", |pixels| {
-            (244..=248).any(|x| {
+            (252..=256).any(|x| {
                 let at = (520 * 1280 + x) * 3;
                 pixels[at..at + 3] == [65; 3]
             })
@@ -2368,10 +2380,10 @@ fn launcher_applications_reorder_cancels_a_held_click() {
     run.keys(&["zebra", "-k", "Up"]);
     expect_app_selection(&run, 1, 1);
     let mut mouse = Mouse::new(&run.socket());
-    hover_app(&run, &mut mouse, 498, 1);
+    hover_app(&run, &mut mouse, RESULT_Y + RESULT_STEP, 1);
     mouse.button(0x110, true);
     expect_frame(&run, "pressed application", |pixels| {
-        let at = (498 * 1280 + 21) * 3;
+        let at = ((RESULT_Y + RESULT_STEP) * 1280 + 21) * 3;
         pixels[at..at + 3] == [64, 75, 86]
     });
     install_app(&run, "first", "Zebra A");
@@ -2398,10 +2410,12 @@ fn launcher_applications_removing_selection_never_arms_survivor() {
         &run,
         "removed selection and no automatic replacement",
         |pixels| {
-            [466, 498].into_iter().all(|y: usize| {
-                let at = (y * 1280 + 21) * 3;
-                pixels[at..at + 3] == [35; 3]
-            })
+            [RESULT_Y, RESULT_Y + RESULT_STEP]
+                .into_iter()
+                .all(|y: usize| {
+                    let at = (y * 1280 + 21) * 3;
+                    pixels[at..at + 3] == [35; 3]
+                })
         },
     );
     run.keys(&["-k", "Return"]);
@@ -2510,7 +2524,7 @@ fn expect_launcher(run: &Run, open: bool) {
 }
 
 fn expect_terminal_selection(run: &Run, filtered: bool) {
-    expect_launcher_row(run, if filtered { 466 } else { 475 });
+    expect_launcher_row(run, if filtered { RESULT_Y } else { HOME_APP_Y });
 }
 
 fn expect_launcher_row(run: &Run, y: usize) {
@@ -2518,7 +2532,8 @@ fn expect_launcher_row(run: &Run, y: usize) {
         run,
         &format!("highlighted launcher entry at y={y}"),
         |pixels| {
-            let at = (y * 1280 + 150) * 3;
+            // Sample the gutter so glyphs in a translated name cannot mask the fill.
+            let at = (y * 1280 + 21) * 3;
             pixels[at..at + 3] == [45, 58, 72]
         },
     );
@@ -2653,9 +2668,9 @@ fn launcher_terminal_by_keyboard_and_pointer() {
     mouse.button(0x110, true);
     mouse.button(0x110, false);
     expect_launcher(&run, true);
-    mouse.move_to(75, 475);
+    mouse.move_to(75, HOME_APP_Y as u32);
     expect_frame(&run, "terminal row hover", |pixels| {
-        let at = (475 * 1280 + 150) * 3;
+        let at = (HOME_APP_Y * 1280 + 21) * 3;
         pixels[at..at + 3].iter().all(|v| v.abs_diff(57) <= 2)
     });
     mouse.button(0x110, true);

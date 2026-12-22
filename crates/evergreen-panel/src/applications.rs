@@ -27,6 +27,7 @@ pub struct Application {
     pub id: String,
     pub lowercase: String,
     pub aliases: Vec<String>,
+    pub generic_name: Option<String>,
     pub icon: Option<String>,
     terminal: bool,
     pub name: String,
@@ -75,15 +76,23 @@ impl Application {
         if name.trim().is_empty() || name.contains(char::is_control) {
             return None;
         }
+        let generic_name = entry.generic_name(languages);
         Some(Self {
             id: format!("{}.desktop", entry.id()),
             lowercase: name.to_lowercase(),
-            aliases: entry
-                .generic_name(languages)
+            aliases: generic_name
+                .clone()
                 .into_iter()
                 .chain(entry.keywords(languages).unwrap_or_default())
                 .map(|s| s.to_lowercase())
                 .collect(),
+            generic_name: generic_name
+                .map(|role| role.trim().to_owned())
+                .filter(|role| {
+                    !role.is_empty()
+                        && !role.eq_ignore_ascii_case(&name)
+                        && !role.contains(char::is_control)
+                }),
             icon: entry.icon().map(str::to_owned),
             terminal: entry
                 .categories()

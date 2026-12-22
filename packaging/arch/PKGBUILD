@@ -2,7 +2,7 @@
 # Local trial only. Build from packaging/arch in a reviewed Evergreen checkout.
 pkgname=evergreen-trial
 pkgver=0.1.0
-pkgrel=1
+pkgrel=2
 pkgdesc='Evergreen Wayland session for the dedicated evergreen-trial account'
 arch=('x86_64')
 url='https://github.com/esotericode/evergreen'
@@ -10,10 +10,12 @@ license=('GPL-3.0-or-later')
 depends=('river>=0.5.2' 'swaylock>=1.8.6' 'dbus' 'systemd' 'glibc' 'gcc-libs'
          'mesa' 'wayland' 'libxkbcommon' 'vulkan-icd-loader' 'vulkan-driver'
          'fontconfig' 'ttf-dejavu')
+makedepends=('librsvg')
 checkdepends=('desktop-file-utils')
 options=('!strip' '!debug')
 
 build() {
+    rsvg-convert "$startdir/lock-prompt.svg" -o "$srcdir/lock-prompt.png"
     cd "$startdir/../.."
     cargo +stable build --workspace --release --locked --target-dir target
 }
@@ -31,6 +33,7 @@ package() {
     for binary in evergreen-session evergreen-wm evergreen-panel; do
         install -Dm755 "$startdir/../../target/release/$binary" "$pkgdir/usr/lib/$pkgname/$binary"
     done
+    install -Dm644 "$srcdir/lock-prompt.png" "$pkgdir/usr/lib/evergreen-trial/lock-prompt.png"
     install -Dm644 "$startdir/evergreen-trial.desktop" \
         "$pkgdir/usr/share/wayland-sessions/evergreen-trial.desktop"
 }

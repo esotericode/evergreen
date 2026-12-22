@@ -8,6 +8,7 @@ use std::{
     future::pending,
     io,
     os::unix::process::CommandExt,
+    path::Path,
     process::{Command, ExitStatus, Stdio},
     time::Duration,
 };
@@ -72,7 +73,37 @@ pub struct Locker {
 }
 
 impl Locker {
-    pub fn new(mut command: Command) -> Self {
+    pub fn new(mut command: Command, bin: &Path) -> Self {
+        // Use only the artwork shipped alongside the launcher. Authentication,
+        // the live indicator and all keyboard handling still belong to swaylock.
+        let prompt = bin.join("lock-prompt.png");
+        if prompt.is_file() {
+            command.arg("--image").arg(prompt).args([
+                "--scaling=fit",
+                "--indicator-idle-visible",
+                "--indicator-radius=40",
+                "--indicator-thickness=4",
+                "--inside-color=00000000",
+                "--ring-color=5d8d80",
+                "--line-uses-ring",
+                "--key-hl-color=affada",
+                "--bs-hl-color=fed29a",
+                "--separator-color=14332d",
+                "--indicator-caps-lock",
+                "--inside-caps-lock-color=233f39",
+                "--ring-caps-lock-color=fed29a",
+                "--text-caps-lock-color=fff3db",
+                "--inside-clear-color=233f39",
+                "--ring-clear-color=9cbfb4",
+                "--text-clear-color=eff9f4",
+                "--inside-ver-color=233f39",
+                "--ring-ver-color=affada",
+                "--text-ver-color=eff9f4",
+                "--inside-wrong-color=452d2e",
+                "--ring-wrong-color=ff9f92",
+                "--text-wrong-color=fff1ea",
+            ]);
+        }
         command
             .args([
                 "--config",
@@ -364,7 +395,7 @@ mod tests {
 
     #[test]
     fn a_delayed_unlock_from_the_original_manager_cannot_cancel_recovery() {
-        let mut locker = Locker::new(Command::new("unused"));
+        let mut locker = Locker::new(Command::new("unused"), Path::new("/unused"));
         let old = locker.bind(None);
         old.try_send(Event::Unlocked).unwrap();
         let mut layout = Layout {
@@ -392,7 +423,7 @@ mod tests {
 
     #[test]
     fn late_lock_report_restarts_bounded_backoff_and_unlock_cancels_it() {
-        let mut locker = Locker::new(Command::new("unused"));
+        let mut locker = Locker::new(Command::new("unused"), Path::new("/unused"));
         locker.policy.requested = true;
         locker.policy.retries = 1;
         locker.failed();

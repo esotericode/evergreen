@@ -41,6 +41,10 @@ const PATHS: [&str; 14] = [
 ];
 
 pub fn icon(symbol: Symbol, size: u32) -> Element<'static, Message> {
+    graphic(symbol, size).into()
+}
+
+pub fn graphic(symbol: Symbol, size: u32) -> image::Image {
     static IMAGES: LazyLock<[image::Handle; PATHS.len()]> = LazyLock::new(|| {
         PATHS.map(|d| {
             let svg = format!(r##"<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24"><path d="{d}" fill="none" stroke="#dbe1e8" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"/></svg>"##);
@@ -50,5 +54,4 @@ pub fn icon(symbol: Symbol, size: u32) -> Element<'static, Message> {
     image(IMAGES[symbol as usize].clone())
         .width(size)
         .height(size)
-        .into()
 }

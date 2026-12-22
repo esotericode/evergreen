@@ -19,10 +19,55 @@ use iced::{
 use std::sync::Arc;
 use symbols::{Symbol, icon};
 
-const ROW: usize = 32;
-const PAGE: usize = 5;
-const HEADER: u32 = 38;
-const SUBPAGE: u32 = HEADER + (PAGE * ROW) as u32;
+// Size against the usable height River gives the menu background, including
+// on a short, high-scale output. Home and every subpage share the same box.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub struct Layout {
+    header: u32,
+    page: usize,
+    row: usize,
+    body: u32,
+    footer: u32,
+    gap: u32,
+}
+
+impl Layout {
+    const REGULAR: Self = Self {
+        header: 44,
+        page: 6,
+        row: 40,
+        body: 180,
+        footer: 48,
+        gap: 14,
+    };
+    const COMPACT: Self = Self {
+        header: 36,
+        page: 5,
+        row: 32,
+        body: 120,
+        footer: 34,
+        gap: 10,
+    };
+    pub const WIDTH: u32 = 496;
+
+    pub fn for_height(available: u32) -> Self {
+        if available >= Self::REGULAR.height() + 12 {
+            Self::REGULAR
+        } else {
+            Self::COMPACT
+        }
+    }
+
+    fn content(self) -> u32 {
+        self.header + (self.page * self.row) as u32
+    }
+
+    pub fn height(self) -> u32 {
+        // Outer padding, content, gap, search field.
+        24 + self.content() + self.gap + 38
+    }
+}
+
 const MUTED: Color = Color::from_rgb8(187, 197, 209);
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -59,6 +104,7 @@ impl Entry {
 }
 
 pub struct Launcher {
+    pub layout: Layout,
     pub icons: crate::quick::icons::Cache,
     pub catalog: Arc<Catalog>,
     pub query: String,
@@ -79,6 +125,7 @@ pub struct Launcher {
 impl Default for Launcher {
     fn default() -> Self {
         let mut menu = Self {
+            layout: Layout::REGULAR,
             icons: Default::default(),
             catalog: Arc::default(),
             query: String::new(),
@@ -259,8 +306,9 @@ impl Launcher {
     }
 
     fn visible(&self, index: usize) -> bool {
-        let top = (index * ROW) as f32;
-        top + ROW as f32 > self.offset && top < self.offset + (PAGE * ROW) as f32
+        let top = (index * self.layout.row) as f32;
+        top + self.layout.row as f32 > self.offset
+            && top < self.offset + (self.layout.page * self.layout.row) as f32
     }
 
     pub fn choice(&self) -> Option<Entry> {
@@ -282,8 +330,10 @@ impl Launcher {
         let index = match key {
             ArrowDown => current.map_or(0, |i| (i + 1) % n),
             ArrowUp => current.map_or(n - 1, |i| (i + n - 1) % n),
-            PageDown => current.map_or(PAGE - 1, |i| i + PAGE).min(n - 1),
-            PageUp => current.unwrap_or(n).saturating_sub(PAGE),
+            PageDown => current
+                .map_or(self.layout.page - 1, |i| i + self.layout.page)
+                .min(n - 1),
+            PageUp => current.unwrap_or(n).saturating_sub(self.layout.page),
             Home if self.all && self.query.is_empty() => 0,
             End if self.all && self.query.is_empty() => n - 1,
             _ => return Task::none(),
@@ -304,13 +354,13 @@ impl Launcher {
         }
         if let Some(i) = self.index() {
             self.offset = self.offset.clamp(
-                ((i + 1).saturating_sub(PAGE) * ROW) as f32,
-                (i * ROW) as f32,
+                ((i + 1).saturating_sub(self.layout.page) * self.layout.row) as f32,
+                (i * self.layout.row) as f32,
             );
         }
         self.offset = self
             .offset
-            .min((self.entries.len().saturating_sub(PAGE) * ROW) as f32);
+            .min((self.entries.len().saturating_sub(self.layout.page) * self.layout.row) as f32);
         // Several keys can be delivered together. Iced runs their operations
         // asynchronously, so only the newest one may move the current list.
         self.list_id = iced::widget::Id::unique();
@@ -360,31 +410,67 @@ impl Launcher {
                     .into();
             }
         };
-        icon(symbol, 19)
+        icon(symbol, 20)
     }
 
-    fn item<'a>(&self, id: window::Id, item: &'a Entry, dir: Direction) -> Element<'a, Message> {
+    fn item<'a>(
+        &self,
+        id: window::Id,
+        item: &'a Entry,
+        dir: Direction,
+        height: u32,
+    ) -> Element<'a, Message> {
         let active = Some(item) == self.selected.as_ref();
         let hovered = Some(item) == self.hover.as_ref();
         let pressed = Some(item) == self.pressed.as_ref();
         let home = !self.all && self.query.is_empty();
         let terminal = matches!(item, Entry::App(app) if self.catalog.terminal.as_ref()==Some(app));
+        let detailed = home && self.layout == Layout::REGULAR && matches!(item, Entry::App(_));
         let title = if home && item == &Entry::Lock {
             "Lock"
-        } else if home && terminal {
+        } else if home && terminal && !detailed {
             "Terminal"
         } else {
             item.label()
         };
         let label = text(title)
-            .size(14)
+            .size(if detailed { 15 } else { 14 })
             .shaping(text::Shaping::Advanced)
             .wrapping(text::Wrapping::None);
-        let size = if home { 22 } else { 20 };
+        let lock_button = home && item == &Entry::Lock;
+        let size = if home && self.layout == Layout::REGULAR {
+            32
+        } else {
+            22
+        };
+        let slot = if lock_button {
+            20
+        } else if home && matches!(item, Entry::App(_) | Entry::All) {
+            size
+        } else {
+            24
+        };
         let mut content = Vec::with_capacity(4);
-        content.push(container(self.symbol(item, size)).center(22).into());
+        content.push(container(self.symbol(item, size)).center(slot).into());
+        let mut lines = column![label].spacing(1).align_x(dir.start());
+        if detailed && let Entry::App(app) = item {
+            let role = if terminal {
+                (!title.eq_ignore_ascii_case("Terminal")).then_some("Terminal")
+            } else {
+                app.generic_name.as_deref()
+            };
+            if let Some(role) = role {
+                lines = lines.push(
+                    text(role)
+                        .size(12)
+                        .color(MUTED)
+                        .shaping(text::Shaping::Advanced)
+                        .wrapping(text::Wrapping::None),
+                );
+            }
+        }
         content.push(
-            container(label)
+            container(lines)
                 .width(Fill)
                 .align_x(dir.start())
                 .clip(true)
@@ -394,7 +480,7 @@ impl Launcher {
             Entry::App(app) if !home && self.catalog.duplicates.contains(&app.lowercase) => {
                 Some(app.id.as_str())
             }
-            Entry::App(app) if home && terminal && app.name != "Terminal" => {
+            Entry::App(app) if home && terminal && !detailed && app.name != "Terminal" => {
                 Some(app.name.as_str())
             }
             Entry::App(_) if !home && terminal && !self.query.is_empty() => Some("Terminal"),
@@ -442,17 +528,7 @@ impl Launcher {
         }
         let surface = container(dir.row(content).width(Fill).spacing(10).align_y(Center))
             .width(Fill)
-            .center_y(
-                if home
-                    && item != &Entry::Lock
-                    && (self.workspace.is_none()
-                        || matches!(item, Entry::App(_) | Entry::All | Entry::Workspace(_)))
-                {
-                    40
-                } else {
-                    ROW as u32
-                },
-            )
+            .center_y(height)
             .padding([0, 8])
             .style(move |_| {
                 let color = if pressed && hovered {
@@ -461,6 +537,8 @@ impl Launcher {
                     Color::from_rgb8(45, 58, 72)
                 } else if hovered {
                     Color::from_rgb8(57, 57, 57)
+                } else if lock_button {
+                    Color::from_rgb8(50, 50, 50)
                 } else {
                     Color::TRANSPARENT
                 };
@@ -503,7 +581,13 @@ impl Launcher {
             (false, 1) => "match",
             (false, _) => "matches",
         };
-        let header = header(id, title, Some(format!("{count} {unit}")), dir);
+        let header = header(
+            id,
+            title,
+            Some(format!("{count} {unit}")),
+            dir,
+            self.layout.header,
+        );
         let list: Element<'_, Message> = if count == 0 {
             let empty = if self.query.is_empty() {
                 "No applications available"
@@ -530,19 +614,21 @@ impl Launcher {
         } else {
             // Keep the full scroll range while laying out just the viewport
             // and two extra rows on each side.
-            let first = (self.offset as usize / ROW).min(count).saturating_sub(2);
-            let end = (first + PAGE + 5).min(count);
-            let rows = column![space::vertical().height((first * ROW) as f32)]
+            let first = (self.offset as usize / self.layout.row)
+                .min(count)
+                .saturating_sub(2);
+            let end = (first + self.layout.page + 5).min(count);
+            let rows = column![space::vertical().height((first * self.layout.row) as f32)]
                 .extend(
                     self.entries[first..end]
                         .iter()
-                        .map(|item| self.item(id, item, dir)),
+                        .map(|item| self.item(id, item, dir, self.layout.row as u32)),
                 )
-                .push(space::vertical().height(((count - end) * ROW) as f32));
+                .push(space::vertical().height(((count - end) * self.layout.row) as f32));
             let list_id = self.list_id.clone();
             scrollable(rows)
                 .id(list_id.clone())
-                .height((PAGE * ROW) as f32)
+                .height((self.layout.page * self.layout.row) as f32)
                 .direction(scrollable::Direction::Vertical(
                     scrollable::Scrollbar::new()
                         .width(6)
@@ -552,62 +638,49 @@ impl Launcher {
                 .on_scroll(move |v| Message::Scroll(id, list_id.clone(), v.absolute_offset().y))
                 .into()
         };
-        column![header, list].height(SUBPAGE).into()
+        column![header, list].height(self.layout.content()).into()
     }
 
     fn front(&self, id: window::Id, launching: bool, dir: Direction) -> Element<'_, Message> {
+        let layout = self.layout;
         let all = self
             .entries
             .iter()
             .position(|item| item == &Entry::All)
             .expect("home has an applications list");
-        let mut apps = column![section(
-            dir,
-            if launching {
-                "OPENING APPLICATION…"
-            } else {
-                "APPLICATIONS"
-            }
-        )]
-        .width(Fill)
-        .align_x(dir.start())
-        .height(192);
+        let mut apps = column![]
+            .width(Fill)
+            .align_x(dir.start())
+            .height(layout.body);
         if all == 0 {
             apps = apps
                 .push(container(text("No shortcuts configured").size(13).color(MUTED)).padding(8));
         }
-        apps = apps
-            .extend(
-                self.entries[..all]
-                    .iter()
-                    .map(|item| self.item(id, item, dir)),
-            )
-            .push(space::vertical())
-            .push(self.item(id, &self.entries[all], dir));
+        apps = apps.extend(
+            self.entries[..all]
+                .iter()
+                .map(|entry| self.item(id, entry, dir, layout.body / 3)),
+        );
+
         let mut rest = &self.entries[all + 1..];
-        // Lock uses the heading row so it remains visible without moving
-        // any desktop actions or shrinking the applications list.
-        let heading = if let [lock @ Entry::Lock, rows @ ..] = rest {
+        let mut heading = vec![section(dir, "Desktop")];
+        if let [lock @ Entry::Lock, rows @ ..] = rest {
             rest = rows;
-            flow![
-                dir,
-                section(dir, "DESKTOP"),
-                container(self.item(id, lock, dir)).width(94)
-            ]
-            .into()
-        } else {
-            section(dir, "DESKTOP")
-        };
-        let mut desktop = column![heading]
+            heading.push(container(self.item(id, lock, dir, 32)).width(82).into());
+        }
+        let (last, actions) = rest.split_last().expect("home always has a dismiss action");
+        let mut desktop = column![]
             .width(Fill)
             .align_x(dir.start())
-            .height(192);
+            .height(layout.body);
+        let action_height = layout.body / 4;
         if !self.standalone && self.desktop.is_none() {
             desktop = desktop.push(
                 container(
                     flow![
                         dir,
-                        container(icon(Symbol::Desktop, 19)).center(22),
+                        container(symbols::graphic(Symbol::Desktop, 20).opacity(0.62_f32))
+                            .center(24),
                         text("Show desktop")
                             .size(14)
                             .color(Color::from_rgb8(150, 150, 150)),
@@ -616,27 +689,74 @@ impl Launcher {
                     .align_y(Center),
                 )
                 .padding([0, 8])
-                .center_y(if self.workspace.is_some() { 32 } else { 40 }),
+                .center_y(action_height),
             );
         }
-        desktop = desktop.extend(rest.iter().map(|item| self.item(id, item, dir)));
+        desktop = desktop.extend(
+            actions
+                .iter()
+                .map(|entry| self.item(id, entry, dir, action_height)),
+        );
+
+        // Both columns start and end on the same baseline even with missing
+        // quick launches or no windows. Separate navigation from the shortcuts.
+        let column = |heading, body, footer| {
+            let gap = (layout.content() - layout.header - layout.body - layout.footer) / 2;
+            column![
+                container(heading).center_y(layout.header),
+                body,
+                space::vertical().height(gap),
+                rule::horizontal(1).style(crate::divider),
+                space::vertical().height(gap - 1),
+                footer
+            ]
+            .width(Fill)
+        };
+        let apps = column(
+            section(
+                dir,
+                if launching {
+                    "Opening application…"
+                } else {
+                    "Applications"
+                },
+            ),
+            apps,
+            self.item(id, &self.entries[all], dir, layout.footer),
+        );
+        let desktop = column(
+            dir.row(heading).width(Fill).align_y(Center).into(),
+            desktop,
+            self.item(id, last, dir, layout.footer),
+        );
         flow![dir, apps, rule::vertical(1).style(crate::divider), desktop]
             .spacing(12)
-            .height(192)
+            .height(layout.content())
             .into()
     }
 
     fn information(&self, id: window::Id, page: &Entry, dir: Direction) -> Element<'_, Message> {
-        let mut body = column![header(id, page.label(), None, dir)].height(SUBPAGE);
+        let mut body = column![header(id, page.label(), None, dir, self.layout.header)]
+            .height(self.layout.content());
         if page == &Entry::Workspaces {
             body = body
-                .extend(self.entries.iter().map(|entry| self.item(id, entry, dir)))
+                .extend(
+                    self.entries
+                        .iter()
+                        .map(|entry| self.item(id, entry, dir, self.layout.row as u32)),
+                )
                 .push(space::vertical())
-                .push(shortcut(dir, "Switch workspace", "Super + PgUp / PgDn"))
+                .push(shortcut(
+                    dir,
+                    "Switch workspace",
+                    "Super + PgUp / PgDn",
+                    self.layout.row as u32,
+                ))
                 .push(shortcut(
                     dir,
                     "Move focused window",
                     "Super + Shift + PgUp / PgDn",
+                    self.layout.row as u32,
                 ))
                 .push(space::vertical().height(4));
         } else if page == &Entry::Shortcuts {
@@ -648,7 +768,12 @@ impl Launcher {
                 ("Show or restore the desktop", "Super + D"),
                 ("Quick launch", "Super + 1, 2 or 3"),
             ] {
-                body = body.push(shortcut(dir, label, keys));
+                body = body.push(shortcut(
+                    dir,
+                    label,
+                    keys,
+                    (self.layout.page * self.layout.row / 6) as u32,
+                ));
             }
         } else {
             body = body.push(
@@ -694,15 +819,7 @@ impl Launcher {
             space::vertical(),
             search::field(id, &self.query, dir, lost_focus)
         ])
-        // The taller navigation header grows upwards. Keep search and the
-        // first result at the same height on every page.
-        .padding(
-            iced::Padding::new(12.).top(if self.in_subpage() || !self.query.is_empty() {
-                12. - (HEADER - ROW as u32) as f32
-            } else {
-                12.
-            }),
-        )
+        .padding(12)
         .width(Fill)
         .height(Fill)
         .style(crate::popup_style)
@@ -710,7 +827,12 @@ impl Launcher {
     }
 }
 
-fn shortcut(dir: Direction, label: &'static str, keys: &'static str) -> Element<'static, Message> {
+fn shortcut(
+    dir: Direction,
+    label: &'static str,
+    keys: &'static str,
+    height: u32,
+) -> Element<'static, Message> {
     container(
         flow![
             dir,
@@ -720,7 +842,7 @@ fn shortcut(dir: Direction, label: &'static str, keys: &'static str) -> Element<
         ]
         .align_y(Center),
     )
-    .center_y(26)
+    .center_y(height)
     .padding([0, 10])
     .into()
 }
@@ -730,6 +852,7 @@ fn header(
     title: &str,
     count: Option<String>,
     dir: Direction,
+    height: u32,
 ) -> Element<'static, Message> {
     let arrow = if dir == Direction::Rtl {
         Symbol::ArrowRight
@@ -766,7 +889,7 @@ fn header(
             .align_x(dir.opposite().start())
     ]
     .align_y(Center)
-    .height(HEADER - 4);
+    .height(height - 4);
     column![
         bar,
         rule::horizontal(1).style(crate::divider),
@@ -776,10 +899,9 @@ fn header(
 }
 
 fn section(dir: Direction, label: &'static str) -> Element<'static, Message> {
-    container(text(label).size(12).color(MUTED).font(crate::SEMIBOLD))
+    container(text(label).size(15).font(crate::SEMIBOLD))
         .width(Fill)
         .align_x(dir.start())
-        .center_y(32)
         .padding([0, 8])
         .into()
 }
@@ -875,6 +997,25 @@ mod tests {
         launcher.open(false, Some(true), Some(Workspace::Two), false);
         let _ = launcher.edit("restore windows".into());
         assert_eq!(launcher.choice(), Some(Entry::Desktop(true)));
+    }
+
+    #[test]
+    fn application_subtitles_skip_duplicate_names_and_never_use_search_keywords() {
+        let dir = tempfile::tempdir().unwrap();
+        put(dir.path(), "browser", "Browser\nGenericName=browser");
+        put(
+            dir.path(),
+            "editor",
+            "Editor\nGenericName=Text Editor\nKeywords=Files;",
+        );
+        put(dir.path(), "viewer", "Viewer\nKeywords=Photos;");
+        let catalog = read(dir.path());
+        let roles: Vec<_> = catalog
+            .apps
+            .iter()
+            .map(|app| app.generic_name.as_deref())
+            .collect();
+        assert_eq!(roles, [None, Some("Text Editor"), None]);
     }
 
     #[test]
@@ -1025,8 +1166,8 @@ mod tests {
         let old_offset = menu.offset;
         let _ = menu.navigate(Named::PageDown);
         menu.scrolled(earlier, old_offset);
-        assert_eq!(menu.choice().unwrap().label(), "Editor 10");
-        assert_eq!(menu.offset, (6 * ROW) as f32);
+        assert_eq!(menu.choice().unwrap().label(), "Editor 12");
+        assert_eq!(menu.offset, (7 * menu.layout.row) as f32);
     }
 
     #[test]
@@ -1040,7 +1181,7 @@ mod tests {
         menu.show_all();
         let _ = menu.navigate(Named::End);
         assert_eq!(menu.choice().unwrap().label(), "Editor 31");
-        assert_eq!(menu.offset, (27 * ROW) as f32);
+        assert_eq!(menu.offset, (26 * menu.layout.row) as f32);
         menu.scrolled(menu.list_id.clone(), 0.);
         assert_eq!(menu.choice(), None);
         let _ = menu.navigate(Named::Home);
