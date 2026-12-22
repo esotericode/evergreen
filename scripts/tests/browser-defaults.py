@@ -4,6 +4,7 @@ import http.server
 import os
 from pathlib import Path
 import re
+import runpy
 import socket
 import subprocess as sp
 import threading
@@ -15,6 +16,8 @@ OPENERS = ("GIO", "xdg-open", "kde-open")
 
 class Page(http.server.BaseHTTPRequestHandler):
     def do_GET(self):
+        if self.path == "/Rejected":
+            self.server.rejected.set()
         self.send_response(200)
         self.send_header("Content-Type", "text/html")
         self.end_headers()
@@ -32,7 +35,7 @@ def address_is(url):
     return result.returncode == 0 and result.stdout == url
 
 
-def exercise(wait, protocol, panel_state, screenshot):
+def exercise(scenario, wait, protocol, panel_state, screenshot):
     home = Path.cwd()
     assert home == Path.home() and home.parent.parent == Path("/tmp")
     assert home.parent.name.startswith("evergreen-session-") and home.name == "home"
@@ -96,9 +99,19 @@ def exercise(wait, protocol, panel_state, screenshot):
         sp.run(["wtype", "-M", "alt", "-k", "F4", "-m", "alt"], check=True, timeout=5)
         assert prefs.wait(timeout=8) == 0
 
+    portal = None
+    openers = OPENERS
+    if scenario != "browser-defaults":
+        portal = runpy.run_path("/check/portal-links.py")
+        portal["prepare"](scenario, config)
+        if scenario == "browser-portal":
+            openers = ("OpenURI", *OPENERS)
     processes = []
 
     def launch(opener, url):
+        if opener == "OpenURI":
+            portal["request"](url, "Response 0")
+            return
         if opener == "GIO":
             Gio.AppInfo.launch_default_for_uri(url, None)
             return
@@ -115,7 +128,9 @@ def exercise(wait, protocol, panel_state, screenshot):
                 return hit[1], names[-1].lower()
 
     with http.server.ThreadingHTTPServer(("127.0.0.1", 0), Page) as server, socket.socket() as closed:
+        server.rejected = threading.Event()
         threading.Thread(target=server.serve_forever, daemon=True).start()
+        rejected = f"http://127.0.0.1:{server.server_port}/Rejected"
         # Reserve a non-listening port. Verify HTTPS dispatch in the address
         # bar without network access, certificate exceptions or a TLS server.
         closed.bind(("127.0.0.1", 0))
@@ -129,7 +144,12 @@ def exercise(wait, protocol, panel_state, screenshot):
                 wait(f"{kind} handled by {desktop}", lambda: handlers(kind) == (desktop, desktop))
             assert handlers("text/html") == ("firefox.desktop",) * 2
 
-            for index, opener in enumerate(OPENERS):
+            if scenario == "browser-no-provider":
+                portal["request"](rejected, "UnknownMethod")
+                portal["request"](f"https://127.0.0.1:{closed.getsockname()[1]}/Rejected", "UnknownMethod")
+                print("No AppChooser, HTTP and HTTPS returned UnknownMethod", flush=True)
+
+            for index, opener in enumerate(openers):
                 label = f"WebLink{step}{index}"
                 case = f"{label} via {opener} to {browser}"
                 launch(opener, f"http://127.0.0.1:{server.server_port}/{label}")
@@ -148,7 +168,11 @@ def exercise(wait, protocol, panel_state, screenshot):
                 wait("navigation in " + window, lambda: changed.search(protocol.read_bytes(), offset))
                 wait("HTTPS address for " + case, lambda: panel_state(active, count) and address_is(url))
                 print("HTTP and HTTPS", case, flush=True)
+            if scenario == "browser-portal" and step == 1:
+                portal["cancel"](rejected, wait, panel_state)
+                assert shared.read_text() == associations(browser)
         server.shutdown()
+        assert not server.rejected.is_set(), "A cancelled or unavailable link reached the server"
     assert shared.read_bytes() == initial.encode() and not scoped.exists()
     choose("automatic", 2)
     wait("original defaults", lambda: [handlers(kind) for kind in LINKS] == inherited)

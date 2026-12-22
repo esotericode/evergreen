@@ -2897,7 +2897,7 @@ def exercise(case, gpu):
     own_keyboards = case in FORMS or case in KEYBOARD_TABS or case in (*LOCK_CYCLES, *NORMAL_LOCK, *LOGIN_EDITOR, "save-as-devices")
     keyboard = None if own_keyboards else sp.Popen(["wtype", "-"], stdin=sp.PIPE)
     mouse = sp.Popen(["/check/pointer"], stdin=sp.PIPE, stdout=sp.PIPE, text=True)
-    if case in ("launch-chrome", "quick-chrome", "browser-defaults"):
+    if case in ("launch-chrome", "quick-chrome") or case.startswith("browser-"):
         profile = Path(".config/google-chrome")
         profile.mkdir(parents=True, exist_ok=True)
         (profile / "First Run").touch()
@@ -3002,9 +3002,9 @@ def exercise(case, gpu):
         editor_gesture(mouse, gpu, resize_title)
     elif case == "drag-preview":
         editor_gesture(mouse, gpu, drag_preview)
-    elif case == "browser-defaults":
+    elif case.startswith("browser-"):
         verify_gpu(gpu)
-        runpy.run_path("/check/browser-defaults.py")["exercise"](wait, PROTOCOL, panel_state, screenshot)
+        runpy.run_path("/check/browser-defaults.py")["exercise"](case, wait, PROTOCOL, panel_state, screenshot)
     elif case in TERMINALS:
         terminal(case, mouse, gpu)
     elif case == "reuse":
@@ -3141,6 +3141,8 @@ def main(case):
     apps = {"profiles": ("firefox",), "documents": ("kwrite",), "chrome": ("google-chrome-stable",)}
     apps["browser-defaults"] = ("firefox", "google-chrome-stable", "xdg-mime", "xdg-open",
                                 "kde-open", "wl-paste")
+    apps["browser-portal"] = apps["browser-no-provider"] = apps["browser-defaults"] + (
+        "flatpak", "dbus-update-activation-environment", "dbus-monitor", "stdbuf")
     apps["recovery-window"] = ("wev",)
     apps["save-as"] = apps["save-as-unplug"] = apps["save-as-devices"] = apps["documents"]
     for name in (*LOCK_CYCLES, *NORMAL_LOCK):

@@ -4,7 +4,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 if (( EUID == 0 )); then echo "Run as an ordinary user." >&2; exit 1; fi
-extra=(browser-defaults seat-return seat-fast seat-relock seat-locked seat-delayed seat-sleep recovery-window form-firefox form-chrome form-lxqt-firefox form-lxqt-chrome sleep-lock sleep-prompt sleep-prompt-fallback sleep-replug sleep-draft sleep-renew sleep-reauth sleep-save sleep-deadline sleep-video sleep-delayed sleep-cycle sleep-failure sleep-early sleep-lost sleep-no-lock idle-activity idle-video idle-manual idle-rearm idle-handoff idle-failure lock lock-manager lock-resume lock-unplug lock-changed lock-gap lock-normal lock-menu lock-menu-rtl lock-menu-keys lock-menu-search lock-supervised lock-early lock-retry lock-failure auth-firefox auth-chrome save-as save-as-unplug save-as-devices vm vm-desktop vm-filter viewer xwayland xwayland-unplug tabs-firefox tabs-chrome tabs-restore-chrome tabs-display-firefox tabs-display-chrome tabs-keyboard-firefox tabs-keyboard-chrome workspace-firefox workspace-chrome switch-firefox switch-chrome dialog-firefox dialog-chrome fullscreen-firefox fullscreen-chrome drag-preview snap-firefox snap-chrome maximize-kwrite maximize-firefox maximize-chrome resize-title walkthrough-firefox walkthrough-chrome search tray reuse chrome alacritty konsole launch-firefox launch-chrome launch-kwrite quick-firefox quick-chrome quick-kwrite quick-dolphin)
+extra=(browser-defaults browser-portal browser-no-provider seat-return seat-fast seat-relock seat-locked seat-delayed seat-sleep recovery-window form-firefox form-chrome form-lxqt-firefox form-lxqt-chrome sleep-lock sleep-prompt sleep-prompt-fallback sleep-replug sleep-draft sleep-renew sleep-reauth sleep-save sleep-deadline sleep-video sleep-delayed sleep-cycle sleep-failure sleep-early sleep-lost sleep-no-lock idle-activity idle-video idle-manual idle-rearm idle-handoff idle-failure lock lock-manager lock-resume lock-unplug lock-changed lock-gap lock-normal lock-menu lock-menu-rtl lock-menu-keys lock-menu-search lock-supervised lock-early lock-retry lock-failure auth-firefox auth-chrome save-as save-as-unplug save-as-devices vm vm-desktop vm-filter viewer xwayland xwayland-unplug tabs-firefox tabs-chrome tabs-restore-chrome tabs-display-firefox tabs-display-chrome tabs-keyboard-firefox tabs-keyboard-chrome workspace-firefox workspace-chrome switch-firefox switch-chrome dialog-firefox dialog-chrome fullscreen-firefox fullscreen-chrome drag-preview snap-firefox snap-chrome maximize-kwrite maximize-firefox maximize-chrome resize-title walkthrough-firefox walkthrough-chrome search tray reuse chrome alacritty konsole launch-firefox launch-chrome launch-kwrite quick-firefox quick-chrome quick-kwrite quick-dolphin)
 # Keep CI in sync when a lock, idle, sleep or seat case is added. Re-enter
 # the single-case path so each sandbox gets only its own tools and mounts.
 if (( $# == 1 )) && [[ $1 == --locks ]]; then
@@ -30,6 +30,11 @@ args=()
 profile=debug
 build=()
 case "${cases[0]}" in
+    browser-portal|browser-no-provider)
+        build+=(--example portal-link)
+        args+=(--ro-bind "${CARGO_TARGET_DIR:-target}/$profile/examples/portal-link" /check/portal-link
+               --ro-bind scripts/tests/portal-links.py /check/portal-links.py)
+        ;;
     lock-manager|lock-supervised|lock-early|lock-failure) ;;
     form-*|lock-*|idle-rearm|sleep-cycle|sleep-save|sleep-reauth|sleep-draft|seat-return|seat-fast|seat-relock)
         build+=(--example lock-cycle)
@@ -74,7 +79,7 @@ fi
 if [[ ${cases[0]} == form-* || ${cases[0]} == lock || ${cases[0]} == lock-* || ${cases[0]} == idle-* || ${cases[0]} == sleep-* || ${cases[0]} == seat-* ]]; then
     args+=(--ro-bind scripts/tests/lock.py /check/lock.py)
 fi
-if [[ ${cases[0]} == dialog-* ]]; then
+if [[ ${cases[0]} == dialog-* || ${cases[0]} == browser-portal ]]; then
     build+=(--example app-escape)
     args+=(--ro-bind "${CARGO_TARGET_DIR:-target}/$profile/examples/app-escape" /check/escape)
 fi
@@ -87,10 +92,10 @@ if [[ ${cases[0]} == search || ${cases[0]} == tray || ${cases[0]} == walkthrough
 fi
 cargo +stable build --workspace --locked --bins --example app-pointer "${build[@]}"
 bin="${CARGO_TARGET_DIR:-target}/$profile"
-if [[ ${cases[0]} == browser-defaults ]]; then
+if [[ ${cases[0]} == browser-* ]]; then
     args+=(--ro-bind scripts/tests/browser-defaults.py /check/browser-defaults.py)
 fi
-if [[ ${cases[0]} == browser-defaults || ${cases[0]} == chrome || ${cases[0]} == *-chrome ]]; then
+if [[ ${cases[0]} == browser-* || ${cases[0]} == chrome || ${cases[0]} == *-chrome ]]; then
     [[ -x /opt/google/chrome/google-chrome ]] || {
         echo "Install Google Chrome stable to run the chrome case." >&2
         exit 1
