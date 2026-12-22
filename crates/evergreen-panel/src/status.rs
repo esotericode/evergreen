@@ -53,7 +53,7 @@ impl Status {
             text(value)
                 .size(if narrow { 12 } else { 13 })
                 .wrapping(text::Wrapping::None)
-                .color(Color::from_rgb8(225, 229, 228))
+                .color(Color::from_rgb8(230, 230, 230))
         };
         let network = label(self.network.unwrap_or("Network …"));
         let power = self.power.as_deref().map(label);

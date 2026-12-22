@@ -2,6 +2,8 @@
 
 **2026-12-22 · M4 · Trial services**
 
+**L24 · [Start and taskbar details](docs/research/2026-12-22-shell-details.md) checked on `feat/l24-shell-details` above L23 at `06f1b3b`.** Maintainer request for very fine refinements: quieter hover, dimmed minimized tasks, a hint that fits its text and aligned search and shortcuts. Behavior is unchanged. The trial install is unchanged.
+
 **L23 · [Settings polish](docs/research/2026-12-22-settings-polish.md) checked on `feat/l23-settings-polish` above `031c80d`.** Maintainer request: Settings looked unpolished. It now has a category sidebar, a large wallpaper preview, tiles that name each default application and a visible Undo. Start offers Settings in the Desktop column in place of About. Preferences and Apply rules are unchanged. Software and Iris Xe passed the Settings cases and the browser walkthrough. The trial install is unchanged.
 
 **L21 · [Web links](docs/research/2026-12-21-web-links.md) checked on `feat/l21-web-links` above L20 at `ed3a3a3`.** Settings → Applications chooses one browser for HTTP and HTTPS. Automatic restores inherited preferences when safe. Both laptops passed the offline Firefox → Chrome → Firefox case through Settings and the full session suite. The trial install is unchanged.
@@ -101,6 +103,7 @@
 |---|---|---|
 | H01-F | Verified · Single display | [Launch checks](crates/evergreen-session/tests/private.rs) cover stacking and typing without a click. Watch for interruptions from background apps. |
 | W20-C | Verified · Scripted input | [Cursor restoration](docs/research/2026-12-20-cursors.md) passed on the physical display. Try quick movements between resize handles, application content and the desktop by hand. |
+| L24 | Checked · Start and taskbar details | [Small visual corrections](docs/research/2026-12-22-shell-details.md). Merge after L23, then judge hover and dimming on the physical display. |
 | L23 | Checked · Settings polish | [New layout](docs/research/2026-12-22-settings-polish.md) approved by the maintainer from captures. Merge after CI, then look at it on the physical display. |
 | L22 | Next · Sandboxed links | Compare portal OpenURI with [the native clients](scripts/tests/browser-defaults.py) in a disposable session. |
 | L21 | Checked · Browser selection | [Applications → Web links](docs/research/2026-12-21-web-links.md) passed on Intel and software. Real trial login pending. |

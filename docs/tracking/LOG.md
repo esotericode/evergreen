@@ -968,3 +968,10 @@ Use a second entry for additional work on the same ID. Evidence should let anoth
 - Evidence — [Design check and results](../research/2026-12-22-settings-polish.md). On the Iris Xe laptop: formatting, Clippy, locked build, 166 unit tests, 95 session cases, 32 panel cases and sandbox permissions passed with software rendering. The nine Settings cases and `check-apps browser-defaults` passed on software and Iris Xe. Installed `wl-clipboard` there, which that case needs.
 - Remaining — Virtual outputs only. Full session and panel suites were not repeated on Iris Xe, and the complete `--locks` set was not run. A lost taskbar click under load fails the manager recovery case now and then, on `031c80d` too.
 - Resume — The maintainer approved the captures. Merge after CI, look at Settings on the physical display and return to L22 per [STATUS](../../STATUS.md).
+
+### 2026-12-22 · L24 · Start and taskbar details
+
+- State — Implemented on `feat/l24-shell-details` above L23 at `06f1b3b`. Visual corrections in the [task strip](../../crates/evergreen-panel/src/tasks.rs), [quick launch hint](../../crates/evergreen-panel/src/quick.rs), [Start](../../crates/evergreen-panel/src/launcher.rs) and its [search field](../../crates/evergreen-panel/src/launcher/search.rs). No command, shortcut or size of the bar or menu changed, so [interactions](../INTERACTIONS.md) stay as written.
+- Evidence — [Design check and results](../research/2026-12-22-shell-details.md). On the Iris Xe laptop: formatting, Clippy, 166 unit tests, 95 session cases, 32 panel cases, sandbox permissions and ten `check-apps` cases passed with software rendering. 49 taskbar and menu session cases passed on Iris Xe.
+- Remaining — Virtual outputs only. The full suites were not repeated on Iris Xe, and the complete `--locks` set was not run.
+- Resume — Merge L23 first, then this. Return to L22 per [STATUS](../../STATUS.md).
