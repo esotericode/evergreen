@@ -2,9 +2,11 @@
 
 **2026-12-22 · M4 · Trial services**
 
-**L27 · [Audio monitoring](docs/research/2026-12-22-output-monitor.md) verified on `feat/l27-audio-monitor`.** The trial panel follows output, level and mute through hotplug and service restarts in isolation. No visible controls yet. Built release 9 with `libpulse`. Release 8 remains installed.
+**L28 · [Tray volume](docs/research/2026-12-22-tray-volume.md) installed on the test laptop from `feat/l28-tray-volume`.** The speaker beside the clock adjusts the active output. Super+B, End, Enter opens the same controls. Both audio clients confirmed the touchpad adjustment and mute. Changing outputs mid-drag passed on two Intel GPUs and software. Physical HDMI and hardware keys remain open.
 
-**L26 · [Trial audio](docs/research/2026-12-22-trial-audio.md) verified on `feat/l26-audio-output`.** Both PipeWire and Pulse playback were audible at the laptop. Virtual outputs covered default changes, volume, mute, unplug and provider restarts. Tray controls remain open.
+**L27 · [Audio monitoring](docs/research/2026-12-22-output-monitor.md) verified on `feat/l27-audio-monitor`.** The trial panel follows output, level and mute. L28 resolved a missed update on rapid device replacement.
+
+**L26 · [Trial audio](docs/research/2026-12-22-trial-audio.md) verified on `feat/l26-audio-output`.** Both PipeWire and Pulse playback were audible at the laptop. Virtual outputs covered default changes, volume, mute, unplug and provider restarts.
 
 **L25 · Uncommon scales deferred.** Both keyboard task menu paths passed at 100%, 125%, 150%, 175% and 200% on Meteor Lake and Iris Xe. [Extended checks](docs/DEVELOPMENT.md) retain all 14 levels on software and by request on GPUs. No renderer or display settings changed.
 
@@ -111,6 +113,7 @@
 |---|---|---|
 | H01-F | Verified · Single display | [Launch checks](crates/evergreen-session/tests/private.rs) cover stacking and typing without a click. Watch for interruptions from background apps. |
 | W20-C | Verified · Scripted input | [Cursor restoration](docs/research/2026-12-20-cursors.md) passed on the physical display. Try quick movements between resize handles, application content and the desktop by hand. |
+| L28 | Checked · Tray volume | The [speaker](crates/evergreen-panel/src/volume.rs) adjusts the current playback output. Run `./scripts/check-apps volume` to verify dismissal, keyboard control and device replacement. |
 | L27 | Checked · Isolated output changes | [The observer](crates/evergreen-panel/src/audio.rs) tracks default, volume and mute. Repeat the [isolated audio test](docs/DEVELOPMENT.md) on service and control changes. |
 | L26 | Checked · Trial audio | [Session launcher](crates/evergreen-session/src/trial.rs) uses the login’s audio services. Repeat the [isolated check](docs/DEVELOPMENT.md) on connection changes. Queue [HDMI playback](docs/tracking/SECOND-DISPLAY.md). |
 | L24 | Merged · Start and taskbar details | [Visual review](docs/research/2026-12-22-settings-review.md). Check hover and dimming on a physical display. |
@@ -178,7 +181,7 @@
 
 ## Resume here
 
-**L28 · Next for [M4](ROADMAP.md).** Do the [design check](docs/QUALITY.md) for [tray volume and mute](docs/INTERACTIONS.md). Use the [panel observer](crates/evergreen-panel/src/audio.rs) to show the affected output and confirmed state. Extend the [audio fixture](scripts/tests/audio.py) to verify changing and muting only the intended output, even if the default changes mid-action. Start with the [isolated check](docs/DEVELOPMENT.md) and expect four playback confirmations. Keep touchpad preferences first in the Settings queue.
+**L29 · Next for [M4](ROADMAP.md).** Start [Mouse & Touchpad](crates/evergreen-settings/src/main.rs) with the [design check](docs/QUALITY.md). On the test laptop, `libinput list-devices` reported tap support with tapping off by default and left/right/middle mapping. Probe River’s `river_libinput_config_v1` in a disposable physical login for the supported finger count and current mapping. Verify a reversible change before exposing it in Settings. Confirm one-finger click and two-finger right-click after a fresh sign-in. Leave the existing trial preferences intact.
 
 **L26-P · Daily laptop essentials for M4.** Prioritize [Evergreen Settings](docs/decisions/0007-settings-and-start.md) for these everyday tasks alongside sound, brightness keys, session actions, Wi-Fi, notifications, authentication prompts and Bluetooth. Start the next Settings work with the physical touchpad. These are planned controls.
 
@@ -188,7 +191,7 @@
 
 **Physical follow-up.** Keep HDMI checks in the [second-display session](docs/tracking/SECOND-DISPLAY.md). Retest dragging from Dolphin when the [Wayland adapter](docs/research/2026-12-22-settings-login.md) supports file transfers.
 
-**Trial installation.** The [dedicated account](docs/research/2026-12-21-trial-entry.md) runs 0.1.0-8 (release binaries at `f9c6a98`), including the picker guidance. Retained 0.1.0-7 (`82697f4`) for rollback. Preserve its home, arrange a clean sign-out before upgrades and keep automation in disposable sessions. Keep Plasma available.
+**Trial installation.** The [dedicated account](docs/research/2026-12-21-trial-entry.md) runs 0.1.0-10 (release binaries at `7f2ea4d`). Retained 0.1.0-8 (`f9c6a98`) for rollback. Preserve its home, arrange a clean sign-out before upgrades and keep automation in disposable sessions. Keep Plasma available.
 
 For the [M3 exceptions](docs/research/2026-12-21-m3-compatibility.md), recheck Q5 on browser or River changes or failed recovery. Repeat Q6 with a monitor and an input device on one dock when available.
 
