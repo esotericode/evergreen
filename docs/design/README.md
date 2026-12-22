@@ -18,11 +18,11 @@ This is a visual reference. The user, windows, files and system controls are sim
 
 | Wallpaper | Composition |
 |---|---|
-| **[Daybreak](wallpapers/evergreen-daybreak.png)** · Default | A lone oak on a sunlit hillside under blue sky. The open left side leaves room for the menu. |
-| [Drift](wallpapers/evergreen-drift.png) | Abstract folds of blue and violet with a warm edge. |
-| [Canopy](wallpapers/evergreen-canopy.png) | Morning light through a lush forest of moss and ferns. |
-| [Lagoon](wallpapers/evergreen-lagoon.png) | A tropical island, white sand and clear blue water. |
-| [Summit](wallpapers/evergreen-summit.png) | The monochrome mountain from the earlier dark Grove study. |
+| **[Daybreak](../../crates/evergreen-panel/wallpapers/evergreen-daybreak.png)** · Default | A lone oak on a sunlit hillside under blue sky. The open left side leaves room for the menu. |
+| [Drift](../../crates/evergreen-panel/wallpapers/evergreen-drift.png) | Abstract folds of blue and violet with a warm edge. |
+| [Canopy](../../crates/evergreen-panel/wallpapers/evergreen-canopy.png) | Morning light through a lush forest of moss and ferns. |
+| [Lagoon](../../crates/evergreen-panel/wallpapers/evergreen-lagoon.png) | A tropical island, white sand and clear blue water. |
+| [Summit](../../crates/evergreen-panel/wallpapers/evergreen-summit.png) | The monochrome mountain from the earlier dark Grove study. |
 
 ## Using the reference
 

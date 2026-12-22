@@ -14,6 +14,7 @@ const LIMIT: u64 = 64 * 1024;
 #[serde(deny_unknown_fields)]
 pub(super) struct Settings {
     pub terminal: Option<String>,
+    pub wallpaper: Option<crate::wallpaper::Wallpaper>,
     pub quick_launch: Option<Vec<String>>,
 }
 
@@ -103,6 +104,7 @@ impl Settings {
 
     pub fn reload(&mut self, path: Option<&Path>, defaults: &Self) -> Result<(), &'static str> {
         let next = Self::read(path.ok_or("Missing config directory")?)?;
+        self.wallpaper = next.wallpaper.or(defaults.wallpaper);
         self.terminal = next.terminal.or_else(|| defaults.terminal.clone());
         self.quick_launch = next.quick_launch.or_else(|| defaults.quick_launch.clone());
         Ok(())
@@ -121,7 +123,7 @@ mod tests {
         let mut current = defaults.clone();
         fs::write(
             &path,
-            "terminal = 'test.desktop'\nquick_launch = ['', '@terminal']",
+            "terminal = 'test.desktop'\nquick_launch = ['', '@terminal']\nwallpaper = 'drift'",
         )
         .unwrap();
         current.reload(Some(&path), &defaults).unwrap();
@@ -130,11 +132,14 @@ mod tests {
             "terminal = '../test.desktop'",
             "quick_launch = ['a', 'b']",
             "quick_launch = ['', '', '', '']",
+            "wallpaper = '../photo.png'",
+            "wallpaper = 'unknown'",
             "termial = 'other.desktop'",
             "terminal = 'x.desktop'\nquick_launch = 1",
         ] {
             fs::write(&path, invalid).unwrap();
             assert!(current.reload(Some(&path), &defaults).is_err());
+            assert_eq!(current.wallpaper, Some(crate::wallpaper::Wallpaper::Drift));
             assert_eq!(current.terminal.as_deref(), Some("test.desktop"));
             assert_eq!(current.quick_launch.as_ref().unwrap(), &["", "@terminal"]);
         }
@@ -144,5 +149,9 @@ mod tests {
         current.reload(Some(&path), &defaults).unwrap();
         assert!(current.terminal.is_none());
         assert_eq!(current.quick_launch, defaults.quick_launch);
+        assert_eq!(
+            current.wallpaper,
+            Some(crate::wallpaper::Wallpaper::Daybreak)
+        );
     }
 }

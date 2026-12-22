@@ -112,6 +112,7 @@ pub fn catalogs() -> impl Stream<Item = Arc<Catalog>> {
                 let error = current.reload(path.as_deref(), &fallback).err();
                 let mut catalog = Catalog::read(default_paths(), current.terminal.as_deref());
                 catalog.quick_launch = current.quick_launch.clone().unwrap_or_default();
+                catalog.wallpaper = current.wallpaper.unwrap_or_default();
                 catalog.settings_error = error;
                 (watch, Arc::new(catalog), current)
             })

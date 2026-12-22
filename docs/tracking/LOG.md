@@ -890,3 +890,10 @@ Use a second entry for additional work on the same ID. Evidence should let anoth
 - Evidence — The earlier copy list omitted the file read by `sleep-prompt`. Verified the required source path and destination against [check-apps](../../scripts/check-apps). The application package is unchanged.
 - Remaining — Check both jobs on the updated revision.
 - Resume — Merge the checked revision and start the L16 desktop background work.
+
+### 2026-12-21 · L14–L16 · Merge the trial polish and add Daybreak
+
+- State — [PR #35](https://github.com/esotericode/evergreen/pull/35) merged at `e75e32e`. On `feat/l16-daybreak`, the [panel](../../crates/evergreen-panel/src/wallpaper.rs) now displays Daybreak on a fresh profile and reads any of five built-in pictures through the [live settings](../../crates/evergreen-panel/defaults.toml). Moved the original images into the crate and updated the [design links](../design/README.md), Arch package, session and resize checks, architecture, quality, development and [handoff](../../STATUS.md).
+- Evidence — Both [PR](https://github.com/esotericode/evergreen/actions/runs/50932362055) and [main](https://github.com/esotericode/evergreen/actions/runs/50933580794) workflows passed. [L16 results](../research/2026-12-21-daybreak.md) include a fix for Start obscuring the wallpaper in software, 143 unit tests, 85 session cases, 32 panel cases, provider and permission checks on both renderers, 43 isolated cases on Intel and both browsers. The two new wallpaper tests passed three further Intel runs. Checked the extracted 0.1.0-3 programs on the physical 1080p display and on a virtual 1080p and 4K pair.
+- Remaining — The personal trial stays on 0.1.0-2. No physical HDMI, password entry or suspend for L16. Per maintainer preference, [collect second-display checks](SECOND-DISPLAY.md) in one place and run them together later. The [Q8](../QUALITY.md) graphical edit and login round trip remain open.
+- Resume — L17 can use the same validated setting for graphical selection. Preserve comments and unrelated keys, handle concurrent edits, then repeat the two `wallpaper_` cases and verify a new login.

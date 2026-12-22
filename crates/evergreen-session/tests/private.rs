@@ -651,6 +651,15 @@ fn gtk_exit_prompt_takes_focus_while_other_task_is_still_closing() {
     cancel_save_and_type(run);
 }
 
+// Sample Daybreak's green hillside where a second, unwanted bar would be.
+fn meadow(pixels: &[u8], width: usize, x: usize, y: usize) -> bool {
+    let p = (y * width + x) * 3;
+    let [r, g, b] = pixels[p..p + 3] else {
+        return false;
+    };
+    g > r && r > b && g - b > 20
+}
+
 fn two_displays(args: &[&str]) -> Run {
     let mut command = Command::new(&binaries()[0]);
     command.env("EVERGREEN_TEST_OUTPUTS", "2");
@@ -858,7 +867,7 @@ fn recover_display_document(remove: bool) {
             } else {
                 (width, height) == (2880, 900)
                     && active(1905, 859)
-                    && pixels[(679 * width + 625) * 3] == 0
+                    && meadow(pixels, width, 625, 679)
             }
         },
     );
@@ -981,7 +990,7 @@ fn gtk_display_unplug_keeps_prompt_with_owner_and_transfers_one_bar() {
         |width, height, pixels| {
             (width, height) == (2880, 900)
                 && pixels[(679 * width + 625) * 3].abs_diff(62) <= 2
-                && pixels[(859 * width + 2400) * 3] == 0
+                && meadow(pixels, width, 2400, 859)
         },
     );
     run.keys(&["-k", "Escape"]);
@@ -1938,6 +1947,129 @@ fn expect_quick(run: &Run, x: usize, scale: usize, tone: u8) {
 }
 
 #[test]
+#[ignore = "requires private River, grim and wlr-randr"]
+fn wallpaper_covers_both_outputs_and_follows_the_profile_on_restart() {
+    let mut run = two_displays(&[]);
+    let dir = run.root().join("home/.config/evergreen");
+    let path = dir.join("settings.toml");
+    assert!(!path.exists());
+    // The same patch of open sky on the 125% and 100% outputs.
+    let check = |run: &Run, rgb: [u8; 3]| {
+        expect_capture(
+            run,
+            &format!("both backgrounds near {rgb:?}"),
+            |w, h, pixels| {
+                (w, h) == (2880, 900)
+                    && [(320, 135), (1680, 169)].into_iter().all(|(x, y)| {
+                        let offset = (y * w + x) * 3;
+                        pixels[offset..offset + 3]
+                            .iter()
+                            .zip(rgb)
+                            .all(|(&a, b)| a.abs_diff(b) <= 15)
+                    })
+            },
+        );
+    };
+    let sky = [40, 113, 220];
+    check(&run, sky);
+    let panel = run.pid("Panel");
+    fs::create_dir_all(&dir).unwrap();
+    for (name, rgb) in [
+        ("drift", [13, 24, 91]),
+        ("lagoon", [1, 172, 227]),
+        ("canopy", [24, 26, 13]),
+    ] {
+        let config = format!("# keep me\nquick_launch = []\nwallpaper = '{name}'\n");
+        fs::write(dir.join("new"), &config).unwrap();
+        fs::rename(dir.join("new"), &path).unwrap();
+        check(&run, rgb);
+        assert_eq!(fs::read_to_string(&path).unwrap(), config);
+    }
+    assert_eq!(run.pid("Panel"), panel);
+    run.stop_component("Panel");
+    run.expect("events", "panel=44 restart=1");
+    check(&run, [24, 26, 13]);
+    fs::remove_file(&path).unwrap();
+    check(&run, sky);
+    // Change just the left output to portrait. A centred crop leaves sky
+    // on the left here. Stretching the whole picture would show grass.
+    run.display_command(
+        "wlr-randr",
+        &[],
+        &[
+            "--output",
+            "HEADLESS-1",
+            "--custom-mode",
+            "720x1280",
+            "--scale",
+            "1",
+            "--output",
+            "HEADLESS-2",
+            "--pos",
+            "720,0",
+        ],
+    );
+    expect_capture(&run, "independent portrait crop", |w, h, pixels| {
+        (w, h) == (2000, 1280)
+            && pixels[(800 * w + 22) * 3 + 2] > 195
+            && meadow(pixels, w, 720 + 22, 450)
+    });
+    kill_process(Pid::from_child(&run.child), Signal::INT).unwrap();
+    run.finish(true);
+}
+
+#[test]
+#[ignore = "requires private River, wev, grim and wtype"]
+fn wallpaper_change_preserves_search_selection_and_neutral_controls() {
+    let run = application_session();
+    install_app(&run, "quick", "Garden wallpaper test");
+    let dir = run.root().join("home/.config/evergreen");
+    fs::create_dir_all(&dir).unwrap();
+    let mut mouse = Mouse::new(&run.socket());
+    mouse.move_to(150, 698);
+    expect_quick(&run, 150, 1, 57);
+    mouse.move_to(1000, 500);
+    run.keys(LAUNCHER_KEYS);
+    expect_launcher(&run, true);
+    run.keys(&["garden"]);
+    expect_app_selection(&run, 0, 1);
+    let check = |summit: bool| {
+        expect_frame(
+            &run,
+            "wallpaper, bar, menu and focused first result together",
+            |pixels| {
+                let at = |x: usize, y: usize| &pixels[(y * 1280 + x) * 3..(y * 1280 + x + 1) * 3];
+                let sky = at(640, 360);
+                let background = if summit {
+                    sky.iter().all(|v| v.abs_diff(95) < 12)
+                } else {
+                    sky[2] > 210 && sky[0] < 130
+                };
+                background
+                    && at(900, 687) == [26; 3]
+                    && at(16, 600) == [35; 3]
+                    && at(21, RESULT_Y) == [45, 58, 72]
+            },
+        );
+    };
+    check(false);
+    fs::write(dir.join("settings.toml"), "wallpaper = 'summit'").unwrap();
+    check(true);
+    // The wallpaper covers the same area as the temporary click target.
+    // It must pass clicks through even after the image changes.
+    mouse.move_to(950, 450);
+    mouse.button(0x110, true);
+    mouse.button(0x110, false);
+    expect_launcher(&run, false);
+    run.keys(LAUNCHER_KEYS);
+    expect_launcher(&run, true);
+    run.keys(&["garden"]);
+    check(true);
+    run.keys(&["-k", "Return"]);
+    expect_app(run, "quick");
+}
+
+#[test]
 #[ignore = "requires private River, wev, grim and wtype"]
 fn quick_launch_live_settings_retain_last_valid_entry_and_recover() {
     let mut run = application_session();
@@ -2172,8 +2304,8 @@ fn mirrored_launcher_stays_at_the_start_edge_and_keeps_shortcut_ids() {
         // Wait for the scaled bar before injecting a new absolute motion.
         mouse.move_to(640, 360);
         expect_capture(&run, "rescaled bar", |w, h, pixels| {
-            let at = |above: f32| pixels[((h - (above * scale).round() as usize) * w + w - 3) * 3];
-            at(42.) == 26 && at(47.) == 0
+            let y = |above: f32| h - (above * scale).round() as usize;
+            pixels[(y(42.) * w + w - 3) * 3] == 26 && meadow(pixels, w, w - 3, y(47.))
         });
         mouse.move_to(x, y);
         let check = |label: &str, open: bool, selected: bool| {
@@ -2184,8 +2316,8 @@ fn mirrored_launcher_stays_at_the_start_edge_and_keeps_shortcut_ids() {
                     &pixels[(y * w + x) * 3..(y * w + x + 1) * 3]
                 };
                 if !open {
-                    return at(14., 33.) == [72; 3]
-                        && at(16., if scale == 2. { 304. } else { 396. }) == [0; 3];
+                    let sky = at(16., if scale == 2. { 304. } else { 396. });
+                    return at(14., 33.) == [72; 3] && sky[2] > 200 && sky[0] < sky[1];
                 }
                 // The same top edge and search well on both pages.
                 at(16., if scale == 2. { 304. } else { 396. }) == [35; 3]

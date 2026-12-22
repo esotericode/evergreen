@@ -667,6 +667,8 @@ dependencies = [
 name = "evergreen-panel"
 version = "0.1.0"
 dependencies = [
+ "calloop 0.14.5",
+ "calloop-wayland-source 0.4.2",
  "chrono",
  "evergreen-state",
  "evergreen-test-support",

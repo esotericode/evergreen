@@ -7,6 +7,7 @@ mod quick;
 mod status;
 mod tasks;
 mod tray;
+mod wallpaper;
 use applications::{Application, Catalog};
 use direction::{Direction, flow};
 use evergreen_state::{TaskAction, TaskRequest};
@@ -158,6 +159,7 @@ struct Panel {
     tray: tray::Tray,
     launcher: Launcher,
     standalone: bool,
+    background: Option<wallpaper::Background>,
     quick: quick::Shortcuts,
     launch: Launch,
 }
@@ -182,6 +184,7 @@ impl Panel {
             tray: tray::Tray::default(),
             launcher: Launcher::default(),
             standalone,
+            background: None,
             quick: quick::Shortcuts::new(),
             launch: Launch::Idle,
             trace: std::env::args().any(|arg| arg == "--trace"),
@@ -267,8 +270,8 @@ impl Panel {
         task
     }
 
-    // Empty desktop space has no client to take focus on click. Keep a
-    // transparent surface below applications only while the menu is open.
+    // Empty desktop space has no client to take focus on click. Catch
+    // presses underneath the input-transparent wallpaper while a menu is open.
     fn open_background(&mut self, output: u32) -> Task<Message> {
         let (id, task) = Message::layershell_open(NewLayerShellSettings {
             size: LayerSize::FILL,
@@ -486,6 +489,13 @@ impl Panel {
     fn handle(&mut self, message: Message) -> Task<Message> {
         match message {
             Message::Catalog(catalog) => {
+                if !self.standalone {
+                    if let Some(background) = &mut self.background {
+                        background.show(catalog.wallpaper);
+                    } else {
+                        self.background = wallpaper::Background::new(catalog.wallpaper);
+                    }
+                }
                 self.quick.refresh(&catalog);
                 return self.launcher.refresh(catalog);
             }

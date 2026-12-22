@@ -2,11 +2,9 @@
 
 **2026-12-21 · M4 · Trial services**
 
-**L14–L15 · [PR #35](https://github.com/esotericode/evergreen/pull/35) in review.** Include the prompt SVG in the isolated lock job and check both workflows before merging.
+**L16 · [Daybreak](docs/research/2026-12-21-daybreak.md) checked on `feat/l16-daybreak`.** The supervised panel fills each screen from one of five built-in images. A valid TOML edit updates every output. A bad name keeps the last working setting. Verified on the physical laptop and two virtual outputs on Intel. Batch remaining [physical second-display checks](docs/tracking/SECOND-DISPLAY.md) for a later session.
 
-**L15 · [Start menu polish](docs/research/2026-12-21-trial-polish.md) checked on `feat/l14-l15-shell-polish`.** A taller menu aligns both columns, pairs names with roles and fits six results. Short displays keep a compact five-row list. Verified the packaged build on the built-in display at 100%, 125% and 200%.
-
-**L14 · [Lock guidance](docs/research/2026-12-19-login-and-lock.md) checked on the same branch.** The packaged screen explains how to type. Both lock paths passed on the physical display. Local password entry on this version is still pending.
+**L14–L15 · [PR #35](https://github.com/esotericode/evergreen/pull/35) merged at `e75e32e`.** Both [PR](https://github.com/esotericode/evergreen/actions/runs/50932362055) and [main](https://github.com/esotericode/evergreen/actions/runs/50933580794) checks passed. [Start menu proportions and lock guidance](docs/research/2026-12-21-trial-polish.md) shipped in the installed trial.
 
 **L13 · [First personal trial](docs/research/2026-12-21-hdmi-resume.md) complete.** Positive overall feedback with a request for better visual consistency. Preserve the dedicated account and its home.
 
@@ -97,7 +95,8 @@
 |---|---|---|
 | H01-F | Verified · Single display | [Launch checks](crates/evergreen-session/tests/private.rs) cover stacking and typing without a click. Watch for interruptions from background apps. |
 | W20-C | Verified · Scripted input | [Cursor restoration](docs/research/2026-12-20-cursors.md) passed on the physical display. Try quick movements between resize handles, application content and the desktop by hand. |
-| L15 | Checked · Menu proportions | [Regular and compact layouts](docs/research/2026-12-21-trial-polish.md) on Intel and software. Check live against the first wallpaper. |
+| L16 | Checked · Wallpaper | [Live settings, restart and independent crops](docs/research/2026-12-21-daybreak.md). Graphical selection and physical HDMI remain open. |
+| L15 | Checked · Menu proportions | [Regular and compact layouts](docs/research/2026-12-21-trial-polish.md) on Intel and software. L16 checked the menu over bright and dark images. |
 | L14 | Checked · Lock guidance | Packaged swaylock instruction and fallback. Check a real unlock after upgrading. |
 | L13 | First trial run complete | [Trial login](docs/research/2026-12-21-hdmi-resume.md) remains available. |
 | L12 | Verified on one laptop | [Two displays through sleep and HDMI reconnect](docs/research/2026-12-21-hdmi-resume.md). Check dock behavior separately. |
@@ -153,15 +152,15 @@
 
 ## Resume here
 
-**L16 · Suggested next step for [M4](ROADMAP.md).** Start [Q8](docs/QUALITY.md) with [Daybreak](docs/design/README.md) on a fresh disposable profile. Check the menu, keyboard focus and bar against a real wallpaper on two outputs. Keep desktop items separate from menu search.
+**L17 · Suggested next step for [M4](ROADMAP.md).** Add a graphical choice among the five [wallpapers](docs/design/README.md) using the existing validation path in `crates/evergreen-panel`. For [Q8](docs/QUALITY.md), preserve comments and unrelated TOML keys, handle concurrent or invalid edits safely and verify the selection after signing back in. Keep desktop items separate from menu search.
 
-**L14–L15 · Trial upgrade installed.** The dedicated laptop has [0.1.0-2](docs/research/2026-12-21-trial-entry.md) from `8ecf63b`. Package integrity, session entries and a private startup check passed. A rollback package is available. Keep automation separate from the personal login. On the next operator run, verify the new menu and a local unlock followed by typing without a click. Keep Plasma available.
+**Trial installation.** The [dedicated account](docs/research/2026-12-21-trial-entry.md) still uses 0.1.0-2 from `8ecf63b`. L16 built and tested 0.1.0-3 separately. Preserve the trial home and keep input automation in disposable sessions. Verify a local unlock and the first edit without a click on the next upgrade. Keep Plasma available.
 
 For the [M3 exceptions](docs/research/2026-12-21-m3-compatibility.md), recheck Q5 on browser or River changes or failed recovery. Repeat Q6 with a monitor and an input device on one dock when available.
 
 Read [AGENTS.md](AGENTS.md) and [Build and test](docs/DEVELOPMENT.md). [Prefer real hardware](docs/QUALITY.md) with `EVERGREEN_TEST_RENDER_NODE` set to the intended GPU render node. Use a dedicated account and disposable session for disruptive tests. The primary laptop is also available for development and installing build tools.
 
-- Run `./scripts/check-session --gtk`, `./scripts/check-f04` and `./scripts/check-f01` as in [CI](.github/workflows/session.yml). Expect 142 unit tests, one private provider test, 83 live session cases (57 without GTK), 32 live panel cases and one permission case. Twenty-two panel cases overlap. Add `--sandbox` to the permission check where supported.
+- Run `./scripts/check-session --gtk`, `./scripts/check-f04` and `./scripts/check-f01` as in [CI](.github/workflows/session.yml). Expect 143 unit tests, one private provider test, 85 live session cases (59 without GTK), 32 live panel cases and one permission case. Twenty-two panel cases overlap. Add `--sandbox` to the permission check where supported.
 - Run `./scripts/check-apps --locks` for 43 isolated lock, idle, sleep and login switch checks. Run `./scripts/check-apps recovery-window` for two manager replacements and three panel restarts over a minute.
 - Run [`./scripts/check-m3`](scripts/check-m3) for the 22 browser and editor cases or `./scripts/check-m3 --full` for all 28 on the prepared KVM host. The summary separates recovery from first-attempt results. Reproduce an individual case with `./scripts/check-apps NAME` as below.
 - Run `cargo +stable test --locked -p evergreen-session --test private -- --ignored --nocapture display_reordered gtk_display` for the nine two-output cases, including three manager replacements. Compare the new cases with the [single-display controls](docs/research/2026-12-20-browser-tabs.md) using `./scripts/check-apps tabs-firefox` and `./scripts/check-apps tabs-chrome`.

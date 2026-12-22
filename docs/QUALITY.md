@@ -51,7 +51,7 @@ Instrument the input path for file, indexer, process and network calls. Filterin
 
 ### Q8 · Wallpaper and preferences
 
-On a fresh profile, check that Daybreak appears. Switch between bright and dark backgrounds. Check that the shell stays neutral, labels stay legible and keyboard focus stays visible. Make a graphical change with comments and unrelated keys in the TOML file. Check that the edit preserves them and that the chosen background survives a restart.
+On a fresh profile, check that [Daybreak](research/2026-12-21-daybreak.md) appears. Switch between bright and dark backgrounds. Check that the shell stays neutral, labels stay legible and keyboard focus stays visible. Make a graphical change with comments and unrelated keys in the TOML file. Check that the edit preserves them and that the chosen background survives a restart.
 
 ## Where to run checks
 
@@ -70,6 +70,8 @@ On a fresh profile, check that Daybreak appears. Switch between bright and dark 
 Repeat the [H01 check](research/2026-12-19-session-review.md) against the [first built-in display results](research/2026-12-19-physical-console.md). Start a separate test login on a local virtual terminal with a fresh test account and synthetic files. Leave the ordinary login configuration intact. Confirm the exit shortcut and an independent recovery path before testing. Run the same build directly on the seat with DRM/KMS and libinput. Record the actual backend, outputs, scale, refresh rates and driver versions. Stop if the session cannot acquire its own seat safely.
 
 Use 100%, 125% and 200% for a full scale check on the laptop. For a two-scale walkthrough, use 125% and 200%. At 200% the built-in 1920 × 1080 display gives 960 × 540 logical pixels. To exercise the compact bar at 640 × 360, use a virtual 1280 × 720 output at 200%.
+
+Collect physical monitor checks in the [second-display checklist](tracking/SECOND-DISPLAY.md) as features change. Run them together when the hardware is available. Record virtual outputs and cable tests separately.
 
 For hotplug, use a test login that [receives device events](DEVELOPMENT.md). First verify the built-in panel, keyboard and touchpad. Repeat Q4–Q6 with a real external monitor. Unplug it with a save prompt open. Reconnect before dismissal and verify the prompt stays active, the bar and document stay put and the first edit is saved. When a dock is available, connect one external monitor and a keyboard or mouse through it. Unplug the dock and check the built-in devices. Reconnect and check both external devices. Test Q9 lock and suspend only in a dedicated session with no personal work at risk. Record each unrun case separately. Keep a disposable Arch installation for reference runs.
 

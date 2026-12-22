@@ -89,7 +89,7 @@ Install `wev`, `wtype`, `grim`, `wlr-randr`, `dbus-send`, coreutils and a POSIX 
 EVERGREEN_TEST_RENDER_NODE=/dev/dri/renderD128 ./scripts/check-session
 ```
 
-Omit the variable for software rendering. That path also selects Cairo and disables Vulkan for GTK clients on the private Pixman output. The script checks formatting, Clippy, the locked build, 142 unit tests, one private provider test, 57 [live session cases](../crates/evergreen-session/tests/private.rs) and 22 panel cases covering a stalled first frame, cursor changes, dialog stacking, fullscreen, focus during a drag, Alt+F4, move, resize, maximize, restore, snapping, both types of frame, title changes, stale panel requests and manager replacement.
+Omit the variable for software rendering. That path also selects Cairo and disables Vulkan for GTK clients on the private Pixman output. The script checks formatting, Clippy, the locked build, 143 unit tests, one private provider test, 59 [live session cases](../crates/evergreen-session/tests/private.rs) and 22 panel cases covering a stalled first frame, cursor changes, dialog stacking, fullscreen, focus during a drag, Alt+F4, move, resize, maximize, restore, snapping, both types of frame, title changes, stale panel requests and manager replacement.
 
 For the [trial polish check](research/2026-12-21-trial-polish.md), compare Home, All applications and `term` at 100%, 125% and 200%. Expect the same search position. Check six results on a 1080p screen and five on a 720p screen at 200%. Run `./scripts/check-apps search` for hit and miss timings.
 
@@ -150,6 +150,18 @@ Use the [console procedure](research/2026-12-19-session-review.md) to repeat on 
 ### Show Desktop · B08
 
 Press Super+D or click the last 12 logical pixels at the right end of the bar, including the bottom corner. The edge lights up while windows are hidden. Use either control again to bring them back. Try [the two-window and restart cases](research/2026-12-19-show-desktop.md) with a window minimized first, then with an application opened between toggles. Build all three components together after the protocol change.
+
+### Check the desktop background · L16
+
+In a supervised session, set `wallpaper = "summit"` at the top level of the [settings file](../crates/evergreen-panel/defaults.toml) described below. Use `daybreak` (default), `drift`, `canopy`, `lagoon` or `summit`. The [five originals](design/README.md) ship in the panel binary. A running session applies a valid change on every screen. Omitting the key restores Daybreak. Invalid names and file paths trigger the existing settings error and retain the last valid snapshot. Standalone panel tests leave the host background alone.
+
+After a locked workspace build, run the two [L16 tests](research/2026-12-21-daybreak.md) with the same render node selection as the session checks.
+
+```sh
+cargo +stable test --locked -p evergreen-session --test private -- --ignored --nocapture wallpaper_
+```
+
+Expect a 125% and 100% pair, a restart with the selected image, a portrait crop, and a keyboard search that survives a wallpaper change. Track the [physical monitor checks](tracking/SECOND-DISPLAY.md) separately.
 
 ### Choose and test quick launch shortcuts · B07
 
@@ -525,7 +537,7 @@ EVERGREEN_TEST_RENDER_NODE=/dev/dri/renderD128 ./scripts/check-f04
 
 Run `./scripts/check-f04` without the variable to compare Pixman and tiny-skia. On the prepared laptop the local wrappers are `../evergreen-dev/test-f04` and `../evergreen-dev/test-f04 --arch` respectively. They supply the tools and caches for this checkout. The [script](../scripts/check-f04) itself has no dependency on those wrappers.
 
-The script checks formatting and Clippy, builds the workspace and runs 142 unit tests. It then runs 32 live tests covering [launcher and first-frame focus](research/2026-12-20-review-focus.md), [cursor restoration](research/2026-12-20-cursors.md), [free movement](research/2026-12-20-free-drag.md), fullscreen, dialogs, launch focus, drag previews, snapping, maximize and restore, manager replacement, panel state, both frame types, floating windows, a shrinking display, Alt+F4, panel space, composition, outside clicks, focus return, loss of the previous window, panel restart and display removal. Each test starts its own headless River, private runtime directory, temporary home and D-Bus session. It discovers the socket inside that directory and clears inherited display variables before launching clients. The composition test writes a [temporary Fcitx profile](../crates/evergreen-panel/tests/fixtures/fcitx5-profile) and selects Hangul on the private bus.
+The script checks formatting and Clippy, builds the workspace and runs 143 unit tests. It then runs 32 live tests covering [launcher and first-frame focus](research/2026-12-20-review-focus.md), [cursor restoration](research/2026-12-20-cursors.md), [free movement](research/2026-12-20-free-drag.md), fullscreen, dialogs, launch focus, drag previews, snapping, maximize and restore, manager replacement, panel state, both frame types, floating windows, a shrinking display, Alt+F4, panel space, composition, outside clicks, focus return, loss of the previous window, panel restart and display removal. Each test starts its own headless River, private runtime directory, temporary home and D-Bus session. It discovers the socket inside that directory and clears inherited display variables before launching clients. The composition test writes a [temporary Fcitx profile](../crates/evergreen-panel/tests/fixtures/fcitx5-profile) and selects Hangul on the private bus.
 
 The tests use virtual outputs even when the renderer is hardware accelerated. Child processes are stopped on normal return or test failure. No display manager configuration is needed. River 0.5.2 logs an [inactive text input diagnostic](research/2026-12-18-composition.md) on menu dismissal with Fcitx. Check that all 32 tests pass, including reopening the menu and accepting a task press across a title change.
 

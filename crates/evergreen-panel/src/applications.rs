@@ -231,6 +231,7 @@ pub struct Catalog {
     pub terminal: Option<Arc<Application>>,
     pub duplicates: HashSet<String>,
     pub quick_launch: Vec<String>,
+    pub wallpaper: crate::wallpaper::Wallpaper,
     pub settings_error: Option<&'static str>,
 }
 
