@@ -2,9 +2,9 @@
 
 **2026-12-22 · M4 · Trial services**
 
-**W29 · [Cascading windows](docs/research/2026-12-22-window-cascade.md) verified on `feat/w29-window-cascade`.** Trial release 13 offsets repeated floating windows of the same app and size. Ten Konsole titles stayed visible on the built-in display. Ten-window selection passed with both Konsole and Alacritty. Physical HDMI is [queued](docs/tracking/SECOND-DISPLAY.md). L30 follows.
+**L30 · [Screen Lock](docs/research/2026-12-22-screen-lock.md) on `feat/l30-screen-lock`.** Trial release 14 adds a live timeout including Never and a separate automatic locking checkbox. Five minutes, sleep and login switching remain the defaults. The physical one-minute timer, manual-only mode, Super+L and login switching passed. A settings edit left an active lock intact. A local password unlock, physical sleep and [HDMI](docs/tracking/SECOND-DISPLAY.md) remain open for this release.
 
-**W28 · [Title-bar buttons](docs/research/2026-12-22-title-buttons.md) on `feat/w28-title-buttons`.** Trial release 12 adds Minimize and Maximize or Restore beside Close. Dolphin, Chrome with either frame, narrow windows and cancellation passed. Fixed a black-on-black Breeze palette in the trial account. The tester confirmed all three Firefox controls were visible and worked after reopening it.
+**W29 · [Repeated windows](docs/research/2026-12-22-window-cascade.md) and W28 · [Title-bar buttons](docs/research/2026-12-22-title-buttons.md) merged along with L22 and L25–L29 via [#41](https://github.com/esotericode/evergreen/pull/41) at `c938d0a`.** The [PR](https://github.com/esotericode/evergreen/actions/runs/51137298837) and [main](https://github.com/esotericode/evergreen/actions/runs/51139218650) checks passed. The built-in screen showed all ten Konsole titles. Retest the trial’s Firefox header colors if the Breeze palette changes.
 
 **L29 · [Tap to click](docs/research/2026-12-22-touchpad.md) verified on `feat/l29-touchpad`.** Settings → Mouse & Touchpad now controls tapping. One-finger clicks and two-finger right-clicks worked on the physical touchpad before and after signing back in. Physical clicks, dragging and two-finger scrolling passed. Tapping stays enabled for the trial account. Multiple touchpads and physical hotplug remain untested.
 
@@ -119,6 +119,7 @@
 |---|---|---|
 | H01-F | Verified · Single display | [Launch checks](crates/evergreen-session/tests/private.rs) cover stacking and typing without a click. Watch for interruptions from background apps. |
 | W20-C | Verified · Scripted input | [Cursor restoration](docs/research/2026-12-20-cursors.md) passed on the physical display. Try quick movements between resize handles, application content and the desktop by hand. |
+| L30 | Trial installed | [Screen Lock checks](docs/research/2026-12-22-screen-lock.md) passed with scripted input. Confirm typing after a local unlock. |
 | W29 | Trial installed | [Repeated launches](docs/research/2026-12-22-window-cascade.md) passed. Repeat on [HDMI](docs/tracking/SECOND-DISPLAY.md). |
 | W28 | Trial installed | [Button checks](docs/research/2026-12-22-title-buttons.md) cover client and manager frames. Repeat on [HDMI](docs/tracking/SECOND-DISPLAY.md). |
 | L29 | Verified · Built-in touchpad | [Settings and device checks](docs/research/2026-12-22-touchpad.md) passed across sign-in. Repeat the [probe](docs/DEVELOPMENT.md) on River updates. |
@@ -190,23 +191,23 @@
 
 ## Resume here
 
-**L30 · Next for [M4](ROADMAP.md).** Review [Screen Lock in Settings](docs/QUALITY.md) and how [the session](crates/evergreen-session/src/main.rs) currently combines the five-minute idle timeout, sleep and login switching. Start with the [idle monitor](crates/evergreen-session/src/idle.rs) and isolated tests. Distinguish Never for idle from explicitly turning off all automatic locking. Keep the existing protections by default. Check that manual Lock and Super+L still work in each mode, and that changing a preference cannot dismiss an active lock.
+**L31 · Next for [M4](ROADMAP.md).** Start the [Power settings design check](docs/QUALITY.md). Inspect available backlight and output power controls on the test laptop and the [idle monitor](crates/evergreen-session/src/idle.rs). Establish which providers can dim and restore the previous brightness without changing locking or sleep. Verify restoration on activity, inhibition and missing hardware in isolation before exposing a control.
 
 **L26-P · Daily laptop essentials for M4.** Prioritize [Evergreen Settings](docs/decisions/0007-settings-and-start.md) for these tasks alongside sound, brightness keys, session actions, Wi-Fi, notifications, authentication prompts and Bluetooth.
 
-- **Screen Lock.** Offer a timeout including **Never** and a clear way to disable automatic locking entirely. Explain what happens on idle, sleep and login switching. Keep automatic protection as the default and manual Lock available in every mode.
+- **Screen Lock.** Test [the installed choices](docs/INTERACTIONS.md) with `./scripts/check-apps sleep-settings`. Expect nine lock cycles and the original document with both letters saved.
 - **Power.** Set idle dimming, screen off and automatic sleep independently, each with **Never**. Allow different choices on battery and plugged in. Check that disabling automatic sleep still permits manual sleep and that dimming alone never changes lock settings.
 
 **Physical follow-up.** Keep HDMI checks in the [second-display session](docs/tracking/SECOND-DISPLAY.md). Retest dragging from Dolphin when the [Wayland adapter](docs/research/2026-12-22-settings-login.md) supports file transfers.
 
-**Trial installation.** The [dedicated account](docs/research/2026-12-21-trial-entry.md) runs 0.1.0-13 (release binaries at `8e495c9`). Retained 0.1.0-12 (`bcbb263`) for rollback. Keep this dedicated test laptop updated as tested changes land. You may stop and restart its trial session as needed. Preserve its home, sign out before upgrades and keep automation in disposable sessions. Keep Plasma available.
+**Trial installation.** The [dedicated account](docs/research/2026-12-21-trial-entry.md) runs 0.1.0-14 (release binaries at `7150b1c`). Retained 0.1.0-13 (`8e495c9`) for rollback. Keep this dedicated test laptop updated as tested changes land. You may stop and restart its trial session as needed. Preserve its home, sign out before upgrades and keep automation in disposable sessions. Keep Plasma available.
 
 For the [M3 exceptions](docs/research/2026-12-21-m3-compatibility.md), recheck Q5 on browser or River changes or failed recovery. Repeat Q6 with a monitor and an input device on one dock when available.
 
 Read [AGENTS.md](AGENTS.md) and [Build and test](docs/DEVELOPMENT.md). [Prefer real hardware](docs/QUALITY.md) with `EVERGREEN_TEST_RENDER_NODE` set to the intended GPU render node. Use a dedicated account and disposable session for disruptive tests. The primary laptop is also available for development and installing build tools.
 
-- Run `./scripts/check-session --gtk`, `./scripts/check-f04` and `./scripts/check-f01` as in [CI](.github/workflows/session.yml). Expect 181 unit tests, one private provider test, 96 live session cases (70 without GTK), 37 live panel cases and one permission case. Twenty-seven panel cases overlap. Add `--sandbox` to the permission check where supported.
-- Run `./scripts/check-apps --locks` for 43 isolated lock, idle, sleep and login switch checks. Run `./scripts/check-apps recovery-window` for two manager replacements and three panel restarts over a minute.
+- Run `./scripts/check-session --gtk`, `./scripts/check-f04` and `./scripts/check-f01` as in [CI](.github/workflows/session.yml). Expect 184 unit tests, one private provider test, 97 live session cases (71 without GTK), 37 live panel cases and one permission case. Twenty-seven panel cases overlap. Add `--sandbox` to the permission check where supported.
+- Run `./scripts/check-apps --locks` for 44 isolated lock, idle, sleep and login switch checks. Run `./scripts/check-apps recovery-window` for two manager replacements and three panel restarts over a minute.
 - Run [`./scripts/check-m3`](scripts/check-m3) for the 22 browser and editor cases or `./scripts/check-m3 --full` for all 28 on the prepared KVM host. The summary separates recovery from first-attempt results. Reproduce an individual case with `./scripts/check-apps NAME` as below.
 - Run `cargo +stable test --locked -p evergreen-session --test private -- --ignored --nocapture display_reordered gtk_display` for the nine two-output cases, including three manager replacements. Compare the new cases with the [single-display controls](docs/research/2026-12-20-browser-tabs.md) using `./scripts/check-apps tabs-firefox` and `./scripts/check-apps tabs-chrome`.
 - Compare `./scripts/check-apps vm-desktop` and `./scripts/check-apps vm-filter` with [IceWM](docs/research/2026-12-20-guest-desktop.md). Only the first case allows an unexpected guest menu after host workspace switching or restore.
