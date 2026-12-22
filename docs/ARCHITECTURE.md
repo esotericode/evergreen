@@ -43,7 +43,7 @@ The [login monitor](../crates/evergreen-session/src/seat.rs) shares the sleep gu
 
 ### Floating windows
 
-The [manager](../crates/evergreen-wm/src/main.rs) centers each normal window on first placement and retains its [logical rectangle](../crates/evergreen-wm/src/geometry.rs). It sends bounds when supported and offers one correction if the client overflows the work area. A client can decline. Keep the top left reachable if a minimum size exceeds the available space.
+The [manager](../crates/evergreen-wm/src/main.rs) starts new floating windows at the center of the work area and retains their [logical rectangles](../crates/evergreen-wm/src/geometry.rs). On the first buffer, [cascade](research/2026-12-22-window-cascade.md) independent windows that match the application ID and content size of visible floating peers on that output. Include earlier placements in the same render sequence. Use current positions so closing a stack leaves no counter to reset. Never reapply the offset on redraw or restore. It sends bounds when supported and offers one correction if the client overflows the work area. A client can decline. Keep the top left reachable if a minimum size exceeds the available space.
 
 [Maximize and restore](research/2026-12-20-maximize.md) share one placement rule for shortcuts, title clicks and client requests. The manager remembers a normal rectangle separately from the maximized work area. It informs River and proposes the content size during management, then uses the client's actual dimensions during rendering. An area change updates only the maximized target. While a restore is pending, another maximize or checkpoint can still use the intended normal rectangle. A repeated request for the same area sends no extra size proposal.
 
