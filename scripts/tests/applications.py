@@ -46,7 +46,8 @@ SNAP = {"snap-firefox": "profiles", "snap-chrome": "chrome"}
 MAXIMIZE = {"maximize-kwrite": "documents", "maximize-firefox": "profiles",
             "maximize-chrome": "chrome"}
 TITLE_BUTTONS = {"buttons-kwrite": "documents", "buttons-chrome": "chrome",
-                 "buttons-system-chrome": "chrome", "buttons-firefox": "profiles"}
+                 "buttons-system-chrome": "chrome", "buttons-firefox": "profiles",
+                 "buttons-breeze-firefox": "profiles"}
 WALKTHROUGH = {"walkthrough-firefox": "profiles", "walkthrough-chrome": "chrome"}
 LOGIN_EDITOR = ("seat-return", "seat-fast", "seat-relock", "sleep-save", "sleep-reauth", "sleep-draft")
 SLEEP = (*LOGIN_EDITOR, "seat-locked", "seat-delayed", "seat-sleep", "sleep-lock", "sleep-replug", "sleep-renew",
@@ -1405,6 +1406,12 @@ def title_buttons(case, mouse, gpu):
         (schemas / "50_evergreen.gschema.override").symlink_to("/check/buttons.override")
         run("glib-compile-schemas", "--strict", str(schemas))
         os.environ.update(GSETTINGS_SCHEMA_DIR=str(schemas), XDG_CURRENT_DESKTOP="Evergreen")
+        if case == "buttons-breeze-firefox":
+            assert Path("/usr/share/themes/Breeze/gtk-3.0/gtk.css").is_file(), "install breeze-gtk"
+            # Firefox also consults the session theme via GSettings.
+            # The private bus and disposable home keep this inside the test.
+            run("gsettings", "set", "org.gnome.desktop.interface", "gtk-theme", "Breeze")
+            os.environ["GTK_THEME"] = "Breeze"
         if framed:
             (folder / "Default").mkdir(parents=True)
             (folder / "Default" / "Preferences").write_text('{"browser":{"custom_chrome_frame":false}}')
@@ -1427,7 +1434,7 @@ def title_buttons(case, mouse, gpu):
     handle, = windows(True)
     full = (True, 4, 36, 1272, 636) if framed else (False, 0, 0, 1280, 676)
 
-    def click(slot):
+    def center_of(slot):
         # The two browsers supply their own hit targets. Count from Close.
         ssd, x, y, width, _ = windows(True)[handle]
         assert ssd == framed
@@ -1435,9 +1442,25 @@ def title_buttons(case, mouse, gpu):
             right, pitch, center = 14, 36, -18
         elif target == "chrome":
             right, pitch, center = 16, 32, 20
+        elif case == "buttons-breeze-firefox":
+            right, pitch, center = 20, 30, 22
         else:
             right, pitch, center = 26, 37, 22
-        pointer(mouse, x + width - right - pitch * slot, y + center, 1)
+        return x + width - right - pitch * slot, y + center
+
+    def visible(slot):
+        # A black-on-black theme can leave a working but invisible target.
+        # Sample inside the control to avoid its border and the tab below.
+        x, y = center_of(slot)
+        data = sp.check_output(["grim", "-g", f"{x - 9},{y - 9} 18x18", "-t", "ppm", "-"],
+                               timeout=5)
+        magic, size, depth, pixels = data.split(b"\n", 3)
+        assert (magic, size, depth) == (b"P6", b"18 18", b"255")
+        levels = [sum(pixels[i:i + 3]) // 3 for i in range(0, len(pixels), 3)]
+        return max(levels) - min(levels) >= 55
+
+    def click(slot):
+        pointer(mouse, *center_of(slot), 1)
 
     def zoom(maximize, expected):
         offset = PROTOCOL.stat().st_size
@@ -1465,6 +1488,8 @@ def title_buttons(case, mouse, gpu):
             return rect
 
     initial = wait("window fitted before clicking Maximize", fitted)
+    for slot, label in enumerate(("Close", "Maximize", "Minimize")):
+        wait(f"visible {label} at rest", lambda: visible(slot))
     zoom(True, full)
     offset = PROTOCOL.stat().st_size
     before = enters(log)
