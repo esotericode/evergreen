@@ -1,19 +1,15 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! Resolve installed applications off the input path. Activation never takes
 //! search text, file arguments or a command supplied by the menu.
-use freedesktop_desktop_entry::{DesktopEntry, Iter, default_paths, get_languages_from_env};
+use freedesktop_desktop_entry::{default_paths, get_languages_from_env};
 use rustix::fs::{Access, access};
-use std::{
-    collections::HashSet,
-    env,
-    path::{Path, PathBuf},
-    process::Stdio,
-    sync::Arc,
-    time::Duration,
-};
+use std::{collections::HashSet, env, path::PathBuf, process::Stdio, sync::Arc, time::Duration};
 use tokio::process::Command;
 
-use evergreen_settings::TERMINAL as PREFERENCE;
+use evergreen_settings::{
+    TERMINAL as PREFERENCE,
+    desktop::{self, Installed},
+};
 pub const LAUNCH_TIMEOUT: Duration = Duration::from_secs(1);
 
 // Use the boot clock so suspend also ages a queued menu activation.
@@ -38,47 +34,20 @@ pub struct Application {
     directory: Option<PathBuf>,
 }
 
-fn executable(name: &str) -> Option<PathBuf> {
-    let runnable = |p: &Path| p.is_absolute() && p.is_file() && access(p, Access::EXEC_OK).is_ok();
-    if name.contains('/') {
-        return runnable(Path::new(name)).then(|| PathBuf::from(name));
-    }
-    env::split_paths(&env::var_os("PATH")?)
-        .map(|path| path.join(name))
-        .find(|path| runnable(path))
-}
-
 impl Application {
-    fn from_entry(entry: DesktopEntry, languages: &[String]) -> Option<Self> {
-        if entry.type_() != Some("Application")
-            || entry.hidden()
-            || entry.no_display()
-            || entry.terminal()
-            || entry
-                .only_show_in()
-                .is_some_and(|v| !v.contains(&"Evergreen"))
-            || entry
-                .not_show_in()
-                .is_some_and(|v| v.contains(&"Evergreen"))
-        {
-            return None;
-        }
-        if let Some(required) = entry.try_exec() {
-            executable(required)?;
-        }
-        let argv = entry.parse_exec_with_uris(&[], languages).ok()?;
-        let (program, args) = argv.split_first()?;
-        let directory = entry.path().filter(|s| !s.is_empty()).map(PathBuf::from);
-        if directory.as_ref().is_some_and(|p| !p.is_absolute()) {
-            return None;
-        }
-        let name = entry.name(languages)?.into_owned();
-        if name.trim().is_empty() || name.contains(char::is_control) {
-            return None;
-        }
+    fn from_entry(app: Installed, languages: &[String]) -> Self {
+        let id = app.id();
+        let Installed {
+            entry,
+            name,
+            terminal,
+            program,
+            args,
+            directory,
+        } = app;
         let generic_name = entry.generic_name(languages);
-        Some(Self {
-            id: format!("{}.desktop", entry.id()),
+        Self {
+            id,
             lowercase: name.to_lowercase(),
             aliases: generic_name
                 .clone()
@@ -94,19 +63,17 @@ impl Application {
                         && !role.contains(char::is_control)
                 }),
             icon: entry.icon().map(str::to_owned),
-            terminal: entry
-                .categories()
-                .is_some_and(|v| v.contains(&"TerminalEmulator")),
+            terminal,
             full_name: entry
                 .full_name(languages)
                 .filter(|full| full != &name && !full.contains(char::is_control))
                 .map(|full| full.into_owned()),
             name,
-            program: executable(program)?,
-            args: args.to_vec(),
+            program,
+            args,
             directory,
             file: Some(entry.path),
-        })
+        }
     }
 
     // Only shorten a title when a separate icon or caption identifies the app.
@@ -155,27 +122,9 @@ impl Application {
         target: Option<&str>,
     ) -> impl Iterator<Item = Self> {
         let languages = get_languages_from_env();
-        let mut seen = HashSet::new();
         let settings = Self::settings();
-        if settings.is_some() {
-            seen.insert("evergreen-settings".to_string());
-        }
-        let installed = Iter::new(paths)
-            // Nested desktop IDs also include the directory prefixes.
-            .filter(move |path| {
-                target.is_none_or(|id| {
-                    path.file_name()
-                        .and_then(|s| s.to_str())
-                        .is_some_and(|name| id.ends_with(name))
-                })
-            })
-            .filter_map(move |path| {
-                DesktopEntry::from_path(path, Some(&languages))
-                    .ok()
-                    // User entries mask lower priority copies, even when hidden.
-                    .filter(|entry| seen.insert(entry.id().to_owned()))
-                    .and_then(|entry| Self::from_entry(entry, &languages))
-            });
+        let installed = desktop::installed(paths, target, settings.is_some())
+            .map(move |app| Self::from_entry(app, &languages));
         settings
             .into_iter()
             .filter(move |app| target.is_none_or(|id| app.id == id))
@@ -239,10 +188,11 @@ impl Application {
         // Use the supervisor's renderer in Settings, including software
         // sessions on hosts that cannot present GPU surfaces.
         if self.file.is_some() {
-            cmd.env_remove("ICED_BACKEND").env_remove("WGPU_BACKEND");
+            cmd.env_remove(PREFERENCE)
+                .env_remove("ICED_BACKEND")
+                .env_remove("WGPU_BACKEND");
         }
         cmd.args(&self.args)
-            .env_remove(PREFERENCE)
             .env_remove(crate::quick::PREFERENCE)
             .stdin(Stdio::null());
         if let Some(dir) = &self.directory {

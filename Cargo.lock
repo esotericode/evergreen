@@ -710,6 +710,7 @@ dependencies = [
 name = "evergreen-settings"
 version = "0.1.0"
 dependencies = [
+ "freedesktop-desktop-entry",
  "iced",
  "image",
  "rustix 1.1.6",

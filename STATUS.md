@@ -2,6 +2,8 @@
 
 **2026-12-21 · M4 · Trial services**
 
+**L18 · [Default terminal](docs/research/2026-12-21-default-terminal.md) checked on `feat/l18-default-terminal` above D07 at `4d8a810`.** Settings → Applications changes Evergreen’s terminal shortcuts. The packaged build launched Konsole and restored Alacritty through Automatic on Intel. Do the [design sanity check](docs/QUALITY.md) before implementing every user-facing UI change.
+
 **D07 · [Desktop design review](docs/research/2026-12-21-desktop-design.md) on `docs/d07-desktop-design` above L17.** [0007](docs/decisions/0007-settings-and-start.md) keeps preference editors in Settings. Use the [placement check](docs/QUALITY.md) before adding controls. Launcher handoff test and four live cases passed. Review the two About routes during the next polish pass.
 
 **L17 · [Evergreen Settings](docs/research/2026-12-21-settings.md) checked on `feat/l17-wallpaper-picker` above `7d7bf80`.** Customization opens in a normal app window. Preview and apply built-in or custom pictures. The release package passed two private sessions on Intel with the same saved picture after removing the source. The installed personal trial is unchanged.
@@ -101,6 +103,7 @@
 |---|---|---|
 | H01-F | Verified · Single display | [Launch checks](crates/evergreen-session/tests/private.rs) cover stacking and typing without a click. Watch for interruptions from background apps. |
 | W20-C | Verified · Scripted input | [Cursor restoration](docs/research/2026-12-20-cursors.md) passed on the physical display. Try quick movements between resize handles, application content and the desktop by hand. |
+| L18 | Checked · Default terminal | [Applications and Automatic](docs/research/2026-12-21-default-terminal.md). Verify discovery and persistence after a trial login. |
 | L17 | Checked · Settings | [Customization and custom imports](docs/research/2026-12-21-settings.md). Verify a real login and physical HDMI later. |
 | L16 | Checked · Wallpaper | [Live settings, restart and independent crops](docs/research/2026-12-21-daybreak.md). Physical HDMI remains open. |
 | L15 | Checked · Menu proportions | [Regular and compact layouts](docs/research/2026-12-21-trial-polish.md) on Intel and software. L16 checked the menu over bright and dark images. |
@@ -159,17 +162,17 @@
 
 ## Resume here
 
-**L17 · Physical follow-up.** After a clean trial sign-out and upgrade, try **Evergreen Settings → Customization → Choose image…**. Apply a custom photo and verify it after signing back in. Try a file drop. Keep HDMI checks in the [second-display session](docs/tracking/SECOND-DISPLAY.md).
+**L17–L18 · Physical follow-up.** After a clean trial sign-out and upgrade, try a custom photo, a file drop and a different terminal. Check the wallpaper and launch the chosen terminal after signing back in. Keep HDMI checks in the [second-display session](docs/tracking/SECOND-DISPLAY.md).
 
-**L18 · Suggested next step for [M4](ROADMAP.md).** First walk through opening a terminal versus choosing the default. Add an Applications category to Settings for the existing terminal preference. Use installed terminal entries, support returning to automatic selection and test an external edit while the window is open. Confirm that the next terminal launch uses the new choice.
+**L19 · Suggested next step for [M4](ROADMAP.md).** First walk through launching a favorite versus changing the three quick launch positions. Choose a home for the editor in Settings using [0007](docs/decisions/0007-settings-and-start.md). Reuse the [desktop entries](crates/evergreen-settings/src/desktop.rs) and [settings writer](crates/evergreen-settings/src/lib.rs). Cover empty slots, unavailable apps, following the terminal preference, cancellation and live updates. Start with the [existing shortcut tests](docs/DEVELOPMENT.md).
 
-**Trial installation.** The [dedicated account](docs/research/2026-12-21-trial-entry.md) still uses 0.1.0-2 from `8ecf63b`. L17 built and tested 0.1.0-4 separately. Preserve the trial home and keep input automation in disposable sessions. Verify a local unlock and the first edit without a click on the next upgrade. Keep Plasma available.
+**Trial installation.** The [dedicated account](docs/research/2026-12-21-trial-entry.md) still uses 0.1.0-2 from `8ecf63b`. L18 built and tested 0.1.0-5 separately. Preserve the trial home and keep input automation in disposable sessions. Verify a local unlock and the first edit without a click on the next upgrade. Keep Plasma available.
 
 For the [M3 exceptions](docs/research/2026-12-21-m3-compatibility.md), recheck Q5 on browser or River changes or failed recovery. Repeat Q6 with a monitor and an input device on one dock when available.
 
 Read [AGENTS.md](AGENTS.md) and [Build and test](docs/DEVELOPMENT.md). [Prefer real hardware](docs/QUALITY.md) with `EVERGREEN_TEST_RENDER_NODE` set to the intended GPU render node. Use a dedicated account and disposable session for disruptive tests. The primary laptop is also available for development and installing build tools.
 
-- Run `./scripts/check-session --gtk`, `./scripts/check-f04` and `./scripts/check-f01` as in [CI](.github/workflows/session.yml). Expect 149 unit tests, one private provider test, 89 live session cases (63 without GTK), 32 live panel cases and one permission case. Twenty-two panel cases overlap. Add `--sandbox` to the permission check where supported.
+- Run `./scripts/check-session --gtk`, `./scripts/check-f04` and `./scripts/check-f01` as in [CI](.github/workflows/session.yml). Expect 152 unit tests, one private provider test, 91 live session cases (65 without GTK), 32 live panel cases and one permission case. Twenty-two panel cases overlap. Add `--sandbox` to the permission check where supported.
 - Run `./scripts/check-apps --locks` for 43 isolated lock, idle, sleep and login switch checks. Run `./scripts/check-apps recovery-window` for two manager replacements and three panel restarts over a minute.
 - Run [`./scripts/check-m3`](scripts/check-m3) for the 22 browser and editor cases or `./scripts/check-m3 --full` for all 28 on the prepared KVM host. The summary separates recovery from first-attempt results. Reproduce an individual case with `./scripts/check-apps NAME` as below.
 - Run `cargo +stable test --locked -p evergreen-session --test private -- --ignored --nocapture display_reordered gtk_display` for the nine two-output cases, including three manager replacements. Compare the new cases with the [single-display controls](docs/research/2026-12-20-browser-tabs.md) using `./scripts/check-apps tabs-firefox` and `./scripts/check-apps tabs-chrome`.

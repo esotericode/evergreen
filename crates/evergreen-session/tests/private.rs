@@ -2115,6 +2115,123 @@ fn open_settings(run: &Run) {
 }
 
 #[test]
+#[ignore = "requires private River, grim, wev and wtype"]
+fn terminal_settings_restore_automatic_after_a_missing_quick_launch_target() {
+    let mut run = application_session();
+    let home = run.root().join("home");
+    let dir = home.join(".config/evergreen");
+    fs::create_dir_all(&dir).unwrap();
+    let file = dir.join("settings.toml");
+    let original = "schema_version = 1\nquick_launch = ['@terminal'] # keep\n";
+    fs::write(&file, original).unwrap();
+    for id in ["000-a", "000-b"] {
+        install_app(&run, id, &format!("{id}\nCategories=TerminalEmulator;"));
+    }
+    open_settings(&run);
+    let mut mouse = Mouse::new(&run.socket());
+    mouse.move_to(433, 135);
+    expect_frame(&run, "Applications tab hover", |p| {
+        let at = (125 * 1280 + 430) * 3;
+        p[at..at + 3] == [52; 3]
+    });
+    press_at(&mut mouse, 433, 135, 0x110);
+    let apply = |enabled: bool| {
+        expect_frame(&run, &format!("Terminal Apply enabled={enabled}"), |p| {
+            let at = (548 * 1280 + 910) * 3;
+            let expected = if enabled { [139, 196, 248] } else { [56; 3] };
+            p[at..at + 3] == expected
+        })
+    };
+    expect_frame(&run, "Automatic selected", |p| {
+        let at = (272 * 1280 + 530) * 3;
+        p[at..at + 3] == [45, 58, 72]
+    });
+    press_at(&mut mouse, 380, 380, 0x110);
+    apply(true);
+    run.keys(&["-k", "Escape"]);
+    apply(false);
+    assert_eq!(fs::read_to_string(&file).unwrap(), original);
+    run.keys(&["-k", "Down", "-k", "Down"]);
+    apply(true);
+
+    mouse.move_to(935, 548);
+    expect_frame(&run, "Apply hover", |p| {
+        let i = (548 * 1280 + 910) * 3;
+        p[i..i + 3] == [166, 209, 252]
+    });
+    press_at(&mut mouse, 935, 548, 0x110);
+    apply(false);
+    mouse.move_to(150, 698);
+    assert_eq!(
+        fs::read_to_string(&file).unwrap(),
+        format!("{original}terminal = \"000-b.desktop\"\n")
+    );
+    // Remove the chosen app. Another eligible terminal is still installed,
+    // but neither the slot nor Settings may silently select it.
+    fs::remove_file(home.join(".local/share/applications/000-b.desktop")).unwrap();
+    expect_quick(&run, 150, 1, 26);
+    run.keys(QUICK_ONE);
+    run.keys(&["-k", "Home"]);
+    apply(true);
+    run.keys(&["-k", "Return"]);
+    apply(false);
+    assert_eq!(fs::read_to_string(&file).unwrap(), original);
+    expect_quick(&run, 150, 1, 57);
+    run.keys(QUICK_ONE);
+    run.expect("events", "count=2 focus=");
+    assert_eq!(
+        fs::read_to_string(home.join("launches")).unwrap(),
+        "000-a\n"
+    );
+    kill_process(Pid::from_child(&run.child), Signal::INT).unwrap();
+    run.finish(true);
+}
+
+#[test]
+#[ignore = "requires private River, grim, wev and wtype"]
+fn terminal_settings_follow_external_edits_and_preserve_a_pending_wallpaper() {
+    let mut run = application_session();
+    let home = run.root().join("home");
+    let dir = home.join(".config/evergreen");
+    fs::create_dir_all(&dir).unwrap();
+    let file = dir.join("settings.toml");
+    for id in ["000-a", "000-b"] {
+        install_app(&run, id, &format!("{id}\nCategories=TerminalEmulator;"));
+    }
+    open_settings(&run);
+    run.keys(&["-k", "Down", "-M", "ctrl", "-k", "Tab", "-m", "ctrl"]);
+    let automatic = |selected: bool| {
+        expect_frame(&run, "Terminal selection after live edit", |p| {
+            let tab = (125 * 1280 + 435) * 3;
+            let first = (272 * 1280 + 530) * 3;
+            p[tab..tab + 3] == [42, 55, 68] && (p[first..first + 3] == [45, 58, 72]) == selected
+        })
+    };
+    automatic(true);
+    fs::write(&file, "terminal = '000-a.desktop'\n").unwrap();
+    automatic(false);
+    run.keys(&["-k", "Down", "-k", "Return"]);
+    expect_frame(&run, "Saved alternate terminal", |p| {
+        let at = (548 * 1280 + 910) * 3;
+        p[at..at + 3] == [56; 3]
+            && fs::read_to_string(&file).unwrap()
+                == "terminal = \"000-b.desktop\"\nschema_version = 1\n"
+    });
+    run.keys(LAUNCHER_KEYS);
+    expect_launcher(&run, true);
+    run.keys(&["terminal"]);
+    expect_terminal_selection(&run, true);
+    run.keys(&["-k", "Return"]);
+    run.expect("events", "count=2 focus=");
+    assert_eq!(
+        fs::read_to_string(home.join("launches")).unwrap(),
+        "000-b\n"
+    );
+    kill_process(Pid::from_child(&run.child), Signal::INT).unwrap();
+    run.finish(true);
+}
+
+#[test]
 #[ignore = "requires private River, grim and wtype"]
 fn wallpaper_settings_is_a_separate_application_and_previews_before_apply() {
     let mut run = application_session();
@@ -2145,12 +2262,14 @@ fn wallpaper_settings_is_a_separate_application_and_previews_before_apply() {
     mouse.move_to(1080, 560);
     mouse.button(0x110, false);
     run.keys(&["-M", "ctrl", "-k", "Tab", "-m", "ctrl"]);
-    expect_frame(&run, "About page", |p| {
-        let at = (135 * 1280 + 404) * 3;
+    expect_frame(&run, "Applications page", |p| {
+        let at = (125 * 1280 + 435) * 3;
         p[at..at + 3] == [42, 55, 68]
     });
     assert_eq!(fs::read_to_string(&path).unwrap(), original);
-    run.keys(&["-M", "ctrl", "-k", "Tab", "-m", "ctrl"]);
+    run.keys(&[
+        "-M", "ctrl", "-M", "shift", "-k", "Tab", "-m", "shift", "-m", "ctrl",
+    ]);
     selected(&run, 4);
     press_at(&mut mouse, 930, 545, 0x110);
     run.keys(&["-M", "alt", "-k", "F4", "-m", "alt"]);

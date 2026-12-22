@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! An ordinary Wayland application. The panel sees the same settings changes
 //! regardless of whether the user saved them here or in a text editor.
+mod terminal;
 use evergreen_settings::{self as config, Settings, Wallpaper, Watch};
 use iced::{
     Border, Center, Color, ContentFit, Element, Fill, Font, Size, Subscription, Task, Theme,
@@ -41,7 +42,7 @@ fn main() -> iced::Result {
                         key: keyboard::Key::Named(Named::Tab),
                         modifiers,
                         ..
-                    } if modifiers.control() => Some(Message::Toggle),
+                    } if modifiers.control() => Some(Message::Cycle(modifiers.shift())),
                     keyboard::Event::KeyPressed {
                         key: keyboard::Key::Character(c),
                         modifiers,
@@ -61,15 +62,29 @@ fn main() -> iced::Result {
 
 type Result<T> = std::result::Result<T, &'static str>;
 
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+enum Page {
+    #[default]
+    Customization,
+    Applications,
+    About,
+}
+
 #[derive(Debug, Clone)]
 enum Message {
-    Loaded(Result<Wallpaper>),
+    Loaded(
+        Result<(Wallpaper, Option<String>)>,
+        config::desktop::Terminals,
+    ),
     Image(Wallpaper, image::Handle),
     Select(Wallpaper),
     Key(Named),
     Apply,
     Saved(Result<Wallpaper>),
-    Toggle,
+    Page(Page),
+    Cycle(bool),
+    Terminal(Option<String>),
+    TerminalSaved(Result<Option<String>>),
     Browse(Option<PathBuf>),
     Imported(Result<Option<Preview>>),
     Custom(Wallpaper, Result<image::Handle>),
@@ -78,23 +93,24 @@ enum Message {
 
 fn watch() -> impl Stream<Item = Message> {
     iced::stream::channel(1, async |mut out| {
-        let defaults = Settings::initial();
+        use freedesktop_desktop_entry::default_paths;
         loop {
-            let fallback = defaults.clone();
             let Ok((watch, result)) = tokio::task::spawn_blocking(move || {
                 let path = config::path();
-                let watch = Watch::new(path.as_deref(), std::iter::empty()).ok();
+                let watch = Watch::new(path.as_deref(), default_paths()).ok();
                 let mut settings = Settings::default();
                 let result = settings
-                    .reload(path.as_deref(), &fallback)
-                    .map(|_| settings.picture());
-                (watch, result)
+                    .reload(path.as_deref(), &Settings::default())
+                    .map(|_| (settings.picture(), settings.terminal().map(str::to_owned)));
+                let apps =
+                    config::desktop::terminals(default_paths(), Settings::initial().terminal());
+                (watch, Message::Loaded(result, apps))
             })
             .await
             else {
                 return;
             };
-            if out.send(Message::Loaded(result)).await.is_err() {
+            if out.send(result).await.is_err() {
                 return;
             }
             let changed = match watch {
@@ -151,6 +167,7 @@ async fn browse(path: Option<PathBuf>) -> Result<Option<Preview>> {
                 ".",
                 "Images (*.png *.jpg *.jpeg *.webp *.PNG *.JPG *.JPEG *.WEBP)",
             ])
+            .env_remove(config::TERMINAL)
             .kill_on_drop(true)
             .output()
             .await
@@ -184,7 +201,8 @@ async fn browse(path: Option<PathBuf>) -> Result<Option<Preview>> {
 
 #[derive(Default)]
 struct Preferences {
-    about: bool,
+    page: Page,
+    terminal: terminal::Picker,
     browsing: bool,
     pending: Option<Preview>,
     active: Option<Wallpaper>,
@@ -207,15 +225,30 @@ impl Preferences {
 
     fn update(&mut self, message: Message) -> Task<Message> {
         match message {
-            Message::Loaded(Ok(active)) => {
+            Message::Loaded(result, apps) => {
+                let before = self.terminal.index();
+                self.terminal.apps = apps;
+                let (active, id) = match result {
+                    Ok(values) => values,
+                    Err(error) => {
+                        self.invalid = Some(error);
+                        return Task::none();
+                    }
+                };
+                self.terminal.reload(id);
                 if self.active.is_none_or(|previous| previous == self.selected) {
                     self.selected = active;
                 }
                 self.invalid = None;
+                let reveal = if self.page == Page::Applications && self.terminal.index() != before {
+                    self.terminal.reveal()
+                } else {
+                    Task::none()
+                };
                 if self.active.replace(active) != Some(active)
                     && matches!(active, Wallpaper::Custom(_))
                 {
-                    return Task::perform(
+                    let preview = Task::perform(
                         async move {
                             tokio::task::spawn_blocking(move || active.decode().map(thumbnail))
                                 .await
@@ -223,9 +256,21 @@ impl Preferences {
                         },
                         move |result| Message::Custom(active, result),
                     );
+                    return Task::batch([reveal, preview]);
+                }
+                return reveal;
+            }
+            Message::TerminalSaved(result) => {
+                self.saving = false;
+                match result {
+                    Ok(_) if self.closing => return iced::exit(),
+                    Ok(id) => self.terminal.reload(id),
+                    Err(error) => {
+                        self.terminal.error = Some(error);
+                        self.closing = false;
+                    }
                 }
             }
-            Message::Loaded(Err(error)) => self.invalid = Some(error),
             Message::Image(picture, handle) => self.images.push((picture, handle)),
             Message::Custom(picture, result) => {
                 if self.active == Some(picture) {
@@ -265,14 +310,34 @@ impl Preferences {
                 }
             }
             _ if self.saving || self.browsing => (),
-            Message::Toggle => self.about = !self.about,
+            Message::Page(page) => {
+                self.page = page;
+                if page == Page::Applications {
+                    return self.terminal.reveal();
+                }
+            }
+            Message::Cycle(reverse) => {
+                use Page::*;
+                let page = match (self.page, reverse) {
+                    (Customization, false) | (About, true) => Applications,
+                    (Applications, false) | (Customization, true) => About,
+                    (About, false) | (Applications, true) => Customization,
+                };
+                return self.update(Message::Page(page));
+            }
+            Message::Terminal(id) => self.terminal.select(id),
+            Message::Key(Named::Enter | Named::Space) => return self.update(Message::Apply),
+            Message::Key(key) if self.page == Page::Applications => return self.terminal.key(key),
+            Message::Apply if self.page == Page::Applications && self.terminal_ready() => {
+                self.saving = true;
+                return self.terminal.save();
+            }
+            _ if self.page != Page::Customization => (),
             Message::Browse(path) => {
-                self.about = false;
                 self.browsing = true;
                 self.error = None;
                 return Task::perform(browse(path), Message::Imported);
             }
-            _ if self.about => (),
             Message::Key(key) => {
                 use Named::*;
                 let choices = self.choices();
@@ -286,7 +351,6 @@ impl Preferences {
                     ArrowDown | ArrowRight => choices[(index + 1).min(last)],
                     Home => choices[0],
                     End => choices[last],
-                    Enter | Space => return self.update(Message::Apply),
                     Escape => self.active.unwrap_or_default(),
                     _ => return Task::none(),
                 };
@@ -369,10 +433,11 @@ impl Preferences {
     }
 
     fn view(&self) -> Element<'_, Message> {
-        let tab = |name: &'static str, active: bool| {
+        let tab = |name: &'static str, page: Page| {
+            let active = self.page == page;
             button(text(name).size(14))
-                .padding([7, 12])
-                .on_press_maybe((!active).then_some(Message::Toggle))
+                .padding([7, 7])
+                .on_press_maybe((!active).then_some(Message::Page(page)))
                 .style(move |_, status| button::Style {
                     text_color: if active { ACCENT } else { Color::WHITE },
                     background: Some(
@@ -389,13 +454,21 @@ impl Preferences {
                     ..Default::default()
                 })
         };
-        let bar =
-            container(row![tab("Customization", !self.about), tab("About", self.about)].spacing(6))
-                .width(Fill)
-                .padding([6, 12])
-                .style(|_| container::Style::default().background(rgb(25, 25, 25)));
-        let page: Element<'_, Message> = if self.about {
-            container(
+        let bar = container(
+            row![
+                tab("Customization", Page::Customization),
+                tab("Applications", Page::Applications),
+                tab("About", Page::About)
+            ]
+            .spacing(6),
+        )
+        .width(Fill)
+        .padding([6, 12])
+        .style(|_| container::Style::default().background(rgb(25, 25, 25)));
+        let page: Element<'_, Message> = match self.page {
+            Page::Customization => responsive(|size| self.wallpaper(size)).into(),
+            Page::Applications => responsive(|size| self.applications(size)).into(),
+            Page::About => container(
                 column![
                     text("Evergreen Desktop").size(23),
                     text(concat!("Version ", env!("CARGO_PKG_VERSION")))
@@ -410,9 +483,7 @@ impl Preferences {
                 .align_x(Center),
             )
             .center(Fill)
-            .into()
-        } else {
-            responsive(|size| self.wallpaper(size)).into()
+            .into(),
         };
         container(column![bar, page])
             .center(Fill)
@@ -564,59 +635,30 @@ impl Preferences {
         } else {
             status.to_owned()
         };
-        let footer = row![
-            text(status).size(13).width(Fill).color(if error.is_some() {
-                rgb(255, 170, 144)
-            } else {
-                MUTED
-            }),
-            button(container(text("Apply").size(14)).center_x(76))
-                .padding([7, 10])
-                .on_press_maybe(self.can_apply().then_some(Message::Apply))
-                .style(|_, status| {
-                    let (bg, fg) = match status {
-                        button::Status::Disabled => (rgb(56, 56, 56), rgb(168, 168, 168)),
-                        button::Status::Pressed => (rgb(106, 171, 229), rgb(20, 20, 20)),
-                        button::Status::Hovered => (rgb(166, 209, 252), rgb(20, 20, 20)),
-                        _ => (ACCENT, rgb(20, 20, 20)),
-                    };
-                    button::Style {
-                        background: Some(bg.into()),
-                        text_color: fg,
+        let footer = footer(status, error.is_some(), self.can_apply());
+        let header = row![heading("Wallpaper", compact)]
+            .align_y(Center)
+            .push(space::horizontal())
+            .push(
+                button(text("Choose image…").size(13))
+                    .padding([6, 12])
+                    .on_press_maybe(
+                        (!self.browsing && !self.saving).then_some(Message::Browse(None)),
+                    )
+                    .style(|_, status| button::Style {
+                        text_color: Color::WHITE,
+                        background: Some(
+                            if status == button::Status::Hovered {
+                                rgb(77, 77, 77)
+                            } else {
+                                rgb(57, 57, 57)
+                            }
+                            .into(),
+                        ),
                         border: Border::default().rounded(6),
                         ..Default::default()
-                    }
-                })
-        ]
-        .align_y(Center);
-        let header = row![
-            text("Wallpaper")
-                .font(Font {
-                    weight: iced::font::Weight::Semibold,
-                    ..Font::DEFAULT
-                })
-                .size(if compact { 18 } else { 23 })
-        ]
-        .align_y(Center)
-        .push(space::horizontal())
-        .push(
-            button(text("Choose image…").size(13))
-                .padding([6, 12])
-                .on_press_maybe((!self.browsing && !self.saving).then_some(Message::Browse(None)))
-                .style(|_, status| button::Style {
-                    text_color: Color::WHITE,
-                    background: Some(
-                        if status == button::Status::Hovered {
-                            rgb(77, 77, 77)
-                        } else {
-                            rgb(57, 57, 57)
-                        }
-                        .into(),
-                    ),
-                    border: Border::default().rounded(6),
-                    ..Default::default()
-                }),
-        );
+                    }),
+            );
         container(column![header, body, footer].spacing(if compact { 4 } else { 16 }))
             .max_width(1000)
             .padding(padding as u16)
@@ -630,3 +672,41 @@ const fn rgb(r: u8, g: u8, b: u8) -> Color {
 }
 const ACCENT: Color = rgb(139, 196, 248);
 const MUTED: Color = rgb(187, 187, 187);
+
+fn heading(title: &'static str, compact: bool) -> Element<'static, Message> {
+    text(title)
+        .font(Font {
+            weight: iced::font::Weight::Semibold,
+            ..Font::DEFAULT
+        })
+        .size(if compact { 18 } else { 23 })
+        .into()
+}
+
+fn footer(status: String, error: bool, enabled: bool) -> Element<'static, Message> {
+    row![
+        text(status)
+            .size(13)
+            .width(Fill)
+            .color(if error { rgb(255, 170, 144) } else { MUTED }),
+        button(container(text("Apply").size(14)).center_x(76))
+            .padding([7, 10])
+            .on_press_maybe(enabled.then_some(Message::Apply))
+            .style(|_, status| {
+                let (bg, fg) = match status {
+                    button::Status::Disabled => (rgb(56, 56, 56), rgb(168, 168, 168)),
+                    button::Status::Pressed => (rgb(106, 171, 229), rgb(20, 20, 20)),
+                    button::Status::Hovered => (rgb(166, 209, 252), rgb(20, 20, 20)),
+                    _ => (ACCENT, rgb(20, 20, 20)),
+                };
+                button::Style {
+                    background: Some(bg.into()),
+                    text_color: fg,
+                    border: Border::default().rounded(6),
+                    ..Default::default()
+                }
+            })
+    ]
+    .align_y(Center)
+    .into()
+}

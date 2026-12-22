@@ -6,22 +6,22 @@ Evergreen's main performance question is how long a person waits between an acti
 
 ## Review placement before polish
 
-Before building or moving a control, use the [interaction guide](INTERACTIONS.md) to walk through one real task. A sentence in the plan or review is enough. Name the target, the expected first place to look, and what takes focus on completion or cancellation. If the proposed location differs, explain the advantage and what it costs the people using that location for its usual purpose.
+Before implementing any user-facing UI change, use the [interaction guide](INTERACTIONS.md) to walk through one real task. A sentence in the plan or review is enough. Name the target, the expected first place to look, and what takes focus on completion or cancellation. If the proposed location differs, explain the advantage and what it costs the people using that location for its usual purpose.
 
 For a new entry point, check the whole interaction.
 
 - Open it with the pointer and keyboard. Try Escape, an outside click and switching away with unfinished work. Confirm the next key reaches the intended window.
 - Compare the ordinary task before and after. Check for displaced actions, ambiguous labels, moving targets, accidental commits and a competing editor. A shortcut must use the same underlying action or setting.
-- At a hands-on check, give the goal without naming the control. For example, ask someone to change the wallpaper and then undo the change. Once default app selection ships, compare opening a terminal with making another terminal the default. Record their first choice, unexpected detours and whether they could undo the change. Separate observed behavior from a developer’s prediction.
+- At a hands-on check, give the goal without naming the control. For example, ask someone to change the wallpaper and then undo the change. Compare opening a terminal with making another terminal the default. Record their first choice, unexpected detours and whether they could undo the change. Separate observed behavior from a developer’s prediction.
 
 For the [wallpaper example](research/2026-12-21-desktop-design.md), run the [launcher test](../crates/evergreen-panel/src/launcher.rs) and the existing [live checks](../crates/evergreen-session/tests/private.rs) in the [development environment](DEVELOPMENT.md).
 
 ```sh
 cargo +stable test --locked -p evergreen-panel --bin evergreen-panel wallpaper_search_hands_off
-cargo +stable test --locked -p evergreen-session --test private -- --ignored wallpaper_settings workspace_arrows
+cargo +stable test --locked -p evergreen-session --test private -- --ignored wallpaper_settings terminal_settings workspace_arrows
 ```
 
-Expect one unit case and four live cases. With a matching Settings entry, Start hands off to an application. A missing entry offers no built-in picker. Preview, cancel, save and repair stay in Settings. Workspace switching remains a direct action. These tests check behavior. Finding the right control unaided still needs observation.
+Expect one unit case and six live cases. With a matching Settings entry, Start hands off to an application. A missing entry offers no built-in picker. Preview, cancel, save and repair stay in Settings. Workspace switching remains a direct action. These tests check behavior. Finding the right control unaided still needs observation.
 
 ## Periodic polish check-ins
 
@@ -69,6 +69,8 @@ Instrument the input path for file, indexer, process and network calls. Filterin
 3. **Display preferences.** Test high contrast, larger text and reduced motion independently. Verify that controls, focus and task states remain distinguishable over all five [wallpapers](design/README.md).
 
 ### Q8 · Wallpaper and preferences
+
+Choose a [default terminal](research/2026-12-21-default-terminal.md) while a wallpaper preview is pending. Verify that only the terminal changes. Try both Start and a quick launch button that follows the default. Remove the chosen app and check that the shortcut stays unavailable. Restore Automatic. Edit the file outside Settings with the window open and check the next launch.
 
 In [Evergreen Settings](research/2026-12-21-settings.md), try a custom picture, remove its source, then reopen Settings and sign back in. Compare the desktop and preview. Cancel a second import and try a corrupt file. Both actions should preserve the working choice.
 

@@ -2,7 +2,7 @@
 
 What changes for the user or next contributor? Link the work ID and relevant roadmap outcome.
 
-For new or moved controls, describe the user's task, why they would look here first, and what happens on completion or dismissal. Check the placement guidance in `docs/INTERACTIONS.md` and the review in `docs/QUALITY.md`.
+For any user-facing UI change, summarize the design check you made before implementation. What was the user trying to do, where would they look first, and what happens on completion or cancellation? Which existing workflow did you check for regressions? Check the placement guidance in `docs/INTERACTIONS.md` and the review in `docs/QUALITY.md`.
 
 ## Evidence
 

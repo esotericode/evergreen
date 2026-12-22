@@ -35,7 +35,7 @@ Use familiar labels and consistent cues. Keep an action beside its target, disti
 
 **[Mirrored layout preview](research/2026-12-19-mirrored-layout.md).** The bar normally starts on the left. In the right-to-left preview it starts on the right. The applications column, search icon and launcher button move to that side. The tray, clock and Show Desktop corner move to the left. Quick launch positions and task numbers still count from Evergreen. Keyboard shortcuts keep their numbers.
 
-**[Quick launch](research/2026-12-19-quick-launch.md).** The three positions after Evergreen start Dolphin, Firefox and the selected terminal by default. Hover for the name and shortcut. Click or press Super+1, Super+2 or Super+3. A muted number marks an unavailable entry. Its neighbours keep their positions. [Edit the live settings](DEVELOPMENT.md) to change the shortcuts or terminal. Below 760 logical pixels, Evergreen keeps its mark and drops its text so two labeled windows still fit at 640 pixels.
+**[Quick launch](research/2026-12-19-quick-launch.md).** The three positions after Evergreen start Dolphin, Firefox and the selected terminal by default. Hover for the name and shortcut. Click or press Super+1, Super+2 or Super+3. A muted number marks an unavailable entry. Its neighbours keep their positions. Choose the terminal in **Evergreen Settings → Applications**. [Edit the live settings](DEVELOPMENT.md) to change the three positions. Below 760 logical pixels, Evergreen keeps its mark and drops its text so two labeled windows still fit at 640 pixels.
 
 **Current private panel.** The [panel](research/2026-12-18-panel-state.md) adds each new window at the end of the task list. The active indication follows manager focus. Wider buttons can show an installed application icon. On a crowded bar the visible group stays in place when the launcher or tray takes keyboard focus. Click an inactive button to raise its window and any linked dialogs. Typing resumes in the window you last used in that group. [Click the active button](research/2026-12-19-minimize.md) to minimize it and return to the most recently focused visible window. When none remains, keyboard focus clears. A darker button with a short dash marks a minimized window. Click it to restore the window in place and give it focus. The table below includes planned behavior for dialogs, snapping and other task commands.
 
@@ -119,9 +119,11 @@ Typing filters only entries available through this menu, including applications 
 
 ## Evergreen Settings
 
-Open **Evergreen Settings** from All applications or search for it by name. Start launches the app and closes. Keep preference controls inside the Settings window. The taskbar, Alt+Tab and Alt+F4 work as they do for other windows.
+Open **Evergreen Settings** from All applications or search for it by name. Start launches the app and closes. Keep preference controls inside the Settings window. The taskbar, Alt+Tab and Alt+F4 work as they do for other windows. Click a category or press Ctrl+Tab to advance and Ctrl+Shift+Tab to go back. Apply saves just the current page.
 
-**Customization → Wallpaper** shows the current picture with a check mark. Click another picture or use the arrow keys to preview it. Use **Choose image…** or Ctrl+O for a local image. Click **Apply** or press Enter to change all displays. Escape cancels the preview. Close the window to leave an unapplied choice behind. Ctrl+Tab switches categories. See the [file formats and recovery steps](DEVELOPMENT.md).
+**Customization → Wallpaper** shows the current picture with a check mark. Click another picture or use the arrow keys to preview it. Use **Choose image…** or Ctrl+O for a local image. Click **Apply** or press Enter to change all displays. Escape cancels the preview. Close the window to leave an unapplied choice behind. See the [file formats and recovery steps](DEVELOPMENT.md).
+
+**Applications → Default terminal** controls Evergreen’s Terminal action and any quick launch button that follows it. Select an installed terminal with the pointer or arrows. **Apply** or Enter saves the choice for the next launch. Escape restores the saved selection. **Automatic** returns to the session default. An unavailable saved app keeps its place in the settings file until you choose a replacement or Automatic. Existing terminal windows and other desktops keep their settings.
 
 ## Launchers, tray and dismissal
 

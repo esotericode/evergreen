@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! Validate the whole snapshot on both external reload and graphical edits.
+pub mod desktop;
 mod watch;
 use rustix::fs::{FlockOperation, OFlags, flock};
 use serde::Deserialize;
@@ -22,7 +23,7 @@ const LIMIT: u64 = 64 * 1024;
 #[derive(Clone, Default, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Settings {
-    pub terminal: Option<String>,
+    terminal: Option<toml::Spanned<String>>,
     schema_version: Option<u32>,
     wallpaper: Option<toml::Spanned<Wallpaper>>,
     pub quick_launch: Option<Vec<String>>,
@@ -55,7 +56,8 @@ impl Settings {
     pub fn initial() -> Self {
         let mut defaults = Self::parse(include_str!("../defaults.toml")).expect("bundled defaults");
         // Keep old launch commands as fallbacks for omitted fields.
-        defaults.terminal = env::var_os(TERMINAL).map(|s| s.into_string().unwrap_or_default());
+        defaults.terminal = env::var_os(TERMINAL)
+            .map(|s| toml::Spanned::new(0..0, s.into_string().unwrap_or_default()));
         if let Some(value) = env::var_os(QUICK_LAUNCH) {
             defaults.quick_launch = Some(
                 value
@@ -75,11 +77,7 @@ impl Settings {
         if settings.schema_version.is_some_and(|version| version != 1) {
             return Err("Unsupported settings version");
         }
-        if settings
-            .terminal
-            .as_deref()
-            .is_some_and(|id| !desktop_id(id))
-        {
+        if settings.terminal().is_some_and(|id| !desktop_id(id)) {
             return Err("Invalid terminal setting");
         }
         if let Some(ids) = &settings.quick_launch
@@ -91,6 +89,10 @@ impl Settings {
             return Err("Invalid quick_launch setting");
         }
         Ok(settings)
+    }
+
+    pub fn terminal(&self) -> Option<&str> {
+        self.terminal.as_ref().map(|v| v.get_ref().as_str())
     }
 
     pub fn picture(&self) -> Wallpaper {
@@ -151,6 +153,26 @@ pub fn save_wallpaper(expected: Wallpaper, next: Wallpaper) -> Result<(), &'stat
 }
 
 fn save_at(path: &Path, expected: Wallpaper, next: Wallpaper) -> Result<(), &'static str> {
+    edit_at(path, Change::Wallpaper(expected, next))
+}
+
+pub fn save_terminal(expected: Option<&str>, next: Option<&str>) -> Result<(), &'static str> {
+    let path = path().ok_or("Missing config directory")?;
+    if let Some(id) = next
+        && !desktop::installed(freedesktop_desktop_entry::default_paths(), Some(id), true)
+            .any(|app| app.terminal && app.id() == id)
+    {
+        return Err("Terminal unavailable. Choose another.");
+    }
+    edit_at(&path, Change::Terminal(expected, next))
+}
+
+enum Change<'a> {
+    Wallpaper(Wallpaper, Wallpaper),
+    Terminal(Option<&'a str>, Option<&'a str>),
+}
+
+fn edit_at(path: &Path, change: Change<'_>) -> Result<(), &'static str> {
     let dir = path.parent().ok_or(WRITE_FAILED)?;
     fs::create_dir_all(dir).map_err(|_| WRITE_FAILED)?;
     // The file itself changes inode on every save. Serialize cooperating
@@ -160,21 +182,52 @@ fn save_at(path: &Path, expected: Wallpaper, next: Wallpaper) -> Result<(), &'st
     let original = source(path, true)?;
     let text = original.as_deref().unwrap_or_default();
     let settings = Settings::parse(text)?;
-    if settings.picture() != expected {
-        return Err(CONFLICT);
-    }
-
-    // Splice the parser's value span, preserving quoted keys, comments,
-    // spacing and multiline arrays byte for byte.
+    let (key, span, next) = match change {
+        Change::Wallpaper(expected, next) if settings.picture() == expected => (
+            "wallpaper",
+            settings.wallpaper.as_ref().map(|v| v.span()),
+            Some(next.key().to_string()),
+        ),
+        Change::Terminal(expected, next) if settings.terminal() == expected => {
+            if next.is_some_and(|id| !desktop_id(id)) {
+                return Err("Invalid terminal setting");
+            }
+            (
+                "terminal",
+                settings.terminal.as_ref().map(|v| v.span()),
+                next.map(str::to_owned),
+            )
+        }
+        _ => return Err(CONFLICT),
+    };
+    // Both fields reject control characters. Only quotes and backslashes
+    // need escaping in these single-line TOML basic strings.
+    let value = next.map(|s| format!("\"{}\"", s.replace('\\', "\\\\").replace('"', "\\\"")));
     let newline = if text.contains("\r\n") { "\r\n" } else { "\n" };
-    let value = format!("\"{}\"", next.key());
     let mut updated = text.to_owned();
-    if let Some(old) = &settings.wallpaper {
-        updated.replace_range(old.span(), &value);
+    if let Some(range) = &span {
+        if let Some(value) = &value {
+            updated.replace_range(range.clone(), value);
+        } else {
+            // Automatic means omission. Preserve a trailing comment and
+            // handle quoted keys and even multiline string values.
+            let start = text[..range.start].rfind('\n').map_or(0, |i| i + 1);
+            let line = text[range.end..]
+                .split_inclusive('\n')
+                .next()
+                .unwrap_or_default();
+            let end = range.end
+                + if line.trim().is_empty() {
+                    line.len()
+                } else {
+                    0
+                };
+            updated.replace_range(start..end, "");
+        }
     }
     if !updated.is_empty()
         && !updated.ends_with('\n')
-        && (settings.schema_version.is_none() || settings.wallpaper.is_none())
+        && (settings.schema_version.is_none() || span.is_none())
     {
         updated.push_str(newline);
     }
@@ -182,16 +235,22 @@ fn save_at(path: &Path, expected: Wallpaper, next: Wallpaper) -> Result<(), &'st
         updated.push_str("schema_version = 1");
         updated.push_str(newline);
     }
-    if settings.wallpaper.is_none() {
-        updated.push_str("wallpaper = ");
+    if span.is_none()
+        && let Some(value) = value
+    {
+        updated.push_str(key);
+        updated.push_str(" = ");
         updated.push_str(&value);
         updated.push_str(newline);
     }
     if updated.len() as u64 > LIMIT {
         return Err("Settings file too large");
     }
-    if Settings::parse(&updated)?.picture() != next {
-        return Err(WRITE_FAILED);
+    let saved = Settings::parse(&updated)?;
+    match change {
+        Change::Wallpaper(_, next) if saved.picture() == next => (),
+        Change::Terminal(_, next) if saved.terminal() == next => (),
+        _ => return Err(WRITE_FAILED),
     }
     let mut stage = tempfile::NamedTempFile::new_in(dir).map_err(|_| WRITE_FAILED)?;
     stage
@@ -229,6 +288,41 @@ fn publish(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn terminal_edits_preserve_other_fields_and_reset_to_omission() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("settings.toml");
+        let edit = |old, new| edit_at(&file, Change::Terminal(old, new));
+        let first = Some("a.desktop");
+        edit(None, first).unwrap();
+        assert_eq!(
+            fs::read_to_string(&file).unwrap(),
+            "schema_version = 1\nterminal = \"a.desktop\"\n"
+        );
+        let id = Some("b\"\\c.desktop");
+        let extra = "quick_launch = [\r\n '@terminal', # keep\r\n]\r\n";
+        fs::write(
+            &file,
+            format!("{extra}'terminal' = '''a.desktop''' # old\r\n"),
+        )
+        .unwrap();
+        edit(first, id).unwrap();
+        save_at(&file, Wallpaper::Daybreak, Wallpaper::Drift).unwrap();
+        let updated = fs::read_to_string(&file).unwrap();
+        assert_eq!(Settings::parse(&updated).unwrap().terminal(), id);
+        assert_eq!(edit(first, None), Err(CONFLICT));
+        assert_eq!(
+            edit(id, Some("../bad.desktop")),
+            Err("Invalid terminal setting")
+        );
+        assert_eq!(fs::read_to_string(&file).unwrap(), updated);
+        edit(id, None).unwrap();
+        assert_eq!(
+            fs::read_to_string(&file).unwrap(),
+            format!("{extra} # old\r\nschema_version = 1\r\nwallpaper = \"drift\"\r\n")
+        );
+    }
 
     #[test]
     fn picker_creates_a_private_profile_and_migrates_legacy_values_in_place() {
@@ -336,7 +430,7 @@ mod tests {
             fs::write(&path, invalid).unwrap();
             assert!(current.reload(Some(&path), &defaults).is_err());
             assert_eq!(current.picture(), Wallpaper::Drift);
-            assert_eq!(current.terminal.as_deref(), Some("test.desktop"));
+            assert_eq!(current.terminal(), Some("test.desktop"));
             assert_eq!(current.quick_launch.as_ref().unwrap(), &["", "@terminal"]);
         }
         fs::write(&path, " ".repeat(LIMIT as usize + 1)).unwrap();

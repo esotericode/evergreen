@@ -32,7 +32,7 @@ You may be taking over from a different agent with no earlier conversation. Leav
 
 ## While working
 
-- Before adding or moving a user-facing control, apply the [placement review](docs/QUALITY.md) and [interaction guide](docs/INTERACTIONS.md). State the user's task, why they would look there first and what happens on dismissal. Keep preference editors in [Evergreen Settings](docs/decisions/0007-settings-and-start.md). Start can launch Settings. If placement is unclear, compare relevant desktop precedents and explain the tradeoff before coding.
+- **Before implementing any user-facing UI feature or change**, do a [design sanity check](docs/QUALITY.md). Walk through the task in the user's words. Explain where they would look first, why the proposed interaction is familiar, what happens on completion or cancellation and what existing workflow it could disrupt. Use the [interaction guide](docs/INTERACTIONS.md). If uncertain, compare relevant desktop precedents before coding. Keep preference editors in [Evergreen Settings](docs/decisions/0007-settings-and-start.md). Start can launch Settings.
 
 - For multi-step work, record the active ID, scope and affected paths in STATUS early. If work overlaps, check current branches or existing claims and coordinate boundaries. Do not undo another contributor’s work or silently replace their next step.
 - Prefer one reviewable outcome at a time. Keep the code, tests and documentation that explain the change together. Update relevant decisions when assumptions change. Use established build and test commands once available. If no software exists yet, run documentation and evidence checks. Do not invent build commands or test results.
