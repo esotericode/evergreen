@@ -2,6 +2,8 @@
 
 **2026-12-22 · M4 · Trial services**
 
+**L26 · [Trial audio](docs/research/2026-12-22-trial-audio.md) verified on `feat/l26-audio-output`.** Both PipeWire and Pulse playback were audible at the laptop. Virtual outputs covered default changes, volume, mute, unplug and provider restarts. Tray controls remain open.
+
 **L25 · Uncommon scales deferred.** Both keyboard task menu paths passed at 100%, 125%, 150%, 175% and 200% on Meteor Lake and Iris Xe. [Extended checks](docs/DEVELOPMENT.md) retain all 14 levels on software and by request on GPUs. No renderer or display settings changed.
 
 **L22 · [Sandboxed links](docs/research/2026-12-22-portal-links.md) checked on `test/l22-portal-links`.** Flatpak OpenURI and three native clients followed Firefox → Chrome → Firefox. Verified chooser cancellation, focus return and missing-provider behavior separately. The [upgraded trial](docs/research/2026-12-22-settings-login.md) retained wallpaper, terminal, shortcuts and Firefox across logins. Use Choose image… for local pictures. Dragging from Dolphin failed.
@@ -107,6 +109,7 @@
 |---|---|---|
 | H01-F | Verified · Single display | [Launch checks](crates/evergreen-session/tests/private.rs) cover stacking and typing without a click. Watch for interruptions from background apps. |
 | W20-C | Verified · Scripted input | [Cursor restoration](docs/research/2026-12-20-cursors.md) passed on the physical display. Try quick movements between resize handles, application content and the desktop by hand. |
+| L26 | Checked · Trial audio | [Session launcher](crates/evergreen-session/src/trial.rs) uses the login’s audio services. Repeat the [isolated check](docs/DEVELOPMENT.md) on connection changes. Queue [HDMI playback](docs/tracking/SECOND-DISPLAY.md). |
 | L24 | Merged · Start and taskbar details | [Visual review](docs/research/2026-12-22-settings-review.md). Check hover and dimming on a physical display. |
 | L23 | Checked · Settings polish | [Built-in display](docs/research/2026-12-22-settings-login.md) and [layout review](docs/research/2026-12-22-settings-review.md). Check moving between displays later. |
 | L22 | Checked · Sandboxed links | [OpenURI from a Flatpak](docs/research/2026-12-22-portal-links.md) reached both native browsers. A working AppChooser provider is required on the tested stack. |
@@ -172,11 +175,11 @@
 
 ## Resume here
 
-**L26 · Next for [M4](ROADMAP.md).** Check [audio services](docs/ARCHITECTURE.md) for [Q8](docs/QUALITY.md). Use a disposable audio session with a virtual output to verify default output, volume and mute reporting. Check provider loss and return without changing the laptop’s speakers. Do the [design check](docs/QUALITY.md) before adding controls.
+**L27 · Next for [M4](ROADMAP.md).** In `crates/evergreen-panel`, observe the default output, level and mute off the UI thread. Extend the [L26 fixture](scripts/tests/audio.py) to require live updates, an unavailable state and recovery after service restart. Start with the [isolated test](docs/DEVELOPMENT.md) and expect four playback confirmations. Do the [design check](docs/QUALITY.md) before adding tray controls.
 
 **Physical follow-up.** Keep HDMI checks in the [second-display session](docs/tracking/SECOND-DISPLAY.md). Retest dragging from Dolphin when the [Wayland adapter](docs/research/2026-12-22-settings-login.md) supports file transfers.
 
-**Trial installation.** The [dedicated account](docs/research/2026-12-21-trial-entry.md) was upgraded from 0.1.0-2 (`8ecf63b`) to 0.1.0-7 (release binaries at `82697f4`). The previous package is retained for rollback. Restored the original test preferences. Keep Plasma available and input automation in disposable sessions. The picker error correction is in source only.
+**Trial installation.** The [dedicated account](docs/research/2026-12-21-trial-entry.md) runs 0.1.0-8 (release binaries at `f9c6a98`), including the picker guidance. Retained 0.1.0-7 (`82697f4`) for rollback. Preserve its home, arrange a clean sign-out before upgrades and keep automation in disposable sessions. Keep Plasma available.
 
 For the [M3 exceptions](docs/research/2026-12-21-m3-compatibility.md), recheck Q5 on browser or River changes or failed recovery. Repeat Q6 with a monitor and an input device on one dock when available.
 

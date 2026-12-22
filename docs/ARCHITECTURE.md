@@ -193,7 +193,8 @@ The [focus policy](../crates/evergreen-wm/src/policy.rs) can accept a new window
 | Application discovery and launch | [Desktop Entry](https://specifications.freedesktop.org/desktop-entry/latest/) and [XDG directories](https://specifications.freedesktop.org/basedir/latest/) | Localized names, user overrides, hidden entries, file arguments and D-Bus activation |
 | Tray and notifications | [StatusNotifierItem](https://specifications.freedesktop.org/status-notifier-item/latest/) and [Desktop Notifications](https://specifications.freedesktop.org/notification/latest/) | Owner disappears, item returns, menu times out, action targets a vanished window |
 | File dialogs, screen sharing and screenshots | [XDG Desktop Portal](https://flatpak.github.io/xdg-desktop-portal/docs/) and PipeWire-compatible services | Real sandboxed client, cancellation, permission denial, revocation and disconnect |
-| Connectivity, sound and power | Evaluate existing network, Bluetooth, audio, power and login services in the chosen distribution | No adapter, unplug, provider restart, suspend and session switch |
+| Sound | [Trial playback](research/2026-12-22-trial-audio.md) uses the account’s PipeWire and Pulse sockets. WirePlumber handled output selection in the test. | Default output, mute, unplug, no output and service restart |
+| Connectivity and power | Evaluate existing network, Bluetooth, power and login services in the chosen distribution | No adapter, unplug, provider restart, suspend and session switch |
 | Files on the desktop and default applications | Evaluate existing file managers, MIME associations and trash support | Rename, drag, open with, removable media and recovery from accidental deletion |
 | Language and input | Input methods, Unicode and bidirectional layout | Composition, mirrored navigation and long labels |
 

@@ -105,7 +105,7 @@ Five of the twenty-six extra cases focus on a [Gio tray service](../crates/everg
 EVERGREEN_TEST_RENDER_NODE=/dev/dri/renderD128 ./scripts/check-session --gtk
 ```
 
-Use a work branch for changes. Open a pull request and wait for the private session job to pass on the current revision before merging into main. The [GitHub workflow](../.github/workflows/session.yml) runs this extended check with software rendering as an ordinary user on Arch Linux for pull requests and pushes to main. It also runs `./scripts/check-f04`, `./scripts/check-f01` and the short S08 measurement check. The separate locks job runs `./scripts/check-apps --locks` and `./scripts/check-apps recovery-window` with software rendering. Hardware rendering, the optional F01 sandbox and the isolated systemd check remain separate.
+Use a work branch for changes. Open a pull request and wait for the private session job to pass on the current revision before merging into main. The [GitHub workflow](../.github/workflows/session.yml) runs this extended check with software rendering as an ordinary user on Arch Linux for pull requests and pushes to main. It also runs `./scripts/check-f04`, `./scripts/check-f01` and the short S08 measurement check. The separate locks job checks [isolated audio](research/2026-12-22-trial-audio.md) and runs `./scripts/check-apps --locks` and `./scripts/check-apps recovery-window` with software rendering. Hardware rendering, the optional F01 sandbox and the isolated systemd check remain separate.
 
 ### Test crowded tasks · B11
 
@@ -399,6 +399,14 @@ Both checks simulate wake, disable the external output while locked and re-enabl
 For [persistent files](research/2026-12-21-trial-home.md) use only the dedicated `evergreen-trial` account. From the top-level shell on its own active text console, run `exec /usr/lib/evergreen-trial/evergreen-session --trial` after building and installing the [local Arch package](research/2026-12-21-trial-entry.md). The launcher must replace the login shell so that even a failed session cannot drop back to that prompt. The package also provides a separate Wayland session entry. Never point the login menu at `scripts/test-console` or `--private`. Check the package removal steps before installation.
 
 For the [L13 personal trial](research/2026-12-21-hdmi-resume.md), keep the dedicated login and its home across sessions. Sign in through the existing greeter. Use an isolated session or a different machine for automated testing. Before updating the package, arrange a normal logout from Evergreen so that a restarted component cannot load a different build mid-session.
+
+For the [L26 audio check](research/2026-12-22-trial-audio.md) use an ordinary user on Arch with user namespaces, `bubblewrap`, `dbus`, `coreutils`, `python`, `pipewire`, `pipewire-audio`, `pipewire-pulse`, `wireplumber` and `libpulse`. No trial account or sound device is needed. Run the Rust test from the checkout so the [fixture](../scripts/tests/audio.py) starts with isolated devices, sockets and services.
+
+```sh
+cargo +stable test --locked -p evergreen-session --bin evergreen-session -- --ignored --nocapture --exact trial::tests::trial_audio
+```
+
+Expect one passing test and four playback confirmations. Both clients must agree on the default output, stereo level and mute state. Removing the virtual headphones must restore the muted desk output. Fresh playback must succeed after restarting the services.
 
 For [L09](research/2026-12-21-trial-status.md) the trial login reads NetworkManager and UPower. To test service transitions without touching either daemon, run `./scripts/check-session --gtk`. In addition to the River cases this exercises both providers on a temporary D-Bus. Expect independent readings to recover when a service returns.
 
