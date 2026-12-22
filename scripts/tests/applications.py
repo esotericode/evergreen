@@ -1410,10 +1410,19 @@ def title_buttons(case, mouse, gpu):
             (folder / "Default" / "Preferences").write_text('{"browser":{"custom_chrome_frame":false}}')
 
     log = Path("application.log")
-    app = open_instance(target, folder, log)
+    if target == "documents":
+        app = open_instance(target, folder, log)
+    else:
+        page = Path("owner.html").absolute()
+        page.write_text("""<!doctype html><title>Owner</title>
+            <body style="margin:0;height:100vh;background:teal"
+              onclick="window.open('small.html','utility','popup,width=190,height=130')">Open</body>""")
+        page.with_name("small.html").write_text(
+            "<title>Tiny utility with a deliberately long title</title><body>Utility</body>")
+        app = open_browser(target, folder, log, page.as_uri())
     wait("first active task", lambda: enters(log) and buttons(1, 0, count=1), 22)
     if target != "documents":
-        wait("browser ready", lambda: "Draft" in (attribute(log, "title") or ""))
+        wait("owner page", lambda: screenshot(1)(640, 365, (0, 128, 128)))
     verify_gpu(gpu)
     handle, = windows(True)
     full = (True, 4, 36, 1272, 636) if framed else (False, 0, 0, 1280, 676)
@@ -1446,6 +1455,7 @@ def title_buttons(case, mouse, gpu):
     trace = PROTOCOL.read_bytes()
     if trace.rfind(f"{handle}.inform_maximized()".encode()) > trace.rfind(f"{handle}.inform_unmaximized()".encode()):
         zoom(False, None)
+
     # Fresh Firefox can briefly supply a 700px-tall frame before accepting
     # the fit above the 44px panel. Save the actual settled restore point.
     def fitted():
@@ -1465,6 +1475,22 @@ def title_buttons(case, mouse, gpu):
     wait("task restore", lambda: enters(log) > before and buttons(1, 0, count=1)
          and windows(True)[handle] == full)
     zoom(False, initial)
+    if target != "documents":
+        # Chrome can choose a system frame for a small popup even when
+        # the owner supplied its own buttons. Check the actual new window.
+        wait("owner ready after restore", lambda: screenshot(1)(640, 365, (0, 128, 128)))
+        before = enters(log)
+        pointer(mouse, 640, 355, 1)
+        wait("utility focused", lambda: len(windows(True)) == 2 and enters(log) > before)
+        popup, = set(windows(True)) - {handle}
+        ssd, x, y, width, _ = windows(True)[popup]
+        assert width < 300, width
+        before = enters(log)
+        pointer(mouse, x + width - (14 if ssd else 18), y + (-18 if ssd else 21), 1)
+        wait("popup closed", lambda: f"{popup}.closed()".encode() in PROTOCOL.read_bytes()
+             and enters(log) > before and buttons(1, 0, count=1))
+        assert windows(True)[handle] == initial
+        print(f"Small popup width={width} Evergreen frame={ssd}, focus returned", flush=True)
     click(0)
     assert app.wait(timeout=10) == 0
     print(f"Title controls passed on {target}, Evergreen frame={framed}, restored {initial[1:]}", flush=True)
