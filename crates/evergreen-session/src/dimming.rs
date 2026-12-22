@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! An independent idle notification for the built-in backlight. No lock,
-//! suspend, output enable or permanent brightness settings are changed here.
+//! Share UPower and session lifetime between two independent idle monitors.
+//! This one changes backlight levels. screen_off owns output power.
 use crate::{backlight::Backlight, idle::Monitor, preferences::Preferences, seat};
 use evergreen_settings::PowerState;
 use futures_util::StreamExt;
@@ -10,7 +10,7 @@ use std::{
     time::Duration,
 };
 use tokio::{
-    sync::{oneshot, watch},
+    sync::watch,
     task::JoinHandle,
     time::{sleep, timeout},
 };
@@ -20,7 +20,7 @@ const UPOWER: &str = "org.freedesktop.UPower";
 const RETRY: Duration = Duration::from_secs(15);
 
 pub struct Worker {
-    stop: oneshot::Sender<()>,
+    stop: watch::Sender<()>,
     task: JoinHandle<()>,
 }
 
@@ -31,7 +31,7 @@ impl Worker {
         seat: &seat::Watch,
         settings: watch::Receiver<Preferences>,
     ) -> Self {
-        let (stop, done) = oneshot::channel();
+        let (stop, done) = watch::channel(());
         let login = seat.session.clone();
         let active = seat.active.subscribe();
         let task = tokio::spawn(async move {
@@ -40,26 +40,36 @@ impl Worker {
             let mut display_control = Backlight::new(root, login.clone());
             let (tx, source) = watch::channel(None);
             let observing = tokio::spawn(observe_source(login.connection().clone(), tx));
-            let result = run(
+            let off = crate::screen_off::run(
                 &display,
-                &mut display_control,
-                settings,
-                source,
-                &active,
-                &status,
-                done,
-            )
-            .await;
+                settings.clone(),
+                source.clone(),
+                active.clone(),
+                done.clone(),
+            );
+            let dim = async {
+                let result = run(
+                    &display,
+                    &mut display_control,
+                    settings,
+                    source,
+                    &active,
+                    &status,
+                    done,
+                )
+                .await;
+                if let Err(e) = result {
+                    eprintln!("display dimming unavailable: {e}");
+                    publish(&status, PowerState::Unavailable).await;
+                }
+                if *active.borrow()
+                    && let Err(e) = display_control.restore().await
+                {
+                    eprintln!("could not restore brightness at exit: {e}");
+                }
+            };
+            tokio::join!(off, dim);
             observing.abort();
-            if let Err(e) = result {
-                eprintln!("display dimming unavailable: {e}");
-                publish(&status, PowerState::Unavailable).await;
-            }
-            if *active.borrow()
-                && let Err(e) = display_control.restore().await
-            {
-                eprintln!("could not restore brightness at exit: {e}");
-            }
         });
         Self { stop, task }
     }
@@ -67,14 +77,14 @@ impl Worker {
     pub async fn stop(self) {
         let _ = self.stop.send(());
         if timeout(Duration::from_secs(3), self.task).await.is_err() {
-            eprintln!("timed out stopping display dimming");
+            eprintln!("timed out stopping display timers");
         }
     }
 }
 
 // Status is display-only, never a command channel. Publish by replacement so a
 // reader cannot observe a partial value or redirect a write through a symlink.
-async fn publish(path: &Path, state: PowerState) {
+pub(crate) async fn publish(path: &Path, state: PowerState) {
     let target = path.to_owned();
     let _ = tokio::task::spawn_blocking(move || -> io::Result<()> {
         use std::io::Write;
@@ -141,7 +151,7 @@ async fn run(
     mut source: watch::Receiver<Option<bool>>,
     active: &watch::Receiver<bool>,
     status: &Path,
-    mut done: oneshot::Receiver<()>,
+    mut done: watch::Receiver<()>,
 ) -> io::Result<()> {
     let mut active = active.clone();
     let mut timer = Monitor::connect(socket, None).await?;
@@ -154,7 +164,7 @@ async fn run(
     loop {
         let awake = *active.borrow_and_update();
         let battery = *source.borrow_and_update();
-        let config = settings.borrow_and_update().dim;
+        let config = settings.borrow_and_update().power.dim;
         let delay = battery
             .filter(|_| awake && available)
             .and_then(|b| config.delay(b));
@@ -188,7 +198,7 @@ async fn run(
         }
         tokio::select! {
             biased;
-            _ = &mut done => break,
+            _ = done.changed() => break,
             changed = active.changed() => if changed.is_err() { break; },
             changed = source.changed() => if changed.is_err() { break; },
             changed = settings.changed() => {

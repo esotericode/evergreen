@@ -13,3 +13,7 @@ quick_launch = ["org.kde.dolphin.desktop", "firefox.desktop", "@terminal"]
 # Built-in display dimming. Use 30, 60, 120, 300 or 600 seconds, or 0 for Never.
 # dim_battery_seconds = 0
 # dim_plugged_seconds = 0
+# Screen off after inactivity, in seconds. Only displays are powered down.
+# Choose 30, 60, 120, 300, 600, 900, 1800, 3600 or 0 for Never.
+# off_battery_seconds = 0
+# off_plugged_seconds = 0

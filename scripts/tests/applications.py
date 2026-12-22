@@ -33,7 +33,7 @@ QUICK = {"quick-dolphin": ("dolphin", "dolphin", None),
 XWAYLAND = ("xwayland", "xwayland-unplug")
 KEYBOARD_TABS = {"tabs-keyboard-firefox": "profiles", "tabs-keyboard-chrome": "chrome"}
 DISPLAY_TABS = {"tabs-display-firefox": "profiles", "tabs-display-chrome": "chrome", **KEYBOARD_TABS}
-TWO_OUTPUTS = ("lock", "lock-unplug", "sleep-lock", "sleep-prompt", "sleep-replug", "sleep-draft", "sleep-failure", "save-as-unplug", "save-as-devices", "xwayland-unplug", *DISPLAY_TABS)
+TWO_OUTPUTS = ("sleep-screen-off", "lock", "lock-unplug", "sleep-lock", "sleep-prompt", "sleep-replug", "sleep-draft", "sleep-failure", "save-as-unplug", "save-as-devices", "xwayland-unplug", *DISPLAY_TABS)
 TABS = {"tabs-firefox": "profiles", "tabs-chrome": "chrome", "tabs-restore-chrome": "chrome"}
 WORKSPACE = {"workspace-firefox": "profiles", "workspace-chrome": "chrome"}
 SWITCH = {"switch-firefox": "profiles", "switch-chrome": "chrome"}
@@ -50,7 +50,7 @@ TITLE_BUTTONS = {"buttons-kwrite": "documents", "buttons-chrome": "chrome",
                  "buttons-breeze-firefox": "profiles"}
 WALKTHROUGH = {"walkthrough-firefox": "profiles", "walkthrough-chrome": "chrome"}
 LOGIN_EDITOR = ("sleep-settings", "seat-return", "seat-fast", "seat-relock", "sleep-save", "sleep-reauth", "sleep-draft")
-SLEEP = (*LOGIN_EDITOR, "sleep-dimming", "seat-locked", "seat-delayed", "seat-sleep", "sleep-lock", "sleep-replug", "sleep-renew",
+SLEEP = (*LOGIN_EDITOR, "sleep-dimming", "sleep-screen-off", "seat-locked", "seat-delayed", "seat-sleep", "sleep-lock", "sleep-replug", "sleep-renew",
          "sleep-prompt", "sleep-prompt-fallback",
          "sleep-deadline", "sleep-video", "sleep-delayed", "sleep-cycle",
          "sleep-failure", "sleep-early", "sleep-lost", "sleep-no-lock")
@@ -3088,7 +3088,7 @@ def exercise(case, gpu):
         verify_gpu(gpu)
         exercise_sleep = runpy.run_path("/check/sleep.py")["exercise"]
         lock = runpy.run_path("/check/lock.py")
-        if case in ("sleep-draft", "sleep-replug"):
+        if case in ("sleep-draft", "sleep-replug", "sleep-screen-off"):
             run("wlr-randr", "--output", secondary, "--on", "--custom-mode", "1280x720@75Hz",
                 "--scale", "1.25", "--pos", "1280,0")
             wait("external ready", lambda: "outputs=2 locked=false" in events())
@@ -3392,7 +3392,7 @@ set -- -log-level warning -c 'echo "$DISPLAY" > "$XDG_RUNTIME_DIR/x-display"'
         cmd.append("--test-lock")
         if case == "sleep-video":
             cmd.extend(["--idle-seconds", str(sleep["VIDEO_IDLE_SECONDS"])])
-        cmd.append("--lock-settings" if case in ("sleep-settings", "sleep-dimming") else "--lock-before-sleep")
+        cmd.append("--lock-settings" if case in ("sleep-settings", "sleep-dimming", "sleep-screen-off") else "--lock-before-sleep")
     elif case in IDLE:
         if case == "idle-rearm":
             runpy.run_path("/check/lock.py")["prepare"]("lock-retry")

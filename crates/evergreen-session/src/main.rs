@@ -10,6 +10,7 @@ mod notify;
 mod preferences;
 mod processes;
 mod recovery;
+mod screen_off;
 mod seat;
 mod sleep;
 mod trial;

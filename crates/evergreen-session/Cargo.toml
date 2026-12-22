@@ -13,6 +13,7 @@ evergreen-settings = { path = "../evergreen-settings" }
 evergreen-state = { path = "../evergreen-state" }
 rustix = { version = "1", features = ["net", "process", "termios", "thread"] }
 tempfile = "3"
+wayland-protocols-wlr = { version = "0.3", features = ["client"] }
 wayland-client = "0.31"
 wayland-protocols = { version = "0.32", features = ["client", "staging"] }
 tokio = { version = "1", features = ["io-util", "macros", "net", "process", "rt", "signal", "sync", "time"] }

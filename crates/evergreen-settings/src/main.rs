@@ -111,8 +111,9 @@ struct Snapshot {
     shortcuts: config::Slots,
     tapping: Option<bool>,
     lock: config::ScreenLock,
-    dim: config::Dimming,
-    power: config::PowerState,
+    power: config::Power,
+    dim_state: config::PowerState,
+    off_state: config::PowerState,
 }
 
 #[derive(Debug, Clone)]
@@ -132,8 +133,9 @@ enum Message {
     TapSaved(Result<bool>),
     Timeout(u8),
     LockSaved(Result<config::ScreenLock>),
-    Dim(power::Profile, u16),
-    DimSaved(Result<config::Dimming>),
+    Delay(power::Field, u16),
+    DelayMenu(Option<power::Field>),
+    PowerSaved(Result<config::Power>),
     TestClick(tapping::Click),
     ClearTest(std::time::Instant),
     Image(Wallpaper, image::Handle),
@@ -157,12 +159,14 @@ fn watch() -> impl Stream<Item = Message> {
         loop {
             let Ok((watch, result)) = tokio::task::spawn_blocking(move || {
                 let path = config::path();
-                let power = config::PowerState::path();
+                let dim = config::PowerState::path(config::PowerState::FILE);
+                let off = config::PowerState::path(config::PowerState::OFF_FILE);
                 let files = path
                     .clone()
                     .into_iter()
                     .chain(WebLinks::watch_paths())
-                    .chain(power.clone());
+                    .chain(dim.clone())
+                    .chain(off.clone());
                 let watch = Watch::with_files(files, default_paths()).ok();
                 let defaults = Settings::initial();
                 let mut settings = Settings::default();
@@ -172,8 +176,9 @@ fn watch() -> impl Stream<Item = Message> {
                         wallpaper: settings.picture(),
                         tapping: settings.tapping(),
                         lock: settings.screen_lock(),
-                        dim: settings.dimming(),
-                        power: config::PowerState::read(power.as_deref()),
+                        power: settings.power(),
+                        dim_state: config::PowerState::read(dim.as_deref()),
+                        off_state: config::PowerState::read(off.as_deref()),
                         terminal: settings.terminal().map(str::to_owned),
                         shortcuts: settings
                             .shortcuts()
@@ -338,8 +343,9 @@ impl Preferences {
                     shortcuts,
                     tapping,
                     lock,
-                    dim,
                     power,
+                    dim_state,
+                    off_state,
                 } = match result {
                     Ok(values) => values,
                     Err(error) => {
@@ -351,8 +357,9 @@ impl Preferences {
                 self.quick.reload(shortcuts);
                 self.tapping.reload(tapping);
                 self.lock.reload(lock);
-                self.power.state = power;
-                self.power.reload(dim);
+                self.power.dim = dim_state;
+                self.power.off = off_state;
+                self.power.reload(power);
                 if self.active.is_none_or(|previous| previous == self.selected) {
                     self.selected = active;
                 }
@@ -449,11 +456,11 @@ impl Preferences {
                 }
             }
             Message::Input(status) => self.tapping.update(status),
-            Message::DimSaved(result) => {
+            Message::PowerSaved(result) => {
                 self.saving = false;
                 match result {
                     Ok(_) if self.closing => return iced::exit(),
-                    Ok(dim) => self.power.reload(dim),
+                    Ok(power) => self.power.reload(power),
                     Err(error) => {
                         self.power.error = Some(error);
                         self.closing = false;
@@ -495,6 +502,7 @@ impl Preferences {
             _ if self.saving || self.browsing => (),
             Message::Page(page) => {
                 self.quick.back();
+                self.power.dismiss();
                 self.page = page;
                 self.tapping.click = None;
                 let icons = self.load_icons();
@@ -533,12 +541,16 @@ impl Preferences {
                     self.tapping.click = None;
                 }
             }
-            Message::Dim(profile, seconds) => {
+            Message::Delay(field, seconds) => {
                 if self.page == Page::Power && self.power_editable() {
-                    self.power.choose(profile, seconds);
+                    self.power.choose(field, seconds);
                 }
             }
+            Message::DelayMenu(field) => self.power.menu(field),
             Message::Key(key) if self.page == Page::Power => {
+                if self.power.dismiss() && matches!(key, Named::Escape | Named::Enter) {
+                    return Task::none();
+                }
                 if key == Named::Enter {
                     return self.update(Message::Apply);
                 }

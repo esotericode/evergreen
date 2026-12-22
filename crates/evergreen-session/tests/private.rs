@@ -2149,12 +2149,15 @@ fn power_settings_follow_the_charger_without_losing_edits_or_changing_lock() {
     expect_settings_pixel(&run, "Power selected", 247, 282, CHOSEN);
     let apply = |label, color| expect_settings_pixel(&run, label, 940, 618, color);
     let saved = || fs::read_to_string(&file).unwrap();
-    let battery = |plugged| {
+    let off = run.root().join("run/evergreen-screen-off");
+    let source = |plugged| {
+        let name = if plugged { "plugged" } else { "battery" };
+        fs::write(&status, name).unwrap();
+        fs::write(&off, name).unwrap();
         expect_frame(&run, "active power source", |p| {
-            // The accent text alongside the active profile follows the charger.
-            let y0 = if plugged { 267 } else { 167 };
-            (y0..y0 + 24).any(|y| {
-                (595..655).any(|x| {
+            let left = if plugged { 893 } else { 716 };
+            (148..166).any(|y| {
+                (left..left + 65).any(|x| {
                     let i = (y * 1280 + x) * 3;
                     p[i + 2] > 210 && p[i + 2].saturating_sub(p[i]) > 60
                 })
@@ -2164,35 +2167,50 @@ fn power_settings_follow_the_charger_without_losing_edits_or_changing_lock() {
     run.keys(&["-k", "Home", "-k", "Return"]);
     apply("unavailable", APPLY_OFF);
     assert_eq!(saved(), original);
-    fs::write(&status, "plugged").unwrap();
-    battery(true);
-    mouse.move_to(520, 218);
-    expect_settings_pixel(&run, "battery 30 seconds", 490, 218, POINTED);
+    source(true);
+    mouse.move_to(745, 235);
+    expect_settings_pixel(&run, "battery interval", 670, 235, POINTED);
+    mouse.button(0x110, true);
+    mouse.button(0x110, false);
+    expect_settings_pixel(&run, "dim interval menu", 802, 399, APPLY_OFF);
+    mouse.move_to(745, 267);
+    expect_settings_pixel(&run, "30 seconds", 670, 267, CHOSEN);
     mouse.button(0x110, true);
     mouse.button(0x110, false);
     apply("battery draft", APPLY_ON);
     mouse.move_to(1100, 570);
-    fs::write(&status, "battery").unwrap();
-    battery(false);
-    expect_settings_pixel(&run, "draft retained", 490, 218, CHOSEN);
-    run.keys(&["-k", "Down", "-k", "Left", "-k", "Escape"]);
+    source(false);
+    expect_settings_pixel(&run, "draft retained", 670, 235, CHOSEN);
+    mouse.move_to(916, 302);
+    expect_settings_pixel(&run, "off interval", 942, 302, POINTED);
+    mouse.button(0x110, true);
+    mouse.button(0x110, false);
+    expect_settings_pixel(&run, "off interval menu", 973, 442, APPLY_OFF);
+    run.keys(&["-k", "Escape"]);
+    expect_settings_pixel(&run, "just the menu closed", 973, 442, [35; 3]);
+    apply("draft retained after dismissal", APPLY_ON);
+    run.keys(&["-k", "Escape"]);
     apply("after undo", APPLY_OFF);
     assert_eq!(saved(), original);
     run.keys(&[
-        "-k", "Up", "-k", "Home", "-k", "Tab", "-k", "Left", "-k", "Return",
+        "-k", "Up", "-k", "Left", "-k", "Tab", "-k", "Home", "-k", "Right", "-k", "Tab", "-k",
+        "Left", "-k", "Tab", "-k", "Home", "-k", "Return",
     ]);
     apply("saved", APPLY_OFF);
     let end = Instant::now() + Duration::from_secs(5);
-    while !saved().contains("dim_plugged_seconds = 600") {
+    while !saved().contains("off_plugged_seconds = 3600") {
         assert!(Instant::now() < end, "power settings still {}", saved());
         std::thread::sleep(Duration::from_millis(15));
     }
     assert!(saved().starts_with(original) && saved().contains("dim_battery_seconds = 30"));
+    assert!(
+        saved().contains("dim_plugged_seconds = 600")
+            && saved().contains("off_battery_seconds = 60")
+    );
     run.keys(&["-k", "End"]);
-    apply("AC draft", APPLY_ON);
+    apply("draft before external change", APPLY_ON);
     fs::write(&file, saved().replace("seconds = 600", "seconds = 60")).unwrap();
     apply("external change", APPLY_OFF);
-    expect_settings_pixel(&run, "external update", 580, 318, CHOSEN);
     fs::write(&status, "no-backlight").unwrap();
     expect_frame(&run, "backlight unavailable", |p| {
         (600..636).any(|y| {
@@ -2204,7 +2222,9 @@ fn power_settings_follow_the_charger_without_losing_edits_or_changing_lock() {
     });
     run.keys(&["-k", "End", "-k", "Return"]);
     apply("after removal", APPLY_OFF);
-    assert!(saved().contains("dim_plugged_seconds = 60"));
+    assert!(saved().contains("dim_battery_seconds = 30"));
+    run.keys(&["-k", "Down", "-k", "End"]);
+    apply("screen off remains available", APPLY_ON);
     kill_process(Pid::from_child(&run.child), Signal::INT).unwrap();
     run.finish(true);
 }

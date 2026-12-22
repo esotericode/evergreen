@@ -1,14 +1,14 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! Observe the same validated snapshot as Settings, independently of the
 //! panel. Never do filesystem work on the launcher's lock or sleep path.
-use evergreen_settings::{Dimming, ScreenLock, Settings, Watch};
+use evergreen_settings::{Power, ScreenLock, Settings, Watch};
 use std::{future::pending, io, path::PathBuf, time::Duration};
 use tokio::sync::watch::{self, Receiver};
 
 #[derive(Clone, Copy, Default, PartialEq, Eq)]
 pub struct Preferences {
     pub lock: ScreenLock,
-    pub dim: Dimming,
+    pub power: Power,
 }
 
 pub async fn observe(path: PathBuf) -> io::Result<Receiver<Preferences>> {
@@ -24,7 +24,7 @@ pub async fn observe(path: PathBuf) -> io::Result<Receiver<Preferences>> {
                     .reload(Some(&file), &Settings::default())
                     .map(|()| Preferences {
                         lock: settings.screen_lock(),
-                        dim: settings.dimming(),
+                        power: settings.power(),
                     });
                 (watch, result)
             })
@@ -43,7 +43,7 @@ pub async fn observe(path: PathBuf) -> io::Result<Receiver<Preferences>> {
                     });
                 }
                 Err(error) => {
-                    eprintln!("keeping screen lock settings and dimming: {error}");
+                    eprintln!("keeping screen lock settings and display timers: {error}");
                     if initial {
                         tx.send_replace(Preferences::default());
                     }

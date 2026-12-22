@@ -212,7 +212,7 @@ def serve(case):
 
     bus.register_object(OBJECT, interface.interfaces[0], inhibit, prop, None)
     bus.register_object(PATH, interface.interfaces[1], inhibit, prop, None)
-    if case == "sleep-dimming":
+    if case in ("sleep-dimming", "sleep-screen-off"):
         bus.register_object(POWER_PATH, interface.interfaces[2], None, prop, None)
         reply = bus.call_sync("org.freedesktop.DBus", "/org/freedesktop/DBus", "org.freedesktop.DBus",
                               "RequestName", GLib.Variant("(su)", (POWER, 4)), None, 0, 2000, None)
@@ -245,7 +245,7 @@ def fixture(case, env, wait, done):
 
 
 def count(case):
-    if case == "sleep-dimming" or case in FATAL or (case.startswith("seat-") and case != "seat-sleep"):
+    if case in ("sleep-dimming", "sleep-screen-off") or case in FATAL or (case.startswith("seat-") and case != "seat-sleep"):
         return 1
     return 3 if case in ("sleep-settings", "sleep-cycle", "sleep-lock", "sleep-renew") else 2
 
@@ -431,6 +431,35 @@ def exercise_prompt(case, wait, events, signal, released, lock):
     assert events().count("started Locker ") == 1 and "River reported unlock" not in events()
 
 
+def exercise_screen_off(wait, events, signal, lock):
+    # Two outputs. The backlight is intentionally missing.
+    runtime = Path(os.environ["XDG_RUNTIME_DIR"])
+    status = runtime / "evergreen-screen-off"
+    wait("outputs available", lambda: status.exists() and status.read_text() == "plugged")
+    dim = runtime / "evergreen-dimming"
+    wait("no backlight", lambda: dim.exists() and dim.read_text() == "no-backlight")
+    path = Path.home() / ".config/evergreen/settings.toml"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text("off_plugged_seconds = 30\noff_battery_seconds = 0\n")
+    wait("two outputs off", lambda: events().count(" Off\n") == 2, timeout=39)
+    assert "started Locker " not in events()
+    before = len(events())
+    signal("battery")
+    wait("Never wakes both", lambda: events()[before:].count(" On\n") == 2)
+    signal("plugged")
+    wait("second idle period", lambda: events().count(" Off\n") == 4, timeout=39)
+    signal("Lock")
+    wait("lock while off", lambda: "swaylock confirmed compositor lock" in events()
+         and "River reported lock" in events())
+    # Removing an output must wake the surviving one without unlocking it.
+    before = len(events())
+    sp.run(["wlr-randr", "--output", lock["EXTERNAL"], "--off"], check=True, timeout=5)
+    wait("remaining screen awake", lambda: " On\n" in events()[before:])
+    wait("covered on return", lambda: lock["covered"](
+        lock["PRIMARY"], lock["BUILTIN"], bytes.fromhex("14332d"), lock["BLACK"]))
+    assert "River reported unlock" not in events() and events().count("started Locker ") == 1
+
+
 def exercise_dimming(wait, events, trace, signal):
     status = Path(os.environ["XDG_RUNTIME_DIR"]) / "evergreen-dimming"
     wait("missing backlight", lambda: status.exists() and status.read_text() == "no-backlight")
@@ -441,7 +470,7 @@ def exercise_dimming(wait, events, trace, signal):
     panel.symlink_to(ROOT)
     path = Path.home() / ".config/evergreen/settings.toml"
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text("dim_plugged_seconds = 30\ndim_battery_seconds = 0\n")
+    path.write_text("dim_plugged_seconds = 30\ndim_battery_seconds = 0\noff_plugged_seconds = 30\n")
     wait("AC profile", lambda: status.read_text() == "plugged")
     signal("battery")
     wait("battery profile", lambda: status.read_text() == "battery")
@@ -454,14 +483,17 @@ def exercise_dimming(wait, events, trace, signal):
         wait("visible player", lambda: "panel update count=1 focus=1" in events())
         wait("playback inhibitor", lambda: b".create_inhibitor(" in trace.read_bytes())
         time.sleep(31)
-        assert not (ROOT / "levels").exists()
+        assert not (ROOT / "levels").exists() and " Off\n" not in events()
     finally:
         player.terminate()
         player.wait(timeout=4)
     wait("idle dim", lambda: "idle display dimmed" in events(), timeout=37)
     assert (ROOT / "brightness").read_text() == "350"
+    wait("screen off", lambda: " Off\n" in events())
+    before = len(events())
     (ROOT / "reject-once").touch()
     sp.run(["wtype", "-s", "150", "-k", "x"], check=True, timeout=5)
+    wait("display wake", lambda: " On\n" in events()[before:])
     wait("temporary restore error", lambda: status.read_text() == "failed")
     wait("activity", lambda: "idle brightness restored" in events())
     wait("retry succeeded", lambda: status.read_text() == "plugged")
@@ -571,6 +603,9 @@ def exercise(case, wait, events, crash, trace, lock, done, *, key=None, menu=Non
             assert lock["covered"](lock["EXTERNAL"], (960, 600), color)
 
     assert "sleep delay acquired" in events() and not released(1)
+    if case == "sleep-screen-off":
+        exercise_screen_off(wait, events, signal, lock)
+        return
     if case == "sleep-dimming":
         exercise_dimming(wait, events, trace, signal)
         return
