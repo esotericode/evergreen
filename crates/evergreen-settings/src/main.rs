@@ -206,8 +206,8 @@ async fn browse(path: Option<PathBuf>) -> Result<Option<Preview>> {
     let path = if let Some(path) = path {
         path
     } else {
-        // Reuse the native chooser available on the trial. Dropping a file
-        // on the window needs no external helper or running portal.
+        // Winit 0.30 on Wayland does not deliver file drops. The picker
+        // needs to explain how to recover on its own.
         let output = tokio::process::Command::new("/usr/bin/kdialog")
             .args([
                 "--title",
@@ -221,12 +221,15 @@ async fn browse(path: Option<PathBuf>) -> Result<Option<Preview>> {
             .kill_on_drop(true)
             .output()
             .await
-            .map_err(|_| "Drop a picture here or install KDialog.")?;
+            .map_err(|error| match error.kind() {
+                std::io::ErrorKind::NotFound => "Install KDialog to browse.",
+                _ => "Couldn’t open KDialog.",
+            })?;
         if output.status.code() == Some(1) {
             return Ok(None);
         }
         if !output.status.success() {
-            return Err("Cannot open the file chooser. Drop a picture here.");
+            return Err("Couldn’t open KDialog.");
         }
         use std::os::unix::ffi::OsStringExt;
         let mut bytes = output.stdout;

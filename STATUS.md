@@ -2,7 +2,9 @@
 
 **2026-12-22 · M4 · Trial services**
 
-**L24-R · [Settings and shell review](docs/research/2026-12-22-settings-review.md).** Fixed clipped text in an empty Quick launch row and tested Undo. Use the [Settings review checklist](docs/QUALITY.md) as pages grow. The keyboard task menu can [restart the panel](docs/LIMITS.md) on Meteor Lake at 110% or 112.5%. Reproduced at 110% on the earlier main as well. Use 100% or 125% on this GPU while investigating.
+**L22 · [Sandboxed links](docs/research/2026-12-22-portal-links.md) checked on `test/l22-portal-links`.** Flatpak OpenURI and three native clients followed Firefox → Chrome → Firefox. Verified chooser cancellation, focus return and missing-provider behavior separately. The [upgraded trial](docs/research/2026-12-22-settings-login.md) retained wallpaper, terminal, shortcuts and Firefox across logins. Use Choose image… for local pictures. Dragging from Dolphin failed.
+
+**L24-R · [Settings review](docs/research/2026-12-22-settings-review.md) merged via [#40](https://github.com/esotericode/evergreen/pull/40) at `82697f4`.** Use the [Settings checklist](docs/QUALITY.md) as pages grow. The keyboard task menu can [restart the panel](docs/LIMITS.md) on Intel Meteor Lake at 110% or 112.5%. A diagnostic build without compressed modifiers passed. The original build passed on Iris Xe. Use 100% or 125% on Meteor Lake for now.
 
 **L24 · [Start and taskbar details](docs/research/2026-12-22-shell-details.md) merged via [#39](https://github.com/esotericode/evergreen/pull/39) at `1f494fe`.** [PR checks](https://github.com/esotericode/evergreen/actions/runs/50997723261) passed. Refined hover, minimized tasks, quick launch hints, alignment and keyboard shortcuts.
 
@@ -104,16 +106,16 @@
 | H01-F | Verified · Single display | [Launch checks](crates/evergreen-session/tests/private.rs) cover stacking and typing without a click. Watch for interruptions from background apps. |
 | W20-C | Verified · Scripted input | [Cursor restoration](docs/research/2026-12-20-cursors.md) passed on the physical display. Try quick movements between resize handles, application content and the desktop by hand. |
 | L24 | Merged · Start and taskbar details | [Visual review](docs/research/2026-12-22-settings-review.md). Check hover and dimming on a physical display. |
-| L23 | Merged · Settings polish | [New layout](docs/research/2026-12-22-settings-polish.md). Recheck on the physical display after an upgrade. |
-| L22 | Next · Sandboxed links | Compare portal OpenURI with [the native clients](scripts/tests/browser-defaults.py) in a disposable session. |
-| L21 | Checked · Browser selection | [Applications → Web links](docs/research/2026-12-21-web-links.md) passed on Intel and software. Real trial login pending. |
-| L20 | Checked · Browser defaults | [HTTP and HTTPS](docs/research/2026-12-21-browser-defaults.md) reached both browsers. Check real login persistence after adding the control. |
-| L19 | Checked · Taskbar shortcuts | [Choose, clear or follow the default terminal](docs/research/2026-12-21-taskbar-settings.md). Check discovery and login persistence after upgrading. |
-| L18 | Checked · Default terminal | [Applications and Automatic](docs/research/2026-12-21-default-terminal.md). Verify discovery and persistence after a trial login. |
-| L17 | Checked · Settings | [Customization and custom imports](docs/research/2026-12-21-settings.md). Verify a real login and physical HDMI later. |
+| L23 | Checked · Settings polish | [Built-in display](docs/research/2026-12-22-settings-login.md) and [layout review](docs/research/2026-12-22-settings-review.md). Check moving between displays later. |
+| L22 | Checked · Sandboxed links | [OpenURI from a Flatpak](docs/research/2026-12-22-portal-links.md) reached both native browsers. A working AppChooser provider is required on the tested stack. |
+| L21 | Verified · Single display | [Applications → Web links](docs/research/2026-12-21-web-links.md) survived a fresh login. Firefox opened a link from Konsole. |
+| L20 | Verified · Native dispatch | [HTTP and HTTPS](docs/research/2026-12-21-browser-defaults.md) reached both browsers. |
+| L19 | Verified · Single display | [Quick launch](docs/research/2026-12-21-taskbar-settings.md) retained KWrite and the default terminal. |
+| L18 | Verified · Single display | [Terminal](docs/research/2026-12-21-default-terminal.md) retained Konsole after sign-in. |
+| L17 | Partial · Settings | [Custom import](docs/research/2026-12-22-settings-login.md) worked through KDialog. File drops failed. Repeat on a Wayland windowing library update. |
 | L16 | Checked · Wallpaper | [Live settings, restart and independent crops](docs/research/2026-12-21-daybreak.md). Physical HDMI remains open. |
 | L15 | Checked · Menu proportions | [Regular and compact layouts](docs/research/2026-12-21-trial-polish.md) on Intel and software. L16 checked the menu over bright and dark images. |
-| L14 | Checked · Lock guidance | Packaged swaylock instruction and fallback. Check a real unlock after upgrading. |
+| L14 | Checked · Local unlock | Packaged swaylock and the first edit after unlock worked on the [upgraded trial](docs/research/2026-12-22-settings-login.md). |
 | L13 | First trial run complete | [Trial login](docs/research/2026-12-21-hdmi-resume.md) remains available. |
 | L12 | Verified on one laptop | [Two displays through sleep and HDMI reconnect](docs/research/2026-12-21-hdmi-resume.md). Check dock behavior separately. |
 | L11 | Checked with limits · Local login switches | [Six isolated checks and a physical return](docs/research/2026-12-21-session-switch.md). No first-frame or first-key guarantee during immediate reactivation. |
@@ -168,11 +170,11 @@
 
 ## Resume here
 
-**L17–L21 · Physical follow-up.** After a clean trial sign-out and upgrade, try a custom photo, a file drop, a different terminal, quick launch and a browser change. Check all four preferences after signing back in, then restore the previous choices. Keep HDMI checks in the [second-display session](docs/tracking/SECOND-DISPLAY.md).
+**L25 · Next for [M4](ROADMAP.md).** Assess recovery for the [fractional-scale panel restart](docs/research/2026-12-22-settings-review.md). Run `EVERGREEN_TEST_RENDER_NODE=/dev/dri/renderD128 cargo +stable test --locked -p evergreen-session --test private -- --ignored --nocapture panel_state_keyboard_tasks_scale_and_menu` on the intended GPU. Expect one panel through all 14 scales. Recheck without diagnostic flags first. Keep geometry and unaffected GPUs unchanged.
 
-**L22 · Next for [M4](ROADMAP.md).** Run `./scripts/check-apps browser-defaults` for nine successful HTTP and HTTPS pairs. Use the [browser case](scripts/tests/browser-defaults.py) and [private portal setup](scripts/tests/applications.py) to compare OpenURI from a sandboxed application on the same disposable bus. Verify which browser receives a link after a change, what a cancelled chooser does and what happens without a provider. Record actual sandbox identity and any missing prerequisites. Keep native results separate.
+**Physical follow-up.** Keep HDMI checks in the [second-display session](docs/tracking/SECOND-DISPLAY.md). Retest dragging from Dolphin when the [Wayland adapter](docs/research/2026-12-22-settings-login.md) supports file transfers.
 
-**Trial installation.** The [dedicated account](docs/research/2026-12-21-trial-entry.md) still uses 0.1.0-2 from `8ecf63b`. L21 built and tested 0.1.0-7 separately. Preserve the trial home and keep input automation in disposable sessions. Verify a local unlock and the first edit without a click on the next upgrade. Keep Plasma available.
+**Trial installation.** The [dedicated account](docs/research/2026-12-21-trial-entry.md) was upgraded from 0.1.0-2 (`8ecf63b`) to 0.1.0-7 (release binaries at `82697f4`). The previous package is retained for rollback. Restored the original test preferences. Keep Plasma available and input automation in disposable sessions. The picker error correction is in source only.
 
 For the [M3 exceptions](docs/research/2026-12-21-m3-compatibility.md), recheck Q5 on browser or River changes or failed recovery. Repeat Q6 with a monitor and an input device on one dock when available.
 

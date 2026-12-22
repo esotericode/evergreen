@@ -34,3 +34,15 @@ Use the intended render node. To test beyond the first failure, in a temporary c
 | Both paths passed | 100%, 120%, 125%, 130%, 133⅓%, 140%, 150%, 160%, 175%, 180%, 190%, 200% |
 
 Use 100% or 125% on this GPU for now. Compare the same cases on another GPU and inspect buffer allocation before changing menu geometry. Keep [hands-on checks](../tracking/SECOND-DISPLAY.md) separate.
+
+## Follow-up on buffer allocation
+
+On the same base after merge (`82697f4`), the [14-scale test](../../crates/evergreen-session/tests/private.rs) passed three times on the second laptop's Intel Iris Xe GPU with the default Vulkan settings. It failed again on Meteor Lake with the system River at 110%. Both machines used Mesa 26.3.2. This is a private virtual-output test.
+
+On Meteor Lake, paired River's server-side Wayland trace with the result of seeking to the end of the same DMA-BUF. At 282 × 223 the Intel modifier was `I915_FORMAT_MOD_4_TILED_MTL_RC_CCS_CC` (vendor 1, value 15), with three planes. For plane zero, offset zero plus 1,536 bytes per row times 223 gives 342,528 bytes. The file reported 339,968 bytes. River reported [out of bounds](https://wayland.app/protocols/linux-dmabuf-v1) for that plane. This explains the immediate rejection. It does not assign fault between the tiled allocation, the exported metadata and the compositor's check.
+
+For a controlled comparison, use an isolated checkout. Add `.env("INTEL_DEBUG", "noccs-modifier")` only to the panel command next to [WGPU_BACKEND](../../crates/evergreen-session/src/main.rs) and run the same test. The launcher clears inherited environment variables. [Mesa's ANV debugging guide](https://docs.mesa3d.org/drivers/anv.html) describes the option. To inspect sizes in a private session, put a temporary River wrapper first on PATH that exports `WAYLAND_DEBUG=server` and runs `strace -D -tt -e trace=lseek -o "$trace" /usr/bin/river "$@"` with a private absolute trace path. Match each `create_immed` to `add` on the same parameters object and the immediately following `SEEK_END` on its plane-zero descriptor. Keep raw traces inside synthetic tests.
+
+With compressed modifiers disabled in this temporary build, the menu kept the same dimensions. The driver chose `I915_FORMAT_MOD_4_TILED` (value 9), a single 1,152-byte stride and 258,048 bytes for 256,896 bytes of rows. The full test passed once under tracing and twice without it. A separate experiment with only `anv_disable_drm_ccs_modifiers=true` still produced the original failure.
+
+Keep the 100% or 125% recommendation on affected hardware. No diagnostic flag shipped. Check future Mesa and compositor builds without overrides first. Evaluate a narrowly scoped recovery path if the failure persists. Include repeat openings, session survival, rendering cost and effects on unaffected GPUs.

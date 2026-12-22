@@ -155,7 +155,7 @@ Press Super+D or click the last 12 logical pixels at the right end of the bar, i
 
 ### Evergreen Settings and the desktop background · L16–L17
 
-Build the whole workspace. The supervised panel discovers `evergreen-settings` beside its own binary. Open **Evergreen Settings → Customization** and follow the [keyboard and pointer guide](INTERACTIONS.md). Try a supplied wallpaper, then **Choose image…** (Ctrl+O). The trial uses the optional `kdialog` package for browsing. The app also accepts a local file dropped on the window. Choose PNG, JPEG or WebP, up to 32 MiB, 24 million pixels and 16,384 pixels per side. Select a regular file directly. Symlinks are rejected.
+Build the whole workspace. The supervised panel discovers `evergreen-settings` beside its own binary. Open **Evergreen Settings → Customization** and follow the [keyboard and pointer guide](INTERACTIONS.md). Try a supplied wallpaper, then **Choose image…** (Ctrl+O). The trial uses the optional `kdialog` package for browsing. Use the picker for local files. [Dragging from Dolphin](research/2026-12-22-settings-login.md) fails with the current Wayland backend. Choose PNG, JPEG or WebP, up to 32 MiB, 24 million pixels and 16,384 pixels per side. Select a regular file directly. Symlinks are rejected.
 
 Apply imports the previewed bytes, including any embedded metadata, to a private file in the `wallpapers` directory beside `settings.toml`. The original can move or disappear. A generated `custom-…` value refers to the copy. Keep that directory with backups. Old imports are retained. A missing or damaged copy leaves a running desktop on the last image or a fresh one on Daybreak. Select a valid replacement to recover.
 
@@ -284,6 +284,15 @@ For the [L20 dispatch check](research/2026-12-21-browser-defaults.md) through Se
 ```
 
 The runner gives Settings a catalog with just the two installed browsers and a separate Evergreen settings root. It uses the Applications page to change the account’s web links. Expect nine HTTP and HTTPS pairs. GIO, xdg-open and kde-open each reach Firefox, then Chrome, then Firefox again. The test checks the address of an intentionally unreachable HTTPS URL and chooses Automatic to restore the inherited choices while retaining the local HTML setting. It never needs an internet connection. Repeat with the render node above for a hardware run.
+
+For [L22](research/2026-12-22-portal-links.md) on Arch x86-64 also install `flatpak`, `xdg-desktop-portal`, `xdg-desktop-portal-gtk`, `dbus` and `coreutils`. The runner needs nested unprivileged Bubblewrap, `dbus-update-activation-environment`, `dbus-monitor` and `stdbuf`. It builds the test app and runtime offline. Use only these wrappers so the test Flatpak repository and portal configuration disappear with the disposable home.
+
+```sh
+./scripts/check-apps browser-portal
+./scripts/check-apps browser-no-provider
+```
+
+Expect twelve HTTP and HTTPS pairs with GTK, including three from the Flatpak. Cancelling Open With should return focus to Chrome without opening the URL. With the chooser backend disabled expect three pairs of `UnknownMethod` errors and nine successful native pairs. A missing test dependency or timeout fails the run. Repeat both cases with the render node above.
 
 Run `./scripts/check-apps --locks` for the 43 isolated cases covering locking, idle, sleep and [login switching](research/2026-12-21-session-switch.md). Install the dependencies through L05 below, including KWrite, the Arch `breeze` package for its Alt+F1 checks and mpv. The runner stops at the first failure. Run one named case to investigate.
 
