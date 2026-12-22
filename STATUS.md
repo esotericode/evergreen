@@ -2,7 +2,9 @@
 
 **2026-12-22 · M4 · Trial services**
 
-**L30 · [Screen Lock](docs/research/2026-12-22-screen-lock.md) on `feat/l30-screen-lock`.** Trial release 14 adds a live timeout including Never and a separate automatic locking checkbox. Five minutes, sleep and login switching remain the defaults. The physical one-minute timer, manual-only mode, Super+L and login switching passed. A settings edit left an active lock intact. A local password unlock, physical sleep and [HDMI](docs/tracking/SECOND-DISPLAY.md) remain open for this release.
+**L31 · [Power](docs/research/2026-12-22-idle-dimming.md) on `feat/l31-idle-dimming`.** Trial release 15 adds independent battery and plugged-in delays for the built-in screen. Both default to Never. A real charger change selected the 30-second battery timer and the touchpad restored the exact starting level. Playback inhibition, manual adjustment and a temporary restore failure also passed. [HDMI](docs/tracking/SECOND-DISPLAY.md) is queued.
+
+**L30 · [Screen Lock](docs/research/2026-12-22-screen-lock.md) merged in [#42](https://github.com/esotericode/evergreen/pull/42).** Five minutes, sleep and login switching remain the default triggers. Verify typing after a local password unlock and repeat with sleep and HDMI.
 
 **W29 · [Repeated windows](docs/research/2026-12-22-window-cascade.md) and W28 · [Title-bar buttons](docs/research/2026-12-22-title-buttons.md) merged along with L22 and L25–L29 via [#41](https://github.com/esotericode/evergreen/pull/41) at `c938d0a`.** The [PR](https://github.com/esotericode/evergreen/actions/runs/51137298837) and [main](https://github.com/esotericode/evergreen/actions/runs/51139218650) checks passed. The built-in screen showed all ten Konsole titles. Retest the trial’s Firefox header colors if the Breeze palette changes.
 
@@ -119,7 +121,9 @@
 |---|---|---|
 | H01-F | Verified · Single display | [Launch checks](crates/evergreen-session/tests/private.rs) cover stacking and typing without a click. Watch for interruptions from background apps. |
 | W20-C | Verified · Scripted input | [Cursor restoration](docs/research/2026-12-20-cursors.md) passed on the physical display. Try quick movements between resize handles, application content and the desktop by hand. |
-| L30 | Trial installed | [Screen Lock checks](docs/research/2026-12-22-screen-lock.md) passed with scripted input. Confirm typing after a local unlock. |
+| L32 | Ready | Prove reversible screen off and wake on the dedicated laptop before adding a Power preference. |
+| L31 | Trial installed | [Dimming checks](docs/research/2026-12-22-idle-dimming.md) passed. Repeat with [HDMI](docs/tracking/SECOND-DISPLAY.md). |
+| L30 | Merged | [Screen Lock checks](docs/research/2026-12-22-screen-lock.md) passed with scripted input. Confirm typing after a local unlock. |
 | W29 | Trial installed | [Repeated launches](docs/research/2026-12-22-window-cascade.md) passed. Repeat on [HDMI](docs/tracking/SECOND-DISPLAY.md). |
 | W28 | Trial installed | [Button checks](docs/research/2026-12-22-title-buttons.md) cover client and manager frames. Repeat on [HDMI](docs/tracking/SECOND-DISPLAY.md). |
 | L29 | Verified · Built-in touchpad | [Settings and device checks](docs/research/2026-12-22-touchpad.md) passed across sign-in. Repeat the [probe](docs/DEVELOPMENT.md) on River updates. |
@@ -191,7 +195,7 @@
 
 ## Resume here
 
-**L31 · Next for [M4](ROADMAP.md).** Start the [Power settings design check](docs/QUALITY.md). Inspect available backlight and output power controls on the test laptop and the [idle monitor](crates/evergreen-session/src/idle.rs). Establish which providers can dim and restore the previous brightness without changing locking or sleep. Verify restoration on activity, inhibition and missing hardware in isolation before exposing a control.
+**L32 · Next for [M4](ROADMAP.md).** Review [Power](crates/evergreen-settings/src/power.rs) and the [L31 evidence](docs/research/2026-12-22-idle-dimming.md). Test River’s output power protocol with a timed fallback on the dedicated laptop. Verify that input wakes the display, restores brightness and leaves any lock in place. Check video inhibition, unavailable outputs and a missing protocol before exposing independent battery and AC screen-off choices including Never. Keep automatic suspend separate.
 
 **L26-P · Daily laptop essentials for M4.** Prioritize [Evergreen Settings](docs/decisions/0007-settings-and-start.md) for these tasks alongside sound, brightness keys, session actions, Wi-Fi, notifications, authentication prompts and Bluetooth.
 
@@ -200,14 +204,14 @@
 
 **Physical follow-up.** Keep HDMI checks in the [second-display session](docs/tracking/SECOND-DISPLAY.md). Retest dragging from Dolphin when the [Wayland adapter](docs/research/2026-12-22-settings-login.md) supports file transfers.
 
-**Trial installation.** The [dedicated account](docs/research/2026-12-21-trial-entry.md) runs 0.1.0-14 (release binaries at `7150b1c`). Retained 0.1.0-13 (`8e495c9`) for rollback. Keep this dedicated test laptop updated as tested changes land. You may stop and restart its trial session as needed. Preserve its home, sign out before upgrades and keep automation in disposable sessions. Keep Plasma available.
+**Trial installation.** The [dedicated account](docs/research/2026-12-21-trial-entry.md) runs 0.1.0-15 (release binaries at `479bdb8`). Retained 0.1.0-14 (`7150b1c`) for rollback. Keep this dedicated test laptop updated as tested changes land. You may stop and restart its trial session as needed. Preserve its home, sign out before upgrades and keep automation in disposable sessions. Keep Plasma available.
 
 For the [M3 exceptions](docs/research/2026-12-21-m3-compatibility.md), recheck Q5 on browser or River changes or failed recovery. Repeat Q6 with a monitor and an input device on one dock when available.
 
 Read [AGENTS.md](AGENTS.md) and [Build and test](docs/DEVELOPMENT.md). [Prefer real hardware](docs/QUALITY.md) with `EVERGREEN_TEST_RENDER_NODE` set to the intended GPU render node. Use a dedicated account and disposable session for disruptive tests. The primary laptop is also available for development and installing build tools.
 
-- Run `./scripts/check-session --gtk`, `./scripts/check-f04` and `./scripts/check-f01` as in [CI](.github/workflows/session.yml). Expect 184 unit tests, one private provider test, 97 live session cases (71 without GTK), 37 live panel cases and one permission case. Twenty-seven panel cases overlap. Add `--sandbox` to the permission check where supported.
-- Run `./scripts/check-apps --locks` for 44 isolated lock, idle, sleep and login switch checks. Run `./scripts/check-apps recovery-window` for two manager replacements and three panel restarts over a minute.
+- Run `./scripts/check-session --gtk`, `./scripts/check-f04` and `./scripts/check-f01` as in [CI](.github/workflows/session.yml). Expect 188 unit tests, one private provider test, 98 live session cases (72 without GTK), 37 live panel cases and one permission case. Twenty-seven panel cases overlap. Add `--sandbox` to the permission check where supported.
+- Run `./scripts/check-apps --locks` for 45 isolated lock, idle, dimming, sleep and login switch checks. Run `./scripts/check-apps recovery-window` for two manager replacements and three panel restarts over a minute.
 - Run [`./scripts/check-m3`](scripts/check-m3) for the 22 browser and editor cases or `./scripts/check-m3 --full` for all 28 on the prepared KVM host. The summary separates recovery from first-attempt results. Reproduce an individual case with `./scripts/check-apps NAME` as below.
 - Run `cargo +stable test --locked -p evergreen-session --test private -- --ignored --nocapture display_reordered gtk_display` for the nine two-output cases, including three manager replacements. Compare the new cases with the [single-display controls](docs/research/2026-12-20-browser-tabs.md) using `./scripts/check-apps tabs-firefox` and `./scripts/check-apps tabs-chrome`.
 - Compare `./scripts/check-apps vm-desktop` and `./scripts/check-apps vm-filter` with [IceWM](docs/research/2026-12-20-guest-desktop.md). Only the first case allows an unexpected guest menu after host workspace switching or restore.
