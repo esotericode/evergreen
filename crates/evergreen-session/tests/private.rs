@@ -2658,6 +2658,11 @@ fn quick_settings_pointer_cancel_removal_and_conflicting_edit() {
     expect_settings_pixel(&run, "cancelled chooser", 900, 239, [53; 3]);
     assert!(!file.exists());
     run.keys(&["-k", "Delete"]);
+    expect_settings_pixel(&run, "cleared shortcut", 940, 618, APPLY_ON);
+    click(&mut mouse, 888, 618, 862, POINTED);
+    expect_settings_pixel(&run, "Undo reverted the draft", 940, 618, APPLY_OFF);
+    assert!(!file.exists());
+    run.keys(&["-k", "Delete"]);
     expect_settings_pixel(&run, "draft before external edit", 940, 618, APPLY_ON);
     fs::create_dir_all(file.parent().unwrap()).unwrap();
     let external = "quick_launch = ['new.desktop','second.desktop','absent.desktop']\n";
