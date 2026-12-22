@@ -33,6 +33,8 @@ Start with the task and its existing category. Check whether someone can find th
 
 For [idle dimming](research/2026-12-22-idle-dimming.md), compare the requested and measured backlight values before idle, while dimmed and after activity. Verify playback inhibition, a charger transition, a manual brightness adjustment, a missing provider and exit while dimmed. Confirm that the lock deadline stays independent.
 
+For [screen off](research/2026-12-22-screen-off.md), confirm panel power and actual brightness separately. Check wake on input, a change to Never, a login lock firing while dark and removal of a display. Verify awake displays remain available to other power controllers. Watch the first visible frame on physical hardware. Record what the observer saw separately from protocol confirmation.
+
 ## Periodic polish check-ins
 
 After a group of related features is working, take a short pass through the whole workflow on a physical display when available. Compare it with [Grove](design/README.md) and watch for awkward spacing, unclear focus and visual jumps during use. Record what stood out and which refinements can wait. Fix defects that interfere with use as they arise. The [first check-in](research/2026-12-19-first-polish.md) covers the launcher, crowded bar and tray together. The [search checks](research/2026-12-19-search-under-load.md) cover filtering and time to captured results. The [mirrored layout preview](research/2026-12-19-mirrored-layout.md) covers both directions with injected input. See the [M2 review](research/2026-12-20-m2-review.md) for the combined checks, rapid resizing and keyboard delivery.

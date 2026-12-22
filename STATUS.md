@@ -2,7 +2,9 @@
 
 **2026-12-22 · M4 · Trial services**
 
-**L31 · [Power](docs/research/2026-12-22-idle-dimming.md) on `feat/l31-idle-dimming`.** Trial release 15 adds independent battery and plugged-in delays for the built-in screen. Both default to Never. A real charger change selected the 30-second battery timer and the touchpad restored the exact starting level. Playback inhibition, manual adjustment and a temporary restore failure also passed. [HDMI](docs/tracking/SECOND-DISPLAY.md) is queued.
+**L32 · [Screen off](docs/research/2026-12-22-screen-off.md) on `feat/l32-screen-off`, following L31.** Release 16 adds a second row under Settings → Power. Both screen-off delays start at Never. On the test laptop a 30-second timeout powered down the display, the lock engaged at one minute and touchpad activity returned to the same locker at full brightness. River logged a lock-surface timeout while dark. The maintainer saw no desktop on wake. Check [HDMI](docs/tracking/SECOND-DISPLAY.md) later.
+
+**L31 · [Dimming](docs/research/2026-12-22-idle-dimming.md) on `feat/l31-idle-dimming`.** A charger change selected the 30-second battery delay, and touchpad activity restored the starting level. The separate power controls respect playback inhibition.
 
 **L30 · [Screen Lock](docs/research/2026-12-22-screen-lock.md) merged in [#42](https://github.com/esotericode/evergreen/pull/42).** Five minutes, sleep and login switching remain the default triggers. Verify typing after a local password unlock and repeat with sleep and HDMI.
 
@@ -121,7 +123,8 @@
 |---|---|---|
 | H01-F | Verified · Single display | [Launch checks](crates/evergreen-session/tests/private.rs) cover stacking and typing without a click. Watch for interruptions from background apps. |
 | W20-C | Verified · Scripted input | [Cursor restoration](docs/research/2026-12-20-cursors.md) passed on the physical display. Try quick movements between resize handles, application content and the desktop by hand. |
-| L32 | Ready | Prove reversible screen off and wake on the dedicated laptop before adding a Power preference. |
+| L33 | Ready | Verify automatic suspend and Never while preserving manual suspend, inhibitors and locking. |
+| L32 | Trial installed | [Screen off](docs/research/2026-12-22-screen-off.md) passed. Repeat locked wake and output removal on [HDMI](docs/tracking/SECOND-DISPLAY.md). |
 | L31 | Trial installed | [Dimming checks](docs/research/2026-12-22-idle-dimming.md) passed. Repeat with [HDMI](docs/tracking/SECOND-DISPLAY.md). |
 | L30 | Merged | [Screen Lock checks](docs/research/2026-12-22-screen-lock.md) passed with scripted input. Confirm typing after a local unlock. |
 | W29 | Trial installed | [Repeated launches](docs/research/2026-12-22-window-cascade.md) passed. Repeat on [HDMI](docs/tracking/SECOND-DISPLAY.md). |
@@ -195,7 +198,7 @@
 
 ## Resume here
 
-**L32 · Next for [M4](ROADMAP.md).** Review [Power](crates/evergreen-settings/src/power.rs) and the [L31 evidence](docs/research/2026-12-22-idle-dimming.md). Test River’s output power protocol with a timed fallback on the dedicated laptop. Verify that input wakes the display, restores brightness and leaves any lock in place. Check video inhibition, unavailable outputs and a missing protocol before exposing independent battery and AC screen-off choices including Never. Keep automatic suspend separate.
+**L33 · Next for [M4](ROADMAP.md).** Check suspend capability as the active test login. Review the [sleep guard](crates/evergreen-session/src/sleep.rs) and the [Power page](crates/evergreen-settings/src/power.rs). Prove one noninteractive request per idle period, respect playback and system inhibitors, and test denial and resume in the [private fixture](scripts/tests/sleep.py) before a physical run. Offer independent battery and plugged-in choices including Never. Confirm manual suspend and the selected lock policy still work. Coordinate the machine-wide sleep check with the maintainer.
 
 **L26-P · Daily laptop essentials for M4.** Prioritize [Evergreen Settings](docs/decisions/0007-settings-and-start.md) for these tasks alongside sound, brightness keys, session actions, Wi-Fi, notifications, authentication prompts and Bluetooth.
 
@@ -204,14 +207,14 @@
 
 **Physical follow-up.** Keep HDMI checks in the [second-display session](docs/tracking/SECOND-DISPLAY.md). Retest dragging from Dolphin when the [Wayland adapter](docs/research/2026-12-22-settings-login.md) supports file transfers.
 
-**Trial installation.** The [dedicated account](docs/research/2026-12-21-trial-entry.md) runs 0.1.0-15 (release binaries at `479bdb8`). Retained 0.1.0-14 (`7150b1c`) for rollback. Keep this dedicated test laptop updated as tested changes land. You may stop and restart its trial session as needed. Preserve its home, sign out before upgrades and keep automation in disposable sessions. Keep Plasma available.
+**Trial installation.** The [dedicated account](docs/research/2026-12-21-trial-entry.md) runs 0.1.0-16 (release binaries at `d2d729d`). Retained 0.1.0-15 (`479bdb8`) for rollback. Keep this dedicated test laptop updated as tested changes land. You may stop and restart its trial session as needed. Preserve its home, sign out before upgrades and keep automation in disposable sessions. Keep Plasma available.
 
 For the [M3 exceptions](docs/research/2026-12-21-m3-compatibility.md), recheck Q5 on browser or River changes or failed recovery. Repeat Q6 with a monitor and an input device on one dock when available.
 
 Read [AGENTS.md](AGENTS.md) and [Build and test](docs/DEVELOPMENT.md). [Prefer real hardware](docs/QUALITY.md) with `EVERGREEN_TEST_RENDER_NODE` set to the intended GPU render node. Use a dedicated account and disposable session for disruptive tests. The primary laptop is also available for development and installing build tools.
 
-- Run `./scripts/check-session --gtk`, `./scripts/check-f04` and `./scripts/check-f01` as in [CI](.github/workflows/session.yml). Expect 188 unit tests, one private provider test, 98 live session cases (72 without GTK), 37 live panel cases and one permission case. Twenty-seven panel cases overlap. Add `--sandbox` to the permission check where supported.
-- Run `./scripts/check-apps --locks` for 45 isolated lock, idle, dimming, sleep and login switch checks. Run `./scripts/check-apps recovery-window` for two manager replacements and three panel restarts over a minute.
+- Run `./scripts/check-session --gtk`, `./scripts/check-f04` and `./scripts/check-f01` as in [CI](.github/workflows/session.yml). Expect 191 unit tests, one private provider test, 98 live session cases (72 without GTK), 37 live panel cases and one permission case. Twenty-seven panel cases overlap. Add `--sandbox` to the permission check where supported.
+- Run `./scripts/check-apps --locks` for 46 isolated lock, idle, display power, sleep and login switch checks. Run `./scripts/check-apps recovery-window` for two manager replacements and three panel restarts over a minute.
 - Run [`./scripts/check-m3`](scripts/check-m3) for the 22 browser and editor cases or `./scripts/check-m3 --full` for all 28 on the prepared KVM host. The summary separates recovery from first-attempt results. Reproduce an individual case with `./scripts/check-apps NAME` as below.
 - Run `cargo +stable test --locked -p evergreen-session --test private -- --ignored --nocapture display_reordered gtk_display` for the nine two-output cases, including three manager replacements. Compare the new cases with the [single-display controls](docs/research/2026-12-20-browser-tabs.md) using `./scripts/check-apps tabs-firefox` and `./scripts/check-apps tabs-chrome`.
 - Compare `./scripts/check-apps vm-desktop` and `./scripts/check-apps vm-filter` with [IceWM](docs/research/2026-12-20-guest-desktop.md). Only the first case allows an unexpected guest menu after host workspace switching or restore.
