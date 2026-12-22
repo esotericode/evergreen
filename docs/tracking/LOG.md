@@ -1026,3 +1026,10 @@ Use a second entry for additional work on the same ID. Evidence should let anoth
 - Regression checks — Meteor Lake passed the private provider check, 95 live session cases, 32 live panel cases, sandbox permissions, tray and search. Parsed the workflow and ran its isolated audio and volume commands locally with new privileges disabled. The primary laptop lacks swaylock. The test laptop passed all 43 `--locks` cases and `recovery-window` with software rendering. Some lock cases logged frame warnings. The volume runs had none.
 - Remaining — No hosted CI or physical [HDMI audio](SECOND-DISPLAY.md) check in this pass. Hardware keys and output selection remain open. No automatic changes or test playback on the live account.
 - Resume — [L29](../../STATUS.md) starts [Mouse & Touchpad in Settings](../../crates/evergreen-settings/src/main.rs). The test laptop’s libinput 1.33.1 device listing shows tap-to-click disabled by default, left/right/middle tap mapping and two-finger scrolling. River 0.5.2 ships `river-libinput-config-v1.xml` with tap support, state and button mapping. Confirm the current values in a disposable physical session before implementing and testing persistence under [0007](../decisions/0007-settings-and-start.md).
+
+### 2026-12-22 · L28 · Physical keyboard and focus return
+
+- State — Completed the [installed trial keyboard check](../research/2026-12-22-tray-volume.md) on release 10. Updated the [handoff](../../STATUS.md).
+- Evidence — On the built-in display, the tester confirmed that KWrite received the first letter after Escape from both the touchpad and keyboard paths. Super+B, End, Enter reopened the popup. Right raised the volume one point and Left restored it. KWrite showed `ab` and then `abc` without a click.
+- Remaining — Dedicated volume keys and [HDMI audio](SECOND-DISPLAY.md) remain separate checks. This follow-up changes only documentation.
+- Resume — Continue L29 in [Settings](../../crates/evergreen-settings/src/main.rs) with the touchpad design and capability check.

@@ -2,7 +2,7 @@
 
 **2026-12-22 · M4 · Trial services**
 
-**L28 · [Tray volume](docs/research/2026-12-22-tray-volume.md) installed on the test laptop from `feat/l28-tray-volume`.** The speaker beside the clock adjusts the active output. Super+B, End, Enter opens the same controls. Both audio clients confirmed the touchpad adjustment and mute. Changing outputs mid-drag passed on two Intel GPUs and software. Physical HDMI and hardware keys remain open.
+**L28 · [Tray volume](docs/research/2026-12-22-tray-volume.md) installed on the test laptop from `feat/l28-tray-volume`.** The speaker beside the clock adjusts the active output. The touchpad and keyboard checks passed on the built-in display. Super+B, End, Enter opened the popup and Escape returned typing to KWrite. Changing outputs mid-drag passed on two Intel GPUs and software. HDMI audio and dedicated volume keys remain open.
 
 **L27 · [Audio monitoring](docs/research/2026-12-22-output-monitor.md) verified on `feat/l27-audio-monitor`.** The trial panel follows output, level and mute. L28 resolved a missed update on rapid device replacement.
 

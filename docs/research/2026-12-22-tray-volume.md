@@ -34,7 +34,7 @@ The test laptop was signed out before upgrading from release 8. The package matc
 
 On the built-in display the tester found the speaker, lowered the level and muted it. Both clients reported 40% muted. A second drag to 25% while muted matched both channels and the on-screen reading.
 
-Both audio services later reported the output unmuted. Keyboard navigation and focus return have automated coverage. The physical keyboard result is pending.
+Both audio services later reported the output unmuted. The tester confirmed that pressing Escape and typing `b` without clicking left `ab` in KWrite. On the laptop keyboard, Super+B, End, Enter reopened the popup. Right raised the level by one percentage point and Left restored it. After Escape, typing `c` without clicking left `abc` in KWrite.
 
 ## Remaining checks
 
