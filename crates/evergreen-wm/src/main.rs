@@ -65,6 +65,7 @@ struct Client {
     location: Option<outputs::Location>,
     fullscreen: Option<Rect>,
     fullscreen_request: Option<bool>,
+    minimize_requested: bool,
     handle: u64,
     identifier: Option<std::sync::Arc<str>>,
     parent: Option<u64>,
@@ -305,6 +306,22 @@ impl State {
             client.awaiting_focus &= allow_focus && client.visible() && client.frame.rect.is_none();
         }
         self.manage_shell();
+        self.manage_frame_clicks();
+        // Both frame clicks and client-drawn buttons use the same focus
+        // and recovery checks. Never hide a task with no way to restore it.
+        for client in &mut self.clients {
+            if std::mem::take(&mut client.minimize_requested)
+                && self.panel.is_some()
+                && !self.locked
+                && self.exit_deadline.is_none()
+                && let [input] = self.inputs.as_mut_slice()
+                && !input.pointer.busy()
+                && client.visible()
+                && input.focus.selected_window() == Some(&client.window)
+            {
+                client.minimize(input);
+            }
+        }
         for client in &self.clients {
             if !client.proposed {
                 if self.private {
@@ -342,7 +359,6 @@ impl State {
             let fullscreen = screen.filter(|_| focused == Some(&client.window));
             client.configure(&self.decorations, screen.and_then(|s| s.area), fullscreen);
         }
-        self.manage_frame_clicks();
         self.manage_pointer(manager);
         if let Some(order) = restored_order {
             // Finish initial node placement in River's original order first.
@@ -402,15 +418,16 @@ impl State {
             let origin = screen.origin;
             let moving = self.inputs.iter().any(|i| i.pointer.moving(&client.window));
             if let Some(rect) = client.frame.place(client.content_area(area), moving) {
+                let buttons = client.buttons(area, self.panel.is_some() && self.inputs.len() == 1);
                 if let Some(frame) = &mut client.chrome {
                     let active = self
                         .inputs
                         .iter()
                         .any(|i| i.focus.focused_window() == Some(&client.window));
-                    let hover = self
+                    let feedback = self
                         .inputs
                         .iter()
-                        .any(|i| i.frame_input.hovering_close(frame));
+                        .find_map(|i| i.frame_input.feedback(frame));
                     let local = Rect {
                         x: rect.x.saturating_sub(origin.0),
                         y: rect.y.saturating_sub(origin.1),
@@ -421,7 +438,8 @@ impl State {
                         local,
                         client.title.clone(),
                         active,
-                        hover,
+                        buttons,
+                        feedback,
                     ) && let Some(trace) = &self.trace
                     {
                         let _ = trace.try_send(format!(
@@ -506,6 +524,7 @@ impl Dispatch<Manager, ()> for State {
                     location: None,
                     fullscreen: None,
                     fullscreen_request: None,
+                    minimize_requested: false,
                     wants_frame: false,
                     parked: false,
                     visibility: Visibility::Visible,
@@ -620,6 +639,7 @@ impl Dispatch<Window, ()> for State {
                 state.clients[i].fullscreen_request =
                     Some(matches!(event, Event::FullscreenRequested { .. }));
             }
+            Event::MinimizeRequested => state.clients[i].minimize_requested = true,
             Event::MaximizeRequested | Event::UnmaximizeRequested => {
                 if !state
                     .inputs

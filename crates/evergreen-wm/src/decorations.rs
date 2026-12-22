@@ -2,6 +2,7 @@
 //! The manager owns the decoration surfaces on its River connection.
 //! Frame strips surround the client. A snapped client's inner edge can have
 //! a noninteractive backing strip below it.
+mod buttons;
 mod input;
 mod paint;
 mod preview;
@@ -11,6 +12,7 @@ use crate::{
     Client, Manager, Rect, State, Window, river_decoration_v1::RiverDecorationV1 as Role,
     river_window_v1::DecorationHint,
 };
+use buttons::{Button, Slots};
 use evergreen_state::layout::Placement;
 pub use input::FrameInput;
 use paint::{Image, Painter, Style};
@@ -40,8 +42,7 @@ use wayland_protocols::wp::{
 const HEIGHT: i32 = 36;
 const EDGE: i32 = 4;
 
-// One immutable pool per paint. Both title strips can attach from it,
-// including after a strip was too narrow to map. Drop the local fd now.
+// A strip can reattach to its immutable pool after it was too narrow to map.
 struct Texture {
     pool: WlShmPool,
     width: i32,
@@ -80,6 +81,7 @@ pub struct Resources {
     registry: wayland_client::protocol::wl_registry::WlRegistry,
     solid: Texture,
     active: Texture,
+    sprites: Vec<Texture>,
     painter: Painter,
     qh: QueueHandle<State>,
 }
@@ -104,6 +106,10 @@ impl Resources {
             registry: globals.registry().clone(),
             solid: solid(38)?,
             active: solid(26)?,
+            sprites: buttons::SCALES
+                .into_iter()
+                .map(|units| Ok(Texture::new(&shm, qh, buttons::sprites(units)?)))
+                .collect::<io::Result<_>>()?,
             shm,
             painter: Painter::new(manager.clone(), connection.clone()),
             manager,
@@ -116,7 +122,7 @@ impl Resources {
             if let Some(frame) = clients
                 .iter_mut()
                 .filter_map(|c| c.chrome.as_mut())
-                .find(|f| f.close.surface == surface)
+                .find(|f| f.gap.surface == surface)
             {
                 frame.busy = false;
                 frame.ready = Some((style, result));
@@ -215,7 +221,8 @@ impl Drop for Strip {
 pub struct Frame {
     label: Strip,
     gap: Strip,
-    close: Strip,
+    buttons: [Strip; 3],
+    slots: Slots,
     left: Strip,
     right: Strip,
     bottom: Strip,
@@ -226,18 +233,28 @@ pub struct Frame {
     ready: Option<(Style, io::Result<Image>)>,
 }
 
+fn title_rect(x: i32, width: i32) -> Rect {
+    Rect {
+        x: x - EDGE,
+        y: -HEIGHT,
+        width,
+        height: HEIGHT,
+    }
+}
+
 impl Frame {
     fn new(window: &Window, res: &Resources, viewporter: &Viewporter) -> Self {
         let strip = || Strip::new(window, res, viewporter, false);
-        let close = strip();
+        let gap = strip();
         let fractional = res
             .scales
             .as_ref()
-            .map(|m| m.get_fractional_scale(&close.surface, &res.qh, ()));
+            .map(|m| m.get_fractional_scale(&gap.surface, &res.qh, ()));
         Self {
             label: strip(),
-            gap: strip(),
-            close,
+            gap,
+            buttons: std::array::from_fn(|_| strip()),
+            slots: [None; 3],
             left: strip(),
             right: strip(),
             bottom: strip(),
@@ -255,14 +272,14 @@ impl Frame {
         rect: Rect,
         title: Arc<str>,
         active: bool,
-        hover: bool,
+        slots: Slots,
+        feedback: Option<(Button, buttons::State)>,
     ) -> bool {
         let w = rect.width.saturating_add(EDGE * 2);
         let style = Style {
             title,
             scale: self.scale,
             active,
-            hover,
         };
         let mut repaint = false;
         if let Some((key, result)) = self.ready.take()
@@ -279,10 +296,38 @@ impl Frame {
             self.busy = res
                 .painter
                 .jobs
-                .try_send((self.close.surface.clone(), style))
+                .try_send((self.gap.surface.clone(), style))
                 .is_ok();
         }
-        self.render_title(res, rect.x.saturating_sub(EDGE), w);
+        self.slots = slots;
+        let sheet = res
+            .sprites
+            .iter()
+            .min_by_key(|image| {
+                (image.height * 120).abs_diff(HEIGHT * self.scale.clamp(60, 480) as i32)
+            })
+            .unwrap();
+        let mut left = w;
+        for (strip, slot) in self.buttons.iter_mut().zip(slots) {
+            if let Some(button) = slot {
+                left -= HEIGHT;
+                let state = match feedback {
+                    Some((hit, state)) if hit == button => state,
+                    _ if active => buttons::State::Active,
+                    _ => buttons::State::Inactive,
+                };
+                let origin = button.offset(state, sheet.height);
+                strip.commit(
+                    res,
+                    title_rect(left, HEIGHT),
+                    sheet,
+                    (origin.into(), sheet.height.into()),
+                );
+            } else {
+                strip.solid(res, title_rect(0, 0));
+            }
+        }
+        self.render_title(res, rect.x.saturating_sub(EDGE), left);
         self.left.solid(
             res,
             Rect {
@@ -313,40 +358,31 @@ impl Frame {
         repaint
     }
 
-    fn render_title(&mut self, res: &Resources, x: i32, width: i32) {
-        // River leaves overlapping decorations unordered. Partition the bar
-        // into adjacent strips and only stretch the uniform colour between
-        // the label and the close mark. Keep the old raster's own scale
-        // until the painter finishes a scale or style change.
-        let rect = |x, width| Rect {
-            x: x - EDGE,
-            y: -HEIGHT,
-            width,
-            height: HEIGHT,
-        };
-        let button = HEIGHT.min(width);
-        let left = width - button;
+    fn render_title(&mut self, res: &Resources, x: i32, left: i32) {
+        // Keep the previous label at its own scale until the painter catches up.
+        // Only the solid gap stretches. It also tracks the preferred scale.
         let Some((style, Some(image))) = &self.current else {
-            self.label.solid(res, rect(0, 0));
-            self.gap.solid(res, rect(0, left));
-            self.close.solid(res, rect(left, button));
+            self.label.solid(res, title_rect(0, 0));
+            self.gap.solid(res, title_rect(0, left));
             return;
         };
         let factor = f64::from(style.factor());
-        let capacity = (f64::from(image.width - image.height) / factor).floor() as i32;
-        let label = capacity.min((left - 12).max(0));
+        let capacity = (f64::from(image.width) / factor).floor() as i32;
+        // Avoid slivers of letters in the grab area of a tiny utility.
+        let label = if left >= 60 {
+            capacity.min(left - 12)
+        } else {
+            0
+        };
         // Fractional outputs round the two edges separately. Rounding
         // just the width can resample the entire label by one pixel.
         let start = f64::from(x);
         let pixels = ((start + f64::from(label)) * factor).round() - (start * factor).round();
         self.label.commit(
             res,
-            rect(0, label),
+            title_rect(0, label),
             image,
-            (
-                0.,
-                pixels.max(1.).min(f64::from(image.width - image.height)),
-            ),
+            (0., pixels.max(1.).min(f64::from(image.width))),
         );
         let background = if style.active {
             &res.active
@@ -354,11 +390,7 @@ impl Frame {
             &res.solid
         };
         self.gap
-            .commit(res, rect(label, left - label), background, (0., 1.));
-        let crop = f64::from(image.height) * f64::from(button) / f64::from(HEIGHT);
-        let origin = f64::from(image.width) - (f64::from(image.height) + crop) / 2.;
-        self.close
-            .commit(res, rect(left, button), image, (origin, crop));
+            .commit(res, title_rect(label, left - label), background, (0., 1.));
     }
 
     pub fn scale(&self) -> u32 {

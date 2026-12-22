@@ -7,7 +7,6 @@ use iced_tiny_skia::{
     Renderer,
     core::{
         Color, Font, Pixels, Point, Rectangle, Renderer as _, Size, Text, alignment, font,
-        renderer::Quad,
         text::{self, Paragraph as _, Renderer as _},
     },
     graphics::{Viewport, text::Paragraph},
@@ -28,7 +27,6 @@ pub(super) struct Style {
     pub title: Arc<str>,
     pub scale: u32,
     pub active: bool,
-    pub hover: bool,
 }
 
 pub(super) struct Image {
@@ -62,8 +60,7 @@ impl Style {
 
     fn draw(&self, renderer: &mut Renderer) -> io::Result<Image> {
         let scale = self.factor();
-        // Shape once at the natural width. The last square of this immutable
-        // raster is the close control. Keep even pathological titles bounded.
+        // Shape once at the natural width, even for a clipped label.
         let paragraph = Paragraph::with_text(Text {
             content: &self.title,
             bounds: Size::new(16384. / scale, HEIGHT as f32),
@@ -80,28 +77,12 @@ impl Style {
         });
         let height = (HEIGHT as f32 * scale).round() as u32;
         let label = ((paragraph.min_width() + 24.) * scale).ceil() as u32;
-        let width = label.min(16384 - height) + height;
+        let width = label.min(16384);
         let viewport = Viewport::with_physical_size(Size::new(width, height), scale);
         let size = viewport.logical_size();
         let bounds = Rectangle::with_size(size);
         renderer.reset(bounds);
-        let button = height as f32 / scale;
-        let left = size.width - button;
-        if self.hover {
-            renderer.fill_quad(
-                Quad {
-                    bounds: Rectangle {
-                        x: left,
-                        y: 0.,
-                        width: button,
-                        height: size.height,
-                    },
-                    ..Default::default()
-                },
-                Color::from_rgb8(183, 68, 61),
-            );
-        }
-        let text_width = left - 24.;
+        let text_width = size.width - 24.;
         if text_width > 0. {
             let clip = Rectangle {
                 x: 12.,
@@ -135,30 +116,6 @@ impl Style {
             Color::from_rgb8(tone, tone, tone),
         );
 
-        // Keep the close mark independent of glyph availability.
-        let x = (size.width - button / 2.) * scale;
-        let y = height as f32 / 2.;
-        let d = 4.5_f32.min(button / 3.) * scale;
-        let mut path = tiny_skia::PathBuilder::new();
-        for sign in [-1., 1.] {
-            path.move_to(x - d, y - d * sign);
-            path.line_to(x + d, y + d * sign);
-        }
-        let mut paint = tiny_skia::Paint::default();
-        let ink = if self.active || self.hover { 255 } else { 190 };
-        let [b, g, r, a] = argb8888([ink; 3]);
-        paint.set_color_rgba8(b, g, r, a);
-        let stroke = tiny_skia::Stroke {
-            width: 1.5 * scale,
-            ..Default::default()
-        };
-        pixels.stroke_path(
-            &path.finish().unwrap(),
-            &paint,
-            &stroke,
-            tiny_skia::Transform::identity(),
-            None,
-        );
         Image::new(pixels.data(), width as i32, height as i32)
     }
 }
@@ -199,13 +156,12 @@ mod tests {
     use std::os::unix::fs::FileExt;
 
     #[test]
-    fn a_long_label_cannot_paint_over_the_close_button() {
+    fn a_long_label_keeps_its_own_bounded_raster() {
         let mut renderer = Renderer::new(Font::DEFAULT, Pixels(13.));
         let style = Style {
             title: "Window title ".repeat(20).into(),
             scale: 150,
             active: true,
-            hover: true,
         };
         let image = style.draw(&mut renderer).unwrap();
         assert_eq!(image.height, 45);
@@ -216,32 +172,7 @@ mod tests {
             bytes
         };
         let actual = read(&image);
-        // The red close-button hover uses Iced's quad path. A directly
-        // written pixel of that color must have the same channel order.
-        let offset = ((5 * image.width + (image.width - image.height) + 5) * 4) as usize;
-        assert_eq!(&actual[offset..offset + 4], &argb8888([183, 68, 61]));
+        assert!(actual.as_chunks::<4>().0.iter().any(|pixel| pixel[0] > 150));
         assert_eq!(argb8888([183, 68, 61]), [61, 68, 183, 255]);
-        let empty = Style {
-            title: "".into(),
-            ..style
-        }
-        .draw(&mut renderer)
-        .unwrap();
-        let blank = read(&empty);
-        let button = (image.height * 4) as usize;
-        let stride = (image.width * 4) as usize;
-        assert!(actual.chunks_exact(stride).any(|row| {
-            row[..stride - button]
-                .as_chunks::<4>()
-                .0
-                .iter()
-                .any(|pixel| pixel[0] > 150)
-        }));
-        for (left, right) in actual
-            .chunks_exact(stride)
-            .zip(blank.chunks_exact((empty.width * 4) as usize))
-        {
-            assert_eq!(&left[left.len() - button..], &right[right.len() - button..]);
-        }
     }
 }

@@ -216,6 +216,15 @@ impl<T: PartialEq> Focus<T> {
         self.recent.last()
     }
 
+    // A frame press and its release may share one manage sequence.
+    // Match the window that will actually get focus in this transaction.
+    pub fn selected_window(&self) -> Option<&T> {
+        if self.layer_active() {
+            return None;
+        }
+        self.pending.as_ref().or_else(|| self.focused_window())
+    }
+
     pub fn take_request(&mut self) -> Option<&T> {
         let restore = std::mem::take(&mut self.restore);
         if let Some(next) = self.pending.take() {

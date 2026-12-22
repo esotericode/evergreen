@@ -45,6 +45,8 @@ FULLSCREEN = {"fullscreen-firefox": "profiles", "fullscreen-chrome": "chrome"}
 SNAP = {"snap-firefox": "profiles", "snap-chrome": "chrome"}
 MAXIMIZE = {"maximize-kwrite": "documents", "maximize-firefox": "profiles",
             "maximize-chrome": "chrome"}
+TITLE_BUTTONS = {"buttons-kwrite": "documents", "buttons-chrome": "chrome",
+                 "buttons-system-chrome": "chrome", "buttons-firefox": "profiles"}
 WALKTHROUGH = {"walkthrough-firefox": "profiles", "walkthrough-chrome": "chrome"}
 LOGIN_EDITOR = ("seat-return", "seat-fast", "seat-relock", "sleep-save", "sleep-reauth", "sleep-draft")
 SLEEP = (*LOGIN_EDITOR, "seat-locked", "seat-delayed", "seat-sleep", "sleep-lock", "sleep-replug", "sleep-renew",
@@ -1387,6 +1389,85 @@ def fullscreen_application(case, gpu):
     wait("original floating window", lambda: windows(True)[handle] == normal)
     run("wtype", "-M", "alt", "-k", "F4", "-m", "alt")
     assert app.wait(timeout=10) == 0
+
+
+def title_buttons(case, mouse, gpu):
+    target = TITLE_BUTTONS[case]
+    folder = Path("one").absolute()
+    framed = case in ("buttons-kwrite", "buttons-system-chrome")
+    if target != "documents":
+        # Exercise exactly the packaged default, even on an uninstalled
+        # checkout. Neither the test profile nor its schemas leave bwrap.
+        schemas = Path("schemas").absolute()
+        schemas.mkdir()
+        for source in Path("/usr/share/glib-2.0/schemas").glob("*.xml"):
+            (schemas / source.name).symlink_to(source)
+        (schemas / "50_evergreen.gschema.override").symlink_to("/check/buttons.override")
+        run("glib-compile-schemas", "--strict", str(schemas))
+        os.environ.update(GSETTINGS_SCHEMA_DIR=str(schemas), XDG_CURRENT_DESKTOP="Evergreen")
+        if framed:
+            (folder / "Default").mkdir(parents=True)
+            (folder / "Default" / "Preferences").write_text('{"browser":{"custom_chrome_frame":false}}')
+
+    log = Path("application.log")
+    app = open_instance(target, folder, log)
+    wait("first active task", lambda: enters(log) and buttons(1, 0, count=1), 22)
+    if target != "documents":
+        wait("browser ready", lambda: "Draft" in (attribute(log, "title") or ""))
+    verify_gpu(gpu)
+    handle, = windows(True)
+    full = (True, 4, 36, 1272, 636) if framed else (False, 0, 0, 1280, 676)
+
+    def click(slot):
+        # The two browsers supply their own hit targets. Count from Close.
+        ssd, x, y, width, _ = windows(True)[handle]
+        assert ssd == framed
+        if framed:
+            right, pitch, center = 14, 36, -18
+        elif target == "chrome":
+            right, pitch, center = 16, 32, 20
+        else:
+            right, pitch, center = 26, 37, 22
+        pointer(mouse, x + width - right - pitch * slot, y + center, 1)
+
+    def zoom(maximize, expected):
+        offset = PROTOCOL.stat().st_size
+        click(1)
+        method = "maximized" if maximize else "unmaximized"
+
+        def settled():
+            data = PROTOCOL.read_bytes()[offset:]
+            after = data.partition(f"{handle}.inform_{method}()".encode())[2]
+            return (f"{handle}.dimensions(".encode() in after
+                    and (expected is None or windows(True)[handle] == expected))
+
+        wait(method, settled)
+
+    trace = PROTOCOL.read_bytes()
+    if trace.rfind(f"{handle}.inform_maximized()".encode()) > trace.rfind(f"{handle}.inform_unmaximized()".encode()):
+        zoom(False, None)
+    # Fresh Firefox can briefly supply a 700px-tall frame before accepting
+    # the fit above the 44px panel. Save the actual settled restore point.
+    def fitted():
+        rect = windows(True)[handle]
+        _, x, y, width, height = rect
+        if x + width <= full[1] + full[3] and y + height <= full[2] + full[4]:
+            return rect
+
+    initial = wait("window fitted before clicking Maximize", fitted)
+    zoom(True, full)
+    offset = PROTOCOL.stat().st_size
+    before = enters(log)
+    click(2)
+    wait("minimize button", lambda: f"{handle}.hide()".encode() in PROTOCOL.read_bytes()[offset:]
+         and buttons(1, None, count=1, minimized=0))
+    pointer(mouse, 320, 698, 1)
+    wait("task restore", lambda: enters(log) > before and buttons(1, 0, count=1)
+         and windows(True)[handle] == full)
+    zoom(False, initial)
+    click(0)
+    assert app.wait(timeout=10) == 0
+    print(f"Title controls passed on {target}, Evergreen frame={framed}, restored {initial[1:]}", flush=True)
 
 
 def maximize_application(case, gpu):
@@ -2999,6 +3080,8 @@ def exercise(case, gpu):
         dialogs(DIALOGS[case], mouse, gpu)
     elif case in FULLSCREEN:
         fullscreen_application(FULLSCREEN[case], gpu)
+    elif case in TITLE_BUTTONS:
+        title_buttons(case, mouse, gpu)
     elif case in MAXIMIZE:
         maximize_application(MAXIMIZE[case], gpu)
     elif case == "resize-title":
@@ -3169,7 +3252,7 @@ def main(case):
         apps[name] = ("kwrite", "Xwayland", "xterm")
     apps["search"] = ()
     apps["tray"] = apps["resize-title"] = apps["drag-preview"] = apps["documents"]
-    for name, target in (MAXIMIZE | FULLSCREEN).items():
+    for name, target in (MAXIMIZE | FULLSCREEN | TITLE_BUTTONS).items():
         apps[name] = apps[target]
     for name, browser in (WALKTHROUGH | SNAP | DIALOGS | FORMS | AUTH | SWITCH | WORKSPACE | TABS | DISPLAY_TABS).items():
         apps[name] = apps["documents"] + apps[browser]

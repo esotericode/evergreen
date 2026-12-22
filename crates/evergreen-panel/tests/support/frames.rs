@@ -887,6 +887,135 @@ fn dialogs_follow_the_active_parent_and_a_new_window_cannot_interrupt_a_drag() {
 }
 
 #[test]
+#[ignore = "requires private River and grim"]
+fn title_buttons_cancel_restore_and_share_client_minimize() {
+    let (_control, manager) = std::os::unix::net::UnixDatagram::pair().unwrap();
+    super::support::with_manager(1, Some(manager), |session| {
+        let _panel = start_panel(session);
+        let mut keys = evergreen_test_support::keyboard::Keys::new(&session.socket);
+        let mut d = Driver::new(session);
+        let qh = d.queue.handle();
+        d.pair.seat.get_keyboard(&qh, ());
+        d.pair.open(&qh, Mode::ServerSide);
+        let normal = " 480 254 320 200";
+        d.frame(0, normal);
+        d.until("first focus", |p| p.keyboard == Some(0));
+
+        // The outer right edge is 804. Each button occupies 36 pixels.
+        // Drag off Maximize onto Close. Neither action should fire.
+        d.point(750, 236);
+        d.pixels(&[(738, 228, [60; 3])]);
+        d.mouse.button(0x110, true);
+        d.pixels(&[(738, 228, [82; 3])]);
+        d.mouse.drag_by(36, 0);
+        d.mouse.button(0x110, false);
+        d.pixels(&[(774, 228, [183, 68, 61]), (738, 228, [26; 3])]);
+        assert!(!d.pair.apps[0].maximized);
+        assert_eq!(d.pair.apps[0].closes, 0);
+
+        let mark = session.read("wm").len();
+        d.click(750, 236);
+        d.frame(mark, " 4 36 1272 636");
+        assert!(d.pair.apps[0].maximized);
+        // Minimize directly from maximized. Alt+Tab must recover the
+        // same placement, and Restore at the screen edge the old size.
+        d.click(1190, 0);
+        d.pixels(&[(640, 200, [0; 3])]);
+        d.until("minimized", |p| p.keyboard.is_none());
+        keys.tab(false);
+        keys.release();
+        d.until("maximized task restored", |p| {
+            p.keyboard == Some(0) && p.apps[0].maximized
+        });
+        let mark = session.read("wm").len();
+        d.click(1226, 0);
+        d.frame(mark, normal);
+        assert!(!d.pair.apps[0].maximized);
+
+        // A client changing to its own title bar can request minimize.
+        d.pair.apps[0].decoration.set_mode(Mode::ClientSide);
+        d.until("client draws controls", |p| {
+            p.apps[0].mode == Some(Mode::ClientSide)
+        });
+        d.pixels(&[(640, 236, [0; 3]), (640, 262, HEADER)]);
+        d.pair.apps[0].toplevel.set_minimized();
+        d.until("client minimized", |p| p.keyboard.is_none());
+        d.pixels(&[(640, 334, [0; 3])]);
+        keys.tab(false);
+        keys.release();
+        d.until("client restored", |p| p.keyboard == Some(0));
+        d.pixels(&[(640, 236, [0; 3]), (640, 262, HEADER)]);
+        assert_eq!(d.pair.apps[0].closes, 0);
+    });
+}
+
+#[test]
+#[ignore = "requires private River and grim"]
+fn tiny_titles_keep_a_grip_and_cancel_a_disappearing_control() {
+    let (_control, manager) = std::os::unix::net::UnixDatagram::pair().unwrap();
+    super::support::with_manager(1, Some(manager), |session| {
+        let _panel = start_panel(session);
+        let mut d = Driver::new(session);
+        let qh = d.queue.handle();
+        d.pair.open(&qh, Mode::ServerSide);
+        d.frame(0, " 480 254 320 200");
+        d.point(786, 236);
+        d.mouse.button(0x110, true);
+        d.pixels(&[(774, 228, [150, 51, 46])]);
+
+        // A client can change its own width with a button held. Close
+        // disappears entirely before the release, leaving just a grip.
+        let mark = session.read("wm").len();
+        d.pair.apps[0].width = 24;
+        d.pair.draw(0, &qh);
+        d.frame(mark, " 480 254 24 200");
+        d.mouse.button(0x110, false);
+        d.drag((492, 236), (48, 0), "move", " 528 254 24 200");
+        assert_eq!(d.pair.apps[0].closes, 0);
+
+        let mark = session.read("wm").len();
+        d.pair.apps[0].width = 88;
+        d.pair.draw(0, &qh);
+        d.frame(mark, " 528 254 88 200");
+        d.drag((564, 236), (40, 0), "move", " 568 254 88 200");
+        d.click(642, 236);
+        d.until("compact Close", |p| p.apps[0].closes == 1);
+    });
+}
+
+#[test]
+#[ignore = "requires private River and grim"]
+fn fixed_title_has_no_maximize_and_a_dialog_keeps_a_grip() {
+    let (_control, manager) = std::os::unix::net::UnixDatagram::pair().unwrap();
+    super::support::with_manager(1, Some(manager), |session| {
+        let _panel = start_panel(session);
+        let mut d = Driver::new(session);
+        let qh = d.queue.handle();
+        d.pair.open_with(&qh, Mode::ServerSide, |app| {
+            app.set_min_size(320, 200);
+            app.set_max_size(320, 200);
+        });
+        d.frame(0, " 480 254 320 200");
+        d.point(714, 236);
+        d.pixels(&[(714, 236, [26; 3])]);
+        d.drag((714, 236), (-100, 0), "move", " 380 254 320 200");
+        let parent = d.pair.apps[0].toplevel.clone();
+        d.pair.open_with(&qh, Mode::ServerSide, |app| {
+            app.set_parent(Some(&parent));
+            app.set_min_size(320, 200);
+            app.set_max_size(320, 200);
+        });
+        d.until("dialog active", |p| p.apps[1].active);
+        d.point(750, 236);
+        d.pixels(&[(750, 236, [26; 3])]);
+        d.drag((750, 236), (40, 0), "move", " 520 254 320 200");
+        d.click(826, 236);
+        d.until("only dialog receives close", |p| p.apps[1].closes == 1);
+        assert_eq!(d.pair.apps[0].closes, 0);
+    });
+}
+
+#[test]
 #[ignore = "requires private River, grim and wtype"]
 fn maximize_restore_and_cancel_a_title_pull() {
     for mode in [Mode::ServerSide, Mode::ClientSide] {
