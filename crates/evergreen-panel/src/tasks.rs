@@ -759,27 +759,13 @@ impl Tasks {
             ]
             .spacing(6)
             .align_y(alignment::Vertical::Center);
-            let fill = if menu.pressed == Some(w.handle) {
-                Color::from_rgb8(72, 86, 102)
-            } else if selected {
-                Color::from_rgb8(55, 83, 111)
-            } else if menu.hover == Some(w.handle) {
-                Color::from_rgb8(65, 65, 65)
-            } else {
-                Color::from_rgb8(35, 35, 35)
-            };
+            let hovered = menu.hover == Some(w.handle);
+            let pressed = menu.pressed == Some(w.handle);
             let item = container(content)
                 .width(Fill)
                 .height(32)
                 .padding([6, 8])
-                .style(move |_| {
-                    container::Style {
-                        text_color: Some(Color::WHITE),
-                        border: iced::Border::default().rounded(4),
-                        ..Default::default()
-                    }
-                    .background(fill)
-                });
+                .style(move |_| crate::row_style(selected, hovered, pressed));
             let event = |action| Message::TaskPointer(id, w.handle, action);
             let item = mouse_area(item)
                 .interaction(mouse::Interaction::Pointer)
@@ -850,7 +836,7 @@ impl Tasks {
             heading.push(
                 text(format!("{} of {count}", menu.index + 1))
                     .size(12)
-                    .color(Color::from_rgb8(182, 196, 210))
+                    .color(theme::MUTED)
                     .into(),
             );
         }
@@ -870,7 +856,7 @@ impl Tasks {
                 ])
                 .padding([1, 10])
                 .style(|_| container::Style {
-                    text_color: Some(Color::from_rgb8(192, 202, 213)),
+                    text_color: Some(theme::MUTED),
                     ..Default::default()
                 }),
             );
@@ -881,7 +867,6 @@ impl Tasks {
                 items = items.push(rule::horizontal(1).style(crate::divider));
             }
             let selected = menu.selected == Some(action);
-            let pointer = menu.selected.is_none();
             let item = button(
                 container(text(name).size(14))
                     .width(Fill)
@@ -891,19 +876,18 @@ impl Tasks {
             .width(Fill)
             .height(32)
             .style(move |_, status| {
-                let style = button::Style {
+                // Moving the pointer onto a row clears the keyboard selection.
+                button::Style {
                     text_color: Color::WHITE,
-                    border: iced::Border::default().rounded(4),
+                    border: theme::ring(selected),
                     ..Default::default()
-                };
-                if selected
-                    || pointer
-                        && matches!(status, button::Status::Hovered | button::Status::Pressed)
-                {
-                    style.with_background(Color::from_rgb8(65, 76, 90))
-                } else {
-                    style
                 }
+                .with_background(theme::fill(
+                    Color::TRANSPARENT,
+                    selected,
+                    status == button::Status::Hovered,
+                    status == button::Status::Pressed,
+                ))
             })
             .on_press(Message::Choose(id, action));
             items = items.push(mouse_area(item).on_enter(Message::HoverEntry(id)));
@@ -918,25 +902,19 @@ impl Tasks {
         let active = view.state.showing_desktop;
         let hover = self.desktop_hover && enabled;
         let edge = container(space::vertical()).width(1).style(move |_| {
-            container::Style::default().background(if active {
-                Color::from_rgb8(136, 202, 255)
-            } else {
-                Color::from_rgb8(81, 81, 81)
-            })
+            container::Style::default().background(if active { theme::ACCENT } else { theme::EDGE })
         });
         let strip = container(edge)
             .align_x(dir.start())
             .width(12)
             .height(crate::HEIGHT as f32)
             .style(move |_| {
-                let tone = if hover {
-                    72
-                } else if active {
-                    52
-                } else {
-                    34
-                };
-                container::Style::default().background(Color::from_rgb8(tone, tone, tone))
+                container::Style::default().background(theme::fill(
+                    theme::SURFACE,
+                    active,
+                    hover,
+                    false,
+                ))
             });
         let mut target = mouse_area(strip)
             .on_enter(Message::Tasks(Change::DesktopHover(true)))
@@ -1005,11 +983,10 @@ impl Tasks {
             let hovered = self.hovered == Some(window.handle);
             let pressed = source == Some(index);
             let drop_here = !view.state.overflow && hovered && source.is_some() && !pressed;
-            // Keep label space on the narrowest buttons. Reserving a slot
-            // before decoding completes prevents a jump as the icon arrives.
-            let icon = icons
-                .window_icon(&window.app_id)
-                .filter(|_| plan.button >= 150.);
+            // On a crowded bar the icon names the application, which leaves
+            // the whole label to the document. Reserving a slot before
+            // decoding completes prevents a jump as the icon arrives.
+            let icon = icons.window_icon(&window.app_id);
             let width = plan.button
                 - if icon.is_some() { 24. } else { 0. }
                 - 20.
@@ -1086,7 +1063,7 @@ impl Tasks {
                     }),
                     border: iced::Border {
                         color: if selected {
-                            Color::from_rgb8(136, 202, 255)
+                            theme::ACCENT
                         } else if hovered && active {
                             // Keep the active window recognizable.
                             Color::from_rgb8(179, 220, 255)
@@ -1098,14 +1075,14 @@ impl Tasks {
                             Color::from_rgb8(69, 69, 69)
                         },
                         width: if selected { 2. } else { 1. },
-                        radius: 5.into(),
+                        radius: theme::RADIUS.into(),
                     },
                     ..Default::default()
                 }
                 .background(if pressed {
-                    Color::from_rgb8(72, 86, 102)
+                    theme::PRESSED
                 } else if drop_here {
-                    Color::from_rgb8(45, 58, 72)
+                    theme::SELECTED
                 } else {
                     Color::from_rgb8(tone, tone, tone)
                 })
@@ -1119,9 +1096,10 @@ impl Tasks {
                 } else {
                     dir
                 };
-                let mark = container(space::vertical()).width(3).height(26).style(|_| {
-                    container::Style::default().background(Color::from_rgb8(136, 202, 255))
-                });
+                let mark = container(space::vertical())
+                    .width(3)
+                    .height(26)
+                    .style(|_| container::Style::default().background(theme::ACCENT));
                 layers = layers.push(
                     container(mark)
                         .width(Fill)
@@ -1154,23 +1132,7 @@ impl Tasks {
             let more =
                 button(container(count).center_x(layout::MORE).center_y(32))
                     .padding(0)
-                    .style(move |_, state| {
-                        let tone =
-                            if matches!(state, button::Status::Hovered | button::Status::Pressed) {
-                                72
-                            } else {
-                                48
-                            };
-                        button::Style {
-                            text_color: Color::WHITE,
-                            border: iced::Border::default()
-                                .rounded(5)
-                                .width(1)
-                                .color(Color::from_rgb8(88, 88, 88)),
-                            ..Default::default()
-                        }
-                        .with_background(Color::from_rgb8(tone, tone, tone))
-                    })
+                    .style(|_, status| crate::raised(status, false))
                     .on_press_maybe((view.state.access == TaskAccess::Available).then(|| {
                         Message::TaskOverflow(view.action(view.state.windows[first].handle))
                     }));
@@ -1224,7 +1186,7 @@ fn badge(number: usize) -> Element<'static, Message> {
         .align_y(alignment::Vertical::Center)
         .style(|_| container::Style {
             background: Some(Color::from_rgb8(83, 83, 83).into()),
-            border: iced::Border::default().rounded(5),
+            border: iced::Border::default().rounded(theme::MARK_RADIUS),
             ..Default::default()
         })
         .into()

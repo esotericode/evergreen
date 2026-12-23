@@ -320,7 +320,7 @@ To repeat the three [Settings integration cases](../crates/evergreen-session/tes
 cargo +stable test --locked -p evergreen-session --test private -- --ignored --nocapture app_colors_keep_wallpaper power_settings_
 ```
 
-Expect three passes. Repeat with software rendering and the CI font set (DejaVu) when changing the layout. Sample the selected tab away from text and shared edges. Check the saved TOML as well as the Apply button. It can be disabled while a write is still pending.
+Expect three passes. Repeat with software rendering and the CI font set (DejaVu) when changing the layout. A session ignores `FONTCONFIG_FILE`, so [replace the font file for one run](research/2026-12-23-ui-consistency.md). Sample the selected tab away from text and shared edges. Check the saved TOML as well as the Apply button. It can be disabled while a write is still pending.
 
 For [Screen Lock](research/2026-12-22-screen-lock.md), run `cargo +stable test --locked -p evergreen-session --test private -- --ignored screen_lock_settings` after building. Check the page with another draft open, cancel, save and repair a broken edit. Run `./scripts/check-apps sleep-settings` for nine locker cycles with a private login1 fixture, a disposable document and a synthetic locker. It never sleeps the machine or attempts authentication.
 

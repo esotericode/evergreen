@@ -135,6 +135,7 @@ enum Message {
     Input(config::touchpad::Status),
     TapSaved(Result<bool>),
     Timeout(u8),
+    TimeoutMenu(bool),
     LockSaved(Result<config::ScreenLock>),
     Delay(power::Field, u16),
     DelayMenu(Option<power::Field>),
@@ -595,7 +596,11 @@ impl Preferences {
             }
             Message::Timeout(minutes) if self.page == Page::Lock => self.lock.timeout(minutes),
             Message::Timeout(_) => (),
+            Message::TimeoutMenu(open) => self.lock.menu.set(open),
             Message::Key(key) if self.page == Page::Lock => {
+                if self.lock.menu.dismiss() && matches!(key, Named::Escape | Named::Enter) {
+                    return Task::none();
+                }
                 if key == Named::Enter {
                     return self.update(Message::Apply);
                 }
@@ -766,7 +771,7 @@ impl Preferences {
                 .style(|_| {
                     container::Style::default()
                         .background(chrome::CARD)
-                        .border(Border::default().rounded(5))
+                        .border(Border::default().rounded(chrome::RADIUS))
                 })
                 .into()
         }
@@ -923,7 +928,7 @@ impl Preferences {
                 .style(|_| {
                     container::Style::default()
                         .background(chrome::CARD)
-                        .border(Border::default().rounded(chrome::RADIUS))
+                        .border(Border::default().rounded(chrome::PANEL_RADIUS))
                 }),
             column![
                 text("Evergreen Desktop")
@@ -970,66 +975,47 @@ impl Preferences {
             let rest = fit.size.height - 142. - 44. + (10. * (n - 1.) / n + 6.) * 9. / 16.;
             (rest * 16. / 9. / (1. + 1. / n)).clamp(440., 1000.).floor()
         };
-        let tabs = appearance::tabs(fit, self.show_colors);
         if self.show_colors {
+            let header = appearance::header(fit, width, true, None);
             return self
                 .colors
-                .view(fit, width, tabs, self.invalid, self.saving);
+                .view(fit, width, header, self.invalid, self.saving);
         }
-        let header = row![
-            tabs,
-            space::horizontal(),
-            button(
-                text(if fit.narrow {
-                    "Choose…"
-                } else {
-                    "Choose image…"
-                })
-                .size(13)
-            )
-            .padding([6, 12])
-            .on_press_maybe((!self.browsing && !self.saving).then_some(Message::Browse(None)))
-            .style(chrome::quiet)
-        ]
-        .align_y(Center);
+        let open = button(
+            text(if fit.narrow {
+                "Choose…"
+            } else {
+                "Choose image…"
+            })
+            .size(13),
+        )
+        .padding([6, 12])
+        .on_press_maybe((!self.browsing && !self.saving).then_some(Message::Browse(None)))
+        .style(chrome::quiet);
+        let header = appearance::header(fit, width, false, Some(open.into()));
         let body = responsive(|room| self.gallery(room));
         let dirty =
             self.pending.is_some() || self.active.is_some_and(|picture| picture != self.selected);
-        let error = self.invalid.or(self.error);
-        let status = if let Some(error) = error {
-            error.to_owned()
-        } else if self.saving {
-            "Saving…".into()
-        } else if self.active.is_none() {
-            "Loading…".into()
-        } else if self.browsing {
-            "Opening…".into()
-        } else {
+        let mut actions = Actions::new(
+            self.invalid.or(self.error),
+            self.saving,
+            self.active.is_some(),
+            self.can_apply(),
+            dirty && !self.browsing,
             // Thumbnails lose their captions first, so name the picture here.
-            let name = if self.pending.is_some() {
-                "Your picture"
-            } else {
+            if fit.compact || fit.narrow {
                 self.selected.label()
-            };
-            let state = if dirty { "Preview" } else { "Current" };
-            if fit.narrow {
-                format!("{name} · {state}")
             } else {
-                format!("{name} · {state} · All displays")
-            }
-        };
-        chrome::page(
-            fit,
-            width,
-            header.into(),
-            body.into(),
-            Some(Actions {
-                status,
-                error: error.is_some(),
-                ready: self.can_apply(),
-                dirty: dirty && !self.saving && !self.browsing,
-            }),
-        )
+                ""
+            },
+        );
+        if self.browsing && !actions.error {
+            actions.status = "Opening…".into();
+        } else if actions.dirty && !actions.error && !fit.narrow {
+            // One picture covers every display. Say so before Apply.
+            actions.status += " · All displays";
+        }
+        chrome::page(fit, width, header, body.into(), Some(actions))
     }
 
     /// One preview above every choice, at any size. Both edges line up with
@@ -1061,8 +1047,10 @@ impl Preferences {
                 .padding(3)
                 .on_press(Message::Select(picture))
                 .style(move |_, status| button::Style {
-                    border: Border::default().rounded(chrome::RADIUS).width(2).color(
-                        match (selected, status) {
+                    border: Border::default()
+                        .rounded(chrome::PANEL_RADIUS)
+                        .width(2)
+                        .color(match (selected, status) {
                             (true, _) => chrome::ACCENT,
                             (_, button::Status::Hovered | button::Status::Pressed) => {
                                 Color::from_rgb8(120, 120, 120)
@@ -1070,8 +1058,7 @@ impl Preferences {
                             // Without a caption the saved picture still needs a mark.
                             _ if current && !captions => chrome::LINE,
                             _ => Color::TRANSPARENT,
-                        },
-                    ),
+                        }),
                     ..Default::default()
                 });
             let caption = captions.then(|| {

@@ -7,7 +7,7 @@ use crate::{
     applications::{Application, Catalog},
     direction::{Direction, flow},
 };
-use evergreen_settings::theme::{self, ACCENT, HOVER, MUTED, PRESSED, SELECTED};
+use evergreen_settings::theme::{self, HOVER, MUTED, PRESSED};
 use evergreen_state::Workspace;
 use iced::widget::image;
 use iced::{
@@ -423,7 +423,7 @@ impl Launcher {
                     .style(|_| {
                         container::Style {
                             text_color: Some(Color::from_rgb8(223, 232, 242)),
-                            border: Border::default().rounded(5),
+                            border: Border::default().rounded(theme::MARK_RADIUS),
                             ..Default::default()
                         }
                         .background(Color::from_rgb8(60, 71, 82))
@@ -551,33 +551,13 @@ impl Launcher {
                     .bottom(0),
             )
             .style(move |_| {
-                let color = if pressed && hovered && !workspace {
-                    PRESSED
-                } else if active {
-                    SELECTED
-                } else if hovered && !workspace {
-                    HOVER
-                } else if lock_button {
-                    Color::from_rgb8(50, 50, 50)
+                let hovered = hovered && !workspace;
+                let style = crate::row_style(active, hovered, pressed && hovered);
+                if lock_button && !active && !hovered {
+                    style.background(theme::RAISED)
                 } else {
-                    Color::TRANSPARENT
-                };
-                container::Style {
-                    text_color: Some(Color::WHITE),
-                    border: Border {
-                        width: 1.,
-                        radius: 5.into(),
-                        color: if active && hovered {
-                            Color::from_rgb8(179, 220, 255)
-                        } else if active {
-                            ACCENT
-                        } else {
-                            Color::TRANSPARENT
-                        },
-                    },
-                    ..Default::default()
+                    style
                 }
-                .background(color)
             });
         if workspace {
             // Only the active arrow takes presses. The number and the
@@ -625,13 +605,13 @@ impl Launcher {
             let color = if self.pressed.as_ref() == Some(&item) {
                 PRESSED
             } else if self.hover.as_ref() == Some(&item) {
-                Color::from_rgb8(72, 72, 72)
+                theme::RAISED_HOVER
             } else {
-                Color::from_rgb8(53, 53, 53)
+                theme::RAISED
             };
             let cell = cell.style(move |_| {
                 container::Style {
-                    border: Border::default().rounded(5),
+                    border: Border::default().rounded(theme::RADIUS),
                     ..Default::default()
                 }
                 .background(color)
@@ -816,23 +796,58 @@ impl Launcher {
         let mut body = column![header(id, page.label(), None, dir, self.layout.header)]
             .height(self.layout.content());
         if page == &Entry::Shortcuts {
-            for (label, keys) in [
-                ("Open the menu", &["Alt+F1"][..]),
-                ("Switch windows", &["Alt+Tab", "Alt+Shift+Tab"]),
-                ("Select a task", &["Super+T"]),
-                ("Focus the tray", &["Super+B"]),
-                ("Show or restore the desktop", &["Super+D"]),
-                ("Quick launch", &["Super+1, 2 or 3"]),
-                ("Switch workspace", &["Super+PgUp / PgDn"]),
-                ("Move focused window", &["Super+Shift+PgUp / PgDn"]),
-            ] {
-                body = body.push(shortcut(
-                    dir,
-                    label,
-                    keys,
-                    (self.layout.page * self.layout.row / 8) as u32,
-                ));
+            let windows = [
+                ("Switch windows", "Alt+Tab"),
+                ("Select a task", "Super+T"),
+                ("Snap", "Super+Left / Right"),
+                ("Maximize", "Super+Up"),
+                ("Minimize", "Super+Down"),
+                ("Move", "Super+drag"),
+                ("Close", "Alt+F4"),
+            ];
+            let mut desktop = vec![
+                ("Open this menu", "Alt+F1"),
+                ("Quick launch", "Super+1, 2 or 3"),
+                ("Show the desktop", "Super+D"),
+                ("Workspace", "Super+PgUp / PgDn"),
+                ("Tray and volume", "Super+B"),
+            ];
+            if self.lock {
+                desktop.push(("Lock", "Super+L"));
             }
+            if !self.standalone {
+                desktop.push(("Sign out", "Ctrl+Super+Esc twice"));
+            }
+            let compact = self.layout == Layout::COMPACT;
+            let (heading, row, note) = if compact { (20, 17, 20) } else { (30, 26, 28) };
+            let group = |title, rows: &[(&'static str, &'static str)]| {
+                column![container(section(dir, title)).center_y(heading)]
+                    .extend(
+                        rows.iter()
+                            .map(|&(label, keys)| shortcut(dir, label, keys, row)),
+                    )
+                    .width(Fill)
+            };
+            body = body
+                .push(
+                    flow![
+                        dir,
+                        group("Windows", &windows),
+                        rule::vertical(1).style(crate::divider),
+                        group("Desktop", &desktop)
+                    ]
+                    .spacing(12)
+                    .height(heading + 7 * row),
+                )
+                .push(
+                    container(
+                        text("Add Shift to send the window to a display or workspace instead.")
+                            .size(if compact { 11 } else { 12 })
+                            .color(MUTED),
+                    )
+                    .padding([0, 8])
+                    .align_bottom(note),
+                );
         } else {
             body = body.push(
                 container(
@@ -888,24 +903,22 @@ impl Launcher {
 fn shortcut(
     dir: Direction,
     label: &'static str,
-    keys: &'static [&'static str],
+    keys: &'static str,
     height: u32,
 ) -> Element<'static, Message> {
-    let compact = height <= 20;
     // One cap for each complete shortcut.
-    let caps = keys
-        .iter()
-        .map(|key| {
-            let cap = crate::key_cap(key);
-            if compact { cap.padding([0, 5]) } else { cap }.into()
-        })
-        .collect();
+    let cap = crate::key_cap(keys);
+    let cap = if height <= 20 {
+        cap.padding([0, 5])
+    } else {
+        cap
+    };
     container(
         flow![
             dir,
-            text(label).size(if compact { 13 } else { 14 }),
+            text(label).size(13).wrapping(text::Wrapping::None),
             space::horizontal(),
-            dir.row(caps).spacing(4)
+            cap
         ]
         .align_y(Center),
     )
@@ -935,7 +948,7 @@ fn header(
     .style(|_, status| {
         button::Style {
             text_color: Color::WHITE,
-            border: Border::default().rounded(5),
+            border: Border::default().rounded(theme::RADIUS),
             ..Default::default()
         }
         .with_background(match status {

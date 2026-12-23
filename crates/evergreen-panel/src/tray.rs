@@ -5,6 +5,7 @@ mod icon;
 mod menu;
 mod watcher;
 use crate::{Message, direction::Direction};
+use evergreen_settings::theme;
 use iced::{
     Alignment::Center,
     Border, Color, Element, Fill, Task,
@@ -119,17 +120,12 @@ impl Tray {
         } else {
             text("·").size(18).into()
         };
-        let tone = if self.pressed == Some(id) {
-            72
-        } else if self.hover == Some(id) {
-            57
-        } else if selected {
-            48
-        } else if large {
-            35
-        } else {
-            26
-        };
+        let color = theme::fill(
+            if large { theme::SURFACE } else { theme::BAR },
+            selected,
+            self.hover == Some(id),
+            self.pressed == Some(id),
+        );
         let attention = icon.attention;
         let cell = container(content)
             .center_x(if large { 36 } else { 28 })
@@ -139,7 +135,7 @@ impl Tray {
                     border: outline(selected, attention),
                     ..Default::default()
                 }
-                .background(Color::from_rgb8(tone, tone, tone))
+                .background(color)
             });
         if !enabled {
             return cell.into();
@@ -179,17 +175,16 @@ impl Tray {
                         .padding(0)
                         .on_press_maybe(enabled.then_some(Message::TrayMore))
                         .style(move |_, state| {
-                            let tone = match state {
-                                button::Status::Pressed => 72,
-                                button::Status::Hovered => 57,
-                                _ if expanded || focus => 48,
-                                _ => 26,
-                            };
                             button::Style {
                                 border: outline(focus, attention),
                                 ..Default::default()
                             }
-                            .with_background(Color::from_rgb8(tone, tone, tone))
+                            .with_background(theme::fill(
+                                theme::BAR,
+                                expanded || focus,
+                                state == button::Status::Hovered,
+                                state == button::Status::Pressed,
+                            ))
                         });
                     items.push(more.into());
                 }
@@ -287,20 +282,10 @@ fn chevron(expanded: bool) -> image::Handle {
 const AMBER: Color = Color::from_rgb8(255, 196, 122);
 
 fn outline(focus: bool, attention: bool) -> Border {
-    Border::default()
-        .rounded(4)
-        .width(if focus {
-            2
-        } else if attention {
-            1
-        } else {
-            0
-        })
-        .color(if focus {
-            Color::from_rgb8(136, 202, 255)
-        } else {
-            AMBER
-        })
+    if attention && !focus {
+        return theme::ring(false).width(1).color(AMBER);
+    }
+    theme::ring(focus)
 }
 
 // Never claim a name on an inherited desktop bus in standalone panel probes.

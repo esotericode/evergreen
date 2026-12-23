@@ -4,7 +4,7 @@ use crate::{Direction, Message, SEMIBOLD, flow};
 use evergreen_settings::theme;
 use iced::{
     Alignment::Center,
-    Border, Color, Element, Fill, Task,
+    Border, Element, Fill, Task,
     futures::SinkExt,
     widget::{container, image, progress_bar, text},
     window,
@@ -96,7 +96,7 @@ impl Meter {
                 .girth(6)
                 .length(Fill)
                 .style(|_| progress_bar::Style {
-                    background: Color::from_rgb8(81, 86, 93).into(),
+                    background: theme::TRACK.into(),
                     bar: theme::ACCENT.into(),
                     border: Border::default().rounded(3),
                 });
@@ -120,11 +120,7 @@ impl Meter {
             .padding([0, 16])
             .center_y(Fill)
             .width(Fill)
-            .style(|_| {
-                container::Style::default()
-                    .background(theme::SURFACE)
-                    .border(Border::default().rounded(12).width(1).color(theme::LINE))
-            })
+            .style(crate::popup_style)
             .into()
     }
 }

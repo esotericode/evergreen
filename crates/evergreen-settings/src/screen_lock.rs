@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 use super::{
     Message, Preferences,
-    chrome::{self, Actions, Fit, MUTED, SEMIBOLD, Symbol},
+    chrome::{self, Actions, Fit, MUTED, SEMIBOLD},
     config::{self, ScreenLock},
+    power::Interval,
 };
 use iced::{
     Center, Element, Fill, Task,
@@ -14,12 +15,15 @@ use iced::{
 pub struct Editor {
     pub(super) saved: ScreenLock,
     selected: ScreenLock,
+    keyboard: bool,
+    pub menu: chrome::Dropdown,
     pub error: Option<&'static str>,
 }
 
 impl Editor {
     pub fn reload(&mut self, saved: ScreenLock) {
         if self.saved != saved {
+            self.menu.dismiss();
             self.saved = saved;
             self.selected = saved;
             self.error = None;
@@ -27,6 +31,8 @@ impl Editor {
     }
 
     pub fn timeout(&mut self, minutes: u8) {
+        self.menu.set(false);
+        self.keyboard = false;
         if self.selected.automatic {
             self.selected.idle_minutes = minutes;
             self.error = None;
@@ -44,12 +50,13 @@ impl Editor {
             Named::Space => self.selected.automatic = !self.selected.automatic,
             Named::Home => self.timeout(choices[0]),
             Named::End => self.timeout(choices[choices.len() - 1]),
-            Named::ArrowLeft if index > 0 => self.timeout(choices[index - 1]),
-            Named::ArrowRight if index + 1 < choices.len() => self.timeout(choices[index + 1]),
-            Named::ArrowUp if index >= 4 => self.timeout(choices[index - 4]),
-            Named::ArrowDown if index < 4 => self.timeout(choices[index + 4]),
+            Named::ArrowLeft | Named::ArrowUp if index > 0 => self.timeout(choices[index - 1]),
+            Named::ArrowRight | Named::ArrowDown if index + 1 < choices.len() => {
+                self.timeout(choices[index + 1])
+            }
             _ => return,
         }
+        self.keyboard = !matches!(key, Named::Escape | Named::Space);
         self.error = None;
     }
 
@@ -72,14 +79,6 @@ impl Editor {
     }
 }
 
-fn duration(minutes: u8) -> String {
-    match minutes {
-        0 => "Never".into(),
-        60 => "1 hour".into(),
-        n => format!("{n} min"),
-    }
-}
-
 impl Preferences {
     pub fn screen_lock(&self, fit: Fit) -> Element<'_, Message> {
         let editor = &self.lock;
@@ -88,7 +87,7 @@ impl Preferences {
         let editable = self.active.is_some() && self.invalid.is_none() && !self.saving;
         let dirty = selected != editor.saved;
         let tight = fit.compact || fit.size.height < 420.;
-        let inset: u16 = if tight { 5 } else { 14 };
+        let inset: u16 = if tight { 5 } else { 16 };
         let explanation = if !enabled {
             "Lock the screen yourself before stepping away. It will stay unlocked after sleep or a user switch."
         } else if tight || fit.narrow {
@@ -101,7 +100,7 @@ impl Preferences {
         let caption = text(explanation)
             .size(13)
             .color(if enabled { MUTED } else { chrome::ERROR });
-        let label = column![text("Lock automatically").size(15).font(SEMIBOLD), caption]
+        let label = column![text("Lock automatically").size(14).font(SEMIBOLD), caption]
             .spacing(4)
             .width(Fill);
         let toggle = button(
@@ -115,77 +114,62 @@ impl Preferences {
 
         let mut controls = column![toggle];
         if enabled {
-            let choice = |minutes| {
-                chrome::interval(
-                    duration(minutes),
-                    if fit.narrow { 13 } else { 14 },
-                    tight,
-                    selected.idle_minutes == minutes,
-                    false,
-                    editable.then_some(Message::Timeout(minutes)),
+            let value = Interval(u16::from(selected.idle_minutes) * 60);
+            let size = if tight || fit.narrow { 13 } else { 14 };
+            let delay: Element<'_, Message> = if editable {
+                let options = ScreenLock::MINUTES
+                    .iter()
+                    .map(|&minutes| Interval(u16::from(minutes) * 60))
+                    .collect();
+                let input = chrome::select(
+                    options,
+                    value,
+                    editor.keyboard,
+                    selected.idle_minutes != editor.saved.idle_minutes,
+                    |v| Message::Timeout((v.0 / 60) as u8),
+                    [Message::TimeoutMenu(true), Message::TimeoutMenu(false)],
                 )
+                .text_size(size)
+                .padding([if tight { 4 } else { 8 }, 12]);
+                editor.menu.show(input)
+            } else {
+                text(value.to_string()).size(size).color(MUTED).into()
             };
-            let gap = if tight || fit.narrow { 4 } else { 8 };
-            let mut times = column![
-                text("Lock after inactivity")
-                    .size(if tight { 13 } else { 14 })
-                    .font(SEMIBOLD)
-            ]
-            .spacing(gap);
-            for group in ScreenLock::MINUTES.chunks(4) {
-                times = times.push(row(group.iter().map(|&minutes| choice(minutes))).spacing(gap));
-            }
-            controls = controls
-                .push(chrome::line())
-                .push(container(times).padding(inset));
+            controls = controls.push(chrome::line()).push(
+                container(
+                    row![
+                        text("Lock after inactivity")
+                            .size(size)
+                            .font(SEMIBOLD)
+                            .width(Fill),
+                        container(delay).width(if fit.narrow { 110 } else { 160 })
+                    ]
+                    .spacing(12)
+                    .align_y(Center),
+                )
+                .padding(inset),
+            );
         }
 
-        let shortcut = row![
-            chrome::symbol(Symbol::Lock, 17),
-            text("Lock anytime with Super+L or Start → Lock.")
-                .color(MUTED)
-                .size(13)
-        ]
-        .spacing(9)
-        .align_y(Center);
         let body = column![chrome::card(controls)]
-            .push((!tight || !enabled).then_some(container(shortcut).padding([0, 4])))
-            .spacing(if tight { 6 } else { 16 });
-        let error = self.invalid.or(editor.error);
-        let status = if let Some(error) = error {
-            error.into()
-        } else if self.saving {
-            "Saving…".into()
-        } else if dirty && fit.narrow {
-            "Not applied".into()
-        } else {
-            let saved = if !editor.saved.automatic {
-                "Manual only".into()
-            } else if editor.saved.idle_minutes == 0 {
-                "Sleep and user switch only".into()
-            } else {
-                format!(
-                    "After {} of inactivity",
-                    duration(editor.saved.idle_minutes)
-                )
-            };
-            if dirty {
-                format!("Saved setting · {saved}")
-            } else {
-                saved
-            }
-        };
+            .push(
+                (!tight || !enabled)
+                    .then(|| chrome::note("Lock anytime with Super+L or Start → Lock.")),
+            )
+            .spacing(if tight { 6 } else { 14 });
         chrome::page(
             fit,
             chrome::WIDTH,
             chrome::heading(fit, "Screen Lock", None),
             body.into(),
-            Some(Actions {
-                status,
-                error: error.is_some(),
-                ready: editable && dirty,
-                dirty: dirty && !self.saving,
-            }),
+            Some(Actions::new(
+                self.invalid.or(editor.error),
+                self.saving,
+                self.active.is_some(),
+                editable && dirty,
+                dirty,
+                "",
+            )),
         )
     }
 }

@@ -2,8 +2,8 @@
 //! The selection survives a catalogue refresh by desktop ID, never by index.
 use super::{
     Message, Preferences,
-    chrome::{self, Fit, MUTED},
-    config::{self, desktop::App, desktop::Terminals},
+    chrome::{self, Actions, Fit, MUTED},
+    config::{self, desktop::Terminals},
 };
 use iced::{
     Element, Task,
@@ -98,22 +98,16 @@ impl Picker {
         )
     }
 
-    /// The saved app while it is installed.
-    pub fn chosen(&self) -> Option<&App> {
-        let id = self.active.as_ref()?;
-        self.apps.items.iter().find(|app| app.id == *id)
+    pub fn summary(&self) -> &str {
+        let Some(id) = &self.active else {
+            return "Automatic";
+        };
+        let app = self.apps.items.iter().find(|app| app.id == *id);
+        app.map_or("Unavailable", |app| &app.name)
     }
 
     pub fn dirty(&self) -> bool {
         self.active != self.selected
-    }
-
-    pub fn summary(&self) -> &str {
-        match (&self.active, self.chosen()) {
-            (None, _) => "Automatic",
-            (_, Some(app)) => &app.name,
-            _ => "Unavailable",
-        }
     }
 }
 
@@ -166,23 +160,20 @@ impl Preferences {
         chrome::list("terminals", list)
     }
 
-    pub(super) fn terminal_status(&self) -> (&'static str, bool) {
+    pub(super) fn terminal_actions(&self) -> Actions {
         let picker = &self.terminal;
-        let error = self.invalid.or(picker.error);
-        let status = if let Some(error) = error {
-            error
-        } else if self.saving {
-            "Saving…"
-        } else if self.active.is_none() {
-            "Loading…"
-        } else if !picker.available(&picker.selected) {
-            "Unavailable. Choose another."
-        } else if self.terminal_ready() {
-            "Unsaved change"
-        } else {
-            ""
-        };
-        (status, error.is_some())
+        let loaded = self.active.is_some();
+        let missing = loaded && !picker.available(&picker.selected);
+        Actions::new(
+            self.invalid
+                .or(picker.error)
+                .or(missing.then_some("Unavailable. Choose another.")),
+            self.saving,
+            loaded,
+            self.terminal_ready(),
+            picker.dirty(),
+            "",
+        )
     }
 }
 

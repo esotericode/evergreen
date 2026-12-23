@@ -12,21 +12,21 @@ use iced::{
     widget::{button, column, container, row, space, text},
 };
 
-pub fn tabs(fit: Fit, colors: bool) -> Element<'static, Message> {
-    let tab = |name: &'static str, target| {
-        let selected = colors == target;
-        button(
-            text(name)
-                .size(if fit.narrow { 13 } else { 14 })
-                .font(chrome::SEMIBOLD),
-        )
-        .padding([6, if fit.narrow { 8 } else { 12 }])
-        .on_press_maybe((!selected).then_some(Message::ShowColors(target)))
-        .style(move |_, status| chrome::row_style(selected, status))
+pub fn header(
+    fit: Fit,
+    width: f32,
+    colors: bool,
+    action: Option<Element<'static, Message>>,
+) -> Element<'static, Message> {
+    // The preview and the samples already show both values.
+    let part = |name, show| chrome::Part {
+        name,
+        value: None,
+        selected: colors == show,
+        show: Message::ShowColors(show),
     };
-    row![tab("Wallpaper", false), tab("App colors", true)]
-        .spacing(4)
-        .into()
+    let parts = [part("Wallpaper", false), part("App colors", true)];
+    chrome::tabbed(fit, width, "Customization", parts, action)
 }
 
 #[derive(Default)]
@@ -82,50 +82,34 @@ impl Editor {
         fit: Fit,
         width: f32,
         header: Element<'static, Message>,
-        invalid: Option<&str>,
+        invalid: Option<&'static str>,
         saving: bool,
     ) -> Element<'static, Message> {
-        let error = invalid.or(self.error);
-        let status = if let Some(error) = error {
-            error.to_owned()
-        } else if saving {
-            "Saving…".into()
-        } else if let Some(current) = self.current {
-            format!("{} · Current", label(current))
-        } else {
-            "Loading…".into()
-        };
         let gap = if fit.compact { 6 } else { 16 };
         let choices = row![
             self.choice(fit, AppColors::Dark),
             self.choice(fit, AppColors::Light)
         ]
         .spacing(if fit.narrow { 8 } else { 12 });
-        let mut body = column![].spacing(gap);
-        if fit.size.height >= 434. {
-            body = body.push(chrome::heading(fit, "Apps and websites", None));
-        }
         let note = if fit.size.height < 434. {
             "For apps and sites that follow the system."
         } else {
             "Apps and websites that follow the system use this preference. Evergreen stays dark."
         };
-        body = body.push(choices).push(
-            text(note)
-                .size(if fit.compact { 12 } else { 14 })
-                .color(chrome::MUTED),
-        );
+        let body = column![choices, chrome::note(note)].spacing(gap);
         chrome::page(
             fit,
             width,
             header,
             body.into(),
-            Some(Actions {
-                status,
-                error: error.is_some(),
-                ready: self.dirty() && !saving && invalid.is_none(),
-                dirty: self.dirty() && !saving,
-            }),
+            Some(Actions::new(
+                invalid.or(self.error),
+                saving,
+                self.current.is_some(),
+                self.dirty() && invalid.is_none(),
+                self.dirty(),
+                "",
+            )),
         )
     }
 
@@ -152,15 +136,14 @@ impl Editor {
                 if !selected && status == button::Status::Active {
                     style.background = Some(chrome::CARD.into());
                 }
-                style.border =
-                    Border::default()
-                        .rounded(chrome::RADIUS)
-                        .width(1)
-                        .color(if selected {
-                            chrome::ACCENT
-                        } else {
-                            chrome::LINE
-                        });
+                style.border = Border::default()
+                    .rounded(chrome::PANEL_RADIUS)
+                    .width(1)
+                    .color(if selected {
+                        chrome::ACCENT
+                    } else {
+                        chrome::LINE
+                    });
                 style
             })
             .into()
@@ -227,7 +210,7 @@ fn sample(scheme: AppColors, narrow: bool) -> Element<'static, Message> {
         .style(move |_| {
             container::Style::default()
                 .background(paper)
-                .border(Border::default().rounded(5))
+                .border(Border::default().rounded(chrome::RADIUS))
         })
         .into()
 }

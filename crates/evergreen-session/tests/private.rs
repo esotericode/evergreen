@@ -1610,7 +1610,7 @@ fn workspace_arrows_switch_directly_and_cancel_outside_the_button() {
         };
         mouse.move_to(640, 360);
         run.keys(LAUNCHER_KEYS);
-        check(&run, next, prev, 53);
+        check(&run, next, prev, 50);
         // Race the click with a move onto the enabled arrow. The adapter
         // can batch these events together and supply only the final cursor.
         press_at(&mut mouse, prev, y, 0x110);
@@ -1619,13 +1619,13 @@ fn workspace_arrows_switch_directly_and_cancel_outside_the_button() {
         check(&run, next, prev, 72);
         mouse.button(0x110, true);
         mouse.move_to(count, y);
-        check(&run, next, prev, 53);
+        check(&run, next, prev, 50);
         mouse.button(0x110, false);
-        check(&run, next, prev, 53);
+        check(&run, next, prev, 50);
         run.expect_new_event("workspace=Two", |_| press_at(&mut mouse, next, y, 0x110));
         mouse.move_to(640, 360);
         run.keys(LAUNCHER_KEYS);
-        check(&run, prev, next, 53);
+        check(&run, prev, next, 50);
         run.expect_new_event("workspace=One", |_| press_at(&mut mouse, prev, y, 0x110));
         kill_process(Pid::from_child(&run.child), Signal::INT).unwrap();
         run.finish(true);
@@ -1760,10 +1760,10 @@ fn expect_switcher(run: &Run, choice: Option<usize>, total: usize) {
         let top = 360 - (88 + 52 * total) / 2;
         (0..total).all(|i| {
             let y = top + 44 + 52 * i + 26;
-            let at = (y * 1280 + 421) * 3;
+            let at = (y * 1280 + 420) * 3;
             (pixels[at..at + 3]
                 .iter()
-                .zip([134, 191, 249])
+                .zip(APPLY_ON)
                 .all(|(p, tone)| p.abs_diff(tone) <= 2))
                 == (choice == Some(i))
         })
@@ -2011,7 +2011,8 @@ fn expect_app_selection(run: &Run, row: usize, scale: usize) {
             _ => unreachable!(),
         };
         let at = (y * 1280 + 21 * scale) * 3;
-        pixels[at..at + 3] == [45, 58, 72]
+        // The list can scroll this row under a pointer that has not moved.
+        pixels[at..at + 3] == CHOSEN || pixels[at..at + 3] == CHOSEN_POINTED
     });
 }
 
@@ -2101,9 +2102,11 @@ fn wallpaper_covers_both_outputs_and_follows_the_profile_on_restart() {
     run.finish(true);
 }
 
-// Tones that Settings shares with Start. See `evergreen_settings::theme`.
+// Tones shared by the shell and Settings. See `evergreen_settings::theme`.
 const CHOSEN: [u8; 3] = [45, 58, 72];
 const POINTED: [u8; 3] = [57; 3];
+const HELD: [u8; 3] = [64, 75, 86];
+const CHOSEN_POINTED: [u8; 3] = [52, 67, 83];
 const APPLY_ON: [u8; 3] = [136, 202, 255];
 const APPLY_OFF: [u8; 3] = [45; 3];
 
@@ -2267,11 +2270,21 @@ fn screen_lock_settings_separate_idle_from_manual_and_keep_other_drafts() {
     click(270, 244, 247);
     expect_settings_pixel(&run, "Screen Lock", 247, 244, CHOSEN);
     apply(APPLY_OFF);
-    expect_settings_pixel(&run, "five minutes", 757, 260, CHOSEN);
-    click(923, 304, 892);
+    expect_settings_pixel(&run, "saved delay", 940, 237, [35; 3]);
+    click(870, 237, 940);
+    // Escape closes just the open list. The next one would undo the draft.
+    expect_settings_pixel(&run, "delay list", 940, 406, APPLY_OFF);
+    run.keys(&["-k", "Escape"]);
+    expect_settings_pixel(&run, "list closed", 940, 406, [35; 3]);
+    click(870, 237, 940);
+    expect_settings_pixel(&run, "delay list again", 940, 406, APPLY_OFF);
+    mouse.move_to(870, 509);
+    expect_settings_pixel(&run, "pointer over Never", 940, 509, CHOSEN);
+    mouse.button(0x110, true);
+    mouse.button(0x110, false);
     apply(APPLY_ON);
     mouse.move_to(1100, 570);
-    expect_settings_pixel(&run, "Never", 892, 302, CHOSEN);
+    expect_settings_pixel(&run, "Never", 940, 237, CHOSEN);
     apply(APPLY_ON);
     run.keys(&["-k", "Escape"]);
     apply(APPLY_OFF);
@@ -2322,11 +2335,14 @@ fn screen_lock_settings_separate_idle_from_manual_and_keep_other_drafts() {
             })
         })
     });
-    expect_settings_pixel(&run, "retained timeout", 495, 260, CHOSEN);
+    expect_settings_pixel(&run, "no editor for a broken file", 940, 237, APPLY_OFF);
     run.keys(&["-k", "End", "-k", "Return"]);
     assert!(saved().contains("99"));
     fs::write(&file, text.replace("minutes = 1", "minutes = 10")).unwrap();
-    expect_settings_pixel(&run, "external repair", 900, 260, CHOSEN);
+    expect_settings_pixel(&run, "external repair", 940, 237, [35; 3]);
+    run.keys(&["-k", "Down", "-k", "Return"]);
+    wait_saved(true, 15);
+    apply(APPLY_OFF);
     mouse.move_to(270, 92);
     expect_settings_pixel(&run, "Customization hover", 247, 92, POINTED);
     mouse.button(0x110, true);
@@ -2408,10 +2424,10 @@ fn terminal_settings_restore_automatic_after_a_missing_quick_launch_target() {
         })
     };
     expect_frame(&run, "Automatic selected", |p| {
-        let at = (252 * 1280 + 900) * 3;
+        let at = (185 * 1280 + 900) * 3;
         p[at..at + 3] == CHOSEN
     });
-    press_at(&mut mouse, 700, 349, 0x110);
+    press_at(&mut mouse, 700, 281, 0x110);
     apply(true);
     run.keys(&["-k", "Escape"]);
     apply(false);
@@ -2468,7 +2484,7 @@ fn terminal_settings_follow_external_edits_and_preserve_a_pending_wallpaper() {
     let automatic = |selected: bool| {
         expect_frame(&run, "Terminal selection after live edit", |p| {
             let tab = (130 * 1280 + 396) * 3;
-            let first = (252 * 1280 + 900) * 3;
+            let first = (185 * 1280 + 900) * 3;
             p[tab..tab + 3] == CHOSEN && (p[first..first + 3] == CHOSEN) == selected
         })
     };
@@ -2562,7 +2578,7 @@ fn app_colors_keep_wallpaper_and_color_drafts_separate() {
     let apply = |color| expect_settings_pixel(&run, "Apply state", 940, 618, color);
     run.keys(&["-k", "Right"]);
     apply(APPLY_ON);
-    press_at(&mut mouse, 615, 103, 0x110);
+    press_at(&mut mouse, 780, 103, 0x110);
     apply(APPLY_OFF);
     press_at(&mut mouse, 863, 232, 0x110);
     apply(APPLY_ON);
@@ -2570,12 +2586,12 @@ fn app_colors_keep_wallpaper_and_color_drafts_separate() {
     apply(APPLY_OFF);
     assert!(!path.exists());
     run.keys(&["-k", "Right", "-k", "Tab"]);
-    // Sample the padding above both labels. With a wider font the end of
-    // the Wallpaper tab can occupy the former App colors probe position.
-    expect_settings_pixel(&run, "wallpaper draft", 480, 93, CHOSEN);
+    // Sample the padding above both labels, where a wider font for the page
+    // name still leaves each tab.
+    expect_settings_pixel(&run, "wallpaper draft", 680, 93, CHOSEN);
     apply(APPLY_ON);
     run.keys(&["-k", "Tab"]);
-    expect_settings_pixel(&run, "color draft", 615, 93, CHOSEN);
+    expect_settings_pixel(&run, "color draft", 780, 93, CHOSEN);
     apply(APPLY_ON);
     run.keys(&["-k", "Return"]);
     expect_applied_setting(&run, &path, "app_color_scheme = \"light\"");
@@ -2812,11 +2828,11 @@ fn web_settings_apply_only_the_visible_role_and_escape_cancels() {
     let mut mouse = Mouse::new(&run.socket());
     run.keys(&["-M", "ctrl", "-k", "Tab", "-m", "ctrl", "-k", "Down"]);
     apply(APPLY_ON);
-    press_at(&mut mouse, 880, 155, 0x110);
-    expect_settings_pixel(&run, "Web links role", 1005, 155, CHOSEN);
-    expect_settings_pixel(&run, "Current browser", 900, 301, CHOSEN);
+    press_at(&mut mouse, 810, 103, 0x110);
+    expect_settings_pixel(&run, "Web links tab", 810, 93, CHOSEN);
+    expect_settings_pixel(&run, "Current browser", 900, 233, CHOSEN);
     apply(APPLY_OFF);
-    press_at(&mut mouse, 700, 349, 0x110);
+    press_at(&mut mouse, 700, 281, 0x110);
     apply(APPLY_ON);
     run.keys(&["-k", "Escape"]);
     apply(APPLY_OFF);
@@ -2868,7 +2884,7 @@ fn web_settings_reject_conflicts_lost_apps_and_reset_at_double_scale() {
     assert_eq!(fs::read_to_string(&file).unwrap(), split);
 
     run.display_command("wlr-randr", &["--output", "HEADLESS-1"], &["--scale", "2"]);
-    expect_settings_pixel(&run, "compact web links", 705, 205, CHOSEN);
+    expect_settings_pixel(&run, "compact web links", 520, 174, CHOSEN);
     run.keys(&["-k", "Home", "-k", "Return"]);
     let until = Instant::now() + Duration::from_secs(5);
     while fs::read_to_string(&file).unwrap()
@@ -2994,7 +3010,7 @@ fn quick_settings_pointer_cancel_removal_and_conflicting_edit() {
     expect_chooser(&run, "choose second position", false);
     run.keys(&["birchfixture"]);
     expect_chooser(&run, "one candidate", true);
-    click(&mut mouse, 700, 209, 900, [52, 67, 83]);
+    click(&mut mouse, 700, 209, 900, CHOSEN_POINTED);
     expect_settings_pixel(&run, "ready to save", 940, 618, APPLY_ON);
     fs::remove_file(&entry).unwrap();
     expect_settings_pixel(&run, "cannot pin a vanished app", 940, 618, APPLY_OFF);
@@ -3142,7 +3158,7 @@ fn quick_launch_replacement_during_a_press_requires_a_new_click() {
     mouse.move_to(150, 698);
     expect_quick(&run, 150, 1, 57);
     mouse.button(0x110, true);
-    expect_quick(&run, 150, 1, 72);
+    expect_settings_pixel(&run, "held quick launch", 150, 686, HELD);
     fs::write(
         &first,
         "[Desktop Entry]\nType=Application\nName=Original\nExec=sh record replacement\n",
@@ -3190,7 +3206,7 @@ fn quick_launch_narrow_recovers_without_moving_the_second_slot() {
     run.display_command("wlr-randr", &["--output", "HEADLESS-1"], &["--scale", "2"]);
     expect_frame(&run, "compact launcher", |pixels| {
         let at = (654 * 1280 + 32) * 3;
-        pixels[at..at + 3] == [48; 3]
+        pixels[at..at + 3] == [50; 3]
     });
     let mut mouse = Mouse::new(&run.socket());
     mouse.move_to(216, 676);
@@ -3226,9 +3242,7 @@ fn hover_app(run: &Run, mouse: &mut Mouse, y: usize, scale: usize) {
     mouse.move_to(72 * scale as u32, y as u32);
     expect_frame(run, "application row hover", |pixels| {
         let at = (y * 1280 + 21 * scale) * 3;
-        let rim = (y * 1280 + 18 * scale) * 3;
-        // Hover over a keyboard selection brightens only the outline.
-        pixels[at..at + 3] == [57; 3] || pixels[rim..rim + 3] == [179, 220, 255]
+        pixels[at..at + 3] == POINTED || pixels[at..at + 3] == CHOSEN_POINTED
     });
 }
 
@@ -3609,7 +3623,8 @@ exec wev >/dev/null
 
 fn expect_launcher_hover(run: &Run) {
     expect_frame(run, "launcher hover", |pixels| {
-        let at = (698 * 1280 + 13) * 3;
+        // Above the label, which a wider font can extend to either edge.
+        let at = (684 * 1280 + 40) * 3;
         pixels[at..at + 3].iter().all(|v| v.abs_diff(72) <= 2)
     });
 }
@@ -3900,13 +3915,14 @@ fn expect_task_list(run: &Run, row: usize) -> (u32, u32) {
     expect_frame(run, &format!("overflow selection in row {row}"), |pixels| {
         let y = 204 + row * 64;
         let line = |y: usize| pixels[y * 3840..(y + 1) * 3840].as_chunks::<3>().0;
-        let fill = [55, 83, 111];
+        // The pointer may still rest on the row that the keyboard selects.
+        let fill = |rgb: &[u8; 3]| [CHOSEN, CHOSEN_POINTED].contains(rgb);
         let selected = line(y);
-        let Some(x) = selected.iter().position(|&rgb| rgb == fill) else {
+        let Some(x) = selected.iter().position(fill) else {
             return false;
         };
         position.set(((x + 120) as u32, y as u32));
-        selected.iter().filter(|&&rgb| rgb == fill).count() > 260
+        selected.iter().filter(|&rgb| fill(rgb)).count() > 260
             && (643..648).any(|y| {
                 line(y)
                     .iter()
@@ -3977,7 +3993,7 @@ fn panel_state_keyboard_tasks_overflow_and_target_loss() {
             // The final task must be active immediately before the count.
             bar.windows(290).any(|w| {
                 w[..200].iter().all(|&rgb| rgb == [62; 3])
-                    && w[228..].iter().all(|&rgb| rgb == [48; 3])
+                    && w[228..].iter().all(|&rgb| rgb == [50; 3])
             })
         },
     );
@@ -4244,7 +4260,7 @@ fn gtk_duplicate_menu_rename_and_replacement_during_close() {
                     && badge(500..640) == numbered
                     && rgb(500, 33) == [second; 3]
                     && match frame {
-                        CloseHeld | Renamed => rgb(320, 70) == [65, 76, 90],
+                        CloseHeld | Renamed => rgb(320, 70) == HELD,
                         NewPair => rgb(320, 33) == [43; 3],
                         Pair | Survivor => rgb(320, 33) == [62; 3],
                     }
@@ -4543,7 +4559,7 @@ fn gtk_mirrored_tasks_tray_and_desktop_follow_the_visible_controls() {
     mouse.move_to(0, 719);
     expect_frame(&run, "left desktop corner hover", |pixels| {
         let at = 719 * 1280 * 3;
-        pixels[at..at + 3] == [72; 3]
+        pixels[at..at + 3] == POINTED
     });
     run.expect_new_event("count=8 focus=0", |_| press_at(&mut mouse, 0, 719, 0x110));
     run.expect_new_event("count=8 focus=2", |run| run.keys(SHOW_DESKTOP));
@@ -4574,7 +4590,7 @@ fn gtk_task_overflow_with_tray_and_mixed_titles() {
         }
         let Some(x) = bar
             .windows(86)
-            .rposition(|w| w.iter().all(|&rgb| rgb == [48; 3]))
+            .rposition(|w| w.iter().all(|&rgb| rgb == [50; 3]))
         else {
             return false;
         };
@@ -4603,7 +4619,7 @@ fn gtk_task_overflow_with_tray_and_mixed_titles() {
     mouse.button(0x110, true);
     expect_frame(&run, "held overflow row", |pixels| {
         let start = ((row_y - 20) * 1280 + row_x) as usize * 3;
-        pixels[start..start + 3] == [72, 86, 102]
+        pixels[start..start + 3] == HELD
     });
     run.keys(&["-k", "End"]);
     let (x, y) = expect_task_list(&run, 4);
@@ -4838,7 +4854,7 @@ fn show_desktop_at_the_narrow_corner_respects_keyboard_selection() {
             })
         });
     };
-    let inactive = [81; 3];
+    let inactive = [88; 3];
     edge(inactive);
     run.keys(TASK_KEYS);
     expect_keyboard_popup(&run, 2., false);
@@ -4849,7 +4865,7 @@ fn show_desktop_at_the_narrow_corner_respects_keyboard_selection() {
     mouse.move_to(1279, 719);
     expect_frame(&run, "corner hover", |pixels| {
         let at = (1280 * 719 + 1279) * 3;
-        pixels[at..at + 3] == [72; 3]
+        pixels[at..at + 3] == POINTED
     });
     press_at(&mut mouse, 1279, 719, 0x110);
     edge([136, 202, 255]);
@@ -5174,7 +5190,7 @@ fn panel_state_task_order_survives_panel_and_manager_replacement() {
         mouse.move_to(320, 698);
         expect_frame(run, "left insertion mark and held second task", |pixels| {
             let row = pixels[687 * 3840..688 * 3840].as_chunks::<3>().0;
-            row[500] == [72, 86, 102]
+            row[500] == HELD
                 && row[230..320]
                     .windows(3)
                     .any(|w| w.iter().all(|px| *px == [136, 202, 255]))

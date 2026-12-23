@@ -3,7 +3,7 @@
 //! same state never has two slightly different tones.
 use iced::{
     Border, Color, Theme,
-    widget::{image::Handle, scrollable},
+    widget::{image::Handle, scrollable, text_input},
 };
 
 /// The taskbar, active title bars and the Settings sidebar.
@@ -19,6 +19,56 @@ pub const PRESSED: Color = Color::from_rgb8(64, 75, 86);
 pub const MUTED: Color = Color::from_rgb8(187, 197, 209);
 pub const ACCENT: Color = Color::from_rgb8(136, 202, 255);
 pub const ERROR: Color = Color::from_rgb8(255, 164, 148);
+/// A button that shows its shape before it is pointed at.
+pub const RAISED: Color = Color::from_rgb8(50, 50, 50);
+pub const RAISED_HOVER: Color = Color::from_rgb8(72, 72, 72);
+/// The outline of menus, hints and raised buttons.
+pub const EDGE: Color = Color::from_rgb8(88, 88, 88);
+/// The unfilled part of a slider or meter.
+pub const TRACK: Color = Color::from_rgb8(84, 88, 93);
+
+/// Key caps, number badges and other marks inside a control.
+pub const MARK_RADIUS: u32 = 4;
+/// Buttons, rows, fields and tray cells.
+pub const RADIUS: u32 = 6;
+/// Cards, menus and other surfaces that hold controls.
+pub const PANEL_RADIUS: u32 = 8;
+
+/// Every row, cell and button answers in the same order: a press shows first,
+/// then the pointer, then the selection.
+pub fn fill(rest: Color, selected: bool, hovered: bool, pressed: bool) -> Color {
+    match (pressed, hovered, selected) {
+        (true, ..) => PRESSED,
+        (_, true, true) => Color::from_rgb8(52, 67, 83),
+        (_, true, false) => HOVER,
+        (_, _, true) => SELECTED,
+        _ => rest,
+    }
+}
+
+/// The outline around the row or cell that Enter would act on.
+pub fn ring(selected: bool) -> Border {
+    // A transparent outline would still trim the fill inside it.
+    Border::default()
+        .rounded(RADIUS)
+        .width(if selected { 1.5 } else { 0. })
+        .color(ACCENT)
+}
+
+/// The search field in Start and in the application chooser.
+pub fn field(theme: &Theme, status: text_input::Status) -> text_input::Style {
+    let mut style = text_input::default(theme, status);
+    style.background = Color::from_rgb8(25, 25, 25).into();
+    style.placeholder = Color::from_rgb8(174, 179, 186);
+    style.border = Border::default().rounded(RADIUS).width(1).color(
+        if matches!(status, text_input::Status::Focused { .. }) {
+            ACCENT
+        } else {
+            EDGE
+        },
+    );
+    style
+}
 
 /// Rasterize an original 24-unit line drawing in one color.
 pub fn drawing(path: &str, color: &str) -> Handle {
