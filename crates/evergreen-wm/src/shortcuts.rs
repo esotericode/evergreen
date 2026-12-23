@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 use crate::{
     Seat, State, Window,
-    policy::{CLOSE_GRACE, ExitGuard, ExitPress},
+    policy::{ExitGuard, ExitPress},
     protocol::{
         keys::{
             river_xkb_binding_v1::{Event, RiverXkbBindingV1 as Binding},
@@ -337,9 +337,7 @@ impl State {
     }
 
     pub fn reset_shortcuts(&mut self) {
-        if self.exit_deadline.take().is_some() {
-            self.report("cancel-v1");
-        }
+        self.cancel_exit();
         let mut stop = false;
         for input in &mut self.inputs {
             stop |= input.shortcuts.held.take().is_some();
@@ -363,7 +361,7 @@ impl State {
             if let Some(switch) = &mut keys.switch {
                 switch.manage(
                     can_switch,
-                    self.links_changed || input.pointer.busy() || self.exit_deadline.is_some(),
+                    self.links_changed || input.pointer.busy() || self.exit.is_some(),
                     &mut self.clients,
                     &mut input.focus,
                 );
@@ -375,7 +373,7 @@ impl State {
             if let Some((target, placement)) = keys.placement.take()
                 && !self.locked
                 && !confirmed
-                && self.exit_deadline.is_none()
+                && self.exit.is_none()
                 && !input.pointer.busy()
                 && input.focus.focused_window() == Some(&target)
                 && let Some(client) = self
@@ -404,7 +402,7 @@ impl State {
         if let Some(request) = workspace
             && can_switch
             && !confirmed
-            && self.exit_deadline.is_none()
+            && self.exit.is_none()
             && let [input] = self.inputs.as_mut_slice()
             && input.focus.available()
             && !input.pointer.busy()
@@ -444,13 +442,13 @@ impl State {
         } else if toggle_desktop
             && !self.locked
             && !confirmed
-            && self.exit_deadline.is_none()
+            && self.exit.is_none()
             && let [input] = self.inputs.as_mut_slice()
         {
             crate::desktop::toggle(&mut self.clients, input);
         } else if let Some(target) = panel_target
             && !confirmed
-            && self.exit_deadline.is_none()
+            && self.exit.is_none()
         {
             // River hides the top layer under fullscreen. Expose it before
             // handing the keyboard to a menu or task selection.
@@ -462,44 +460,8 @@ impl State {
             self.focus_panel(target);
         }
 
-        // Let each application choose whether to close. Never carry an exit
-        // through a newly mapped prompt or a later, unrelated window close.
         if confirmed {
-            // As with minimized windows, expose every document before
-            // asking it to close. A save prompt can be embedded in it.
-            self.workspaces.other_recent.clear();
-            for client in &mut self.clients {
-                if !client.visible() {
-                    client.parked = false;
-                    client.show();
-                    if let [input] = self.inputs.as_mut_slice()
-                        && input.focus.available()
-                        && input.focus.focused_window().is_none()
-                    {
-                        input.focus.select(client.window.clone(), true);
-                    }
-                }
-                client.window.close();
-            }
-            // A new window cancels exit before its parent is known. Keep the
-            // prompt decision separate until the next manage sequence.
-            let until = Instant::now() + CLOSE_GRACE;
-            if let [input] = self.inputs.as_mut_slice() {
-                input.focus.expect_close_prompt(
-                    self.clients.iter().map(|c| c.window.clone()).collect(),
-                    until,
-                );
-            }
-            self.exit_deadline = Some(until);
-        }
-        if let Some(until) = self.exit_deadline {
-            if Instant::now() >= until {
-                self.exit_deadline = None;
-                self.report("cancel-v1");
-            } else if self.clients.is_empty() {
-                self.exit_deadline = None;
-                self.report("exit-v1");
-            }
+            self.close_windows(evergreen_state::SessionAction::SignOut);
         }
     }
 }

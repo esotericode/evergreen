@@ -9,7 +9,9 @@ use crate::{
     pointer,
 };
 use evergreen_settings::theme;
-use evergreen_state::{self as wire, Event, TaskAccess, TaskAction, TaskRequest, View};
+use evergreen_state::{
+    self as wire, Event, SessionAction, TaskAccess, TaskAction, TaskRequest, View,
+};
 use iced::futures::SinkExt;
 use iced::{
     Color, Element, Fill, Task, alignment, mouse,
@@ -307,7 +309,7 @@ impl Menu {
             }
             TaskAction::MoveWorkspace(wire::Workspace::One) => "Move to workspace 1",
             TaskAction::MoveWorkspace(wire::Workspace::Two) => "Move to workspace 2",
-            TaskAction::Lock(_) | TaskAction::ShowDesktop | TaskAction::SwitchWorkspace(_) => {
+            TaskAction::Session(..) | TaskAction::ShowDesktop | TaskAction::SwitchWorkspace(_) => {
                 unreachable!()
             }
         }
@@ -529,11 +531,11 @@ impl Tasks {
     pub fn lock_available(&self) -> bool {
         self.view
             .as_ref()
-            .is_some_and(|view| view.state.lock_since.is_some())
+            .is_some_and(|view| view.state.can_lock && view.state.unlocked_since.is_some())
     }
 
-    pub fn request_lock(&self) -> bool {
-        let Some(request) = self.view.as_ref().and_then(View::lock_request) else {
+    pub fn request_session(&self, action: SessionAction) -> bool {
+        let Some(request) = self.view.as_ref().and_then(|v| v.session_request(action)) else {
             return false;
         };
         self.sender
@@ -1203,7 +1205,8 @@ mod tests {
             state: wire::State {
                 revision,
                 access,
-                lock_since: None,
+                unlocked_since: None,
+                can_lock: false,
                 windows: vec![wire::Window {
                     handle: 7,
                     title: "Draft".into(),
@@ -1229,19 +1232,23 @@ mod tests {
         tasks.update(Change::Connected(send), None);
         let mut current = view(7, TaskAccess::OnDemand);
         tasks.update(Change::View(current.clone()), None);
-        assert!(!tasks.request_lock());
+        assert!(!tasks.request_session(SessionAction::Lock));
         let state = Arc::make_mut(&mut current.state);
         state.windows.clear();
-        state.lock_since = Some(8);
+        state.unlocked_since = Some(8);
+        state.can_lock = true;
         state.revision = 8;
         tasks.update(Change::View(current), None);
-        assert!(tasks.request_lock());
-        assert!(!tasks.request_lock());
+        assert!(tasks.request_session(SessionAction::Lock));
+        assert!(!tasks.request_session(SessionAction::Lock));
         let request = requests.try_recv().unwrap();
         assert_eq!(request.handle, 0);
-        assert!(matches!(request.action, TaskAction::Lock(_)));
+        assert!(matches!(
+            request.action,
+            TaskAction::Session(SessionAction::Lock, _)
+        ));
         drop(requests);
-        assert!(!tasks.request_lock());
+        assert!(!tasks.request_session(SessionAction::Lock));
     }
 
     #[test]

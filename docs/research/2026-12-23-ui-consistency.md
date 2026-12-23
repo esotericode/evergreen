@@ -68,4 +68,4 @@ These need a decision or a larger change:
 - **Tray captions.** The Super+B caption opens at the right edge instead of above the selected icon.
 - **Smallest Settings window.** Categories are icons whose names appear on hover.
 
-Trial release 20 is installed. Nobody has checked it on the physical display yet. Right-to-left Settings were not checked. Hosted CI has not run on this branch.
+Trial release 20 is installed. Nobody has checked it on the physical display yet. Right-to-left Settings were not checked. [Both hosted jobs](https://github.com/esotericode/evergreen/actions/runs/51400691434) passed at `c0bc48c` in [PR #46](https://github.com/esotericode/evergreen/pull/46).

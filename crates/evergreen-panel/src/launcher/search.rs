@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! Keep Escape and subsequent edits in the same input queue.
+//! Keep Escape, navigation, Return and edits in the same input queue.
 use super::symbols::{Symbol, icon};
 use crate::{Message, QUERY, direction::Direction};
 use evergreen_settings::theme;
@@ -91,6 +91,27 @@ impl Widget<Message, Theme, Renderer> for Search<'_> {
             }
             shell.capture_event();
             return;
+        }
+        if let Event::Keyboard(keyboard::Event::KeyPressed {
+            key: keyboard::Key::Named(key),
+            ..
+        }) = event
+            && tree
+                .state
+                .downcast_ref::<text_input::State<<Renderer as text::Renderer>::Paragraph>>()
+                .is_focused()
+        {
+            use keyboard::key::Named::*;
+            // Return reaches the panel through this field. An arrow sent any
+            // other way can fall behind it and leave the wrong row selected.
+            let vertical = matches!(key, ArrowUp | ArrowDown | PageUp | PageDown);
+            if vertical || matches!(key, ArrowLeft | ArrowRight | Home | End) {
+                shell.publish(Message::MenuKey(self.id, *key));
+                shell.capture_event();
+            }
+            if vertical {
+                return;
+            }
         }
         self.input.update(
             tree, event, layout, cursor, renderer, clipboard, shell, viewport,

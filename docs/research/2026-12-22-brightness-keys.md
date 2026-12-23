@@ -4,7 +4,7 @@
 
 ## Design check
 
-“I want to turn the brightness down and keep typing.” The brightness keys should work over the current application. A small sun, bar and percentage near the bottom of the taskbar display confirm the level. The [meter](../../crates/evergreen-panel/src/brightness.rs) takes no keyboard or pointer input, reserves no space and disappears 1.25 seconds after the last reading. Repeated steps update it in place. Release the key to stop, or press the opposite key to adjust back. This is an immediate action. Idle delays remain in [Settings → Power](2026-12-22-automatic-sleep.md).
+“I want to turn the brightness down and keep typing.” The brightness keys should work over the current application. A small sun, bar and percentage near the bottom of the taskbar display confirm the level. The [meter](../../crates/evergreen-panel/src/feedback.rs) takes no keyboard or pointer input, reserves no space and disappears 1.25 seconds after the last reading. Repeated steps update it in place. Release the key to stop, or press the opposite key to adjust back. This is an immediate action. Idle delays remain in [Settings → Power](2026-12-22-automatic-sleep.md).
 
 A dimmed screen introduces an ambiguity. Pressing Down should lower the brightness you normally work at. Starting from the temporary dim level could make it much darker than expected. Restoring the old level on the next touch could also erase the adjustment. The session uses the saved level only when the device and current value still match its own dim operation.
 

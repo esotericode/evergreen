@@ -32,11 +32,12 @@ impl Worker {
         seat: &seat::Watch,
         guard: &crate::sleep::Guard,
         settings: watch::Receiver<Preferences>,
+        feedback: crate::feedback::Stream,
     ) -> Self {
         let (stop, done) = watch::channel(());
         let login = seat.session.clone();
         let active = seat.active.subscribe();
-        let (keys, controls) = brightness::channel(active.clone());
+        let (keys, controls) = brightness::channel(active.clone(), feedback);
         let automatic = crate::automatic_sleep::Controller::new(guard, seat);
         let task = tokio::spawn(async move {
             let runtime = display.parent().expect("display socket in private runtime");

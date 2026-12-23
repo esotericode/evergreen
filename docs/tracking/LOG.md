@@ -1100,7 +1100,7 @@ Use a second entry for additional work on the same ID. Evidence should let anoth
 
 ### 2026-12-22 · L35 · Laptop brightness keys
 
-- State — [Manager bindings](../../crates/evergreen-wm/src/shortcuts.rs), [session adjustments](../../crates/evergreen-session/src/backlight.rs) and an [input-transparent meter](../../crates/evergreen-panel/src/brightness.rs) landed on `feat/l35-brightness-keys` at `5c2adcb`. Installed release 19 and kept 18 available. The model follows [0003](../decisions/0003-shell-platform.md).
+- State — [Manager bindings](../../crates/evergreen-wm/src/shortcuts.rs), [session adjustments](../../crates/evergreen-session/src/backlight.rs) and an [input-transparent meter](../../crates/evergreen-panel/src/feedback.rs) landed on `feat/l35-brightness-keys` at `5c2adcb`. Installed release 19 and kept 18 available. The model follows [0003](../decisions/0003-shell-platform.md).
 - Evidence — [Brightness report](../research/2026-12-22-brightness-keys.md). Scripted steps, hold, focus, a press after dimming, panel restart and lock passed on the built-in display. The level returned to 45,200. Formatting, Clippy, locked build, 197 unit tests, provider and permission tests, 100 live session cases, 37 panel cases, all 50 isolated lock and power cases and the volume baseline passed. The two new brightness cases passed on two GPUs and software.
 - Remaining — The maintainer requested unattended tests. Check the physical Fn row for firmware double steps and try [HDMI](SECOND-DISPLAY.md) later. No hosted CI on this branch yet.
 - Resume — Run `./scripts/check-apps sleep-brightness` and `./scripts/check-apps sleep-brightness-dim` to repeat privately. For [L36](../../STATUS.md), verify the existing volume control on isolated outputs before adding dedicated volume and mute keys.
@@ -1139,3 +1139,17 @@ Use a second entry for additional work on the same ID. Evidence should let anoth
 - Evidence — [Audit and results](../research/2026-12-23-ui-consistency.md). On the Iris Xe laptop: formatting, Clippy, locked build, 197 unit tests, 100 session cases and 37 panel cases passed on the GPU. Software rendering with DejaVu passed 98 and 99 of 100 session cases in two runs, with intermittent failures listed in the report. Eighty isolated `./scripts/check-apps` cases passed, including all 50 for lock and power. A capture with DejaVu exposed a wrapped key cap, now fixed.
 - Remaining — The maintainer has not judged the look yet. No hosted CI on this branch yet. Six open choices are listed in the report. Trial release 20 from `462edac` is installed on the test laptop with release 19 kept. Nobody has signed in to it yet.
 - Resume — Review the branch, then take L36 or the session entry from [STATUS](../../STATUS.md).
+
+### 2026-12-23 · L37 follow-up · Pull request and hosted checks
+
+- State — [PR #46](https://github.com/esotericode/evergreen/pull/46) carries `ui/consistency` with `main` merged in at `c0bc48c`. The merge is left to the maintainer.
+- Evidence — [Both jobs passed](https://github.com/esotericode/evergreen/actions/runs/51400691434) on the first attempt.
+- Remaining — The maintainer has not judged the look of trial release 20.
+- Resume — Merge PR #46, then continue with L38 below.
+
+### 2026-12-23 · L38 · Sleep, sign out, restart and shut down in Start
+
+- State — Complete in private sessions on `feat/l38-session-actions`, above `ui/consistency` at `c0bc48c`. Start’s **Power** page replaces Close menu. The [supervisor](../../crates/evergreen-session/src/power.rs) checks login1 before any window closes, and the [manager](../../crates/evergreen-wm/src/leave.rs) closes them cooperatively. Private channel version 13. The [search field](../../crates/evergreen-panel/src/launcher/search.rs) now delivers arrows and Return in the order typed. An abandoned close expires on time even when a window stays silent. Updated the interaction, architecture, security, limits and development guides and the README.
+- Evidence — [Design check and results](../research/2026-12-23-session-actions.md). On the Iris Xe laptop: formatting, Clippy, locked build, 206 unit tests, 103 session cases and 37 panel cases passed on the GPU, in software and with DejaVu. All 54 `--locks` cases passed, including four new `power-*` cases on a private login1. Of 33 other `./scripts/check-apps` cases, 32 passed. `dialog-chrome` is intermittent under load with and without this change, at 3 and 5 of 24 repeats.
+- Remaining — No real sleep, restart or shutdown was performed. Trial release 20 does not include this. Hosted CI has not run on this branch. The notice does not name a blocking application, and a second signed-in user prevents restart and shutdown.
+- Resume — Merge [PR #46](https://github.com/esotericode/evergreen/pull/46) first. Then follow the three hands-on steps in [STATUS](../../STATUS.md), and start L36.

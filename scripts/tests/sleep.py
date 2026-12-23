@@ -4,6 +4,7 @@ from contextlib import contextmanager
 import json
 import os
 import shutil
+import signal
 from pathlib import Path
 import subprocess as sp
 import sys
@@ -24,7 +25,11 @@ FATAL = {
     "sleep-deadline": "sleep lock unconfirmed before deadline",
     "sleep-early": "sleep ended without confirmed lock",
     "sleep-lost": "sleep guard lost logind",
+    "power-failed": "restart request failed",
 }
+# What the menu cases must ask of the service, in order.
+MENU_REQUESTS = {"power-restart": ["Reboot"], "power-shutdown": ["PowerOff"],
+                 "power-sleep": ["Suspend"], "power-failed": ["Reboot"]}
 
 
 def prepare(case, wrapper):
@@ -88,6 +93,16 @@ wait "$pid"
         tool.chmod(0o700)
 
 
+def running(name):
+    for comm in Path("/proc").glob("[0-9]*/comm"):
+        try:
+            if comm.read_text().strip() == name:
+                return True
+        except (FileNotFoundError, ProcessLookupError):
+            pass  # Exited since the listing.
+    return False
+
+
 def serve(case):
     from gi.repository import Gio, GLib
 
@@ -102,6 +117,10 @@ def serve(case):
         <method name="ListInhibitors"><arg type="a(ssssuu)" direction="out"/></method>
         <method name="CanSuspend"><arg type="s" direction="out"/></method>
         <method name="Suspend"><arg type="b" direction="in"/></method>
+        <method name="CanReboot"><arg type="s" direction="out"/></method>
+        <method name="Reboot"><arg type="b" direction="in"/></method>
+        <method name="CanPowerOff"><arg type="s" direction="out"/></method>
+        <method name="PowerOff"><arg type="b" direction="in"/></method>
         <method name="Inhibit">
             <arg type="s" direction="in"/><arg type="s" direction="in"/>
             <arg type="s" direction="in"/><arg type="s" direction="in"/>
@@ -134,7 +153,7 @@ def serve(case):
                 locks.append(((ROOT / "block").read_text(), "Test", "Busy", "block-weak", 1000, 101))
             invocation.return_value(GLib.Variant("(a(ssssuu))", (locks,)))
             return
-        if method == "CanSuspend":
+        if method.startswith("Can"):
             result = "challenge" if (ROOT / "challenge").exists() else "yes"
             def answer():
                 invocation.return_value(GLib.Variant("(s)", (result,)))
@@ -146,16 +165,27 @@ def serve(case):
                 answer()
             return
         if method == "Suspend":
-            assert case in ("sleep-auto", "sleep-auto-policy") and active and not preparing
+            assert case in ("sleep-auto", "sleep-auto-policy", "power-sleep") and active and not preparing
             assert args.unpack() == (False,)
             with (ROOT / "attempts").open("a") as log:
-                print("suspend", file=log)
+                print(method, file=log)
             if (ROOT / "deny").exists():
                 invocation.return_dbus_error("org.freedesktop.DBus.Error.AccessDenied", "denied")
                 return
             preparing = True
             bus.emit_signal(None, OBJECT, INTERFACE, "PrepareForSleep", GLib.Variant("(b)", (True,)))
             invocation.return_value(None)
+            return
+        if method in ("Reboot", "PowerOff"):
+            assert args.unpack() == (False,)
+            # Every window and session process must be gone by now.
+            early = " early" if running("river") or running("wev") else ""
+            with (ROOT / "attempts").open("a") as log:
+                print(method + early, file=log)
+            if (ROOT / "deny").exists():
+                invocation.return_dbus_error("org.freedesktop.DBus.Error.AccessDenied", "denied")
+            else:
+                invocation.return_value(None)
             return
         if method == "SetBrightness":
             kind, name, value = args.unpack()
@@ -270,6 +300,8 @@ def fixture(case, env, wait, done):
                     yield
                     if done.exists() and case != "sleep-lost":
                         wait("final delay released", lambda: (ROOT / f"released-{count(case)}").exists())
+                    if done.exists() and case in MENU_REQUESTS:
+                        assert requests() == MENU_REQUESTS[case], requests()
                 finally:
                     mock.terminate()
         finally:
@@ -277,7 +309,7 @@ def fixture(case, env, wait, done):
 
 
 def count(case):
-    if case in ("sleep-dimming", "sleep-brightness", "sleep-brightness-dim", "sleep-screen-off") or case in FATAL or (case.startswith("seat-") and case != "seat-sleep"):
+    if case in ("sleep-dimming", "sleep-brightness", "sleep-brightness-dim", "sleep-screen-off", "power-restart", "power-shutdown") or case in FATAL or (case.startswith("seat-") and case != "seat-sleep"):
         return 1
     return 3 if case in ("sleep-auto", "sleep-auto-policy", "sleep-settings", "sleep-cycle", "sleep-lock", "sleep-renew") else 2
 
@@ -472,9 +504,13 @@ def automatic_config(battery=0, plugged=0, automatic=True):
     temp.replace(path)
 
 
-def attempts():
+def requests():
     path = ROOT / "attempts"
-    return path.read_text().count("suspend") if path.exists() else 0
+    return path.read_text().splitlines() if path.exists() else []
+
+
+def attempts():
+    return len(requests())
 
 
 def exercise_auto(wait, events, trace, signal, confirm):
@@ -516,6 +552,94 @@ def exercise_auto(wait, events, trace, signal, confirm):
     assert attempts() == 1
     signal("prepare")
     confirm(2, 1)
+
+
+def exercise_power(case, wait, events, confirm, done, screenshot):
+    """Drive the Power page. Only the private service receives a request."""
+    chosen = (45, 58, 72)
+    received = Path("window.log")
+
+    def seen(text):
+        return received.read_text().count(text)
+
+    def keys(*names):
+        sp.run(["wtype", *(arg for name in names for arg in ("-k", name))], check=True, timeout=5)
+
+    def open_menu():
+        # The menu is visible before it has the keyboard. Wait for both.
+        left = seen("wl_keyboard] leave")
+        sp.run(["wtype", "-M", "alt", "-k", "F1", "-m", "alt"], check=True, timeout=5)
+        wait("launcher shown", lambda: screenshot(1)(13, 70, 35))
+        wait("keyboard left the window", lambda: window.poll() is not None
+             or seen("wl_keyboard] leave") > left)
+
+    def choose(row):
+        # The second Return arrives with the page and must reach nothing.
+        open_menu()
+        keys("Up", "Return", "Return", *["Down"] * row)
+        wait("action selected", lambda: screenshot(1)(21, 378 - 48 * row, chosen))
+        keys("Return")
+
+    def refused(text):
+        wait(text, lambda: text in events())
+        wait("notice shown", lambda: screenshot(1)(430, 112, 35))
+        assert window.poll() is None and attempts() == 0
+        assert "Private session exit" not in events()
+
+    def ends():
+        time.sleep(15)
+        raise AssertionError("session survived the request")
+
+    with received.open("w") as log:
+        window = sp.Popen(["stdbuf", "-oL", "wev"], stdout=log)
+    wait("window", lambda: "panel update count=1 focus=1" in events()
+         and seen("wl_keyboard] enter"))
+    block = ROOT / "block"
+    if case == "power-restart":
+        block.write_text("sleep:shutdown")
+        choose(3)
+        refused("restart refused: Blocked")
+        block.write_text("sleep")
+        (ROOT / "challenge").touch()
+        choose(3)
+        refused("restart refused: Denied")
+        (ROOT / "challenge").unlink()
+        done.touch()
+        choose(3)
+        ends()
+    if case == "power-failed":
+        (ROOT / "deny").touch()
+        done.touch()
+        choose(3)
+        ends()
+    if case == "power-shutdown":
+        # A frozen window neither closes nor causes any other event.
+        open_menu()
+        window.send_signal(signal.SIGSTOP)
+        sp.run(["wtype", "shut down"], check=True, timeout=5)
+        wait("full name selected", lambda: screenshot(1)(21, 334, chosen))
+        keys("Return")
+        wait("cancelled", lambda: "Private session exit cancelled." in events())
+        wait("notice shown", lambda: screenshot(1)(430, 112, 35))
+        assert attempts() == 0
+        # It then obeys the old request. That must not revive the shutdown.
+        window.send_signal(signal.SIGCONT)
+        window.wait(timeout=5)
+        time.sleep(.5)
+        assert "exit confirmed" not in events() and attempts() == 0
+        done.touch()
+        choose(4)
+        ends()
+    assert case == "power-sleep"
+    block.write_text("sleep")
+    choose(1)
+    refused("sleep refused: Blocked")
+    # A playing video holds an idle lock. An explicit choice still counts.
+    block.write_text("idle")
+    choose(1)
+    confirm(1, 1)
+    assert attempts() == 1 and window.poll() is None
+    assert "Private session exit" not in events()
 
 
 def exercise_policy(wait, events, signal, released):
@@ -837,7 +961,7 @@ def exercise_preferences(wait, events, signal, released, lock, menu):
     wait("defaults restored", lambda: "idle timer armed for 300000 ms" in events()[before:])
 
 
-def exercise(case, wait, events, crash, trace, lock, done, *, key=None, menu=None):
+def exercise(case, wait, events, crash, trace, lock, done, *, key=None, menu=None, screenshot=None):
     def released(n):
         return (ROOT / f"released-{n}").exists()
 
@@ -864,6 +988,9 @@ def exercise(case, wait, events, crash, trace, lock, done, *, key=None, menu=Non
             assert lock["covered"](lock["EXTERNAL"], (960, 600), color)
 
     assert "sleep delay acquired" in events() and not released(1)
+    if case.startswith("power-"):
+        exercise_power(case, wait, events, confirm, done, screenshot)
+        return
     if case == "sleep-auto":
         exercise_auto(wait, events, trace, signal, confirm)
         return

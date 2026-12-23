@@ -1,14 +1,14 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! Menu filtering and navigation operate only on known entries.
 mod search;
-mod symbols;
+pub mod symbols;
 use crate::{
     Message,
     applications::{Application, Catalog},
     direction::{Direction, flow},
 };
 use evergreen_settings::theme::{self, HOVER, MUTED, PRESSED};
-use evergreen_state::Workspace;
+use evergreen_state::{SessionAction, Workspace};
 use iced::widget::image;
 use iced::{
     Border, Center, Color, Element, Fill, Task,
@@ -80,7 +80,9 @@ pub enum Entry {
     /// The same application as in the full list, under its short name.
     Settings(Arc<Application>),
     About,
-    Dismiss,
+    /// The page with the session actions below.
+    Power,
+    Session(SessionAction),
     Exit,
 }
 
@@ -96,8 +98,46 @@ impl Entry {
             Self::Shortcuts => "Keyboard shortcuts",
             Self::Settings(_) => "Settings",
             Self::About => "About Evergreen",
-            Self::Dismiss => "Close menu",
+            Self::Power => "Power",
+            Self::Session(action) => match action {
+                SessionAction::Lock => "Lock screen",
+                SessionAction::Sleep => "Sleep",
+                SessionAction::SignOut => "Sign out",
+                SessionAction::Restart => "Restart",
+                SessionAction::ShutDown => "Shut down",
+            },
             Self::Exit => "Exit panel",
+        }
+    }
+
+    // Other desktops use these names. They only help the search.
+    fn aliases(&self) -> &'static [&'static str] {
+        match self {
+            Self::Session(SessionAction::Sleep) => &["suspend"],
+            Self::Session(SessionAction::SignOut) => &["log out", "logout", "log off"],
+            Self::Session(SessionAction::Restart) => &["reboot"],
+            Self::Session(SessionAction::ShutDown) => &["shutdown", "power off", "turn off"],
+            _ => &[],
+        }
+    }
+
+    fn names(&self) -> impl Iterator<Item = String> {
+        std::iter::once(self.label())
+            .chain(self.aliases().iter().copied())
+            .map(str::to_lowercase)
+    }
+
+    fn detail(&self) -> Option<&'static str> {
+        match self {
+            Self::Session(SessionAction::Sleep) => Some("Keep windows open and save power"),
+            Self::Session(SessionAction::SignOut) => Some("Close all windows and end this session"),
+            Self::Session(SessionAction::Restart) => {
+                Some("Close all windows and restart the computer")
+            }
+            Self::Session(SessionAction::ShutDown) => {
+                Some("Close all windows and turn off the computer")
+            }
+            _ => None,
         }
     }
 }
@@ -117,6 +157,8 @@ pub struct Launcher {
     info: Option<Entry>,
     standalone: bool,
     lock: bool,
+    /// The supervisor can reach the login service.
+    power: bool,
     desktop: Option<bool>,
     workspace: Option<Workspace>,
 }
@@ -138,6 +180,7 @@ impl Default for Launcher {
             info: None,
             standalone: true,
             lock: false,
+            power: false,
             desktop: None,
             workspace: None,
         };
@@ -147,6 +190,13 @@ impl Default for Launcher {
 }
 
 impl Launcher {
+    pub fn new(power: bool) -> Self {
+        Self {
+            power,
+            ..Self::default()
+        }
+    }
+
     pub fn open(
         &mut self,
         standalone: bool,
@@ -183,11 +233,23 @@ impl Launcher {
             .settings()
             .filter(|_| self.query.is_empty())
             .unwrap_or(Entry::About);
-        items.extend([Entry::Shortcuts, about, Entry::Dismiss]);
-        if self.standalone {
-            items.push(Entry::Exit);
-        }
+        let last = if self.standalone {
+            Entry::Exit
+        } else {
+            Entry::Power
+        };
+        items.extend([Entry::Shortcuts, about, last]);
         items
+    }
+
+    fn session(&self) -> Vec<Entry> {
+        use SessionAction::*;
+        let (standalone, power) = (self.standalone, self.power);
+        [Sleep, SignOut, Restart, ShutDown]
+            .into_iter()
+            .filter(move |action| !standalone && (power || *action == SignOut))
+            .map(Entry::Session)
+            .collect()
     }
 
     fn exact_lock(&self) -> bool {
@@ -200,7 +262,10 @@ impl Launcher {
         self.pressed = None;
         self.hover = None;
         self.entries.clear();
-        if self.info.is_some() {
+        if let Some(page) = &self.info {
+            if page == &Entry::Power {
+                self.entries = self.session();
+            }
             return;
         }
         if !self.all && self.query.is_empty() {
@@ -250,8 +315,9 @@ impl Launcher {
             self.entries.extend(
                 std::iter::once(Entry::All)
                     .chain(self.actions())
+                    .chain(self.session())
                     .filter(|entry| !exact_lock || entry != &Entry::Lock)
-                    .filter(|entry| entry.label().to_lowercase().contains(&query)),
+                    .filter(|entry| entry.names().any(|name| name.contains(&query))),
             );
         }
     }
@@ -272,11 +338,15 @@ impl Launcher {
         self.info = None;
         self.offset = 0.;
         self.rebuild();
+        let name = self.query.trim().to_lowercase();
         self.selected = if self.query.is_empty() {
             None
         } else if self.exact_lock() {
             Some(Entry::Lock)
-        } else if let [only] = &self.entries[..] {
+        } else if let [only] = &self.entries[..]
+            // Part of a name must not arm a restart. Its full name can.
+            && (!matches!(only, Entry::Session(_)) || only.names().any(|n| n == name))
+        {
             Some(only.clone())
         } else {
             self.selected
@@ -409,8 +479,11 @@ impl Launcher {
             Entry::Desktop(true) => Symbol::Restore,
             Entry::Workspaces(_) => Symbol::Workspaces,
             Entry::Shortcuts => Symbol::Keys,
-            Entry::Dismiss => Symbol::Close,
-            Entry::Exit => Symbol::Exit,
+            Entry::Power | Entry::Session(SessionAction::ShutDown) => Symbol::Power,
+            Entry::Session(SessionAction::Lock) => Symbol::Lock,
+            Entry::Session(SessionAction::Sleep) => Symbol::Sleep,
+            Entry::Session(SessionAction::Restart) => Symbol::Restart,
+            Entry::Session(SessionAction::SignOut) | Entry::Exit => Symbol::Exit,
             Entry::Settings(_) => Symbol::Settings,
             Entry::About => Symbol::About,
             Entry::App(app) => {
@@ -446,7 +519,9 @@ impl Launcher {
         let pressed = Some(item) == self.pressed.as_ref();
         let home = !self.all && self.query.is_empty();
         let terminal = matches!(item, Entry::App(app) if self.catalog.terminal.as_ref()==Some(app));
-        let detailed = home && self.layout == Layout::REGULAR && matches!(item, Entry::App(_));
+        let detailed = home
+            && self.layout == Layout::REGULAR
+            && matches!(item, Entry::App(_) | Entry::Session(_));
         let workspace = matches!(item, Entry::Workspaces(_));
         let title = if home && workspace {
             "Workspace"
@@ -477,11 +552,13 @@ impl Launcher {
         let mut content = Vec::with_capacity(4);
         content.push(container(self.symbol(item, size)).center(slot).into());
         let mut lines = column![label].spacing(1).align_x(dir.start());
-        if detailed && let Entry::App(app) = item {
-            let role = if terminal {
-                (!title.eq_ignore_ascii_case("Terminal")).then_some("Terminal")
-            } else {
-                app.generic_name.as_deref()
+        if detailed {
+            let role = match item {
+                Entry::App(_) if terminal => {
+                    (!title.eq_ignore_ascii_case("Terminal")).then_some("Terminal")
+                }
+                Entry::App(app) => app.generic_name.as_deref(),
+                _ => item.detail(),
             };
             if let Some(role) = role {
                 lines = lines.push(
@@ -508,7 +585,7 @@ impl Launcher {
                 Some(app.name.as_str())
             }
             Entry::App(_) if !home && terminal && !self.query.is_empty() => Some("Terminal"),
-            Entry::Dismiss => Some("Esc"),
+            Entry::Session(SessionAction::SignOut) if !home => Some("Ctrl+Super+Esc twice"),
             Entry::Lock if !home => Some("Super+L"),
             Entry::Desktop(_) => Some("Super+D"),
             _ => None,
@@ -531,7 +608,10 @@ impl Launcher {
         } else if item == &Entry::All {
             content.push(text(self.catalog.apps.len()).size(12).color(MUTED).into());
         }
-        if matches!(item, Entry::All | Entry::Shortcuts | Entry::About) {
+        if matches!(
+            item,
+            Entry::All | Entry::Shortcuts | Entry::About | Entry::Power
+        ) {
             content.push(icon(
                 if dir == Direction::Rtl {
                     Symbol::Back
@@ -725,7 +805,9 @@ impl Launcher {
             rest = rows;
             heading.push(container(self.item(id, lock, dir, 32)).width(82).into());
         }
-        let (last, actions) = rest.split_last().expect("home always has a dismiss action");
+        let (last, actions) = rest
+            .split_last()
+            .expect("home always ends with Power or Exit");
         let mut desktop = column![]
             .width(Fill)
             .align_x(dir.start())
@@ -847,6 +929,24 @@ impl Launcher {
                     )
                     .padding([0, 8])
                     .align_bottom(note),
+                );
+        } else if page == &Entry::Power {
+            // The row that opened this page is the last one on the home page.
+            // Keep every action above it, out of reach of a double click.
+            let layout = self.layout;
+            let row = (layout.content() - layout.header - layout.footer) / 4;
+            body = body
+                .push(
+                    column(self.entries.iter().map(|e| self.item(id, e, dir, row))).height(4 * row),
+                )
+                .push(
+                    container(
+                        text("Apps can ask you to save your work first.")
+                            .size(12)
+                            .color(MUTED),
+                    )
+                    .padding([0, 8])
+                    .center_y(layout.footer),
                 );
         } else {
             body = body.push(
@@ -1066,7 +1166,7 @@ mod tests {
         launcher.open(false, Some(false), Some(Workspace::One), false);
         assert_eq!(launcher.entries.len(), 9);
         let _ = launcher.navigate(Named::ArrowUp);
-        assert_eq!(launcher.choice(), Some(Entry::Dismiss));
+        assert_eq!(launcher.choice(), Some(Entry::Power));
         let _ = launcher.edit("exit panel".into());
         assert_eq!(launcher.choice(), None);
         launcher.show_info(Entry::Shortcuts);
@@ -1077,6 +1177,72 @@ mod tests {
         launcher.open(false, Some(true), Some(Workspace::Two), false);
         let _ = launcher.edit("restore windows".into());
         assert_eq!(launcher.choice(), Some(Entry::Desktop(true)));
+    }
+
+    #[test]
+    fn power_offers_only_supervised_actions_and_never_preselects_one() {
+        use SessionAction::*;
+        let mut launcher = Launcher::default();
+        let all = [Sleep, SignOut, Restart, ShutDown].map(Entry::Session);
+        launcher.open(true, None, None, false);
+        assert!(!launcher.entries.contains(&Entry::Power));
+        let _ = launcher.edit("sign out".into());
+        assert!(launcher.entries.is_empty());
+        for (power, expected) in [(false, &all[1..2]), (true, &all[..])] {
+            launcher.power = power;
+            launcher.open(false, None, None, false);
+            launcher.show_info(Entry::Power);
+            assert_eq!(launcher.entries, expected);
+            // A second Enter on the way in must not reach an action.
+            assert_eq!(launcher.choice(), None);
+            let _ = launcher.navigate(Named::ArrowUp);
+            assert_eq!(launcher.choice().as_ref(), expected.last());
+            launcher.home();
+            assert_eq!(launcher.choice(), None);
+            assert_eq!(launcher.entries.last(), Some(&Entry::Power));
+        }
+        let regular = Layout::REGULAR;
+        let compact = Layout::COMPACT;
+        for layout in [regular, compact] {
+            let row = (layout.content() - layout.header - layout.footer) / 4;
+            assert!(layout.header + 4 * row <= layout.content() - layout.footer);
+            assert!(row >= 30);
+        }
+    }
+
+    #[test]
+    fn a_partial_search_shows_a_session_action_without_arming_it() {
+        use SessionAction::*;
+        let mut launcher = Launcher::new(true);
+        launcher.open(false, None, None, false);
+        for (part, full, action) in [
+            ("slee", "sleep", Sleep),
+            ("sign o", "Sign out", SignOut),
+            ("rest", "restart", Restart),
+            ("reb", " REBOOT ", Restart),
+            ("shut", "shut down", ShutDown),
+            ("power of", "power off", ShutDown),
+            ("logo", "logout", SignOut),
+        ] {
+            let action = Entry::Session(action);
+            let _ = launcher.edit(part.into());
+            assert_eq!(launcher.entries, std::slice::from_ref(&action), "{part}");
+            assert_eq!(launcher.choice(), None, "{part}");
+            let _ = launcher.edit(full.into());
+            assert_eq!(launcher.choice(), Some(action.clone()), "{full}");
+            // Choosing the visible row is enough on its own.
+            let _ = launcher.edit(part.into());
+            let _ = launcher.navigate(Named::ArrowDown);
+            assert_eq!(launcher.choice(), Some(action));
+            launcher.home();
+        }
+        // An application of the same name leaves the choice to the user.
+        let dir = tempfile::tempdir().unwrap();
+        put(dir.path(), "sleep", "Sleep");
+        let _ = launcher.refresh(read(dir.path()));
+        let _ = launcher.edit("sleep".into());
+        assert_eq!(launcher.entries.len(), 2);
+        assert_eq!(launcher.choice(), None);
     }
 
     #[test]
@@ -1245,8 +1411,8 @@ mod tests {
         assert_eq!(menu.choice(), None);
         let _ = menu.navigate(Named::ArrowUp);
         assert_eq!(menu.choice(), Some(Entry::Exit));
-        let _ = menu.edit("close".into());
-        assert_eq!(menu.choice(), Some(Entry::Dismiss));
+        let _ = menu.edit("keyboard".into());
+        assert_eq!(menu.choice(), Some(Entry::Shortcuts));
         let _ = menu.edit("term".into());
         assert_eq!(menu.choice(), None);
     }

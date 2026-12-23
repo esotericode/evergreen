@@ -2,7 +2,9 @@
 //! A slow or lost panel cannot hold up River. Publish the most recent complete
 //! view after render_finish. Only the manager thread can act on a live window.
 use crate::{Manager, State, desktop, recovery};
-use evergreen_state::{self as wire, Event, TaskAction, TaskRequest, layout::Layout};
+use evergreen_state::{
+    self as wire, Control, Event, SessionAction, TaskAction, TaskRequest, layout::Layout,
+};
 use std::{
     io::{self, Read},
     os::unix::net::{UnixDatagram, UnixStream},
@@ -27,6 +29,8 @@ pub struct Panel {
     views: watch::Sender<Arc<wire::State>>,
     actions: mpsc::Receiver<Request>,
     shortcuts: mpsc::Sender<wire::PanelShortcut>,
+    exits: mpsc::Receiver<SessionAction>,
+    wakes: watch::Sender<Option<std::time::Instant>>,
     generation: Arc<AtomicU64>,
 }
 
@@ -51,6 +55,8 @@ impl Panel {
         let (views, rx) = watch::channel(Arc::new(wire::State::default()));
         let (tx, actions) = mpsc::channel(4);
         let (shortcuts, mut presses) = mpsc::channel(1);
+        let (approved, exits) = mpsc::channel(1);
+        let (wakes, mut deadlines) = watch::channel(None::<std::time::Instant>);
         let generation = Arc::new(AtomicU64::new(0));
         let active = generation.clone();
         let runtime = tokio::runtime::Builder::new_current_thread()
@@ -68,8 +74,41 @@ impl Panel {
                             }
                         });
                     }
+                    let wake = (manager.clone(), connection.clone());
+                    tokio::spawn(async move {
+                        while deadlines.changed().await.is_ok() {
+                            loop {
+                                let latest = *deadlines.borrow_and_update();
+                                let Some(at) = latest else { break };
+                                // A newer deadline replaces this one.
+                                match tokio::time::timeout_at(at.into(), deadlines.changed()).await
+                                {
+                                    Ok(Ok(())) => {}
+                                    Ok(Err(_)) => return,
+                                    Err(_) => {
+                                        wake.0.manage_dirty();
+                                        let _ = wake.1.flush();
+                                        break;
+                                    }
+                                }
+                            }
+                        }
+                    });
                     let control = tokio::net::UnixDatagram::from_std(control)?;
-                    let next = || control.async_io(Interest::READABLE, || wire::receive(&control));
+                    // Handle an approved exit without dropping the panel.
+                    let next = || async {
+                        loop {
+                            let read = || wire::receive_control(&control);
+                            match control.async_io(Interest::READABLE, read).await? {
+                                Control::Panel(peer) => return io::Result::Ok(peer),
+                                Control::Close(action) => {
+                                    let _ = approved.try_send(action);
+                                    manager.manage_dirty();
+                                    let _ = connection.flush();
+                                }
+                            }
+                        }
+                    };
                     let mut peer = next().await?;
                     loop {
                         let mut bytes = [0; 8];
@@ -97,8 +136,15 @@ impl Panel {
             views,
             actions,
             shortcuts,
+            exits,
+            wakes,
             generation,
         })
+    }
+
+    /// Run a manage sequence then, even if no window changes before it.
+    pub fn wake_at(&self, at: std::time::Instant) {
+        self.wakes.send_replace(Some(at));
     }
 }
 
@@ -256,7 +302,8 @@ impl State {
             revision: 0,
             windows: windows.by_ref().take(wire::MAX_WINDOWS).collect(),
             access: self.task_access(),
-            lock_since: None,
+            unlocked_since: None,
+            can_lock: self.test_lock,
             overflow: windows.next().is_some(),
             showing_desktop: desktop::active(visible),
             switcher: self
@@ -267,8 +314,8 @@ impl State {
         };
         let last = panel.views.borrow().clone();
         view.revision = last.revision;
-        if self.test_lock && !self.locked {
-            view.lock_since = Some(last.lock_since.unwrap_or(last.revision + 1));
+        if !self.locked {
+            view.unlocked_since = Some(last.unlocked_since.unwrap_or(last.revision + 1));
         }
         let changed = view != *last;
         if changed {
@@ -303,7 +350,23 @@ impl State {
         }
     }
 
+    // Lock and Sign out act here. The supervisor first checks whether the
+    // computer can sleep, restart or shut down before any window closes.
+    fn request_session(&mut self, action: SessionAction) -> bool {
+        match action {
+            SessionAction::Lock => self.request_lock(),
+            SessionAction::SignOut => self.request_exit(action),
+            SessionAction::Sleep | SessionAction::Restart | SessionAction::ShutDown => self
+                .reports
+                .as_ref()
+                .is_some_and(|s| s.try_send(format!("session-v1 {}", action.name())).is_ok()),
+        }
+    }
+
     pub fn manage_panel(&mut self) {
+        if let Some(action) = self.panel.as_mut().and_then(|p| p.exits.try_recv().ok()) {
+            self.request_exit(action);
+        }
         let mut allowed = self.task_access() == wire::TaskAccess::Available;
         for _ in 0..4 {
             let Some(panel) = &mut self.panel else {
@@ -314,10 +377,12 @@ impl State {
             };
             let state = panel.views.borrow();
             let generation = panel.generation.load(Ordering::Acquire);
-            if matches!(command.action, TaskAction::Lock(_)) {
-                let current = !reply.is_closed() && command.current_lock(generation, &state);
+            if matches!(command.action, TaskAction::Session(..)) {
+                let action = command
+                    .current_session(generation, &state)
+                    .filter(|_| !reply.is_closed());
                 drop(state);
-                let accepted = current && self.request_lock();
+                let accepted = action.is_some_and(|action| self.request_session(action));
                 let _ = reply.send(accepted);
                 if accepted {
                     return;
@@ -340,7 +405,7 @@ impl State {
                     | TaskAction::MoveWorkspace(_)
             ) {
                 let accepted = valid
-                    && self.exit_deadline.is_none()
+                    && self.exit.is_none()
                     && !state.overflow
                     && state.showing_desktop == desktop::active(&self.clients)
                     && state.windows.len() == self.clients.iter().filter(|c| !c.parked).count()
@@ -407,7 +472,7 @@ impl State {
                     client.show();
                 }
                 match command.action {
-                    TaskAction::Lock(_)
+                    TaskAction::Session(..)
                     | TaskAction::ShowDesktop
                     | TaskAction::MoveTo(_)
                     | TaskAction::SwitchWorkspace(_)

@@ -1,0 +1,216 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+//! Short messages from the supervisor on one input-transparent surface.
+use crate::{
+    Direction, Message, SEMIBOLD, flow,
+    launcher::symbols::{Symbol, icon},
+};
+use evergreen_settings::theme;
+use evergreen_state::{
+    SessionAction,
+    feedback::{Feedback, Reason},
+};
+use iced::{
+    Alignment::Center,
+    Border, Element, Fill, Task,
+    futures::SinkExt,
+    widget::{container, image, progress_bar, text},
+    window,
+};
+use iced_exwlshell::reexport::{
+    Anchor, KeyboardInteractivity, Layer, LayerSize, Margin, NewLayerShellSettings, OutputOption,
+};
+use std::{os::unix::net::UnixStream, sync::LazyLock, time::Duration};
+use tokio::{io::AsyncReadExt, time::timeout};
+
+pub fn listen(stream: Option<&UnixStream>) -> Task<Message> {
+    let Some(stream) = stream else {
+        return Task::none();
+    };
+    let Ok(socket) = stream.try_clone() else {
+        return Task::none();
+    };
+    Task::run(
+        iced::stream::channel(1, async move |mut output| {
+            if socket.set_nonblocking(true).is_err() {
+                return;
+            }
+            let Ok(mut reader) = tokio::net::UnixStream::from_std(socket) else {
+                return;
+            };
+            while let Ok(mut byte) = reader.read_u8().await {
+                while let Some(message) = Feedback::from_byte(byte) {
+                    if output.send(Message::Feedback(Some(message))).await.is_err() {
+                        return;
+                    }
+                    match timeout(duration(message), reader.read_u8()).await {
+                        Ok(Ok(next)) => byte = next,
+                        _ => break,
+                    }
+                }
+                if output.send(Message::Feedback(None)).await.is_err() {
+                    return;
+                }
+            }
+        }),
+        |message| message,
+    )
+}
+
+fn duration(message: Feedback) -> Duration {
+    match message {
+        Feedback::Brightness(_) => Duration::from_millis(1250),
+        // Time to read a sentence, as for a failed launch.
+        Feedback::Stopped(..) => Duration::from_secs(5),
+    }
+}
+
+fn width(message: Feedback) -> u32 {
+    match message {
+        Feedback::Brightness(_) => 252,
+        Feedback::Stopped(..) => 440,
+    }
+}
+
+fn explain(action: SessionAction, reason: Reason) -> String {
+    let (name, noun) = match action {
+        SessionAction::Lock => ("Lock", "lock"),
+        SessionAction::Sleep => ("Sleep", "sleep"),
+        SessionAction::SignOut => ("Sign-out", "sign-out"),
+        SessionAction::Restart => ("Restart", "restart"),
+        SessionAction::ShutDown => ("Shutdown", "shutdown"),
+    };
+    match reason {
+        Reason::WindowOpen => format!("{name} cancelled. A window is still open."),
+        Reason::Blocked => format!("Another app is blocking {noun}."),
+        Reason::Denied => format!("{name} needs an administrator."),
+        Reason::Unavailable => format!("{name} is not available."),
+    }
+}
+
+#[derive(Default)]
+pub struct Overlay {
+    pub surface: Option<window::Id>,
+    message: Option<Feedback>,
+}
+
+impl Overlay {
+    pub fn show(&mut self, message: Option<Feedback>, output: Option<u32>) -> Task<Message> {
+        let (Some(message), Some(output)) = (message, output) else {
+            return self.surface.take().map_or_else(Task::none, window::close);
+        };
+        let last = self.message.replace(message);
+        let mut close = Task::none();
+        if let Some(id) = self.surface {
+            if last.is_some_and(|last| width(last) == width(message)) {
+                return Task::none();
+            }
+            close = window::close(id);
+        }
+        let (id, open) = Message::layershell_open(NewLayerShellSettings {
+            size: LayerSize::px(width(message), 52),
+            anchor: Anchor::Bottom,
+            margin: Some(Margin {
+                bottom: 86,
+                ..Default::default()
+            }),
+            layer: Layer::Overlay,
+            exclusive_zone: Some(-1),
+            keyboard_interactivity: KeyboardInteractivity::None,
+            events_transparent: true,
+            output_option: OutputOption::GlobalName(output),
+            namespace: Some("evergreen-feedback".into()),
+            ..Default::default()
+        });
+        self.surface = Some(id);
+        Task::batch([close, open])
+    }
+
+    pub fn view(&self, dir: Direction) -> Element<'_, Message> {
+        static SUN: LazyLock<image::Handle> = LazyLock::new(|| {
+            theme::drawing(
+                "M17 12a5 5 0 1 1-10 0a5 5 0 1 1 10 0 M12 1.5v2 M12 20.5v2 M1.5 12h2 M20.5 12h2 M4.6 4.6l1.4 1.4 M18 18l1.4 1.4 M4.6 19.4L6 18 M18 6l1.4-1.4",
+                "#f5f6f7",
+            )
+        });
+        let sun = || image(SUN.clone()).width(22).height(22);
+        let line = |content: String| text(content).size(15).wrapping(text::Wrapping::None);
+        let content = match self.message {
+            Some(Feedback::Brightness(Some(level))) => {
+                let bar = progress_bar(0.0..=100.0, f32::from(level))
+                    .girth(6)
+                    .length(Fill)
+                    .style(|_| progress_bar::Style {
+                        background: theme::TRACK.into(),
+                        bar: theme::ACCENT.into(),
+                        border: Border::default().rounded(3),
+                    });
+                let number = text(format!("{level}%"))
+                    .font(SEMIBOLD)
+                    .size(15)
+                    .width(43)
+                    .align_x(dir.opposite().start());
+                flow![dir, sun(), bar, number]
+            }
+            Some(Feedback::Stopped(action, reason)) => {
+                let symbol = match action {
+                    SessionAction::Lock => Symbol::Lock,
+                    SessionAction::Sleep => Symbol::Sleep,
+                    SessionAction::SignOut => Symbol::Exit,
+                    SessionAction::Restart => Symbol::Restart,
+                    SessionAction::ShutDown => Symbol::Power,
+                };
+                flow![dir, icon(symbol, 22), line(explain(action, reason))]
+            }
+            Some(Feedback::Brightness(None)) | None => {
+                flow![dir, sun(), line("Brightness unavailable".into())]
+            }
+        };
+        container(content.spacing(12).align_y(Center))
+            .padding([0, 16])
+            .center(Fill)
+            .style(crate::popup_style)
+            .into()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_refusal_names_the_action_and_the_cause() {
+        for (action, reason, expected) in [
+            (
+                SessionAction::ShutDown,
+                Reason::WindowOpen,
+                "Shutdown cancelled. A window is still open.",
+            ),
+            (
+                SessionAction::Sleep,
+                Reason::Blocked,
+                "Another app is blocking sleep.",
+            ),
+            (
+                SessionAction::Restart,
+                Reason::Denied,
+                "Restart needs an administrator.",
+            ),
+        ] {
+            assert_eq!(explain(action, reason), expected);
+        }
+    }
+
+    #[test]
+    fn a_notice_replaces_the_meter_but_a_new_level_reuses_it() {
+        let mut overlay = Overlay::default();
+        let _ = overlay.show(Some(Feedback::Brightness(Some(40))), Some(1));
+        let meter = overlay.surface;
+        let _ = overlay.show(Some(Feedback::Brightness(Some(45))), Some(1));
+        assert_eq!(overlay.surface, meter);
+        let notice = Feedback::Stopped(SessionAction::Restart, Reason::Blocked);
+        let _ = overlay.show(Some(notice), Some(1));
+        assert!(overlay.surface.is_some() && overlay.surface != meter);
+        let _ = overlay.show(None, Some(1));
+        assert_eq!(overlay.surface, None);
+    }
+}
