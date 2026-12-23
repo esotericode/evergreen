@@ -37,6 +37,7 @@ TWO_OUTPUTS = ("sleep-screen-off", "lock", "lock-unplug", "sleep-lock", "sleep-p
 TABS = {"tabs-firefox": "profiles", "tabs-chrome": "chrome", "tabs-restore-chrome": "chrome"}
 WORKSPACE = {"workspace-firefox": "profiles", "workspace-chrome": "chrome"}
 SWITCH = {"switch-firefox": "profiles", "switch-chrome": "chrome"}
+NOTIFY = {"notifications-firefox": "profiles", "notifications-chrome": "chrome"}
 AUTH = {"auth-firefox": "profiles", "auth-chrome": "chrome"}
 FORMS = {"form-firefox": "profiles", "form-chrome": "chrome",
          "form-lxqt-firefox": "profiles", "form-lxqt-chrome": "chrome"}
@@ -61,7 +62,7 @@ NORMAL_LOCK = ("lock-normal", "lock-menu", "lock-menu-rtl", "lock-menu-keys", "l
 SUPERVISED = (*NORMAL_LOCK, "lock-supervised", "lock-early", "lock-retry", "lock-failure")
 FAILURES = {"manager": "Manager", "recover": "Manager", "river": "River",
             "bus": "Bus", "panel-limit": "Panel"}
-RESTARTS = {"recovery-window": 5, "lock-manager": 1, "lock": 1, "panel": 1, "panel125": 1, "panel-limit": 2, "recover": 1,
+RESTARTS = {"recovery-window": 5, "notifications": 1, "lock-manager": 1, "lock": 1, "panel": 1, "panel125": 1, "panel-limit": 2, "recover": 1,
             "documents": 1, "profiles": 1, "chrome": 1, "tray": 2, "reuse": 2,
             "launch-chrome": 1, "launch-firefox": 1, "launch-kwrite": 1}
 RESTARTS.update(dict.fromkeys((*FORMS, *QUICK, *LOCK_CYCLES, "lock-supervised", "lock-early"), 1))
@@ -3095,6 +3096,15 @@ def exercise(case, gpu):
     if case in ("volume", "volume-keys"):
         verify_gpu(gpu)
         runpy.run_path("/check/volume.py")["exercise"](case, mouse, pointer, wait, screenshot, run, enters)
+    elif case == "notifications":
+        verify_gpu(gpu)
+        runpy.run_path("/check/notifications.py")["exercise"](
+            mouse, pointer, wait, screenshot, run, enters, events, crash)
+    elif case in NOTIFY:
+        runpy.run_path("/check/notifications.py")["browser"](
+            NOTIFY[case], Path("browser").absolute(), Path("browser.log"), mouse, pointer, wait,
+            screenshot, run, enters, events, open_browser, attribute)
+        verify_gpu(gpu)
     elif case == "recovery-window":
         verify_gpu(gpu)
         recovery_window()
@@ -3352,6 +3362,9 @@ def main(case):
         "flatpak", "dbus-update-activation-environment", "dbus-monitor", "stdbuf")
     apps["volume"] = ("wev", "pipewire", "wireplumber", "pipewire-pulse", "wpctl", "pactl")
     apps["volume-keys"] = (*apps["volume"], "swaylock")
+    apps["notifications"] = ("wev", "stdbuf", "swaylock", "notify-send", "gdbus")
+    for name, target in NOTIFY.items():
+        apps[name] = (*apps[target], "notify-send", "gdbus")
     apps["recovery-window"] = ("wev",)
     apps["save-as"] = apps["save-as-unplug"] = apps["save-as-devices"] = apps["documents"]
     for name in (*LOCK_CYCLES, *NORMAL_LOCK):

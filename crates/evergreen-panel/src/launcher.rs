@@ -1293,7 +1293,7 @@ mod tests {
         // A keyword can lead to Settings. Start owns neither the preference
         // nor a fallback editor when the application is unavailable.
         let mut panel = crate::Panel::new(crate::shell::channel().1, false, false);
-        let _ = panel.update(Message::OutputAdded(1));
+        let _ = panel.update(Message::OutputAdded(1, 720));
         let _ = panel.update(Message::Toggle);
         let id = panel.menu.popup.unwrap();
         let _ = panel.update(Message::Search(id, "wallpaper".into()));
@@ -1356,7 +1356,7 @@ mod tests {
         let catalog = read(dir.path());
         let app = catalog.apps[0].clone();
         let mut panel = crate::Panel::new(crate::shell::channel().1, true, false);
-        let _ = panel.update(Message::OutputAdded(1));
+        let _ = panel.update(Message::OutputAdded(1, 720));
         // Leave the icon worker task pending until after the edits.
         let _pending = panel.update(Message::Catalog(catalog));
         let _ = panel.update(Message::Toggle);

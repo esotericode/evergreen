@@ -220,4 +220,4 @@ pub fn start(enabled: bool) -> Task<Message> {
 }
 
 #[cfg(test)]
-mod tests;
+pub mod tests;

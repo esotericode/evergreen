@@ -33,7 +33,7 @@ fn pixmap(frames: Vec<Pixmap>) -> Option<Handle> {
     Some(Handle::from_rgba(w as u32, h as u32, pixels))
 }
 
-fn installed(name: &str) -> bool {
+pub fn installed(name: &str) -> bool {
     (1..=128).contains(&name.len())
         && !name.starts_with('.')
         && name

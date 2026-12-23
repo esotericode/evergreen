@@ -29,7 +29,7 @@ fn power_source_does_not_depend_on_charge() {
     }
 }
 
-struct Bus(Child);
+pub struct Bus(Child);
 impl Drop for Bus {
     fn drop(&mut self) {
         let _ = self.0.kill();
@@ -59,6 +59,20 @@ impl Power {
     }
 }
 
+pub fn private_bus() -> (Bus, String) {
+    let mut bus = Bus(Command::new("dbus-daemon")
+        .args(["--session", "--nofork", "--print-address=1"])
+        .stdout(Stdio::piped())
+        .spawn()
+        .unwrap());
+    let address = BufReader::new(bus.0.stdout.take().unwrap())
+        .lines()
+        .next()
+        .unwrap()
+        .unwrap();
+    (bus, address)
+}
+
 struct Display(bool, f64);
 #[zbus::interface(name = "org.freedesktop.UPower.Device")]
 impl Display {
@@ -75,16 +89,7 @@ impl Display {
 #[tokio::test]
 #[ignore = "requires a private dbus-daemon"]
 async fn trial_services_recover_independently_on_a_private_bus() {
-    let mut bus = Bus(Command::new("dbus-daemon")
-        .args(["--session", "--nofork", "--print-address=1"])
-        .stdout(Stdio::piped())
-        .spawn()
-        .unwrap());
-    let address = BufReader::new(bus.0.stdout.take().unwrap())
-        .lines()
-        .next()
-        .unwrap()
-        .unwrap();
+    let (_bus, address) = private_bus();
     let client = || Builder::address(address.as_str());
     let (mut net, mut networks) = mpsc::channel(1);
     let (mut power, mut powers) = mpsc::channel(1);

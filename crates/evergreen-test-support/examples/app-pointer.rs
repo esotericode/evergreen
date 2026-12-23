@@ -34,13 +34,17 @@ fn main() {
         let action = coords.next();
         let button = match action {
             Some("right") => 0x111,
-            None | Some("left" | "sweep" | "hold") => 0x110,
+            None | Some("left" | "sweep" | "hold" | "move") => 0x110,
             _ => panic!("unexpected pointer button"),
         };
         assert!(coords.next().is_none());
         assert!(x < 1280 && end_x < 1280 && y < 720 && end_y < 720);
 
         mouse.move_to(x, y);
+        if action == Some("move") {
+            println!("sent");
+            continue;
+        }
         sleep(pause);
         mouse.button(button, true);
         if action == Some("sweep") {

@@ -30,7 +30,7 @@ pub fn trace_line(message: std::fmt::Arguments<'_>) {
     let _ = io::stderr().write_all(format!("{message}\n").as_bytes());
 }
 
-const HEADER: &[u8; 8] = b"EVGW\0\0\0\x0e";
+const HEADER: &[u8; 8] = b"EVGW\0\0\0\x0f";
 const MAX_BYTES: usize = 4 * 1024 * 1024;
 pub const MAX_WINDOWS: usize = 1024;
 
@@ -200,6 +200,8 @@ pub struct State {
     pub can_lock: bool,
     pub overflow: bool,
     pub showing_desktop: bool,
+    /// A window covers the whole output, including the bar.
+    pub fullscreen: bool,
     pub switcher: Option<Switcher>,
 }
 

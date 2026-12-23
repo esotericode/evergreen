@@ -4,6 +4,7 @@ mod clock;
 mod direction;
 mod feedback;
 mod launcher;
+mod notifications;
 mod pointer;
 mod quick;
 mod status;
@@ -32,7 +33,10 @@ use iced_exwlshell::{
     to_exwlshell_message,
 };
 use launcher::{Entry, Launcher};
-use std::{sync::Arc, time::Duration};
+use std::{
+    sync::Arc,
+    time::{Duration, Instant},
+};
 
 const SEMIBOLD: Font = Font {
     weight: iced::font::Weight::Semibold,
@@ -57,6 +61,7 @@ fn main() -> Result<(), iced_exwlshell::Error> {
                     tasks::start(endpoint.as_ref()),
                     feedback::listen(notices.as_ref()),
                     tray::start(endpoint.is_some()),
+                    notifications::start(endpoint.is_some()),
                     status::start(system),
                 ]),
             )
@@ -86,7 +91,8 @@ fn main() -> Result<(), iced_exwlshell::Error> {
 #[to_exwlshell_message]
 #[derive(Clone, Debug)]
 enum Message {
-    OutputAdded(u32),
+    OutputAdded(u32, u32),
+    OutputHeight(u32, u32),
     OutputRemoved(u32),
     Toggle,
     Trace(&'static str),
@@ -117,6 +123,7 @@ enum Message {
     TrayMore,
     Feedback(evergreen_state::feedback::Feedback),
     NoticeDone(u64),
+    Notifications(notifications::Change),
     VolumeOpen,
     VolumeEdit(window::Id, evergreen_panel::audio::Edit),
     VolumeKey(evergreen_state::VolumePress),
@@ -163,9 +170,11 @@ struct Panel {
     events: ShellReceiver,
     // Keep the current bar on the first connected output until it goes away.
     outputs: Vec<u32>,
+    heights: std::collections::HashMap<u32, u32>,
     bar: Option<window::Id>,
     switcher: Option<window::Id>,
     overlay: feedback::Overlay,
+    notifications: notifications::Stack,
     volume_key: volume::Hold,
     bar_width: i32,
     direction: Direction,
@@ -187,9 +196,11 @@ impl Panel {
         Self {
             events,
             outputs: Vec::new(),
+            heights: std::collections::HashMap::new(),
             bar: None,
             switcher: None,
             overlay: feedback::Overlay::default(),
+            notifications: notifications::Stack::default(),
             volume_key: volume::Hold::default(),
             bar_width: 0,
             direction: if std::env::args().any(|arg| arg == "--rtl") {
@@ -216,7 +227,14 @@ impl Panel {
             Subscription::run(applications::catalogs).map(Message::Catalog),
             Subscription::run(clock::ticks).map(Message::Tick),
             self.events.listen().filter_map(|event| match event {
-                ShellEvent::OutputAdded(output) => Some(Message::OutputAdded(output.id)),
+                ShellEvent::OutputAdded(output) => Some(Message::OutputAdded(
+                    output.id,
+                    logical_height(output.logical_size),
+                )),
+                ShellEvent::OutputUpdated(output) => Some(Message::OutputHeight(
+                    output.id,
+                    logical_height(output.logical_size),
+                )),
                 ShellEvent::OutputRemoved(output) => Some(Message::OutputRemoved(output.id)),
                 _ => None,
             }),
@@ -513,10 +531,21 @@ impl Panel {
         let refresh = matches!(
             message,
             Message::Tasks(tasks::Change::View(_))
-                | Message::OutputAdded(_)
+                | Message::OutputAdded(..)
                 | Message::OutputRemoved(_)
         );
         let task = self.handle(message);
+        // Many paths open or close a menu, so compare the outcome instead.
+        let height = self.outputs.first().and_then(|id| self.heights.get(id));
+        let mode = self.notification_mode();
+        let task = if self
+            .notifications
+            .place(mode, height.copied().unwrap_or_default())
+        {
+            Task::batch([task, self.show_notifications(Instant::now())])
+        } else {
+            task
+        };
         if refresh {
             return Task::batch([
                 task,
@@ -533,6 +562,15 @@ impl Panel {
                 return self.show_notice(feedback::Notice::Session(message));
             }
             Message::NoticeDone(token) => return self.overlay.done(token),
+            Message::Notifications(change) => {
+                let now = Instant::now();
+                if self.notifications.update(change, now) {
+                    return self.show_notifications(now);
+                }
+            }
+            Message::OutputHeight(id, height) => {
+                self.heights.insert(id, height);
+            }
             Message::VolumeKey(press) if self.status.is_some() && press.current() => {
                 let audio = self.status.as_mut().and_then(|s| s.audio.as_mut());
                 let next = self.volume_key.press(press.key, audio);
@@ -710,7 +748,8 @@ impl Panel {
                     return self.task_key(id, keyboard::key::Named::Enter);
                 }
             }
-            Message::OutputAdded(id) if !self.outputs.contains(&id) => {
+            Message::OutputAdded(id, height) if !self.outputs.contains(&id) => {
+                self.heights.insert(id, height);
                 self.outputs.push(id);
                 if self.outputs.len() == 1 {
                     return self.open_bar(id);
@@ -722,6 +761,7 @@ impl Panel {
             Message::OutputRemoved(id) => {
                 let lost_bar = self.outputs.first() == Some(&id);
                 self.outputs.retain(|&output| output != id);
+                self.heights.remove(&id);
                 if lost_bar {
                     self.tasks.cancel();
                     let _ = self.quick.cancel();
@@ -729,10 +769,15 @@ impl Panel {
                     self.bar = None;
                     self.switcher = None;
                     self.overlay.surface = None;
+                    self.notifications.surface = None;
                     self.menu.popup = None;
                     let cleanup = self.dismiss();
                     if let Some(&next) = self.outputs.first() {
-                        return Task::batch([cleanup, self.open_bar(next)]);
+                        return Task::batch([
+                            cleanup,
+                            self.open_bar(next),
+                            self.show_notifications(Instant::now()),
+                        ]);
                     }
                     return cleanup;
                 }
@@ -815,6 +860,9 @@ impl Panel {
             }
             Message::Dismiss(id) if Some(id) == self.menu.popup => return self.dismiss(),
             Message::Closed(id) if Some(id) == self.overlay.surface => self.overlay.surface = None,
+            Message::Closed(id) if Some(id) == self.notifications.surface => {
+                self.notifications.surface = None;
+            }
             Message::Closed(id) if Some(id) == self.switcher => self.switcher = None,
             Message::Closed(id) if Some(id) == self.menu.popup => {
                 self.menu.popup = None;
@@ -988,6 +1036,25 @@ impl Panel {
         self.overlay.show(notice, self.outputs.first().copied())
     }
 
+    fn show_notifications(&mut self, now: Instant) -> Task<Message> {
+        let output = self.outputs.first().copied();
+        self.notifications.sync(now, output, self.direction)
+    }
+
+    // Tray popups and the cards share a corner, so an open one goes first.
+    // Something private should not appear over a presentation either.
+    fn notification_mode(&self) -> notifications::Mode {
+        use notifications::Mode;
+        let menu = self.menu.popup.is_some() && (!self.menu.launcher() || self.compact());
+        if self.outputs.is_empty() || menu || !self.tasks.unlocked() {
+            Mode::Hidden
+        } else if self.tasks.fullscreen() {
+            Mode::Urgent
+        } else {
+            Mode::Open
+        }
+    }
+
     fn show_volume(&mut self) -> Task<Message> {
         // The open popup already shows the level.
         if self.menu.volume {
@@ -1005,6 +1072,9 @@ impl Panel {
         if self.overlay.surface == Some(id) {
             let audio = self.status.as_ref().and_then(|s| s.audio.as_ref());
             return self.overlay.view(audio, dir);
+        }
+        if self.notifications.surface == Some(id) {
+            return self.notifications.view(&self.launcher.icons, dir);
         }
         if self.switcher == Some(id) {
             return self.tasks.switcher(&self.launcher.icons, dir);
@@ -1127,6 +1197,10 @@ fn popup_style(_: &Theme) -> container::Style {
     .background(theme::SURFACE)
 }
 
+fn logical_height(size: Option<(i32, i32)>) -> u32 {
+    size.map_or(0, |(_, height)| height.max(0) as u32)
+}
+
 // The Evergreen button and the count of hidden windows. Both open a menu and
 // keep the selection color while it is up.
 fn raised(status: button::Status, open: bool) -> button::Style {
@@ -1199,8 +1273,8 @@ mod tests {
     #[test]
     fn launcher_fits_the_bar_output_and_cancels_before_a_layout_change() {
         let mut panel = Panel::new(shell::channel().1, true, false);
-        let _ = panel.update(Message::OutputAdded(7));
-        let _ = panel.update(Message::OutputAdded(9));
+        let _ = panel.update(Message::OutputAdded(7, 720));
+        let _ = panel.update(Message::OutputAdded(9, 720));
         let _ = panel.update(Message::Toggle);
         let primary = panel.menu.backgrounds[0];
         let other = panel.menu.backgrounds[1];
@@ -1226,11 +1300,11 @@ mod tests {
     #[test]
     fn output_changes_keep_one_bar_and_discard_a_lost_menu() {
         let mut panel = Panel::new(shell::channel().1, true, false);
-        let _ = panel.update(Message::OutputAdded(7));
+        let _ = panel.update(Message::OutputAdded(7, 720));
         let _ = panel.update(Message::Toggle);
         let _ = panel.update(Message::Search(panel.menu.popup.unwrap(), "close".into()));
         for id in [9, 7, 9] {
-            let _ = panel.update(Message::OutputAdded(id));
+            let _ = panel.update(Message::OutputAdded(id, 720));
         }
         assert_eq!(panel.outputs, [7, 9]);
         let _ = panel.update(Message::OutputRemoved(9));
@@ -1239,7 +1313,7 @@ mod tests {
         assert!(panel.menu.popup.is_none() && panel.launcher.query.is_empty());
         let _ = panel.update(Message::Toggle);
         assert!(panel.menu.popup.is_none());
-        let _ = panel.update(Message::OutputAdded(11));
+        let _ = panel.update(Message::OutputAdded(11, 720));
         let _ = panel.update(Message::Toggle);
         assert_eq!(panel.outputs, [11]);
         assert!(panel.menu.popup.is_some());
@@ -1248,7 +1322,7 @@ mod tests {
     #[test]
     fn escape_clears_before_closing() {
         let mut panel = Panel::new(shell::channel().1, true, false);
-        let _ = panel.update(Message::OutputAdded(1));
+        let _ = panel.update(Message::OutputAdded(1, 720));
         let _ = panel.update(Message::Toggle);
         let _ = panel.update(Message::Search(panel.menu.popup.unwrap(), "close".into()));
         let popup = panel.menu.popup.unwrap();
