@@ -6,7 +6,9 @@ Open three documents in the same editor and get three labeled buttons on the bot
 
 Evergreen takes its name from an idea that has aged well. A desktop should feel familiar, respond immediately and make it easy to return to your work.
 
-> **Early development.** A private launcher starts River, the Rust window manager and the Iced panel. It can restart a failed panel while applications stay open. There is no installable desktop yet. [Build and test](docs/DEVELOPMENT.md) · [Current status and next task](STATUS.md) · [Roadmap](ROADMAP.md)
+> **M4 · Dedicated trial.** On Arch Linux, the [local trial package](docs/research/2026-12-21-trial-entry.md) adds **Evergreen (Trial)** to the login screen for a dedicated `evergreen-trial` account. Keep another desktop available and use copies of non-sensitive files. A failed lock or session crash can still cost unsaved work. For development, [run an isolated session](docs/DEVELOPMENT.md) without installing the desktop.
+
+[Current status and next task](STATUS.md) · [Known limits](docs/LIMITS.md) · [Roadmap](ROADMAP.md)
 
 Evergreen uses **upstream River** as its compositor. The independent window manager and desktop components use **Rust** on the latest stable toolchain. The panel uses **upstream Iced**, with Arch Linux as the first reference platform.
 
@@ -17,12 +19,18 @@ Evergreen uses **upstream River** as its compositor. The independent window mana
 **Grove** is the design reference. **Daybreak** is the default wallpaper. [Explore the mockup and all five wallpapers](docs/design/README.md).
 
 - One bottom bar with an Evergreen menu, separate quick launch area, a labeled button for each working window, a system tray and a clock.
-- A compact two-column menu. Typing filters its entries immediately. Files, browsing history and the web stay out of search.
+- A two-column menu with a separate [Settings app](docs/INTERACTIONS.md). Typing filters its entries immediately. Files, browsing history and the web stay out of search.
 - Floating windows with clear controls, keyboard switching, edge snapping and predictable restore.
 - Neutral dark surfaces, legible text, precise alignment and visible focus. Color comes from wallpaper and familiar application icons.
 - A native Wayland session that works well with existing Linux applications and services.
 
 The individual task buttons recall Windows XP, the snapping recalls Windows 7 and the direct controls will feel familiar to MATE users. Evergreen has its own visual identity and aims for one polished default experience.
+
+## In the trial
+
+Open **Start → Settings** for wallpaper, app colors, default applications, quick launch, touchpad tapping, Screen Lock and Power. The speaker beside the clock adjusts the current output. The brightness keys control the built-in display on supported laptops.
+
+Press **Super+L** to lock. Wait for the lock screen, type your password and press Enter. To sign out, hold **Ctrl+Super** and tap **Escape** twice within three seconds. Respond to any save prompts.
 
 ## Explore the project
 

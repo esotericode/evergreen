@@ -231,7 +231,7 @@ If a display disappears, its windows move to a surviving display. The bar moves 
 | Brightness Down / Up | Adjust the built-in display while the trial session is active and unlocked. |
 | Alt + F4 | Request normal close of the focused application window. Leave windows behind an active menu alone. An application may ask to save or decline the request. |
 
-In the [private development session](DEVELOPMENT.md), press Ctrl + Super + Escape twice within three seconds to request session exit. A newly opened prompt cancels the request. When a focused prompt closes with no other focus history or selection, return to its still-visible parent. The first press alone closes nothing. The [S02 checks](research/2026-12-18-shortcuts.md) cover the development shortcut. The everyday logout interaction is still open.
+In the [trial login](research/2026-12-21-trial-entry.md) and [private development session](DEVELOPMENT.md), hold Ctrl + Super and tap Escape twice within three seconds to request sign-out. A newly opened prompt cancels the request. When a focused prompt closes with no other focus history or selection, return to its still-visible parent. The first press alone closes nothing. The [S02 checks](research/2026-12-18-shortcuts.md) cover the development shortcut. A graphical sign-out command remains open.
 
 In the Remote Viewer checks over [VNC](research/2026-12-20-viewer-shortcuts.md) and [SPICE](research/2026-12-20-m3-review.md), Alt+Tab switches host applications, Alt+F4 asks the viewer to close and Super+Page Down switches host workspaces. Super+Down exits fullscreen without changing focus. Use the viewer’s own send-key controls or mappings for guest shortcuts. If F11 leaves the viewer windowed after switching away and back, press it again.
 
