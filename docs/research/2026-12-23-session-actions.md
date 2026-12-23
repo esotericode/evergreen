@@ -59,6 +59,7 @@ The four `power-*` cases run against a fake login1 on a private bus. They cover 
 
 ## Remaining
 
+- **Hosted checks.** [Both jobs](https://github.com/esotericode/evergreen/actions/runs/51407776663) passed in [PR #47](https://github.com/esotericode/evergreen/pull/47), and [again on `main`](https://github.com/esotericode/evergreen/actions/runs/51411108619) after the merge.
 - **Real hardware.** Nothing here has slept, restarted or turned off a computer. Try all four from the trial login.
 - **Slow applications.** A window has three seconds to close. An application that needs longer cancels the action, and choosing it again works once the window is gone.
 - **Another signed-in user.** Restart and Shut down are refused with “Restart needs an administrator.” Evergreen has no password prompt for this yet.

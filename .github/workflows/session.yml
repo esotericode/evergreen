@@ -70,6 +70,7 @@ jobs:
               cargo +stable test --locked -p evergreen-session --bin evergreen-session -- --ignored --nocapture --exact trial::tests::trial_audio | tee /tmp/audio-test.log
               grep -Fq "test result: ok. 1 passed" /tmp/audio-test.log
               ./scripts/check-apps volume
+              ./scripts/check-apps volume-keys
               ./scripts/check-apps --locks
               ./scripts/check-apps recovery-window
             '

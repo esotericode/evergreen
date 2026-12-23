@@ -1480,12 +1480,15 @@ def title_buttons(case, mouse, gpu):
         zoom(False, None)
 
     # Fresh Firefox can briefly supply a 700px-tall frame before accepting
-    # the fit above the 44px panel. Save the actual settled restore point.
+    # the fit above the 44px panel. Under load the first size after leaving
+    # maximize can still be the maximized one. Save the settled restore point.
     def fitted():
         rect = windows(True)[handle]
         _, x, y, width, height = rect
-        if x + width <= full[1] + full[3] and y + height <= full[2] + full[4]:
-            return rect
+        if (rect != full and x + width <= full[1] + full[3]
+                and y + height <= full[2] + full[4]):
+            time.sleep(.3)
+            return rect if windows(True)[handle] == rect else None
 
     initial = wait("window fitted before clicking Maximize", fitted)
     for slot, label in enumerate(("Close", "Maximize", "Minimize")):
@@ -3089,9 +3092,9 @@ def exercise(case, gpu):
     if secondary:
         run("wlr-randr", "--output", secondary, "--off",
             "--output", "HEADLESS-1", "--pos", "0,0", "--custom-mode", "1280x720@60Hz")
-    if case == "volume":
+    if case in ("volume", "volume-keys"):
         verify_gpu(gpu)
-        runpy.run_path("/check/volume.py")["exercise"](mouse, pointer, wait, screenshot, run, enters)
+        runpy.run_path("/check/volume.py")["exercise"](case, mouse, pointer, wait, screenshot, run, enters)
     elif case == "recovery-window":
         verify_gpu(gpu)
         recovery_window()
@@ -3348,6 +3351,7 @@ def main(case):
     apps["browser-portal"] = apps["browser-no-provider"] = apps["browser-defaults"] + (
         "flatpak", "dbus-update-activation-environment", "dbus-monitor", "stdbuf")
     apps["volume"] = ("wev", "pipewire", "wireplumber", "pipewire-pulse", "wpctl", "pactl")
+    apps["volume-keys"] = (*apps["volume"], "swaylock")
     apps["recovery-window"] = ("wev",)
     apps["save-as"] = apps["save-as-unplug"] = apps["save-as-devices"] = apps["documents"]
     for name in (*LOCK_CYCLES, *NORMAL_LOCK):

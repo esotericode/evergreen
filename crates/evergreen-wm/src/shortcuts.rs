@@ -10,12 +10,18 @@ use crate::{
         wm::river_seat_v1::Modifiers,
     },
 };
-use evergreen_state::{PanelTarget, layout::Placement};
+use evergreen_state::{PanelTarget, VolumeKey, layout::Placement};
 use std::time::Instant;
 use wayland_client::{Connection, Dispatch, QueueHandle, delegate_noop};
 use xkeysym::key;
 
 delegate_noop!(State: ignore Bindings);
+
+const VOLUME: [(u32, VolumeKey); 3] = [
+    (key::XF86_AudioLowerVolume, VolumeKey::Down),
+    (key::XF86_AudioRaiseVolume, VolumeKey::Up),
+    (key::XF86_AudioMute, VolumeKey::Mute),
+];
 
 enum WorkspaceRequest {
     Switch,
@@ -36,6 +42,8 @@ pub struct Shortcuts {
     lock: Option<Binding>,
     brightness: Option<[Binding; 2]>,
     held: Option<Binding>,
+    volume: Vec<(Binding, VolumeKey)>,
+    volume_held: Option<Binding>,
     desktop: Option<Binding>,
     toggle_desktop: bool,
     panel: Vec<(Binding, PanelTarget)>,
@@ -116,6 +124,17 @@ impl Shortcuts {
                     .map(|symbol| keys.get_xkb_binding(seat, symbol, Modifiers::empty(), qh, ()))
             }),
             held: None,
+            volume: if panel {
+                VOLUME
+                    .map(|(symbol, volume)| {
+                        let none = Modifiers::empty();
+                        (keys.get_xkb_binding(seat, symbol, none, qh, ()), volume)
+                    })
+                    .into()
+            } else {
+                Vec::new()
+            },
+            volume_held: None,
             lock: test_lock.then(|| keys.get_xkb_binding(seat, key::l, Modifiers::Mod4, qh, ())),
             exit: private.then(|| {
                 keys.get_xkb_binding(seat, key::Escape, Modifiers::Ctrl | Modifiers::Mod4, qh, ())
@@ -133,6 +152,9 @@ impl Shortcuts {
         }
         self.close.destroy();
         for binding in self.brightness.into_iter().flatten() {
+            binding.destroy();
+        }
+        for (binding, _) in self.volume {
             binding.destroy();
         }
         for binding in self.displays {
@@ -176,6 +198,7 @@ impl Shortcuts {
                 .chain(&self.exit)
                 .chain(&self.lock)
                 .chain(self.brightness.iter().flatten())
+                .chain(self.volume.iter().map(|(binding, _)| binding))
                 .chain(&self.desktop)
                 .chain(self.panel.iter().map(|(binding, _)| binding))
             {
@@ -245,6 +268,21 @@ impl Dispatch<Binding, ()> for State {
                     Event::Released | Event::StopRepeat if keys.held.as_ref() == Some(binding) => {
                         keys.held = None;
                         state.report("brightness-stop-v1");
+                    }
+                    _ => {}
+                }
+            } else if let Some(&(_, volume)) = keys.volume.iter().find(|(key, _)| key == binding) {
+                match event {
+                    Event::Pressed => {
+                        keys.guard = ExitGuard::default();
+                        keys.volume_held = Some(binding.clone());
+                        state.press_volume(Some(volume));
+                    }
+                    Event::Released | Event::StopRepeat
+                        if keys.volume_held.as_ref() == Some(binding) =>
+                    {
+                        keys.volume_held = None;
+                        state.press_volume(None);
                     }
                     _ => {}
                 }
@@ -339,12 +377,17 @@ impl State {
     pub fn reset_shortcuts(&mut self) {
         self.cancel_exit();
         let mut stop = false;
+        let mut release = false;
         for input in &mut self.inputs {
             stop |= input.shortcuts.held.take().is_some();
+            release |= input.shortcuts.volume_held.take().is_some();
             input.shortcuts.reset();
         }
         if stop {
             self.report("brightness-stop-v1");
+        }
+        if release {
+            self.press_volume(None);
         }
     }
 

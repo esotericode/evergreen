@@ -1,30 +1,23 @@
 # Current status and handoff
 
-**2026-12-23 · [M4](ROADMAP.md) in progress · [L37 · UI audit](docs/research/2026-12-23-ui-consistency.md) in [PR #46](https://github.com/esotericode/evergreen/pull/46) · [L38 · Power page](docs/research/2026-12-23-session-actions.md) on `feat/l38-session-actions` · L36 ready**
+**2026-12-23 · [M4](ROADMAP.md) in progress · L37 and L38 merged · [L36 · Volume keys](docs/research/2026-12-23-volume-keys.md) on `feat/l36-volume-keys` · L39 next**
 
-The test laptop has **Evergreen (Trial) 0.1.0-20** from `462edac` on `ui/consistency`. All 23 installed files passed verification. Release 19 (`5c2adcb`) is available for [rollback](docs/research/2026-12-21-trial-entry.md). L31–L35 merged in [PR #43](https://github.com/esotericode/evergreen/pull/43). The [progress log](docs/tracking/LOG.md) records the work and dated test reports.
+The test laptop has **Evergreen (Trial) 0.1.0-20** from `462edac`. All 23 installed files passed verification. Release 19 (`5c2adcb`) is available for [rollback](docs/research/2026-12-21-trial-entry.md). L31–L35 merged in [PR #43](https://github.com/esotericode/evergreen/pull/43), L37 in [PR #46](https://github.com/esotericode/evergreen/pull/46) and L38 in [PR #47](https://github.com/esotericode/evergreen/pull/47). The [progress log](docs/tracking/LOG.md) records the work and dated test reports.
 
 ## Resume here
 
-**L37 · Judge the new look.** Sign in to the trial. The [audit report](docs/research/2026-12-23-ui-consistency.md) lists what changed in Start, the taskbar and Settings. The maintainer merges [PR #46](https://github.com/esotericode/evergreen/pull/46).
+**Try the merged work on the laptop.** Trial release 20 has the [new look](docs/research/2026-12-23-ui-consistency.md) only. Build and install a new release while signed out. Then:
 
-**L38 · Try Power on the laptop.** Start → **Power** offers Sleep, Sign out, Restart and Shut down. The [report](docs/research/2026-12-23-session-actions.md) covers the design and the private tests. The branch builds on L37 and merges after it. Trial release 20 does not include it. Build and install a new release while signed out, then:
-
-1. Leave an unsaved KWrite document open and choose **Restart**. Expect its save prompt and a notice that the restart was cancelled.
+1. Leave an unsaved KWrite document open and choose **Start → Power → Restart**. Expect its save prompt and a notice that the [restart was cancelled](docs/research/2026-12-23-session-actions.md).
 2. Choose **Sleep**, wake the laptop and unlock. Expect the same windows.
-3. Close everything, then try **Sign out**, **Restart** and **Shut down** once each.
+3. Tap each [volume key](docs/research/2026-12-23-volume-keys.md) once at a comfortable level. Expect one 5% step or one mute change for each tap.
+4. Close everything, then try **Sign out**, **Restart** and **Shut down** once each.
 
-**L36 · Add output volume and mute keys.** Start from the integrated code on a work branch. Read [AGENTS.md](AGENTS.md), the [interaction guide](docs/INTERACTIONS.md) and [design checklist](docs/QUALITY.md). Follow the [build and audio test instructions](docs/DEVELOPMENT.md) and run the existing baseline.
+**L39 · Show notifications.** Applications cannot tell the user anything yet, so a finished download or a new message goes unseen. Start with the design check in [AGENTS.md](AGENTS.md) and the [interaction guide](docs/INTERACTIONS.md). [0003](docs/decisions/0003-shell-platform.md) makes notifications part of the shell. Decide what stays visible after a notification leaves, how it behaves over a fullscreen window and what the lock screen hides.
 
-```sh
-./scripts/check-apps volume
-```
-
-Expect `PASS volume` for keyboard and pointer adjustments, mute and output changes on virtual devices. Keep unattended tests off real speakers.
-
-- Review the [key bindings](crates/evergreen-wm/src/shortcuts.rs), [brightness meter](crates/evergreen-panel/src/feedback.rs), [audio worker](crates/evergreen-panel/src/audio.rs) and [tray volume control](crates/evergreen-panel/src/volume.rs). Keep the current app focused. Show the confirmed level on the active output.
-- Extend the [isolated volume test](scripts/tests/volume.py) for one mute toggle per press, held keys, replacement or loss of the output during repeat, and immediate typing. Check the lock boundary, the existing popup and recovery after the audio service returns.
-- Prefer the test laptop’s GPU. Use disposable sessions and synthetic data. Keep the dedicated trial home intact, sign out before upgrading, retain the previous package and keep Plasma available. Ask the operator to set a comfortable level before audible checks.
+- Own `org.freedesktop.Notifications` on the login’s bus before any application starts. With Plasma installed, an activation file for that name only waits for Plasma. Check whether a sender in Evergreen stalls on it today.
+- Reuse the [notice surface](crates/evergreen-panel/src/feedback.rs) and the shared [theme](crates/evergreen-settings/src/theme.rs). A notification must not take the keyboard.
+- Prefer the test laptop’s GPU. Use disposable sessions and synthetic data. Keep the dedicated trial home intact, sign out before upgrading, retain the previous package and keep Plasma available.
 
 ## What works in the current trial
 
@@ -48,6 +41,6 @@ Earlier checks cover [speaker playback](docs/research/2026-12-22-trial-audio.md)
 
 [Development guide](docs/DEVELOPMENT.md) · [GitHub workflow](.github/workflows/session.yml) · [Decision register](docs/decisions/README.md)
 
-- `./scripts/check-session --gtk`, `./scripts/check-f04` and `./scripts/check-f01` cover 206 unit tests, one private provider test, 103 live session cases (76 without GTK), 37 live panel cases and one permission case. Twenty-seven panel cases overlap. Add `--sandbox` to F01 where supported.
+- `./scripts/check-session --gtk`, `./scripts/check-f04` and `./scripts/check-f01` cover 208 unit tests, one private provider test, 103 live session cases (76 without GTK), 37 live panel cases and one permission case. Twenty-seven panel cases overlap. Add `--sandbox` to F01 where supported.
 - `./scripts/check-apps --locks` covers 54 isolated lock, idle, display, sleep, power and login-switch cases. `./scripts/check-apps recovery-window` checks two manager replacements and three panel restarts over a minute. These checks use isolated sessions. The [L02 input check](docs/research/2026-12-21-locked-recovery.md) now waits for KWrite to observe Super release before measuring locked input.
 - [Browser and editor checks](scripts/check-m3) cover 22 cases, or 28 with `--full` on a prepared KVM host. Report first-attempt failures separately from successful recovery.

@@ -30,7 +30,7 @@ pub fn trace_line(message: std::fmt::Arguments<'_>) {
     let _ = io::stderr().write_all(format!("{message}\n").as_bytes());
 }
 
-const HEADER: &[u8; 8] = b"EVGW\0\0\0\x0d";
+const HEADER: &[u8; 8] = b"EVGW\0\0\0\x0e";
 const MAX_BYTES: usize = 4 * 1024 * 1024;
 pub const MAX_WINDOWS: usize = 1024;
 
@@ -320,9 +320,46 @@ impl TaskRequest {
     }
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum VolumeKey {
+    Down,
+    Up,
+    Mute,
+}
+
+/// A volume key went down, or up when `key` is empty. It never moves focus,
+/// so an open menu or a newer window list does not make it stale.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct VolumePress {
+    pub key: Option<VolumeKey>,
+    at: Duration,
+}
+
+impl VolumePress {
+    pub fn new(key: Option<VolumeKey>) -> Self {
+        Self {
+            key,
+            at: boottime(),
+        }
+    }
+
+    /// Drop a press that waited in a stalled queue. A release always counts.
+    pub fn current(&self) -> bool {
+        self.current_at(boottime())
+    }
+
+    fn current_at(&self, now: Duration) -> bool {
+        self.key.is_none()
+            || now
+                .checked_sub(self.at)
+                .is_some_and(|age| age < Duration::from_millis(350))
+    }
+}
+
 #[derive(Serialize, Deserialize)]
 pub enum Event {
     PanelShortcut(PanelShortcut),
+    Volume(VolumePress),
     Snapshot { generation: u64, state: Arc<State> },
     Update { base: u64, state: Arc<State> },
     Result { handle: u64, accepted: bool },
@@ -469,6 +506,18 @@ mod tests {
     use super::*;
 
     #[test]
+    fn a_late_volume_press_expires_but_its_release_does_not() {
+        let press = VolumePress::new(Some(VolumeKey::Up));
+        let release = VolumePress { key: None, ..press };
+        let later = |ms| press.at + Duration::from_millis(ms);
+        assert!(press.current_at(later(0)) && press.current_at(later(349)));
+        assert!(!press.current_at(later(350)));
+        // A clock that runs backwards is not a fresh press either.
+        assert!(!press.current_at(press.at - Duration::from_nanos(1)));
+        assert!(release.current_at(later(60_000)));
+    }
+
+    #[test]
     fn session_actions_require_a_recent_request_from_this_unlocked_session() {
         use SessionAction::{Lock, ShutDown};
         let mut view = View {
@@ -570,7 +619,7 @@ mod tests {
     #[tokio::test(flavor = "current_thread")]
     async fn incompatible_version_and_malformed_messages_fail() {
         let (mut a, mut b) = tokio::io::duplex(64);
-        b.write_all(b"EVGW\0\0\0\x0c").await.unwrap();
+        b.write_all(b"EVGW\0\0\0\x0d").await.unwrap();
         assert_eq!(
             handshake(&mut a).await.unwrap_err().kind(),
             io::ErrorKind::InvalidData

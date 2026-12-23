@@ -99,6 +99,26 @@ pub enum Edit {
     Level(u8),
     Step(i8),
     Mute(bool),
+    /// A volume key acts on the state at the time of the edit. The panel's
+    /// copy can be one press behind.
+    Raise(i8),
+    Toggle,
+}
+
+/// The new level and mute state, if they change.
+fn plan(percent: u32, muted: bool, edit: Edit) -> (Option<u8>, Option<bool>) {
+    let step = |by: i8| {
+        let goal = (i64::from(percent) + i64::from(by)).clamp(0, 100) as u8;
+        // Another program can amplify beyond 100%. Never answer Up with less.
+        (by < 0 || u32::from(goal) > percent).then_some(goal)
+    };
+    match edit {
+        Edit::Level(value) => (Some(value), None),
+        Edit::Step(by) => (step(by), None),
+        Edit::Mute(muted) => (None, Some(muted)),
+        Edit::Raise(by) => (step(by), muted.then_some(false)),
+        Edit::Toggle => (None, Some(!muted)),
+    }
 }
 
 #[derive(Debug)]
@@ -149,6 +169,8 @@ fn scaled(channels: &[u32], level: u8) -> ChannelVolumes {
     volumes
 }
 
+type Reply = Option<Box<dyn FnMut(bool) + 'static>>;
+
 struct Connection {
     events: Mainloop,
     context: Context,
@@ -185,29 +207,34 @@ impl Connection {
     }
 
     fn apply(&mut self, index: u32, current: &Reading, edit: Edit) -> Option<bool> {
-        let Reading::Output { channels, .. } = current else {
+        let Reading::Output {
+            channels, muted, ..
+        } = current
+        else {
             return Some(false);
         };
-        let ok = Rc::new(Cell::new(false));
-        let reply = ok.clone();
-        let callback = Some(Box::new(move |value| reply.set(value)) as Box<dyn FnMut(bool)>);
         // The default was refreshed just before this call. Use its exact index,
         // never @DEFAULT_SINK@, even if policy changes during the round trip.
         let mut api = self.context.introspect();
-        let op = match edit {
-            Edit::Mute(muted) => api.set_sink_mute_by_index(index, muted, callback),
-            Edit::Level(_) | Edit::Step(_) => {
-                let level = match edit {
-                    Edit::Step(step) => {
-                        (current.percent()? as i64 + i64::from(step)).clamp(0, 100) as u8
-                    }
-                    Edit::Level(value) => value,
-                    _ => unreachable!(),
-                };
-                api.set_sink_volume_by_index(index, &scaled(channels, level), callback)
+        let (level, mute) = plan(current.percent()?, *muted, edit);
+        // Reach the new level before any sound comes back.
+        if let Some(level) = level {
+            let volumes = scaled(channels, level);
+            if !self.confirm(|done| api.set_sink_volume_by_index(index, &volumes, done))? {
+                return Some(false);
             }
-        };
-        self.finish(op)?;
+        }
+        if let Some(mute) = mute {
+            return self.confirm(|done| api.set_sink_mute_by_index(index, mute, done));
+        }
+        Some(true)
+    }
+
+    fn confirm(&mut self, start: impl FnOnce(Reply) -> Operation<dyn FnMut(bool)>) -> Option<bool> {
+        let ok = Rc::new(Cell::new(false));
+        let reply = ok.clone();
+        let operation = start(Some(Box::new(move |value| reply.set(value))));
+        self.finish(operation)?;
         Some(ok.get())
     }
 
@@ -490,6 +517,29 @@ mod tests {
         assert_eq!(scaled(&[0, 0], 50).get(), &[Volume(32768); 2]);
         assert_eq!(scaled(&stereo, 0).get(), &[Volume(0); 2]);
         assert_eq!(scaled(&stereo, 120).max(), Volume::NORMAL);
+    }
+
+    #[test]
+    fn volume_keys_plan_from_the_current_state() {
+        for (percent, muted, edit, expected) in [
+            (42, false, Edit::Raise(5), (Some(47), None)),
+            (98, false, Edit::Raise(5), (Some(100), None)),
+            (100, false, Edit::Raise(5), (None, None)),
+            // Up asks to hear something. Down must not make a sound.
+            (42, true, Edit::Raise(5), (Some(47), Some(false))),
+            (100, true, Edit::Raise(5), (None, Some(false))),
+            (42, true, Edit::Step(-5), (Some(37), None)),
+            (3, false, Edit::Step(-5), (Some(0), None)),
+            // An amplified output never gets quieter on Up.
+            (125, false, Edit::Raise(5), (None, None)),
+            (125, false, Edit::Step(1), (None, None)),
+            (125, false, Edit::Step(-5), (Some(100), None)),
+            (42, false, Edit::Toggle, (None, Some(true))),
+            (42, true, Edit::Toggle, (None, Some(false))),
+            (42, true, Edit::Level(60), (Some(60), None)),
+        ] {
+            assert_eq!(plan(percent, muted, edit), expected, "{percent} {edit:?}");
+        }
     }
 
     #[test]
