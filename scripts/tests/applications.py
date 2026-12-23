@@ -2958,10 +2958,19 @@ def resume_editor(key, lock, secondary, case, mouse):
     wait("editor focus", lambda: enters(log) and panel_state(count - 1, count))
     key("a")
     wait("unsaved edit before locking", lambda: "*" in (attribute(log, "title") or ""))
+
+    def place(shortcut):
+        # A new window rectangle can arrive before KWrite processes Super up.
+        # Finish each shortcut before measuring input during the lock.
+        start = log.stat().st_size
+        key(shortcut)
+        wait(f"editor saw Super release after {shortcut}", lambda: re.search(
+            rb"wl_keyboard#\d+\.key\(\d+, \d+, 125, 0\)", log.read_bytes()[start:]))
+
     if secondary:
-        key("send-right")
+        place("send-right")
         wait("editor moved", lambda: any(r[1] >= 1280 for r in windows(True).values()))
-    key("right")
+    place("right")
     right = (True, 644, 36, 632, 636)
     snapped = (True, 1796, 36, 504, 536) if secondary else right
     wait("editor snapped", lambda: snapped in windows(True).values())
@@ -3008,6 +3017,8 @@ def resume_editor(key, lock, secondary, case, mouse):
                               managed=case == "lock-retry")
     else:
         with lock["cycle"]():
+            wait("keyboard left editor for lock", lambda: re.search(
+                rb"wl_keyboard#\d+\.leave\(", log.read_bytes()[offset:]))
             passive = lock["replace_locked"](wait, events, PROTOCOL, crash, 2 if secondary else 1)
             lock["covered"]("HEADLESS-1", (1280, 720), lock["BLACK"])
             if secondary:

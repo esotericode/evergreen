@@ -49,3 +49,9 @@ All sampled covers matched. Both sessions returned to Plasma. HDMI stayed plugge
 ## Next check
 
 For a [personal trial](2026-12-19-login-and-lock.md), first test a supervised foreground locker with a dedicated test account and independent recovery. Check rejected and successful authentication with no keyboard or protocol traces. Observe lock and unlock on either side of a manager handoff. Require a fresh confirmed cycle when state is uncertain. A timeout or process exit must never authorize a restore. Idle locking, pre-suspend protection and a persistent login remain separate work.
+
+## 2026-12-23 · Distinguish placement input from input while locked
+
+The [first run on main after PR #43](https://github.com/esotericode/evergreen/actions/runs/51380037649/job/158747099552) failed the `lock-unplug` check for keyboard input. The job lacked the event detail needed to classify that occurrence. A temporary diagnostic in the isolated editor fixture reproduced the assertion on the fourth two-core software run. The editor recorded the final Super release from Super+Right after the test had already marked the start of its input check, then reported keyboard leave. No test letter reached the editor while locked in that trace.
+
+The [fixture](../../scripts/tests/applications.py) now waits for KWrite to record Super release for each move and snap before starting the lock. It waits for keyboard leave before replacing the manager. The check still rejects **every** key or focus entry after the marker through the locked probe, including the key sent during the lock. It still requires the exact saved draft after unlocking. Run `./scripts/check-apps lock-unplug` with software rendering on two cores to repeat. See the [integration log](../tracking/LOG.md) for the repetitions and negative control.
