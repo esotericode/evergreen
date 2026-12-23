@@ -2,6 +2,8 @@
 
 **2026-12-22 · M4 · Trial services**
 
+**L33 · [Automatic sleep](docs/research/2026-12-22-automatic-sleep.md) on `feat/l33-automatic-sleep`, following L34.** The Power page offers separate battery and plugged-in delays, both initially Never. The first physical run postponed sleep, locked, slept and woke on the alarm. The laptop went offline again a minute later. The corrected build at `fc9d810` waits for unlock or fresh activity. Repeat on hardware before upgrading the trial.
+
 **L34 · [App colors](docs/research/2026-12-22-app-colors.md) on `feat/l34-app-appearance`, following L32.** Release 17 requests dark colors by default. On the built-in screen, Firefox and Chrome changed their tab strips and offline pages together when Settings → Customization → App colors switched to Light and back. The maintainer confirmed dark toolbars and visible window controls in both browsers after signing in.
 
 **L32 · [Screen off](docs/research/2026-12-22-screen-off.md) on `feat/l32-screen-off`, following L31.** Release 16 adds a second row under Settings → Power. Both screen-off delays start at Never. On the test laptop a 30-second timeout powered down the display, the lock engaged at one minute and touchpad activity returned to the same locker at full brightness. River logged a lock-surface timeout while dark. The maintainer saw no desktop on wake. Check [HDMI](docs/tracking/SECOND-DISPLAY.md) later.
@@ -126,7 +128,7 @@
 | H01-F | Verified · Single display | [Launch checks](crates/evergreen-session/tests/private.rs) cover stacking and typing without a click. Watch for interruptions from background apps. |
 | W20-C | Verified · Scripted input | [Cursor restoration](docs/research/2026-12-20-cursors.md) passed on the physical display. Try quick movements between resize handles, application content and the desktop by hand. |
 | L34 | Trial installed | [App colors](docs/research/2026-12-22-app-colors.md) passed in a disposable physical session. Both browsers also opened dark and followed Light and Dark on the persistent account. |
-| L33 | Ready | Verify automatic suspend and Never while preserving manual suspend, inhibitors and locking. |
+| L33 | Physical retest pending | [Automatic sleep](docs/research/2026-12-22-automatic-sleep.md) and Never passed in private sessions. Check the corrected return from suspend before installing release 18. |
 | L32 | Trial installed | [Screen off](docs/research/2026-12-22-screen-off.md) passed. Repeat locked wake and output removal on [HDMI](docs/tracking/SECOND-DISPLAY.md). |
 | L31 | Trial installed | [Dimming checks](docs/research/2026-12-22-idle-dimming.md) passed. Repeat with [HDMI](docs/tracking/SECOND-DISPLAY.md). |
 | L30 | Merged | [Screen Lock checks](docs/research/2026-12-22-screen-lock.md) passed with scripted input. Confirm typing after a local unlock. |
@@ -201,7 +203,7 @@
 
 ## Resume here
 
-**L33 · Next for [M4](ROADMAP.md).** Check suspend capability as the active test login. Review the [sleep guard](crates/evergreen-session/src/sleep.rs) and the [Power page](crates/evergreen-settings/src/power.rs). Prove one noninteractive request per idle period, respect playback and system inhibitors, and test denial and resume in the [private fixture](scripts/tests/sleep.py) before a physical run. Offer independent battery and plugged-in choices including Never. Confirm manual suspend and the selected lock policy still work. Coordinate the machine-wide sleep check with the maintainer.
+**L33 · Next for [M4](ROADMAP.md).** On the dedicated laptop, check the suspend journal and end any remaining disposable console session. Rebuild from `fc9d810` or later. Discard the earlier test package. Repeat [the physical check](docs/research/2026-12-22-automatic-sleep.md) with a timed wake and an independent blocker after resume. Expect a single sleep and a renewed delay, then no automatic request while locked. Verify the [trial upgrade](docs/research/2026-12-21-trial-entry.md) after that passes. Run `./scripts/check-apps sleep-auto` and `./scripts/check-apps sleep-auto-policy` for the private equivalents.
 
 **L26-P · Daily laptop essentials for M4.** Prioritize [Evergreen Settings](docs/decisions/0007-settings-and-start.md) for these tasks alongside sound, brightness keys, session actions, Wi-Fi, notifications, authentication prompts and Bluetooth.
 
@@ -216,8 +218,8 @@ For the [M3 exceptions](docs/research/2026-12-21-m3-compatibility.md), recheck Q
 
 Read [AGENTS.md](AGENTS.md) and [Build and test](docs/DEVELOPMENT.md). [Prefer real hardware](docs/QUALITY.md) with `EVERGREEN_TEST_RENDER_NODE` set to the intended GPU render node. Use a dedicated account and disposable session for disruptive tests. The primary laptop is also available for development and installing build tools.
 
-- Run `./scripts/check-session --gtk`, `./scripts/check-f04` and `./scripts/check-f01` as in [CI](.github/workflows/session.yml). Expect 193 unit tests, one private provider test, 99 live session cases (73 without GTK), 37 live panel cases and one permission case. Twenty-seven panel cases overlap. Add `--sandbox` to the permission check where supported.
-- Run `./scripts/check-apps --locks` for 46 isolated lock, idle, display power, sleep and login switch checks. Run `./scripts/check-apps recovery-window` for two manager replacements and three panel restarts over a minute.
+- Run `./scripts/check-session --gtk`, `./scripts/check-f04` and `./scripts/check-f01` as in [CI](.github/workflows/session.yml). Expect 195 unit tests, one private provider test, 100 live session cases (74 without GTK), 37 live panel cases and one permission case. Twenty-seven panel cases overlap. Add `--sandbox` to the permission check where supported.
+- Run `./scripts/check-apps --locks` for 48 isolated lock, idle, display power, sleep and login switch checks. Run `./scripts/check-apps recovery-window` for two manager replacements and three panel restarts over a minute.
 - Run [`./scripts/check-m3`](scripts/check-m3) for the 22 browser and editor cases or `./scripts/check-m3 --full` for all 28 on the prepared KVM host. The summary separates recovery from first-attempt results. Reproduce an individual case with `./scripts/check-apps NAME` as below.
 - Run `cargo +stable test --locked -p evergreen-session --test private -- --ignored --nocapture display_reordered gtk_display` for the nine two-output cases, including three manager replacements. Compare the new cases with the [single-display controls](docs/research/2026-12-20-browser-tabs.md) using `./scripts/check-apps tabs-firefox` and `./scripts/check-apps tabs-chrome`.
 - Compare `./scripts/check-apps vm-desktop` and `./scripts/check-apps vm-filter` with [IceWM](docs/research/2026-12-20-guest-desktop.md). Only the first case allows an unexpected guest menu after host workspace switching or restore.
