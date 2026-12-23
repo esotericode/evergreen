@@ -61,7 +61,7 @@ impl Policy {
 }
 
 pub struct Locker {
-    pub preferences: Option<tokio::sync::watch::Receiver<evergreen_settings::ScreenLock>>,
+    pub preferences: Option<tokio::sync::watch::Receiver<crate::preferences::Preferences>>,
     pub idle: Option<Monitor>,
     pub sleep: Option<Guard>,
     pub seat: Option<seat::Watch>,
@@ -240,6 +240,9 @@ impl Locker {
             }
             Event::Unlocked => {
                 self.river_locked = false;
+                if let Some(guard) = &self.sleep {
+                    guard.unlocked();
+                }
                 if let Some(seat) = &mut self.seat {
                     seat.unlocked();
                 }

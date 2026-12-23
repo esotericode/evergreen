@@ -1,6 +1,8 @@
 # Copy to $XDG_CONFIG_HOME/evergreen/settings.toml inside the test session.
 # Built-in backgrounds: daybreak, drift, canopy, lagoon, summit.
 wallpaper = "daybreak"
+# Ask compatible apps and websites for "dark" (default) or "light" colors.
+# app_color_scheme = "dark"
 # Omit terminal to select the first available terminal by desktop ID.
 # terminal = "Alacritty.desktop"
 quick_launch = ["org.kde.dolphin.desktop", "firefox.desktop", "@terminal"]
@@ -10,3 +12,14 @@ quick_launch = ["org.kde.dolphin.desktop", "firefox.desktop", "@terminal"]
 # automatic_lock = true
 # 1, 2, 5, 10, 15, 30 or 60 minutes. Zero disables inactivity alone.
 # idle_lock_minutes = 5
+# Built-in display dimming. Use 30, 60, 120, 300 or 600 seconds, or 0 for Never.
+# dim_battery_seconds = 0
+# dim_plugged_seconds = 0
+# Screen off after inactivity, in seconds. Only displays are powered down.
+# Choose 30, 60, 120, 300, 600, 900, 1800, 3600 or 0 for Never.
+# off_battery_seconds = 0
+# off_plugged_seconds = 0
+# Automatic sleep after inactivity. Zero means Never. Manual sleep stays available.
+# Choose 60, 120, 300, 600, 900, 1800, 3600 or 0 seconds.
+# sleep_battery_seconds = 0
+# sleep_plugged_seconds = 0

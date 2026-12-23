@@ -33,7 +33,7 @@ QUICK = {"quick-dolphin": ("dolphin", "dolphin", None),
 XWAYLAND = ("xwayland", "xwayland-unplug")
 KEYBOARD_TABS = {"tabs-keyboard-firefox": "profiles", "tabs-keyboard-chrome": "chrome"}
 DISPLAY_TABS = {"tabs-display-firefox": "profiles", "tabs-display-chrome": "chrome", **KEYBOARD_TABS}
-TWO_OUTPUTS = ("lock", "lock-unplug", "sleep-lock", "sleep-prompt", "sleep-replug", "sleep-draft", "sleep-failure", "save-as-unplug", "save-as-devices", "xwayland-unplug", *DISPLAY_TABS)
+TWO_OUTPUTS = ("sleep-screen-off", "lock", "lock-unplug", "sleep-lock", "sleep-prompt", "sleep-replug", "sleep-draft", "sleep-failure", "save-as-unplug", "save-as-devices", "xwayland-unplug", *DISPLAY_TABS)
 TABS = {"tabs-firefox": "profiles", "tabs-chrome": "chrome", "tabs-restore-chrome": "chrome"}
 WORKSPACE = {"workspace-firefox": "profiles", "workspace-chrome": "chrome"}
 SWITCH = {"switch-firefox": "profiles", "switch-chrome": "chrome"}
@@ -50,7 +50,7 @@ TITLE_BUTTONS = {"buttons-kwrite": "documents", "buttons-chrome": "chrome",
                  "buttons-breeze-firefox": "profiles"}
 WALKTHROUGH = {"walkthrough-firefox": "profiles", "walkthrough-chrome": "chrome"}
 LOGIN_EDITOR = ("sleep-settings", "seat-return", "seat-fast", "seat-relock", "sleep-save", "sleep-reauth", "sleep-draft")
-SLEEP = (*LOGIN_EDITOR, "seat-locked", "seat-delayed", "seat-sleep", "sleep-lock", "sleep-replug", "sleep-renew",
+SLEEP = (*LOGIN_EDITOR, "sleep-brightness", "sleep-brightness-dim", "sleep-auto", "sleep-auto-policy", "sleep-dimming", "sleep-screen-off", "seat-locked", "seat-delayed", "seat-sleep", "sleep-lock", "sleep-replug", "sleep-renew",
          "sleep-prompt", "sleep-prompt-fallback",
          "sleep-deadline", "sleep-video", "sleep-delayed", "sleep-cycle",
          "sleep-failure", "sleep-early", "sleep-lost", "sleep-no-lock")
@@ -366,12 +366,12 @@ def tray_icon(log, scale, attempt, color):
     return wait(f"one status icon at {scale}x", center)
 
 
-def open_browser(case, folder, log, url):
+def open_browser(case, folder, log, url, *, chrome_flags=()):
     if case == "chrome":
         return open_window(log, ["google-chrome-stable", "--ozone-platform=wayland",
                                  f"--user-data-dir={folder}", "--no-first-run",
                                  "--no-default-browser-check", "--disable-background-networking",
-                                 url])
+                                 *chrome_flags, url])
     return open_firefox(folder, log, url)
 
 
@@ -3088,7 +3088,7 @@ def exercise(case, gpu):
         verify_gpu(gpu)
         exercise_sleep = runpy.run_path("/check/sleep.py")["exercise"]
         lock = runpy.run_path("/check/lock.py")
-        if case in ("sleep-draft", "sleep-replug"):
+        if case in ("sleep-draft", "sleep-replug", "sleep-screen-off"):
             run("wlr-randr", "--output", secondary, "--on", "--custom-mode", "1280x720@75Hz",
                 "--scale", "1.25", "--pos", "1280,0")
             wait("external ready", lambda: "outputs=2 locked=false" in events())
@@ -3171,6 +3171,10 @@ def exercise(case, gpu):
     elif case in AUTH:
         with switch_keyboard() as key:
             authentication(AUTH[case], mouse, gpu, key)
+    elif case.startswith("appearance-"):
+        verify_gpu(gpu)
+        runpy.run_path("/check/appearance.py")["exercise"](
+            case.removeprefix("appearance-"), open_browser, attribute, wait, enters, windows)
     elif case in FORMS:
         verify_gpu(gpu)
         with switch_keyboard() as key:
@@ -3326,6 +3330,8 @@ def recovery(case, gpu, keyboard, mouse):
 def main(case):
     assert os.getpid() <= 3 and Path.cwd() == Path("/home/test")
     apps = {"profiles": ("firefox",), "documents": ("kwrite",), "chrome": ("google-chrome-stable",)}
+    for browser, tool in (("firefox", "firefox"), ("chrome", "google-chrome-stable")):
+        apps["appearance-" + browser] = (tool, "dbus-run-session", "gsettings", "busctl")
     apps["browser-defaults"] = ("firefox", "google-chrome-stable", "xdg-mime", "xdg-open",
                                 "kde-open", "wl-paste")
     apps["browser-portal"] = apps["browser-no-provider"] = apps["browser-defaults"] + (
@@ -3338,10 +3344,10 @@ def main(case):
     for name in ("lock-supervised", "lock-early", "lock-failure"):
         apps[name] = ("swaylock", "wev")
     for name in (*IDLE, *SLEEP):
-        apps[name] = ("swaylock", "mpv") if name in ("idle-video", "idle-manual", "sleep-video") else ("swaylock",)
+        apps[name] = ("swaylock", "mpv") if name in ("idle-video", "idle-manual", "sleep-video", "sleep-dimming", "sleep-auto") else ("swaylock",)
     for name in LOGIN_EDITOR:
         apps[name] = ("kwrite",)
-    for name in ("sleep-failure", "sleep-no-lock"):
+    for name in ("sleep-failure", "sleep-no-lock", "sleep-brightness"):
         apps[name] = ("swaylock", "wev")
     for name in LOCKS:
         apps[name] = ("swaylock", "wev")
@@ -3392,7 +3398,7 @@ set -- -log-level warning -c 'echo "$DISPLAY" > "$XDG_RUNTIME_DIR/x-display"'
         cmd.append("--test-lock")
         if case == "sleep-video":
             cmd.extend(["--idle-seconds", str(sleep["VIDEO_IDLE_SECONDS"])])
-        cmd.append("--lock-settings" if case == "sleep-settings" else "--lock-before-sleep")
+        cmd.append("--lock-settings" if case in ("sleep-brightness", "sleep-brightness-dim", "sleep-settings", "sleep-dimming", "sleep-screen-off", "sleep-auto", "sleep-auto-policy") else "--lock-before-sleep")
     elif case in IDLE:
         if case == "idle-rearm":
             runpy.run_path("/check/lock.py")["prepare"]("lock-retry")
@@ -3405,7 +3411,14 @@ set -- -log-level warning -c 'echo "$DISPLAY" > "$XDG_RUNTIME_DIR/x-display"'
     if replacements or case in (*SLEEP, *IDLE, "river", "lock-failure", *NORMAL_LOCK):
         cmd.append("--recover-manager")
     gpu = os.environ.get("EVERGREEN_TEST_RENDER_NODE", "")
-    cmd.extend(["--", sys.executable, "-I", __file__, case, "client", gpu])
+    cmd.append("--")
+    if case.startswith("appearance-"):
+        # Recreate trial bus activation, still inside the disposable HOME,
+        # private River and offline namespace. Never inherit a host bus.
+        cmd.extend(["env", "XDG_CURRENT_DESKTOP=Evergreen",
+                    "XDG_DATA_DIRS=/check/share:/usr/local/share:/usr/share",
+                    "dbus-run-session", "--"])
+    cmd.extend([sys.executable, "-I", __file__, case, "client", gpu])
     env = dict(os.environ, PATH="/tmp:" + os.environ["PATH"], EVERGREEN_TEST_TRACE_STATE="1")
     if case == "lock-menu-rtl":
         env["EVERGREEN_TEST_RTL"] = "1"

@@ -46,10 +46,20 @@ pub enum Action {
     ReplaceLocker,
 }
 
+/// A renewed delay covers external sleep immediately. A new idle sleep
+/// must also wait for the user to return from the previous one.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum IdleGate {
+    Ready,
+    Paused,
+    AwaitInput,
+}
+
 pub struct Guard {
     pub automatic: bool,
     display: PathBuf,
-    login: Proxy<'static>,
+    pub(crate) login: Proxy<'static>,
+    pub(crate) idle_gate: tokio::sync::watch::Sender<IdleGate>,
     changes: SignalStream<'static>,
     owners: OwnerChangedStream<'static>,
     phase: Phase,
@@ -108,7 +118,13 @@ impl Guard {
                 .await
                 .map_err(io::Error::other)?;
             let login: Proxy<'static> = zbus::proxy::Builder::new(&connection)
-                .destination("org.freedesktop.login1")
+                // A private test must never address the machine's sleep service,
+                // even if its fixture socket points to the wrong bus.
+                .destination(if console {
+                    "org.freedesktop.login1"
+                } else {
+                    "org.evergreen.TestLogin1"
+                })
                 .path("/org/freedesktop/login1")
                 .interface("org.freedesktop.login1.Manager")
                 .cache_properties(CacheProperties::No)
@@ -137,6 +153,7 @@ impl Guard {
                     automatic: true,
                     display,
                     login,
+                    idle_gate: tokio::sync::watch::channel(IdleGate::Ready).0,
                     changes,
                     owners,
                     phase,
@@ -145,6 +162,12 @@ impl Guard {
             ))
         })
         .await?
+    }
+
+    pub fn unlocked(&self) {
+        if matches!(self.phase, Phase::Armed(_)) {
+            self.idle_gate.send_replace(IdleGate::Ready);
+        }
     }
 
     pub fn confirm(&mut self) -> io::Result<()> {
@@ -194,7 +217,16 @@ impl Guard {
                 biased;
                 _ = this.owners.next() => return Err(io::Error::other("sleep guard lost logind")),
                 result = advance(&mut this.phase, river_locked, this.automatic) => match result? {
-                    Progress::Renewed(delay) => this.phase = Phase::Armed(delay),
+                    Progress::Renewed(delay) => {
+                        this.phase = Phase::Armed(delay);
+                        // Wake events can look like input to River. When protected,
+                        // wait for a real unlock even if the pointer moved.
+                        this.idle_gate.send_replace(if river_locked {
+                            IdleGate::Paused
+                        } else {
+                            IdleGate::AwaitInput
+                        });
+                    }
                     Progress::Retry => {
                         let Phase::Rearming { failures, unprotected_until, .. } = this.phase else { unreachable!() };
                         this.renew(failures.saturating_add(1), unprotected_until);
@@ -226,6 +258,9 @@ impl Guard {
                 msg = this.changes.next() => {
                     let msg = msg.ok_or_else(|| io::Error::other("sleep bus disconnected"))?;
                     let active = msg.body().deserialize::<bool>().map_err(io::Error::other)?;
+                    if active {
+                        this.idle_gate.send_replace(IdleGate::Paused);
+                    }
                     match (&this.phase, active) {
                         (Phase::Armed(_) | Phase::Rearming { .. }, true) if !this.automatic => {
                             this.phase = Phase::Skipped;

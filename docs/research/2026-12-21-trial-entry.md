@@ -8,30 +8,32 @@ The existing display manager owns authentication and virtual terminal (VT) selec
 
 ## Build and inspect
 
-Use a reviewed checkout on an Arch x86-64 test system. Follow the [toolchain guide](../DEVELOPMENT.md) and install `base-devel`, `desktop-file-utils`, `librsvg` and the runtime dependencies listed in the package. The graphics driver must support Vulkan. Build as an ordinary user on the test machine. The package uses the current checkout, including local edits and the vendored dependency. The trial version is fixed, so record the commit separately.
+**Updated 2026-12-23 · Trial release 19.** The original L07 observations below used release 1. Check [current status](../../STATUS.md) before an upgrade.
+
+Use a reviewed checkout on an Arch x86-64 test system. Follow the [toolchain guide](../DEVELOPMENT.md) and install `base-devel`, `desktop-file-utils`, `librsvg` and the runtime dependencies listed in the package. The graphics driver must support Vulkan. Build as an ordinary user on the test machine. The package uses the current checkout, including local edits and the vendored dependency. Record the commit as well as the package release. Different local builds can have the same package version.
 
 ```sh
 git status --short --branch
 git rev-parse HEAD
 out=$(mktemp -d "$HOME/evergreen-package.XXXXXXXX")
 (cd packaging/arch && PKGDEST="$out" BUILDDIR="$out" makepkg --clean)
-pkg="$out/evergreen-trial-0.1.0-14-x86_64.pkg.tar.zst"
+pkg=$(cd packaging/arch && PKGDEST="$out" makepkg --packagelist)
+test -f "$pkg"
 pacman -Qip "$pkg"
 pacman -Qlp "$pkg"
 ```
 
-Keep the value of `out` for the rollback check after reboot. Release 2 adds the [lock instruction](../../packaging/arch/lock-prompt.svg). Release 4 adds [Evergreen Settings](2026-12-21-settings.md). Release 5 adds the [default terminal picker](2026-12-21-default-terminal.md). Release 6 adds [Taskbar settings](2026-12-21-taskbar-settings.md). Release 7 adds [web links](2026-12-21-web-links.md). Release 8 connects [trial audio](2026-12-22-trial-audio.md) and clarifies the image picker error. Release 9 requires `libpulse` for the [panel’s read-only output monitor](2026-12-22-output-monitor.md). Release 10 adds [tray volume and mute](2026-12-22-tray-volume.md). Release 11 adds [tap to click](2026-12-22-touchpad.md). Release 12 adds [title-bar controls](2026-12-22-title-buttons.md). Release 13 [cascades repeated windows](2026-12-22-window-cascade.md). Release 14 adds [Screen Lock](2026-12-22-screen-lock.md). Before rolling back to release 13, back up settings.toml and remove both `automatic_lock` and `idle_lock_minutes`. Older parsers reject unknown keys. Release 13 always enables the automatic protections.
+Keep the value of `out` for verification after reboot. Retain the package from the previous build separately for rollback.
 
-Before downgrading from release 11 to 10, sign out, back up the account’s `evergreen/settings.toml` and remove the `tap_to_click` key from the working copy. Release 10 rejects unknown keys when loading the file.
-
-Install `kdialog` to browse for custom images. For the tested audio setup use the account’s existing PipeWire, WirePlumber and PipeWire Pulse services. Expect four binaries and `lock-prompt.png` under `/usr/lib/evergreen-trial` and one entry under `/usr/share/wayland-sessions`. The [button layout default](../../packaging/arch/50_evergreen.gschema.override) installs under `/usr/share/glib-2.0/schemas`. Compatible applications can use it with `gsettings-desktop-schemas` in an Evergreen session. Pacman rebuilds the schema cache on install and removal. The original L07 checks used release 1.
+Install `kdialog` to browse for custom images. For the tested audio setup use the account’s existing PipeWire, WirePlumber and PipeWire Pulse services. Expect five binaries, `lock-prompt.png` and private portal and D-Bus metadata under `/usr/lib/evergreen-trial` and one entry under `/usr/share/wayland-sessions`. The [button layout default](../../packaging/arch/50_evergreen.gschema.override) installs under `/usr/share/glib-2.0/schemas`. Compatible applications can use it with `gsettings-desktop-schemas` in an Evergreen session. Pacman rebuilds the schema cache on install and removal.
 
 If a browser has a black title bar and invisible controls, check [the Breeze palette](2026-12-22-title-buttons.md) before changing its profile or decoration settings.
 
 Check for an existing installation and record the current session entries before proceeding. Leave any existing package or conflicting files in place until their owner is known. For an upgrade, first sign out of Evergreen and keep a copy of the previous package for rollback. The package creates no account, changes no PAM rules and installs no background service.
 
 ```sh
-sha256sum /usr/share/wayland-sessions/*.desktop >"$out/before"
+find /usr/share/wayland-sessions -maxdepth 1 -name '*.desktop' \
+  ! -name evergreen-trial.desktop -exec sha256sum {} + >"$out/before"
 sudo pacman -U "$pkg"
 pacman -Qkk evergreen-trial
 desktop-file-validate /usr/share/wayland-sessions/evergreen-trial.desktop
@@ -68,11 +70,32 @@ Removed the temporary account and package. Both original session entry checksums
 ## Repeat and extend the hands-on checks
 
 1. Arrange a local operator, an independent return path and a dedicated test account with a locally set temporary password. Use no personal files. Disable input and protocol tracing. Save work in other sessions before logging out or rebooting.
-2. Verify that Plasma remains selectable. At the existing greeter select the trial account first, then **Evergreen (Trial)**. Open a synthetic document, press Super+L and unlock locally. Check the first typed letter without clicking. Check the automatic lock after five idle minutes.
+2. Verify that Plasma remains selectable. At the existing greeter select the trial account first, then **Evergreen (Trial)**. Open a synthetic document, press Super+L and unlock locally. Check the first typed letter without clicking. With default [Screen Lock](2026-12-22-screen-lock.md) settings, check the automatic lock after five idle minutes.
 3. Repeat the cancel, save and bookmark procedure. Request logout with Ctrl+Super+Escape twice. Verify return to the greeter and a clean new Plasma login. Reboot only when safe. Re-enter Evergreen and verify the same saved file, bookmarks and preferences. Check that neither startup failure nor rollback prevents a fresh Plasma login.
-4. Follow the [remaining trial checks](2026-12-19-login-and-lock.md) for network access, clipboard, file picker, power status and physical suspend with HDMI. An unconfirmed sleep lock can still end the session. Do not use this trial for valuable work.
+4. Repeat the [network and battery](2026-12-21-trial-status.md), [clipboard and file picker](2026-12-21-browser-form.md) and [physical display checks](../tracking/SECOND-DISPLAY.md) as needed. An unconfirmed sleep lock can still end the session. Do not use this trial for valuable work.
 
-## Roll back
+## Roll back an upgrade
+
+Sign out of Evergreen and use a separate working login. Preserve the trial home and back up its [settings file](../../crates/evergreen-settings/defaults.toml) before a downgrade. Check the trial account’s `$XDG_CONFIG_HOME/evergreen/settings.toml` or its default `~/.config/evergreen/settings.toml`. Keep the backup outside the active file.
+
+**Release 19 → 18** removes [brightness keys and feedback](2026-12-22-brightness-keys.md). No settings edit is needed. Inspect the retained package with `pacman -Qip`, confirm its version, then install it with `sudo pacman -U` using its full path. Repeat the package, session entry and checksum checks above before signing back in.
+
+For older builds, [the parser](../../crates/evergreen-settings/src/lib.rs) rejects unknown keys. Work down the table to the target release. Remove the listed keys if present from the working copy at **every boundary crossed**. For example, rolling back from 19 to 16 removes the two sleep keys and the app color key.
+
+| Downgrade to | Feature lost | Keys to remove |
+|---|---|---|
+| 17 | [Automatic sleep](2026-12-22-automatic-sleep.md) | `sleep_battery_seconds`, `sleep_plugged_seconds` |
+| 16 | [App colors](2026-12-22-app-colors.md) | `app_color_scheme` |
+| 15 | [Screen off](2026-12-22-screen-off.md) | `off_battery_seconds`, `off_plugged_seconds` |
+| 14 | [Idle dimming](2026-12-22-idle-dimming.md) | `dim_battery_seconds`, `dim_plugged_seconds` |
+| 13 | [Screen Lock preferences](2026-12-22-screen-lock.md). Automatic protections are always enabled here. | `automatic_lock`, `idle_lock_minutes` |
+| 12 | [Repeated window offsets](2026-12-22-window-cascade.md) | None |
+| 11 | [Title-bar controls](2026-12-22-title-buttons.md) | None |
+| 10 | [Tap to click](2026-12-22-touchpad.md) | `tap_to_click` |
+
+Earlier releases introduced the [lock instruction](../../packaging/arch/lock-prompt.svg) (2), [Settings](2026-12-21-settings.md) (4), [terminal picker](2026-12-21-default-terminal.md) (5), [quick launch preferences](2026-12-21-taskbar-settings.md) (6), [web links](2026-12-21-web-links.md) (7), [trial audio](2026-12-22-trial-audio.md) (8), the [output monitor](2026-12-22-output-monitor.md) (9) and [tray volume](2026-12-22-tray-volume.md) (10). Check the target build’s settings format separately before going further back.
+
+## Remove the trial package
 
 Leave Evergreen and choose Plasma. From a working separate session remove only the trial package installed above. Check the previous files and confirm the display manager remains active.
 

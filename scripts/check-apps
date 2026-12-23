@@ -4,7 +4,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 if (( EUID == 0 )); then echo "Run as an ordinary user." >&2; exit 1; fi
-extra=(volume browser-defaults browser-portal browser-no-provider seat-return seat-fast seat-relock seat-locked seat-delayed seat-sleep recovery-window form-firefox form-chrome form-lxqt-firefox form-lxqt-chrome sleep-lock sleep-prompt sleep-prompt-fallback sleep-replug sleep-draft sleep-renew sleep-reauth sleep-save sleep-deadline sleep-video sleep-delayed sleep-settings sleep-cycle sleep-failure sleep-early sleep-lost sleep-no-lock idle-activity idle-video idle-manual idle-rearm idle-handoff idle-failure lock lock-manager lock-resume lock-unplug lock-changed lock-gap lock-normal lock-menu lock-menu-rtl lock-menu-keys lock-menu-search lock-supervised lock-early lock-retry lock-failure auth-firefox auth-chrome save-as save-as-unplug save-as-devices vm vm-desktop vm-filter viewer xwayland xwayland-unplug tabs-firefox tabs-chrome tabs-restore-chrome tabs-display-firefox tabs-display-chrome tabs-keyboard-firefox tabs-keyboard-chrome workspace-firefox workspace-chrome switch-firefox switch-chrome dialog-firefox dialog-chrome fullscreen-firefox fullscreen-chrome drag-preview snap-firefox snap-chrome buttons-kwrite buttons-chrome buttons-system-chrome buttons-firefox buttons-breeze-firefox maximize-kwrite maximize-firefox maximize-chrome resize-title walkthrough-firefox walkthrough-chrome search tray reuse chrome alacritty konsole cascade-alacritty cascade-konsole launch-firefox launch-chrome launch-kwrite quick-firefox quick-chrome quick-kwrite quick-dolphin)
+extra=(appearance-firefox appearance-chrome volume browser-defaults browser-portal browser-no-provider seat-return seat-fast seat-relock seat-locked seat-delayed seat-sleep recovery-window form-firefox form-chrome form-lxqt-firefox form-lxqt-chrome sleep-lock sleep-prompt sleep-prompt-fallback sleep-replug sleep-draft sleep-renew sleep-reauth sleep-save sleep-deadline sleep-video sleep-delayed sleep-settings sleep-auto sleep-auto-policy sleep-dimming sleep-brightness sleep-brightness-dim sleep-screen-off sleep-cycle sleep-failure sleep-early sleep-lost sleep-no-lock idle-activity idle-video idle-manual idle-rearm idle-handoff idle-failure lock lock-manager lock-resume lock-unplug lock-changed lock-gap lock-normal lock-menu lock-menu-rtl lock-menu-keys lock-menu-search lock-supervised lock-early lock-retry lock-failure auth-firefox auth-chrome save-as save-as-unplug save-as-devices vm vm-desktop vm-filter viewer xwayland xwayland-unplug tabs-firefox tabs-chrome tabs-restore-chrome tabs-display-firefox tabs-display-chrome tabs-keyboard-firefox tabs-keyboard-chrome workspace-firefox workspace-chrome switch-firefox switch-chrome dialog-firefox dialog-chrome fullscreen-firefox fullscreen-chrome drag-preview snap-firefox snap-chrome buttons-kwrite buttons-chrome buttons-system-chrome buttons-firefox buttons-breeze-firefox maximize-kwrite maximize-firefox maximize-chrome resize-title walkthrough-firefox walkthrough-chrome search tray reuse chrome alacritty konsole cascade-alacritty cascade-konsole launch-firefox launch-chrome launch-kwrite quick-firefox quick-chrome quick-kwrite quick-dolphin)
 # Keep CI in sync when a lock, idle, sleep or seat case is added. Re-enter
 # the single-case path so each sandbox gets only its own tools and mounts.
 if (( $# == 1 )) && [[ $1 == --locks ]]; then
@@ -95,6 +95,18 @@ if [[ ${cases[0]} == search || ${cases[0]} == tray || ${cases[0]} == walkthrough
 fi
 cargo +stable build --workspace --locked --bins --example app-pointer "${build[@]}"
 bin="${CARGO_TARGET_DIR:-target}/$profile"
+if [[ ${cases[0]} == appearance-* ]]; then
+    root=/check
+    service=org.freedesktop.impl.portal.desktop.evergreen.service
+    activation=$(mktemp)
+    trap 'rm -f -- "$activation"' EXIT
+    sed "s|^Exec=/usr/lib/evergreen-trial/|Exec=$root/|" "packaging/arch/$service" > "$activation"
+    args+=(--ro-bind "$bin/evergreen-appearance" "$root/evergreen-appearance"
+           --ro-bind "$activation" "$root/share/dbus-1/services/$service"
+           --ro-bind packaging/arch/evergreen.portal "$root/share/xdg-desktop-portal/portals/evergreen.portal"
+           --ro-bind packaging/arch/evergreen-portals.conf "$root/share/xdg-desktop-portal/evergreen-portals.conf"
+           --ro-bind scripts/tests/appearance.py /check/appearance.py)
+fi
 if [[ ${cases[0]} == browser-* ]]; then
     args+=(--ro-bind scripts/tests/browser-defaults.py /check/browser-defaults.py)
 fi

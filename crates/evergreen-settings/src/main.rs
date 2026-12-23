@@ -1,15 +1,17 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! An ordinary Wayland application. The panel sees the same settings changes
 //! regardless of whether the user saved them here or in a text editor.
+mod appearance;
 mod applications;
 mod browser;
 mod chrome;
+mod power;
 mod quick;
 mod screen_lock;
 mod tapping;
 mod terminal;
 use chrome::{Actions, Fit, Symbol, symbol};
-use evergreen_settings::{self as config, Settings, Wallpaper, Watch, web::WebLinks};
+use evergreen_settings::{self as config, AppColors, Settings, Wallpaper, Watch, web::WebLinks};
 use iced::{
     Border, Center, Color, ContentFit, Element, Fill, Size, Subscription, Task, Theme,
     futures::{SinkExt, Stream},
@@ -99,16 +101,22 @@ enum Page {
     Taskbar,
     Input,
     Lock,
+    Power,
     About,
 }
 
 #[derive(Debug, Clone)]
 struct Snapshot {
     wallpaper: Wallpaper,
+    colors: AppColors,
     terminal: Option<String>,
     shortcuts: config::Slots,
     tapping: Option<bool>,
     lock: config::ScreenLock,
+    power: config::Power,
+    dim_state: config::PowerState,
+    off_state: config::PowerState,
+    sleep_state: config::PowerState,
 }
 
 #[derive(Debug, Clone)]
@@ -128,8 +136,14 @@ enum Message {
     TapSaved(Result<bool>),
     Timeout(u8),
     LockSaved(Result<config::ScreenLock>),
+    Delay(power::Field, u16),
+    DelayMenu(Option<power::Field>),
+    PowerSaved(Result<config::Power>),
     TestClick(tapping::Click),
     ClearTest(std::time::Instant),
+    ShowColors(bool),
+    Color(AppColors),
+    ColorsSaved(Result<AppColors>),
     Image(Wallpaper, image::Handle),
     Select(Wallpaper),
     Key(Named),
@@ -151,7 +165,16 @@ fn watch() -> impl Stream<Item = Message> {
         loop {
             let Ok((watch, result)) = tokio::task::spawn_blocking(move || {
                 let path = config::path();
-                let files = path.clone().into_iter().chain(WebLinks::watch_paths());
+                let dim = config::PowerState::path(config::PowerState::FILE);
+                let off = config::PowerState::path(config::PowerState::OFF_FILE);
+                let sleep = config::PowerState::path(config::PowerState::SLEEP_FILE);
+                let files = path
+                    .clone()
+                    .into_iter()
+                    .chain(WebLinks::watch_paths())
+                    .chain(dim.clone())
+                    .chain(off.clone())
+                    .chain(sleep.clone());
                 let watch = Watch::with_files(files, default_paths()).ok();
                 let defaults = Settings::initial();
                 let mut settings = Settings::default();
@@ -159,8 +182,13 @@ fn watch() -> impl Stream<Item = Message> {
                     .reload(path.as_deref(), &Settings::default())
                     .map(|_| Snapshot {
                         wallpaper: settings.picture(),
+                        colors: settings.app_colors(),
                         tapping: settings.tapping(),
                         lock: settings.screen_lock(),
+                        power: settings.power(),
+                        dim_state: config::PowerState::read(dim.as_deref()),
+                        off_state: config::PowerState::read(off.as_deref()),
+                        sleep_state: config::PowerState::read(sleep.as_deref()),
                         terminal: settings.terminal().map(str::to_owned),
                         shortcuts: settings
                             .shortcuts()
@@ -273,12 +301,15 @@ async fn browse(path: Option<PathBuf>) -> Result<Option<Preview>> {
 #[derive(Default)]
 struct Preferences {
     page: Page,
+    colors: appearance::Editor,
+    show_colors: bool,
     terminal: terminal::Picker,
     web: bool,
     browser: browser::Picker,
     quick: quick::Editor,
     tapping: tapping::Editor,
     lock: screen_lock::Editor,
+    power: power::Editor,
     browsing: bool,
     pending: Option<Preview>,
     active: Option<Wallpaper>,
@@ -320,10 +351,15 @@ impl Preferences {
                 self.terminal.apps = apps.terminals;
                 let Snapshot {
                     wallpaper: active,
+                    colors,
                     terminal: id,
                     shortcuts,
                     tapping,
                     lock,
+                    power,
+                    dim_state,
+                    off_state,
+                    sleep_state,
                 } = match result {
                     Ok(values) => values,
                     Err(error) => {
@@ -331,10 +367,15 @@ impl Preferences {
                         return Task::none();
                     }
                 };
+                self.colors.reload(colors);
                 self.terminal.reload(id);
                 self.quick.reload(shortcuts);
                 self.tapping.reload(tapping);
                 self.lock.reload(lock);
+                self.power.dim = dim_state;
+                self.power.off = off_state;
+                self.power.sleep = sleep_state;
+                self.power.reload(power);
                 if self.active.is_none_or(|previous| previous == self.selected) {
                     self.selected = active;
                 }
@@ -369,6 +410,17 @@ impl Preferences {
                 return reveal;
             }
             Message::Icons(batch) => return self.quick.icons.receive(batch).map(Message::Icons),
+            Message::ColorsSaved(result) => {
+                self.saving = false;
+                match result {
+                    Ok(_) if self.closing => return iced::exit(),
+                    Ok(colors) => self.colors.reload(colors),
+                    Err(error) => {
+                        self.colors.error = Some(error);
+                        self.closing = false;
+                    }
+                }
+            }
             Message::QuickSaved(result) => {
                 self.saving = false;
                 match result {
@@ -431,6 +483,17 @@ impl Preferences {
                 }
             }
             Message::Input(status) => self.tapping.update(status),
+            Message::PowerSaved(result) => {
+                self.saving = false;
+                match result {
+                    Ok(_) if self.closing => return iced::exit(),
+                    Ok(power) => self.power.reload(power),
+                    Err(error) => {
+                        self.power.error = Some(error);
+                        self.closing = false;
+                    }
+                }
+            }
             Message::LockSaved(result) => {
                 self.saving = false;
                 match result {
@@ -466,6 +529,7 @@ impl Preferences {
             _ if self.saving || self.browsing => (),
             Message::Page(page) => {
                 self.quick.back();
+                self.power.dismiss();
                 self.page = page;
                 self.tapping.click = None;
                 let icons = self.load_icons();
@@ -480,8 +544,9 @@ impl Preferences {
                     (Customization, false) | (Taskbar, true) => Applications,
                     (Applications, false) | (Input, true) => Taskbar,
                     (Taskbar, false) | (Lock, true) => Input,
-                    (Input, false) | (About, true) => Lock,
-                    (Lock, false) | (Customization, true) => About,
+                    (Input, false) | (Power, true) => Lock,
+                    (Lock, false) | (About, true) => Power,
+                    (Power, false) | (Customization, true) => About,
                     (About, false) | (Applications, true) => Customization,
                 };
                 return self.update(Message::Page(page));
@@ -501,6 +566,31 @@ impl Preferences {
                     .is_some_and(|(_, started)| time == started)
                 {
                     self.tapping.click = None;
+                }
+            }
+            Message::Delay(field, seconds) => {
+                if self.page == Page::Power && self.power_editable() {
+                    self.power.choose(field, seconds);
+                }
+            }
+            Message::DelayMenu(field) => self.power.menu(field),
+            Message::Key(key) if self.page == Page::Power => {
+                if self.power.dismiss() && matches!(key, Named::Escape | Named::Enter) {
+                    return Task::none();
+                }
+                if key == Named::Enter {
+                    return self.update(Message::Apply);
+                }
+                if key == Named::Escape || self.power_editable() {
+                    self.power.key(key);
+                }
+            }
+            Message::Apply if self.page == Page::Power => {
+                if self.power_editable()
+                    && let Some(save) = self.power.save()
+                {
+                    self.saving = true;
+                    return save;
                 }
             }
             Message::Timeout(minutes) if self.page == Page::Lock => self.lock.timeout(minutes),
@@ -568,7 +658,20 @@ impl Preferences {
                 return self.terminal.save();
             }
             _ if self.page != Page::Customization => (),
+            Message::ShowColors(show) => self.show_colors = show,
+            Message::Key(Named::Tab) => self.show_colors = !self.show_colors,
+            Message::Color(next) => self.colors.choose(next),
+            Message::Key(key) if self.show_colors => self.colors.key(key),
+            Message::Apply if self.show_colors => {
+                if self.invalid.is_none()
+                    && let Some(save) = self.colors.save()
+                {
+                    self.saving = true;
+                    return save;
+                }
+            }
             Message::Browse(path) => {
+                self.show_colors = false;
                 self.browsing = true;
                 self.error = None;
                 return Task::perform(browse(path), Message::Imported);
@@ -642,7 +745,9 @@ impl Preferences {
                 self.quick.load_icons(first)
             }
             Page::Taskbar => self.quick.load_icons(std::iter::empty()),
-            Page::Customization | Page::Input | Page::Lock | Page::About => Task::none(),
+            Page::Customization | Page::Input | Page::Lock | Page::Power | Page::About => {
+                Task::none()
+            }
         }
     }
 
@@ -769,6 +874,7 @@ impl Preferences {
             item("Taskbar", Symbol::Taskbar, Page::Taskbar),
             item("Mouse & Touchpad", Symbol::Touchpad, Page::Input),
             item("Screen Lock", Symbol::Lock, Page::Lock),
+            item("Power", Symbol::Power, Page::Power),
             item("About", Symbol::About, Page::About),
         ];
         let bar = if tabs.is_some() {
@@ -791,16 +897,17 @@ impl Preferences {
             let page = responsive(|size| {
                 let fit = Fit::new(size);
                 match self.page {
-                    Page::Customization => self.wallpaper(fit),
+                    Page::Customization => self.customization(fit),
                     Page::Applications => self.applications(fit),
                     Page::Taskbar => self.taskbar(fit),
                     Page::Input => self.touchpad(fit),
                     Page::Lock => self.screen_lock(fit),
+                    Page::Power => self.power(fit),
                     Page::About => self.about(fit),
                 }
             });
-            if window.width < 660. {
-                column![self.navigation(Some(window.width < 600.)), page].into()
+            if window.width < 660. || window.height < 290. {
+                column![self.navigation(Some(window.width < 650.)), page].into()
             } else {
                 row![self.navigation(None), page].into()
             }
@@ -852,17 +959,7 @@ impl Preferences {
         chrome::page(fit, chrome::WIDTH, name.into(), facts, None)
     }
 
-    fn wallpaper(&self, fit: Fit) -> Element<'_, Message> {
-        let header = row![
-            chrome::heading(fit, "Wallpaper", None),
-            space::horizontal(),
-            button(text("Choose image…").size(13))
-                .padding([6, 12])
-                .on_press_maybe((!self.browsing && !self.saving).then_some(Message::Browse(None)))
-                .style(chrome::quiet)
-        ]
-        .align_y(Center);
-        let body = responsive(|room| self.gallery(room));
+    fn customization(&self, fit: Fit) -> Element<'_, Message> {
         // Size the page so the preview, the strip and the heading share both
         // edges. Take the fixed parts of the frame and the captions from the
         // height, then split the rest between the preview and the strip.
@@ -873,6 +970,29 @@ impl Preferences {
             let rest = fit.size.height - 142. - 44. + (10. * (n - 1.) / n + 6.) * 9. / 16.;
             (rest * 16. / 9. / (1. + 1. / n)).clamp(440., 1000.).floor()
         };
+        let tabs = appearance::tabs(fit, self.show_colors);
+        if self.show_colors {
+            return self
+                .colors
+                .view(fit, width, tabs, self.invalid, self.saving);
+        }
+        let header = row![
+            tabs,
+            space::horizontal(),
+            button(
+                text(if fit.narrow {
+                    "Choose…"
+                } else {
+                    "Choose image…"
+                })
+                .size(13)
+            )
+            .padding([6, 12])
+            .on_press_maybe((!self.browsing && !self.saving).then_some(Message::Browse(None)))
+            .style(chrome::quiet)
+        ]
+        .align_y(Center);
+        let body = responsive(|room| self.gallery(room));
         let dirty =
             self.pending.is_some() || self.active.is_some_and(|picture| picture != self.selected);
         let error = self.invalid.or(self.error);

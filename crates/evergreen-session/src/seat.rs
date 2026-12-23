@@ -12,6 +12,8 @@ const SESSION: &str = "org.freedesktop.login1.Session";
 
 pub struct Watch {
     pub automatic: bool,
+    pub session: Proxy<'static>,
+    pub active: tokio::sync::watch::Sender<bool>,
     changes: SignalStream<'static>,
     locks: SignalStream<'static>,
     display: PathBuf,
@@ -37,7 +39,7 @@ impl Watch {
             .map_err(io::Error::other)?;
         let proxy = |interface: &'static str| {
             zbus::proxy::Builder::<Proxy<'static>>::new(login.connection())
-                .destination("org.freedesktop.login1")
+                .destination(login.destination().clone())
                 .path(path.clone())
                 .interface(interface)
                 .cache_properties(CacheProperties::No)
@@ -66,6 +68,8 @@ impl Watch {
         }
         Ok(Self {
             automatic: true,
+            session,
+            active: tokio::sync::watch::channel(true).0,
             changes,
             locks,
             display,
@@ -135,6 +139,7 @@ impl Watch {
                     let away = !active;
                     if this.away == away { continue }
                     this.away = away;
+                    this.active.send_replace(active);
                     if active {
                         eprintln!("local login active again");
                         // An inactive output can wait for its first page flip

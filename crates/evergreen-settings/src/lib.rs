@@ -16,6 +16,58 @@ use std::{
 };
 pub use watch::Watch;
 
+/// Status from the current session. A reader can only display it, never
+/// request a brightness change through this file.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum PowerState {
+    Battery,
+    Plugged,
+    NoBacklight,
+    Blocked,
+    Failed,
+    #[default]
+    Unavailable,
+}
+
+impl PowerState {
+    pub const FILE: &str = "evergreen-dimming";
+
+    pub const SLEEP_FILE: &str = "evergreen-automatic-sleep";
+
+    pub const OFF_FILE: &str = "evergreen-screen-off";
+
+    pub fn path(file: &str) -> Option<PathBuf> {
+        env::var_os("XDG_RUNTIME_DIR")
+            .map(PathBuf::from)
+            .filter(|path| path.is_absolute())
+            .map(|path| path.join(file))
+    }
+
+    pub fn token(self) -> &'static str {
+        match self {
+            Self::Battery => "battery",
+            Self::Plugged => "plugged",
+            Self::NoBacklight => "no-backlight",
+            Self::Blocked => "blocked",
+            Self::Failed => "failed",
+            Self::Unavailable => "unavailable",
+        }
+    }
+
+    pub fn read(path: Option<&Path>) -> Self {
+        let state = path.and_then(|p| source(p, false).ok().flatten());
+        [
+            Self::Battery,
+            Self::Plugged,
+            Self::NoBacklight,
+            Self::Blocked,
+            Self::Failed,
+        ]
+        .into_iter()
+        .find(|item| state.as_deref() == Some(item.token()))
+        .unwrap_or_default()
+    }
+}
 pub const QUICK_LAUNCH: &str = "EVERGREEN_QUICK_LAUNCH";
 pub const TERMINAL: &str = "EVERGREEN_TERMINAL_DESKTOP";
 
@@ -33,10 +85,66 @@ pub struct Settings {
     terminal: Option<toml::Spanned<String>>,
     schema_version: Option<u32>,
     wallpaper: Option<toml::Spanned<Wallpaper>>,
+    app_color_scheme: Option<toml::Spanned<AppColors>>,
     quick_launch: Option<ShortcutArray>,
     tap_to_click: Option<toml::Spanned<bool>>,
     automatic_lock: Option<toml::Spanned<bool>>,
     idle_lock_minutes: Option<toml::Spanned<u8>>,
+    dim_battery_seconds: Option<toml::Spanned<u16>>,
+    dim_plugged_seconds: Option<toml::Spanned<u16>>,
+    off_battery_seconds: Option<toml::Spanned<u16>>,
+    off_plugged_seconds: Option<toml::Spanned<u16>>,
+    sleep_battery_seconds: Option<toml::Spanned<u16>>,
+    sleep_plugged_seconds: Option<toml::Spanned<u16>>,
+}
+
+/// A preference for applications that follow the desktop.
+#[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub enum AppColors {
+    #[default]
+    Dark,
+    Light,
+}
+
+impl AppColors {
+    fn key(self) -> &'static str {
+        match self {
+            Self::Dark => "dark",
+            Self::Light => "light",
+        }
+    }
+}
+
+/// Independent inactivity timers. Zero means Never.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Power {
+    pub dim: Delays,
+    pub off: Delays,
+    pub sleep: Delays,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Delays {
+    pub battery: u16,
+    pub plugged: u16,
+}
+
+impl Delays {
+    pub const DIM: [u16; 6] = [30, 60, 120, 300, 600, 0];
+
+    pub const SLEEP: [u16; 8] = [60, 120, 300, 600, 900, 1800, 3600, 0];
+
+    pub const OFF: [u16; 9] = [30, 60, 120, 300, 600, 900, 1800, 3600, 0];
+
+    pub fn delay(self, on_battery: bool) -> Option<u32> {
+        let seconds = if on_battery {
+            self.battery
+        } else {
+            self.plugged
+        };
+        (seconds != 0).then(|| u32::from(seconds) * 1000)
+    }
 }
 
 /// Zero disables the inactivity timer alone. Manual-only mode remembers
@@ -128,7 +236,35 @@ impl Settings {
         if !ScreenLock::MINUTES.contains(&settings.screen_lock().idle_minutes) {
             return Err("Invalid idle_lock_minutes");
         }
+        let power = settings.power();
+        for (delays, allowed) in [
+            (power.dim, &Delays::DIM[..]),
+            (power.off, &Delays::OFF[..]),
+            (power.sleep, &Delays::SLEEP[..]),
+        ] {
+            if !allowed.contains(&delays.battery) || !allowed.contains(&delays.plugged) {
+                return Err("Invalid power timeout");
+            }
+        }
         Ok(settings)
+    }
+
+    pub fn power(&self) -> Power {
+        let seconds = |v: &Option<toml::Spanned<u16>>| v.as_ref().map_or(0, |v| *v.get_ref());
+        Power {
+            dim: Delays {
+                battery: seconds(&self.dim_battery_seconds),
+                plugged: seconds(&self.dim_plugged_seconds),
+            },
+            sleep: Delays {
+                battery: seconds(&self.sleep_battery_seconds),
+                plugged: seconds(&self.sleep_plugged_seconds),
+            },
+            off: Delays {
+                battery: seconds(&self.off_battery_seconds),
+                plugged: seconds(&self.off_plugged_seconds),
+            },
+        }
     }
 
     pub fn screen_lock(&self) -> ScreenLock {
@@ -160,6 +296,13 @@ impl Settings {
         self.terminal.as_ref().map(|v| v.get_ref().as_str())
     }
 
+    pub fn app_colors(&self) -> AppColors {
+        self.app_color_scheme
+            .as_ref()
+            .map(|v| *v.get_ref())
+            .unwrap_or_default()
+    }
+
     pub fn picture(&self) -> Wallpaper {
         self.wallpaper
             .as_ref()
@@ -170,12 +313,19 @@ impl Settings {
     pub fn reload(&mut self, path: Option<&Path>, defaults: &Self) -> Result<(), &'static str> {
         let text = source(path.ok_or("Missing config directory")?, false)?;
         let next = Self::parse(text.as_deref().unwrap_or_default())?;
+        self.app_color_scheme = next.app_color_scheme;
         self.wallpaper = next.wallpaper.or_else(|| defaults.wallpaper.clone());
         self.terminal = next.terminal.or_else(|| defaults.terminal.clone());
         self.quick_launch = next.quick_launch.or_else(|| defaults.quick_launch.clone());
         self.tap_to_click = next.tap_to_click;
         self.automatic_lock = next.automatic_lock;
         self.idle_lock_minutes = next.idle_lock_minutes;
+        self.dim_battery_seconds = next.dim_battery_seconds;
+        self.dim_plugged_seconds = next.dim_plugged_seconds;
+        self.off_battery_seconds = next.off_battery_seconds;
+        self.off_plugged_seconds = next.off_plugged_seconds;
+        self.sleep_battery_seconds = next.sleep_battery_seconds;
+        self.sleep_plugged_seconds = next.sleep_plugged_seconds;
         Ok(())
     }
 }
@@ -213,6 +363,20 @@ fn source(path: &Path, editing: bool) -> Result<Option<String>, &'static str> {
         return Err("Settings file too large");
     }
     Ok(Some(text))
+}
+
+pub fn save_app_colors(expected: AppColors, next: AppColors) -> Result<(), &'static str> {
+    edit_at(
+        &path().ok_or("Missing config directory")?,
+        Change::AppColors(expected, next),
+    )
+}
+
+pub fn save_power(expected: Power, next: Power) -> Result<(), &'static str> {
+    edit_at(
+        &path().ok_or("Missing config directory")?,
+        Change::Power(expected, next),
+    )
 }
 
 pub fn save_screen_lock(expected: ScreenLock, next: ScreenLock) -> Result<(), &'static str> {
@@ -314,6 +478,8 @@ fn shortcut_text(text: &str, old: Option<&ShortcutArray>, next: &Slots) -> Strin
 }
 
 enum Change<'a> {
+    AppColors(AppColors, AppColors),
+    Power(Power, Power),
     ScreenLock(ScreenLock, ScreenLock),
     Tapping(Option<bool>, bool),
     Wallpaper(Wallpaper, Wallpaper),
@@ -341,6 +507,51 @@ fn edit_at(path: &Path, change: Change<'_>) -> Result<(), &'static str> {
         edits.push(("schema_version", None, Some("1".into())));
     }
     let edit = match change {
+        Change::AppColors(expected, next) if settings.app_colors() == expected => (
+            "app_color_scheme",
+            settings.app_color_scheme.as_ref().map(|v| v.span()),
+            Some(quote(next.key())),
+        ),
+        Change::Power(expected, next) if settings.power() == expected => {
+            for (key, old, seconds) in [
+                (
+                    "dim_battery_seconds",
+                    &settings.dim_battery_seconds,
+                    next.dim.battery,
+                ),
+                (
+                    "dim_plugged_seconds",
+                    &settings.dim_plugged_seconds,
+                    next.dim.plugged,
+                ),
+                (
+                    "off_battery_seconds",
+                    &settings.off_battery_seconds,
+                    next.off.battery,
+                ),
+                (
+                    "off_plugged_seconds",
+                    &settings.off_plugged_seconds,
+                    next.off.plugged,
+                ),
+                (
+                    "sleep_battery_seconds",
+                    &settings.sleep_battery_seconds,
+                    next.sleep.battery,
+                ),
+            ] {
+                edits.push((
+                    key,
+                    old.as_ref().map(|v| v.span()),
+                    Some(seconds.to_string()),
+                ));
+            }
+            (
+                "sleep_plugged_seconds",
+                settings.sleep_plugged_seconds.as_ref().map(|v| v.span()),
+                Some(next.sleep.plugged.to_string()),
+            )
+        }
         Change::ScreenLock(expected, next) if settings.screen_lock() == expected => {
             edits.push((
                 "automatic_lock",
@@ -393,7 +604,7 @@ fn edit_at(path: &Path, change: Change<'_>) -> Result<(), &'static str> {
     };
     edits.push(edit);
     // Replace existing values from the end, then append missing keys.
-    // Both lock preferences are validated and published as one snapshot.
+    // All fields on the edited page are validated and published as one snapshot.
     edits.sort_by_key(|(_, span, _)| std::cmp::Reverse(span.as_ref().map(|r| r.start)));
     let newline = if updated.contains("\r\n") {
         "\r\n"
@@ -429,6 +640,8 @@ fn edit_at(path: &Path, change: Change<'_>) -> Result<(), &'static str> {
     }
     let saved = Settings::parse(&updated)?;
     match change {
+        Change::AppColors(_, next) if saved.app_colors() == next => (),
+        Change::Power(_, next) if saved.power() == next => (),
         Change::ScreenLock(_, next) if saved.screen_lock() == next => (),
         Change::Tapping(_, next) if saved.tapping() == Some(next) => (),
         Change::Wallpaper(_, next) if saved.picture() == next => (),
@@ -487,6 +700,92 @@ fn publish(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn app_colors_default_to_dark_and_keep_the_last_valid_choice() {
+        use AppColors::*;
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("settings.toml");
+        let defaults = Settings::initial();
+        let mut settings = defaults.clone();
+        assert_eq!(defaults.app_colors(), Dark);
+        let other = "wallpaper = 'lagoon' # keep\ntap_to_click = true\n";
+        fs::write(&path, other).unwrap();
+        edit_at(&path, Change::AppColors(Dark, Light)).unwrap();
+        assert_eq!(
+            edit_at(&path, Change::AppColors(Dark, Light)),
+            Err(CONFLICT)
+        );
+        let saved = fs::read_to_string(&path).unwrap();
+        assert!(saved.contains(other));
+        settings.reload(Some(&path), &defaults).unwrap();
+        assert_eq!(settings.app_colors(), Light);
+        fs::write(&path, saved.replace("light", "unknown")).unwrap();
+        assert!(settings.reload(Some(&path), &defaults).is_err());
+        assert_eq!(settings.app_colors(), Light);
+        fs::remove_file(&path).unwrap();
+        settings.reload(Some(&path), &defaults).unwrap();
+        assert_eq!(settings.app_colors(), Dark);
+    }
+
+    #[test]
+    fn power_timers_are_opt_in_and_edits_preserve_lock_choices() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("settings.toml");
+        let initial = Settings::default().power();
+        assert_eq!(
+            (initial.dim.delay(false), initial.dim.delay(true)),
+            (None, None)
+        );
+        assert_eq!(initial.off, Delays::default());
+        assert_eq!(initial.sleep, Delays::default());
+        let next = Power {
+            dim: Delays {
+                battery: 30,
+                plugged: 600,
+            },
+            sleep: Delays {
+                battery: 120,
+                plugged: 0,
+            },
+            off: Delays {
+                battery: 300,
+                plugged: 3600,
+            },
+        };
+        assert_eq!(next.off.delay(false), Some(3_600_000));
+        assert_eq!(
+            (next.dim.delay(true), next.dim.delay(false)),
+            (Some(30_000), Some(600_000))
+        );
+        fs::write(
+            &path,
+            "dim_plugged_seconds = 0 # AC\nautomatic_lock = false\nidle_lock_minutes = 10\n",
+        )
+        .unwrap();
+        edit_at(&path, Change::Power(initial, next)).unwrap();
+        let text = fs::read_to_string(&path).unwrap();
+        assert!(text.contains("600 # AC"));
+        let settings = Settings::parse(&text).unwrap();
+        assert_eq!(settings.power(), next);
+        assert_eq!(
+            settings.screen_lock(),
+            ScreenLock {
+                automatic: false,
+                idle_minutes: 10
+            }
+        );
+        assert_eq!(
+            edit_at(&path, Change::Power(initial, initial)),
+            Err(CONFLICT)
+        );
+        assert!(Settings::parse("sleep_plugged_seconds = 30").is_err());
+        for bad in ["-1", "20", "65536", "false"] {
+            assert!(Settings::parse(&format!("sleep_battery_seconds = {bad}")).is_err());
+            assert!(Settings::parse(&format!("off_plugged_seconds = {bad}")).is_err());
+            assert!(Settings::parse(&format!("dim_battery_seconds = {bad}")).is_err());
+        }
+    }
 
     #[test]
     fn lock_defaults_and_invalid_external_edits_preserve_protection() {

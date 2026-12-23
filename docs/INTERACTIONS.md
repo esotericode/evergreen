@@ -122,9 +122,17 @@ Typing filters only entries available through this menu, including applications 
 
 Open **Settings** from the Desktop column in Start, from All applications or by name. Start launches the app and closes. Keep preference controls inside the Settings window. The taskbar, Alt+Tab and Alt+F4 work as they do for other windows. Categories are listed down the side, or along the top of a narrow window. In the smallest windows, hover over a category icon to see its name. Click one or press Ctrl+Tab to advance and Ctrl+Shift+Tab to go back. Apply saves just the current page. **Undo** appears beside it while a page has unsaved changes and does the same as Escape.
 
+**Customization → [App colors](research/2026-12-22-app-colors.md)** asks apps and websites that follow the system to use **Dark** (the default) or **Light**. Evergreen keeps its own dark palette. Click a sample or use the arrows, then Apply or Enter. Escape or Undo cancels the selection. Tab switches between App colors and Wallpaper. Each has its own draft and Apply action.
+
 **Customization → Wallpaper** shows a large preview above a strip of pictures. A check mark follows the name of the current one. Click another picture or use the arrow keys to preview it. Use **Choose image…** or Ctrl+O for a local image. Click **Apply** or press Enter to change all displays. Escape cancels the preview. Close the window to leave an unapplied choice behind. See the [file formats and recovery steps](DEVELOPMENT.md).
 
 Under **[Screen Lock](research/2026-12-22-screen-lock.md)**, choose how long the desktop can sit idle. **Never** stops just that timer. With **Lock automatically** checked, sleep and switching users still request a lock. Clear the checkbox for manual locking only. Review the warning and choose **Apply**. Space toggles automatic locking, the arrows change the interval, Home selects one minute and End selects Never. Enter applies. Escape or Undo discards the draft. Each action keeps focus in Settings. Use Super+L or Start → Lock at any time.
+
+Use the laptop’s [brightness keys](research/2026-12-22-brightness-keys.md) for an immediate adjustment. Tap for one step or hold to repeat. The sun and percentage above the taskbar disappear on their own. If the screen dimmed while idle, the first step adjusts your normal level. A manual change leaves all timers intact.
+
+Under **[Power](research/2026-12-22-automatic-sleep.md)**, set three delays for **On battery** and **Plugged in**. **Dim screen** lowers the built-in backlight. **Turn screen off** powers down the displays. **Automatic sleep** suspends the computer. All six choices start at **Never**. Each interval runs from the last activity. A sleep delay of Never still lets you suspend manually. Choose an earlier dimming time if you want to see it before the screen turns off. The active column follows the charger.
+
+Click a delay to choose a time. Tab moves between available choices. Up and Down move between timers in one column. Left and Right change the time, Home selects the shortest delay (one minute for sleep, 30 seconds for display timers) and End selects Never. Escape closes an open list first. Enter or **Apply** saves the page. Escape or Undo discards unsaved choices. Move the pointer or press a key to wake the display. A [manual brightness adjustment](research/2026-12-22-idle-dimming.md) takes priority. Screen Lock still controls whether waking requires authentication.
 
 Under **Mouse & Touchpad**, select **Tap to click** or press Space. Use **Apply** or Enter to save. One finger taps to click and two fingers tap to right-click on a supported pad. Try both in the test area. Escape or Undo discards an unapplied change. The [preference](research/2026-12-22-touchpad.md) applies to all supported touchpads in Evergreen. Scrolling, dragging and physical button settings stay as they were.
 
@@ -220,9 +228,10 @@ If a display disappears, its windows move to a surviving display. The bar moves 
 | Super + Left / Right | Snap to the indicated half. |
 | Super + Up / Down | Maximize / restore, then minimize from normal state. From fullscreen, Down first returns to the previous placement. |
 | Super + D | Toggle Show Desktop. |
+| Brightness Down / Up | Adjust the built-in display while the trial session is active and unlocked. |
 | Alt + F4 | Request normal close of the focused application window. Leave windows behind an active menu alone. An application may ask to save or decline the request. |
 
-In the [private development session](DEVELOPMENT.md), press Ctrl + Super + Escape twice within three seconds to request session exit. A newly opened prompt cancels the request. When a focused prompt closes with no other focus history or selection, return to its still-visible parent. The first press alone closes nothing. The [S02 checks](research/2026-12-18-shortcuts.md) cover the development shortcut. The everyday logout interaction is still open.
+In the [trial login](research/2026-12-21-trial-entry.md) and [private development session](DEVELOPMENT.md), hold Ctrl + Super and tap Escape twice within three seconds to request sign-out. A newly opened prompt cancels the request. When a focused prompt closes with no other focus history or selection, return to its still-visible parent. The first press alone closes nothing. The [S02 checks](research/2026-12-18-shortcuts.md) cover the development shortcut. A graphical sign-out command remains open.
 
 In the Remote Viewer checks over [VNC](research/2026-12-20-viewer-shortcuts.md) and [SPICE](research/2026-12-20-m3-review.md), Alt+Tab switches host applications, Alt+F4 asks the viewer to close and Super+Page Down switches host workspaces. Super+Down exits fullscreen without changing focus. Use the viewer’s own send-key controls or mappings for guest shortcuts. If F11 leaves the viewer windowed after switching away and back, press it again.
 

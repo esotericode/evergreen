@@ -33,8 +33,8 @@ The precise shortcuts, widget dimensions, test thresholds and engineering propos
 | [0006 · New window focus](0006-new-window-focus.md) | Accepted · maintainer | Raise and focus new independent windows. Keep explicit selection for existing windows. |
 | [0007 · Start and Settings](0007-settings-and-start.md) | Accepted · maintainer | Start launches the separate Settings app. Wallpaper selection and custom pictures belong in Customization. |
 | Application behavior and permissions | Limits recorded, application checks partial | [F01 observations](../research/2026-12-18-permissions.md) and [F02 limits](../LIMITS.md) separate live results from proposed fallbacks and later tests. |
-| Development setup and packaging | Engineering work | [F04 integration](../research/2026-12-18-composition.md) passed in private sessions. [Documentation is CC BY 4.0](../../LICENSE.md). F05 tracks software notices, dependency and artwork review, and package identifiers. |
-| Supported devices and measurable release budgets | Open · engineering | First M1 measurements followed by physical hardware trials. |
+| Development setup and packaging | Engineering work | [Private sessions](../DEVELOPMENT.md) and a [dedicated Arch trial](../research/2026-12-21-trial-entry.md) are available. [Documentation is CC BY 4.0](../../LICENSE.md). F05 tracks software notices, dependency and artwork review, and package identifiers. |
+| Supported devices and measurable release budgets | Open · engineering | Use the [M1 baseline](../research/2026-12-19-measurements.md) and [physical test plan](../QUALITY.md). Keep [remaining display checks](../tracking/SECOND-DISPLAY.md) open. |
 
 A version update or a failed compatibility case does not change the accepted decisions. Only the maintainer can authorize superseding them. Keep implementation proposals and open product questions separate from these commitments.
 

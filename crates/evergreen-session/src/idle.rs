@@ -131,18 +131,25 @@ impl Monitor {
         let Some(this) = monitor else {
             return pending().await;
         };
+        while !this.transition().await? {}
+        Ok(())
+    }
+
+    /// Report both sides of an inhibited idle period. Locking needs only
+    /// the leading edge, while dimming also needs to restore on activity.
+    pub async fn transition(&mut self) -> io::Result<bool> {
         loop {
-            this.dispatch().await?;
-            let state = &mut this.state;
+            let previous = self.state.fired;
+            self.dispatch().await?;
+            let state = &mut self.state;
             if state.notifier.is_none() {
                 return Err(io::Error::other("idle notifier removed"));
             }
             let idle = state.armed && !state.seats.is_empty() && state.seats.iter().all(|s| s.idle);
-            if idle && !state.fired {
-                state.fired = true;
-                return Ok(());
+            if idle != previous || idle != state.fired {
+                state.fired = idle;
+                return Ok(idle);
             }
-            state.fired = idle;
         }
     }
 

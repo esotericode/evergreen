@@ -34,6 +34,8 @@ pub struct Shortcuts {
     placement: Option<(Window, Placement)>,
     exit: Option<Binding>,
     lock: Option<Binding>,
+    brightness: Option<[Binding; 2]>,
+    held: Option<Binding>,
     desktop: Option<Binding>,
     toggle_desktop: bool,
     panel: Vec<(Binding, PanelTarget)>,
@@ -51,6 +53,7 @@ impl Shortcuts {
         private: bool,
         panel: bool,
         test_lock: bool,
+        brightness: bool,
         qh: &QueueHandle<State>,
     ) -> Self {
         let mut bindings = Vec::new();
@@ -108,6 +111,11 @@ impl Shortcuts {
             toggle_desktop: false,
             panel: bindings,
             panel_target: None,
+            brightness: brightness.then(|| {
+                [key::XF86_MonBrightnessDown, key::XF86_MonBrightnessUp]
+                    .map(|symbol| keys.get_xkb_binding(seat, symbol, Modifiers::empty(), qh, ()))
+            }),
+            held: None,
             lock: test_lock.then(|| keys.get_xkb_binding(seat, key::l, Modifiers::Mod4, qh, ())),
             exit: private.then(|| {
                 keys.get_xkb_binding(seat, key::Escape, Modifiers::Ctrl | Modifiers::Mod4, qh, ())
@@ -124,6 +132,9 @@ impl Shortcuts {
             switch.destroy();
         }
         self.close.destroy();
+        for binding in self.brightness.into_iter().flatten() {
+            binding.destroy();
+        }
         for binding in self.displays {
             binding.destroy();
         }
@@ -164,6 +175,7 @@ impl Shortcuts {
                 .chain(self.pages.iter().map(|(binding, _)| binding))
                 .chain(&self.exit)
                 .chain(&self.lock)
+                .chain(self.brightness.iter().flatten())
                 .chain(&self.desktop)
                 .chain(self.panel.iter().map(|(binding, _)| binding))
             {
@@ -216,7 +228,27 @@ impl Dispatch<Binding, ()> for State {
                 break;
             }
             let keys = &mut input.shortcuts;
-            if matches!(event, Event::Pressed)
+            if let Some(pair) = &keys.brightness
+                && pair.contains(binding)
+            {
+                match event {
+                    Event::Pressed => {
+                        keys.guard = ExitGuard::default();
+                        keys.held = Some(binding.clone());
+                        let report = if binding == &pair[0] {
+                            "brightness-down-v1"
+                        } else {
+                            "brightness-up-v1"
+                        };
+                        state.report(report);
+                    }
+                    Event::Released | Event::StopRepeat if keys.held.as_ref() == Some(binding) => {
+                        keys.held = None;
+                        state.report("brightness-stop-v1");
+                    }
+                    _ => {}
+                }
+            } else if matches!(event, Event::Pressed)
                 && keys
                     .switch
                     .as_mut()
@@ -308,8 +340,13 @@ impl State {
         if self.exit_deadline.take().is_some() {
             self.report("cancel-v1");
         }
+        let mut stop = false;
         for input in &mut self.inputs {
+            stop |= input.shortcuts.held.take().is_some();
             input.shortcuts.reset();
+        }
+        if stop {
+            self.report("brightness-stop-v1");
         }
     }
 

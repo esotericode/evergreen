@@ -1,13 +1,18 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! Direct launcher for private, disposable console and dedicated trial sessions.
+mod automatic_sleep;
+mod backlight;
+mod brightness;
 mod console;
 mod cover;
+mod dimming;
 mod idle;
 mod locker;
 mod notify;
 mod preferences;
 mod processes;
 mod recovery;
+mod screen_off;
 mod seat;
 mod sleep;
 mod trial;
@@ -90,6 +95,7 @@ struct Session {
     render: Option<PathBuf>,
     display: Option<PathBuf>,
     launched: bool,
+    dimming: Option<dimming::Worker>,
     panel_restarts: Restarts<2>,
     notify: notify::Notify,
 }
@@ -165,6 +171,7 @@ impl Session {
             render,
             display: None,
             launched: false,
+            dimming: None,
             panel_restarts: Restarts::default(),
             notify: notify::Notify::from_env()?,
         })
@@ -240,9 +247,18 @@ impl Session {
 
         // Start the bus once activated helpers can inherit the private display.
         let bus = run.join("bus");
+        let mut daemon = self.command("dbus-daemon");
+        if self.trial.is_some() {
+            // Only this login's bus and activated services discover our
+            // settings provider. Other desktops keep their own portal choices.
+            daemon.env(
+                "XDG_DATA_DIRS",
+                "/usr/lib/evergreen-trial/share:/usr/local/share:/usr/share",
+            );
+        }
         children.start(
             Role::Bus,
-            self.command("dbus-daemon")
+            daemon
                 .args(["--session", "--nofork", "--nopidfile"])
                 .arg(format!("--address=unix:path={}", bus.display())),
         )?;
@@ -303,8 +319,26 @@ impl Session {
                 locker.seat = Some(seat);
             }
             if let Some(rx) = &mut locker.preferences {
-                let policy = *rx.borrow_and_update();
+                let policy = rx.borrow_and_update().lock;
                 locker.configure(policy);
+            }
+            if let (Some(rx), Some(seat), Some(guard)) =
+                (&locker.preferences, &locker.seat, &locker.sleep)
+            {
+                // Private fixtures have a private login1 bus and a synthetic
+                // backlight in the disposable home. Never use host devices.
+                let root = if self.console {
+                    PathBuf::from("/sys/class/backlight")
+                } else {
+                    self.dir.path().join("home/backlight")
+                };
+                self.dimming = Some(dimming::Worker::start(
+                    self.display.clone().expect("started display"),
+                    root,
+                    seat,
+                    guard,
+                    rx.clone(),
+                ));
             }
             children.locker = Some(locker);
         }
@@ -315,6 +349,10 @@ impl Session {
             supervisor.set_nonblocking(true)?;
             let mut manager = self.command(self.bin.join("evergreen-wm"));
             manager.args(["--private-session", "--panel-state"]);
+            let brightness = self.dimming.as_ref().map(|worker| worker.keys.clone());
+            if brightness.is_some() {
+                manager.arg("--brightness-keys");
+            }
             let lock = children.locker.as_mut().map(|locker| {
                 manager.arg("--test-lock");
                 locker.bind(restore.as_mut())
@@ -336,7 +374,7 @@ impl Session {
             // between panel launches, even with a slow status listener.
             let (tx, rx) = watch::channel(None);
             let outcome = tokio::select! {
-                result = watch_manager(reports, tx, lock) => result,
+                result = watch_manager(reports, tx, lock, brightness) => result,
                 result = checkpoints.collect(&supervisor), if recover => return result,
                 result = self.run_panel(children, &mode, rx, &supervisor) => result.map(|_| End::Finished),
             };
@@ -416,6 +454,10 @@ impl Session {
             // before starting a foreground client or waiting for readiness.
             {
                 let (peer, endpoint) = UnixStream::pair()?;
+                if let Some(worker) = &self.dimming {
+                    worker.keys.attach(&peer)?;
+                    panel.arg("--brightness-meter");
+                }
                 evergreen_state::attach(supervisor, &peer)?;
                 children.start_with_input(
                     Role::Panel,
@@ -547,9 +589,13 @@ async fn watch_manager(
     mut reports: Reports,
     tx: watch::Sender<Option<Area>>,
     lock: Option<locker::Sender>,
+    mut brightness: Option<brightness::Keys>,
 ) -> io::Result<End> {
     let mut bound = false;
-    while let Some(line) = reports.next_line().await? {
+    let mut held = None;
+    while let Some(line) =
+        brightness::Repeat::next_line(&mut held, &mut brightness, &mut reports).await?
+    {
         if let Some(lock) = &lock {
             let event = match line.as_str() {
                 "lock-v1" => Some(locker::Event::Request),
@@ -713,6 +759,9 @@ async fn main() -> io::Result<()> {
     };
     if session.launched {
         session.notify.stopping();
+    }
+    if let Some(worker) = session.dimming.take() {
+        worker.stop().await;
     }
     children.shutdown().await?;
     session.dir.close()?;

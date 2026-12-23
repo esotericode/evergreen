@@ -2,15 +2,17 @@
 # Local trial only. Build from packaging/arch in a reviewed Evergreen checkout.
 pkgname=evergreen-trial
 pkgver=0.1.0
-pkgrel=14
+pkgrel=19
 pkgdesc='Evergreen Wayland session for the dedicated evergreen-trial account'
 arch=('x86_64')
 url='https://github.com/esotericode/evergreen'
 license=('GPL-3.0-or-later')
 depends=('river>=0.5.2' 'swaylock>=1.8.6' 'dbus' 'systemd' 'glibc' 'gcc-libs'
          'mesa' 'wayland' 'libxkbcommon' 'vulkan-icd-loader' 'vulkan-driver'
-         'fontconfig' 'ttf-dejavu' 'libpulse')
-optdepends=('gsettings-desktop-schemas: Desktop button layout for compatible applications'
+         'fontconfig' 'ttf-dejavu' 'libpulse' 'xdg-desktop-portal>=1.22.2')
+optdepends=('xdg-desktop-portal-gtk: GTK settings and file chooser for compatible applications'
+            'upower: Detect the power source for display and sleep timers'
+            'gsettings-desktop-schemas: Desktop button layout for compatible applications'
             'kdialog: Browse for a custom wallpaper in Evergreen Settings'
             'pipewire-audio: Play audio through the login’s PipeWire service'
             'pipewire-pulse: Connect PulseAudio applications to PipeWire')
@@ -34,9 +36,14 @@ check() {
 
 package() {
     local binary
-    for binary in evergreen-session evergreen-wm evergreen-panel evergreen-settings; do
+    for binary in evergreen-session evergreen-wm evergreen-panel evergreen-settings evergreen-appearance; do
         install -Dm755 "$startdir/../../target/release/$binary" "$pkgdir/usr/lib/$pkgname/$binary"
     done
+    local share="$pkgdir/usr/lib/$pkgname/share"
+    install -Dm644 "$startdir/evergreen.portal" -t "$share/xdg-desktop-portal/portals"
+    install -Dm644 "$startdir/evergreen-portals.conf" -t "$share/xdg-desktop-portal"
+    install -Dm644 "$startdir/org.freedesktop.impl.portal.desktop.evergreen.service" \
+        -t "$share/dbus-1/services"
     install -Dm644 "$startdir/50_evergreen.gschema.override" \
         "$pkgdir/usr/share/glib-2.0/schemas/50_evergreen.gschema.override"
     install -Dm644 "$srcdir/lock-prompt.png" "$pkgdir/usr/lib/evergreen-trial/lock-prompt.png"

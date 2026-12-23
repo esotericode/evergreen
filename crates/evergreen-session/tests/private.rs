@@ -2107,6 +2107,16 @@ const POINTED: [u8; 3] = [57; 3];
 const APPLY_ON: [u8; 3] = [136, 202, 255];
 const APPLY_OFF: [u8; 3] = [45; 3];
 
+// Apply can be disabled both before the draft renders and during the write.
+// Wait for the expected line in the test file as well as the disabled button.
+fn expect_applied_setting(run: &Run, path: &Path, expected: &str) {
+    expect_frame(run, &format!("Apply disabled and {expected} saved"), |p| {
+        let at = (618 * 1280 + 940) * 3;
+        p[at..at + 3] == APPLY_OFF
+            && fs::read_to_string(path).is_ok_and(|s| s.lines().any(|line| line == expected))
+    });
+}
+
 fn open_settings(run: &Run) {
     run.keys(LAUNCHER_KEYS);
     expect_launcher(run, true);
@@ -2127,6 +2137,110 @@ fn expect_settings(run: &Run) {
         };
         pixel(320, 687) == [62; 3] && pixel(500, 687) == [26; 3] && pixel(396, 92) == CHOSEN
     });
+}
+
+#[test]
+#[ignore = "requires private River, grim, wev and wtype"]
+fn power_settings_follow_the_charger_without_losing_edits_or_changing_lock() {
+    let run = application_session();
+    let dir = run.root().join("home/.config/evergreen");
+    fs::create_dir_all(&dir).unwrap();
+    let file = dir.join("settings.toml");
+    let original = "automatic_lock = false # keep\nidle_lock_minutes = 15\n";
+    fs::write(&file, original).unwrap();
+    let status = run.root().join("run/evergreen-dimming");
+    let mut mouse = Mouse::new(&run.socket());
+    mouse.move_to(1100, 570);
+    open_settings(&run);
+    mouse.move_to(270, 282);
+    expect_settings_pixel(&run, "Power hover", 247, 282, POINTED);
+    mouse.button(0x110, true);
+    mouse.button(0x110, false);
+    expect_settings_pixel(&run, "Power selected", 247, 282, CHOSEN);
+    let apply = |label, color| expect_settings_pixel(&run, label, 940, 618, color);
+    let saved = || fs::read_to_string(&file).unwrap();
+    let off = run.root().join("run/evergreen-screen-off");
+    let source = |plugged| {
+        let name = if plugged { "plugged" } else { "battery" };
+        fs::write(&status, name).unwrap();
+        fs::write(&off, name).unwrap();
+        expect_frame(&run, "active power source", |p| {
+            let left = if plugged { 893 } else { 716 };
+            (148..166).any(|y| {
+                (left..left + 65).any(|x| {
+                    let i = (y * 1280 + x) * 3;
+                    p[i + 2] > 210 && p[i + 2].saturating_sub(p[i]) > 60
+                })
+            })
+        })
+    };
+    // A disabled Apply looks the same before and after these keys. Observe
+    // the next keyboard action before making the power controls available.
+    run.keys(&[
+        "-k", "Home", "-k", "Return", "-M", "ctrl", "-k", "Tab", "-m", "ctrl",
+    ]);
+    expect_settings_pixel(&run, "About after unavailable controls", 247, 320, CHOSEN);
+    run.keys(&[
+        "-M", "ctrl", "-M", "shift", "-k", "Tab", "-m", "shift", "-m", "ctrl",
+    ]);
+    expect_settings_pixel(&run, "back on Power", 247, 282, CHOSEN);
+    apply("unavailable", APPLY_OFF);
+    assert_eq!(saved(), original);
+    source(true);
+    mouse.move_to(745, 235);
+    expect_settings_pixel(&run, "battery interval", 670, 235, POINTED);
+    mouse.button(0x110, true);
+    mouse.button(0x110, false);
+    expect_settings_pixel(&run, "dim interval menu", 802, 399, APPLY_OFF);
+    mouse.move_to(745, 267);
+    expect_settings_pixel(&run, "30 seconds", 670, 267, CHOSEN);
+    mouse.button(0x110, true);
+    mouse.button(0x110, false);
+    apply("battery draft", APPLY_ON);
+    mouse.move_to(1100, 570);
+    source(false);
+    expect_settings_pixel(&run, "draft retained", 670, 235, CHOSEN);
+    mouse.move_to(916, 302);
+    expect_settings_pixel(&run, "off interval", 942, 302, POINTED);
+    mouse.button(0x110, true);
+    mouse.button(0x110, false);
+    expect_settings_pixel(&run, "off interval menu", 973, 442, APPLY_OFF);
+    run.keys(&["-k", "Escape"]);
+    expect_settings_pixel(&run, "just the menu closed", 973, 442, [35; 3]);
+    apply("draft retained after dismissal", APPLY_ON);
+    run.keys(&["-k", "Escape"]);
+    apply("after undo", APPLY_OFF);
+    assert_eq!(saved(), original);
+    run.keys(&[
+        "-k", "Up", "-k", "Left", "-k", "Tab", "-k", "Home", "-k", "Right", "-k", "Tab", "-k",
+        "Left", "-k", "Tab", "-k", "Home", "-k", "Return",
+    ]);
+    expect_applied_setting(&run, &file, "off_plugged_seconds = 3600");
+    assert!(saved().starts_with(original) && saved().contains("dim_battery_seconds = 30"));
+    assert!(
+        saved().contains("dim_plugged_seconds = 600")
+            && saved().contains("off_battery_seconds = 60")
+    );
+    run.keys(&["-k", "End"]);
+    apply("draft before external change", APPLY_ON);
+    fs::write(&file, saved().replace("seconds = 600", "seconds = 60")).unwrap();
+    apply("external change", APPLY_OFF);
+    fs::write(&status, "no-backlight").unwrap();
+    expect_frame(&run, "backlight unavailable", |p| {
+        (600..636).any(|y| {
+            (464..620).any(|x| {
+                let i = (y * 1280 + x) * 3;
+                p[i] > 200 && p[i].saturating_sub(p[i + 1]) > 50
+            })
+        })
+    });
+    run.keys(&["-k", "End", "-k", "Return"]);
+    apply("after removal", APPLY_OFF);
+    assert!(saved().contains("dim_battery_seconds = 30"));
+    run.keys(&["-k", "Down", "-k", "End"]);
+    apply("screen off remains available", APPLY_ON);
+    kill_process(Pid::from_child(&run.child), Signal::INT).unwrap();
+    run.finish(true);
 }
 
 #[test]
@@ -2185,7 +2299,7 @@ fn screen_lock_settings_separate_idle_from_manual_and_keep_other_drafts() {
     mouse.button(0x110, false);
     apply(APPLY_ON);
     run.keys(&["-M", "ctrl", "-k", "Tab", "-m", "ctrl"]);
-    expect_settings_pixel(&run, "About", 247, 282, CHOSEN);
+    expect_settings_pixel(&run, "Power", 247, 282, CHOSEN);
     run.keys(&[
         "-M", "ctrl", "-M", "shift", "-k", "Tab", "-m", "shift", "-m", "ctrl",
     ]);
@@ -2249,7 +2363,9 @@ fn touchpad_settings_without_a_device_leave_preferences_and_other_drafts_alone()
     ]);
     expect_settings_pixel(&run, "Screen Lock follows Touchpad", 247, 244, CHOSEN);
     run.keys(&["-M", "ctrl", "-k", "Tab", "-m", "ctrl"]);
-    expect_settings_pixel(&run, "About remains reachable", 247, 282, CHOSEN);
+    expect_settings_pixel(&run, "Power follows Screen Lock", 247, 282, CHOSEN);
+    run.keys(&["-M", "ctrl", "-k", "Tab", "-m", "ctrl"]);
+    expect_settings_pixel(&run, "About remains reachable", 247, 320, CHOSEN);
     assert_eq!(fs::read_to_string(&file).unwrap(), original);
     run.keys(&["-M", "ctrl", "-k", "Tab", "-m", "ctrl"]);
     expect_settings_pixel(&run, "wallpaper draft retained", 940, 618, APPLY_ON);
@@ -2382,6 +2498,101 @@ fn terminal_settings_follow_external_edits_and_preserve_a_pending_wallpaper() {
 
 #[test]
 #[ignore = "requires private River, grim and wtype"]
+fn power_settings_apply_and_cancel_sleep_independently_of_display_and_lock() {
+    let run = application_session();
+    let dir = run.root().join("home/.config/evergreen");
+    fs::create_dir_all(&dir).unwrap();
+    let file = dir.join("settings.toml");
+    let original = "automatic_lock = false # keep\noff_plugged_seconds = 120\n";
+    fs::write(&file, original).unwrap();
+    for status in [
+        "evergreen-dimming",
+        "evergreen-screen-off",
+        "evergreen-automatic-sleep",
+    ] {
+        fs::write(run.root().join("run").join(status), "plugged").unwrap();
+    }
+    let mut mouse = Mouse::new(&run.socket());
+    mouse.move_to(1100, 570);
+    open_settings(&run);
+    press_at(&mut mouse, 270, 282, 0x110);
+    expect_settings_pixel(&run, "Power page", 247, 282, CHOSEN);
+    let apply = |color| expect_settings_pixel(&run, "sleep Apply", 940, 618, color);
+    mouse.move_to(745, 367);
+    expect_settings_pixel(&run, "sleep on battery", 670, 367, POINTED);
+    press_at(&mut mouse, 745, 367, 0x110);
+    // Sample above the card. The card and the open list share a background.
+    expect_settings_pixel(&run, "sleep interval menu", 800, 96, APPLY_OFF);
+    mouse.move_to(745, 96);
+    expect_settings_pixel(&run, "one minute", 670, 96, CHOSEN);
+    press_at(&mut mouse, 745, 96, 0x110);
+    apply(APPLY_ON);
+    run.keys(&["-k", "Escape"]);
+    apply(APPLY_OFF);
+    assert_eq!(fs::read_to_string(&file).unwrap(), original);
+    let save = |plugged| {
+        apply(APPLY_ON);
+        run.keys(&["-k", "Return"]);
+        expect_applied_setting(&run, &file, &format!("sleep_plugged_seconds = {plugged}"));
+        let saved = fs::read_to_string(&file).unwrap();
+        assert!(
+            saved.starts_with(original)
+                && saved
+                    .lines()
+                    .any(|line| line == "sleep_battery_seconds = 60"),
+            "{saved}"
+        );
+    };
+    run.keys(&["-k", "Home", "-k", "Tab", "-k", "Left"]);
+    save(3600);
+    run.keys(&["-k", "End"]);
+    save(0);
+    kill_process(Pid::from_child(&run.child), Signal::INT).unwrap();
+    run.finish(true);
+}
+
+#[test]
+#[ignore = "requires private River, grim and wtype"]
+fn app_colors_keep_wallpaper_and_color_drafts_separate() {
+    let run = application_session();
+    let path = run.root().join("home/.config/evergreen/settings.toml");
+    let mut mouse = Mouse::new(&run.socket());
+    mouse.move_to(1100, 570);
+    open_settings(&run);
+    let apply = |color| expect_settings_pixel(&run, "Apply state", 940, 618, color);
+    run.keys(&["-k", "Right"]);
+    apply(APPLY_ON);
+    press_at(&mut mouse, 615, 103, 0x110);
+    apply(APPLY_OFF);
+    press_at(&mut mouse, 863, 232, 0x110);
+    apply(APPLY_ON);
+    run.keys(&["-k", "Escape"]);
+    apply(APPLY_OFF);
+    assert!(!path.exists());
+    run.keys(&["-k", "Right", "-k", "Tab"]);
+    // Sample the padding above both labels. With a wider font the end of
+    // the Wallpaper tab can occupy the former App colors probe position.
+    expect_settings_pixel(&run, "wallpaper draft", 480, 93, CHOSEN);
+    apply(APPLY_ON);
+    run.keys(&["-k", "Tab"]);
+    expect_settings_pixel(&run, "color draft", 615, 93, CHOSEN);
+    apply(APPLY_ON);
+    run.keys(&["-k", "Return"]);
+    expect_applied_setting(&run, &path, "app_color_scheme = \"light\"");
+    let saved = fs::read_to_string(&path).unwrap();
+    assert!(!saved.contains("wallpaper"), "{saved}");
+    run.keys(&["-k", "Home"]);
+    apply(APPLY_ON);
+    fs::remove_file(&path).unwrap();
+    apply(APPLY_OFF);
+    run.keys(&["-k", "Tab"]);
+    apply(APPLY_ON);
+    kill_process(Pid::from_child(&run.child), Signal::INT).unwrap();
+    run.finish(true);
+}
+
+#[test]
+#[ignore = "requires private River, grim and wtype"]
 fn wallpaper_settings_is_a_separate_application_and_previews_before_apply() {
     let mut run = application_session();
     let dir = run.root().join("home/.config/evergreen");
@@ -2394,10 +2605,12 @@ fn wallpaper_settings_is_a_separate_application_and_previews_before_apply() {
     open_settings(&run);
     let selected = |run: &Run, i: usize| {
         expect_frame(run, "picture selected", |p| {
-            // The outer row of the ring around one thumbnail. A graphics card
-            // smooths the inner row.
-            let at = (458 * 1280 + 515 + i * 113) * 3;
-            p[at..at + 3] == [136, 202, 255]
+            // The tab header can round a pixel differently across renderers.
+            // Check the selected thumbnail's top edge, away from the image.
+            (458..=460).any(|y| {
+                let at = (y * 1280 + 515 + i * 113) * 3;
+                p[at..at + 3] == [136, 202, 255]
+            })
         });
     };
     selected(&run, 0);

@@ -13,7 +13,7 @@ use std::{
     mem::MaybeUninit,
     os::{
         fd::{AsFd, OwnedFd},
-        unix::net::{UnixDatagram, UnixStream},
+        unix::net::UnixStream,
     },
     sync::Arc,
     time::Duration,
@@ -44,8 +44,8 @@ pub fn inherited() -> io::Result<OwnedFd> {
     input.as_fd().try_clone_to_owned()
 }
 
-/// Pass the supervisor's new peer to the manager without reopening a path.
-pub fn attach(control: &UnixDatagram, peer: &UnixStream) -> io::Result<()> {
+/// Pass an unnamed stream before the receiver starts its normal protocol.
+pub fn attach(control: impl AsFd, peer: &UnixStream) -> io::Result<()> {
     let mut space = [MaybeUninit::uninit(); rustix::cmsg_space!(ScmRights(1))];
     let mut buf = SendAncillaryBuffer::new(&mut space);
     let fds = [peer.as_fd()];
@@ -421,7 +421,7 @@ mod tests {
     #[test]
     fn descriptor_is_connected_and_close_on_exec() {
         use std::io::{Read, Write};
-        let (supervisor, manager) = UnixDatagram::pair().unwrap();
+        let (supervisor, manager) = std::os::unix::net::UnixDatagram::pair().unwrap();
         let (peer, mut panel) = UnixStream::pair().unwrap();
         attach(&supervisor, &peer).unwrap();
         drop(peer);
