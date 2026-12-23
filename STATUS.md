@@ -1,6 +1,6 @@
 # Current status and handoff
 
-**2026-12-23 · [M4](ROADMAP.md) in progress · L31–L35 integration · L36 ready**
+**2026-12-23 · [M4](ROADMAP.md) in progress · [L31–L35 · PR #43](https://github.com/esotericode/evergreen/pull/43) · L36 ready**
 
 The test laptop has **Evergreen (Trial) 0.1.0-19** from `5c2adcb`. All 23 installed files passed verification. Release 18 (`fc9d810`) is available for [rollback](docs/research/2026-12-21-trial-entry.md). The [progress log](docs/tracking/LOG.md) records the work and dated test reports.
 

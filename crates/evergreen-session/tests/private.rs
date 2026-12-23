@@ -2107,6 +2107,16 @@ const POINTED: [u8; 3] = [57; 3];
 const APPLY_ON: [u8; 3] = [136, 202, 255];
 const APPLY_OFF: [u8; 3] = [45; 3];
 
+// Apply can be disabled both before the draft renders and during the write.
+// Wait for the expected line in the test file as well as the disabled button.
+fn expect_applied_setting(run: &Run, path: &Path, expected: &str) {
+    expect_frame(run, &format!("Apply disabled and {expected} saved"), |p| {
+        let at = (618 * 1280 + 940) * 3;
+        p[at..at + 3] == APPLY_OFF
+            && fs::read_to_string(path).is_ok_and(|s| s.lines().any(|line| line == expected))
+    });
+}
+
 fn open_settings(run: &Run) {
     run.keys(LAUNCHER_KEYS);
     expect_launcher(run, true);
@@ -2164,7 +2174,16 @@ fn power_settings_follow_the_charger_without_losing_edits_or_changing_lock() {
             })
         })
     };
-    run.keys(&["-k", "Home", "-k", "Return"]);
+    // A disabled Apply looks the same before and after these keys. Observe
+    // the next keyboard action before making the power controls available.
+    run.keys(&[
+        "-k", "Home", "-k", "Return", "-M", "ctrl", "-k", "Tab", "-m", "ctrl",
+    ]);
+    expect_settings_pixel(&run, "About after unavailable controls", 247, 320, CHOSEN);
+    run.keys(&[
+        "-M", "ctrl", "-M", "shift", "-k", "Tab", "-m", "shift", "-m", "ctrl",
+    ]);
+    expect_settings_pixel(&run, "back on Power", 247, 282, CHOSEN);
     apply("unavailable", APPLY_OFF);
     assert_eq!(saved(), original);
     source(true);
@@ -2196,12 +2215,7 @@ fn power_settings_follow_the_charger_without_losing_edits_or_changing_lock() {
         "-k", "Up", "-k", "Left", "-k", "Tab", "-k", "Home", "-k", "Right", "-k", "Tab", "-k",
         "Left", "-k", "Tab", "-k", "Home", "-k", "Return",
     ]);
-    apply("saved", APPLY_OFF);
-    let end = Instant::now() + Duration::from_secs(5);
-    while !saved().contains("off_plugged_seconds = 3600") {
-        assert!(Instant::now() < end, "power settings still {}", saved());
-        std::thread::sleep(Duration::from_millis(15));
-    }
+    expect_applied_setting(&run, &file, "off_plugged_seconds = 3600");
     assert!(saved().starts_with(original) && saved().contains("dim_battery_seconds = 30"));
     assert!(
         saved().contains("dim_plugged_seconds = 600")
@@ -2507,8 +2521,8 @@ fn power_settings_apply_and_cancel_sleep_independently_of_display_and_lock() {
     mouse.move_to(745, 367);
     expect_settings_pixel(&run, "sleep on battery", 670, 367, POINTED);
     press_at(&mut mouse, 745, 367, 0x110);
-    // The bottom row has more room above the field.
-    expect_settings_pixel(&run, "sleep interval menu", 800, 162, APPLY_OFF);
+    // Sample above the card. The card and the open list share a background.
+    expect_settings_pixel(&run, "sleep interval menu", 800, 96, APPLY_OFF);
     mouse.move_to(745, 96);
     expect_settings_pixel(&run, "one minute", 670, 96, CHOSEN);
     press_at(&mut mouse, 745, 96, 0x110);
@@ -2516,25 +2530,23 @@ fn power_settings_apply_and_cancel_sleep_independently_of_display_and_lock() {
     run.keys(&["-k", "Escape"]);
     apply(APPLY_OFF);
     assert_eq!(fs::read_to_string(&file).unwrap(), original);
-    run.keys(&["-k", "Home", "-k", "Tab", "-k", "Left", "-k", "Return"]);
-    apply(APPLY_OFF);
-    let saved = fs::read_to_string(&file).unwrap();
-    assert!(saved.starts_with(original));
-    assert!(
-        saved.contains("sleep_battery_seconds = 60")
-            && saved.contains("sleep_plugged_seconds = 3600"),
-        "{saved}"
-    );
-    run.keys(&["-k", "End", "-k", "Return"]);
-    apply(APPLY_OFF);
-    let end = Instant::now() + Duration::from_secs(5);
-    while !fs::read_to_string(&file)
-        .unwrap()
-        .contains("sleep_plugged_seconds = 0")
-    {
-        assert!(Instant::now() < end, "Never was not saved");
-        std::thread::sleep(Duration::from_millis(15));
-    }
+    let save = |plugged| {
+        apply(APPLY_ON);
+        run.keys(&["-k", "Return"]);
+        expect_applied_setting(&run, &file, &format!("sleep_plugged_seconds = {plugged}"));
+        let saved = fs::read_to_string(&file).unwrap();
+        assert!(
+            saved.starts_with(original)
+                && saved
+                    .lines()
+                    .any(|line| line == "sleep_battery_seconds = 60"),
+            "{saved}"
+        );
+    };
+    run.keys(&["-k", "Home", "-k", "Tab", "-k", "Left"]);
+    save(3600);
+    run.keys(&["-k", "End"]);
+    save(0);
     kill_process(Pid::from_child(&run.child), Signal::INT).unwrap();
     run.finish(true);
 }
@@ -2558,18 +2570,17 @@ fn app_colors_keep_wallpaper_and_color_drafts_separate() {
     apply(APPLY_OFF);
     assert!(!path.exists());
     run.keys(&["-k", "Right", "-k", "Tab"]);
-    expect_settings_pixel(&run, "wallpaper draft", 470, 103, CHOSEN);
+    // Sample the padding above both labels. With a wider font the end of
+    // the Wallpaper tab can occupy the former App colors probe position.
+    expect_settings_pixel(&run, "wallpaper draft", 480, 93, CHOSEN);
     apply(APPLY_ON);
     run.keys(&["-k", "Tab"]);
-    expect_settings_pixel(&run, "color draft", 567, 103, CHOSEN);
+    expect_settings_pixel(&run, "color draft", 615, 93, CHOSEN);
     apply(APPLY_ON);
     run.keys(&["-k", "Return"]);
-    apply(APPLY_OFF);
+    expect_applied_setting(&run, &path, "app_color_scheme = \"light\"");
     let saved = fs::read_to_string(&path).unwrap();
-    assert!(
-        saved.contains("app_color_scheme = \"light\"") && !saved.contains("wallpaper"),
-        "{saved}"
-    );
+    assert!(!saved.contains("wallpaper"), "{saved}");
     run.keys(&["-k", "Home"]);
     apply(APPLY_ON);
     fs::remove_file(&path).unwrap();
