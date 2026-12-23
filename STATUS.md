@@ -1,18 +1,18 @@
 # Current status and handoff
 
-**2026-12-23 · [M4](ROADMAP.md) in progress · L36–L39 merged · L40 in review · L41 next**
+**2026-12-23 · [M4](ROADMAP.md) in progress · L36–L40 merged · Start redesign (L42) in design · L41 after it**
 
-The test laptop has **Evergreen (Trial) 0.1.0-23** from `2f713bb`, which adds [notifications](docs/research/2026-12-23-notifications.md) to release 22. All 23 installed files passed verification. Release 22 (`23888f5`) is available for [rollback](docs/research/2026-12-21-trial-entry.md). L31–L35 merged in [PR #43](https://github.com/esotericode/evergreen/pull/43), L37 in [PR #46](https://github.com/esotericode/evergreen/pull/46), L38 in [PR #47](https://github.com/esotericode/evergreen/pull/47), L36 in [PR #48](https://github.com/esotericode/evergreen/pull/48) and L39 in [PR #49](https://github.com/esotericode/evergreen/pull/49), with a [first-search fix](docs/tracking/LOG.md) in [PR #50](https://github.com/esotericode/evergreen/pull/50). [L40](docs/research/2026-12-23-missed-notifications.md), the list of missed notifications, is in [PR #51](https://github.com/esotericode/evergreen/pull/51). That request also numbers trial release 24, which is not installed yet. The [progress log](docs/tracking/LOG.md) records the work and dated test reports.
+The test laptop has **Evergreen (Trial) 0.1.0-24** from `7677f98`, which adds the [list of missed notifications](docs/research/2026-12-23-missed-notifications.md) to release 23. All 23 installed files passed verification. Release 23 (`2f713bb`) is available for [rollback](docs/research/2026-12-21-trial-entry.md). L31–L35 merged in [PR #43](https://github.com/esotericode/evergreen/pull/43), L37 in [PR #46](https://github.com/esotericode/evergreen/pull/46), L38 in [PR #47](https://github.com/esotericode/evergreen/pull/47), L36 in [PR #48](https://github.com/esotericode/evergreen/pull/48) and L39 in [PR #49](https://github.com/esotericode/evergreen/pull/49), with a [first-search fix](docs/tracking/LOG.md) in [PR #50](https://github.com/esotericode/evergreen/pull/50). [L40](docs/research/2026-12-23-missed-notifications.md), the list of missed notifications, is in [PR #51](https://github.com/esotericode/evergreen/pull/51). The [progress log](docs/tracking/LOG.md) records the work and dated test reports.
 
 ## Resume here
 
-**Try the merged work on the laptop.** Trial release 23 has the [new look](docs/research/2026-12-23-ui-consistency.md), the Power page, the volume keys and notifications:
+**Try the merged work on the laptop.** Trial release 24 has the [new look](docs/research/2026-12-23-ui-consistency.md), the Power page, the volume keys and notifications:
 
 1. Leave an unsaved KWrite document open and choose **Start → Power → Restart**. Expect its save prompt and a notice that the [restart was cancelled](docs/research/2026-12-23-session-actions.md).
 2. Choose **Sleep**, wake the laptop and unlock. Expect the same windows.
 3. Tap each [volume key](docs/research/2026-12-23-volume-keys.md) once at a comfortable level. Expect one 5% step or one mute change for each tap.
 4. Send yourself a message from a browser or chat app. Expect a [card](docs/research/2026-12-23-notifications.md) above the clock that opens the message when clicked.
-5. After release 24, let a message time out. Expect a blue dot on the [bell](docs/research/2026-12-23-missed-notifications.md). Press **Super+N**, then Enter to open it. Turn **Do Not Disturb** on, send another one and expect it only in the list.
+5. Let a message time out. Expect a blue dot on the [bell](docs/research/2026-12-23-missed-notifications.md). Press **Super+N**, then Enter to open it. Turn **Do Not Disturb** on, send another one and expect it only in the list.
 6. Close everything, then try **Sign out**, **Restart** and **Shut down** once each.
 
 **L41 · Join a Wi-Fi network.** The [network reading](docs/research/2026-12-21-trial-status.md) beside the clock is text only, so joining a network still takes another desktop or a terminal. Start with the design check in [AGENTS.md](AGENTS.md).
