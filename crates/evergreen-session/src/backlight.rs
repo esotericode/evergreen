@@ -61,6 +61,23 @@ impl Reading {
         (target < self.level).then_some(target)
     }
 
+    fn step(&self, up: bool) -> u32 {
+        let increment = self.device.max.div_ceil(20);
+        if up {
+            self.level.saturating_add(increment).min(self.device.max)
+        } else {
+            // Never turn the panel off, or raise an already lower setting.
+            self.level
+                .saturating_sub(increment)
+                .max(increment.min(self.level))
+        }
+    }
+
+    fn percent(&self) -> u8 {
+        ((u64::from(self.level) * 100 + u64::from(self.device.max) / 2)
+            / u64::from(self.device.max)) as u8
+    }
+
     fn still_dimmed(&self, current: &Self) -> bool {
         self.device == current.device && self.target() == Some(current.level)
     }
@@ -94,19 +111,36 @@ impl Backlight {
         self.read().await.is_ok()
     }
 
-    async fn set(&self, level: u32) -> io::Result<()> {
-        let original = self.original.as_ref().expect("brightness restore point");
+    async fn set(&self, device: &Device, level: u32) -> io::Result<()> {
         timeout(Duration::from_millis(1200), async {
             self.login
-                .call::<_, _, ()>(
-                    "SetBrightness",
-                    &("backlight", original.device.name.as_str(), level),
-                )
+                .call::<_, _, ()>("SetBrightness", &("backlight", device.name.as_str(), level))
                 .await
                 .map_err(io::Error::other)
         })
         .await??;
         Ok(())
+    }
+
+    pub async fn adjust(&mut self, up: bool) -> io::Result<u8> {
+        let current = self.read().await?;
+        // River can deliver the key before or after the idle resume. Both
+        // orders must step from the same normal (pre-dim) level.
+        let base = self
+            .original
+            .as_ref()
+            .filter(|old| old.still_dimmed(&current))
+            .unwrap_or(&current);
+        let target = base.step(up);
+        if target != current.level {
+            self.set(&current.device, target).await?;
+        }
+        self.original = None;
+        let actual = self.read().await?;
+        if actual.device != current.device {
+            return Err(io::Error::other("backlight replaced"));
+        }
+        Ok(actual.percent())
     }
 
     pub async fn dim(&mut self) -> io::Result<()> {
@@ -118,7 +152,8 @@ impl Backlight {
             // Preserve the restore point even if a reply times out after
             // the provider accepted the change.
             self.original = Some(current);
-            self.set(target).await?;
+            self.set(&self.original.as_ref().unwrap().device, target)
+                .await?;
             eprintln!("idle display dimmed");
         }
         Ok(())
@@ -128,7 +163,7 @@ impl Backlight {
         if let Some(original) = &self.original {
             let current = self.read().await?;
             if original.still_dimmed(&current) {
-                self.set(original.level).await?;
+                self.set(&original.device, original.level).await?;
                 eprintln!("idle brightness restored");
             } else {
                 eprintln!("backlight changed, keeping current level");
@@ -142,6 +177,37 @@ impl Backlight {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn brightness_steps_preserve_fine_levels_and_never_switch_the_panel_off() {
+        for (max, level, down, up, percent) in [
+            (96_000, 45_200, 40_400, 50_000, 47),
+            (100, 3, 3, 8, 3),
+            (100, 8, 5, 13, 8),
+            (1, 1, 1, 1, 100),
+            (9, 0, 0, 1, 0),
+            (
+                u32::MAX,
+                u32::MAX,
+                u32::MAX - u32::MAX.div_ceil(20),
+                u32::MAX,
+                100,
+            ),
+        ] {
+            let reading = Reading {
+                device: Device {
+                    name: "panel".into(),
+                    inode: 1,
+                    max,
+                },
+                level,
+            };
+            assert_eq!(
+                (reading.step(false), reading.step(true), reading.percent()),
+                (down, up, percent)
+            );
+        }
+    }
 
     #[test]
     fn dimming_cannot_black_out_or_brighten_a_low_display() {

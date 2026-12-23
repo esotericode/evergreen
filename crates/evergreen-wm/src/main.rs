@@ -86,6 +86,7 @@ struct State {
     private: bool,
     locked: bool,
     test_lock: bool,
+    brightness_keys: bool,
     exit_deadline: Option<std::time::Instant>,
     screens: Vec<Screen>,
     inputs: Vec<Input>,
@@ -526,6 +527,7 @@ impl Dispatch<Manager, ()> for State {
                     state.private,
                     state.panel.is_some(),
                     state.test_lock,
+                    state.brightness_keys,
                     qh,
                 ),
                 seat: id,
@@ -812,6 +814,9 @@ impl Dispatch<Seat, ()> for State {
             Event::Removed => {
                 let input = state.inputs.remove(i);
                 input.pointer.destroy();
+                if state.brightness_keys {
+                    state.report("brightness-stop-v1");
+                }
                 input.shortcuts.destroy();
                 input.layer.destroy();
                 state.reset_shortcuts();
@@ -906,6 +911,7 @@ fn main() -> Result<(), Box<dyn Error>> {
         // River 0.5.2 did not replay session_locked on a replacement bind.
         // Only an explicit session_unlocked may clear an inherited lock.
         locked: restore.as_ref().is_some_and(|layout| layout.locked),
+        brightness_keys: private && std::env::args().any(|arg| arg == "--brightness-keys"),
         test_lock: private && std::env::args().any(|arg| arg == "--test-lock"),
         restore,
         panel,

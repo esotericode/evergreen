@@ -159,7 +159,7 @@ def serve(case):
             return
         if method == "SetBrightness":
             kind, name, value = args.unpack()
-            assert case == "sleep-dimming" and active and (kind, name) == ("backlight", "panel")
+            assert case in ("sleep-dimming", "sleep-brightness", "sleep-brightness-dim") and active and (kind, name) == ("backlight", "panel")
             if (ROOT / "reject-once").exists():
                 (ROOT / "reject-once").unlink()
                 invocation.return_dbus_error("org.freedesktop.DBus.Error.Failed", "simulated busy backlight")
@@ -244,7 +244,7 @@ def serve(case):
 
     bus.register_object(OBJECT, interface.interfaces[0], inhibit, prop, None)
     bus.register_object(PATH, interface.interfaces[1], inhibit, prop, None)
-    if case in ("sleep-dimming", "sleep-screen-off", "sleep-auto", "sleep-auto-policy", "sleep-settings"):
+    if case in ("sleep-brightness-dim", "sleep-dimming", "sleep-screen-off", "sleep-auto", "sleep-auto-policy", "sleep-settings"):
         bus.register_object(POWER_PATH, interface.interfaces[2], None, prop, None)
         reply = bus.call_sync("org.freedesktop.DBus", "/org/freedesktop/DBus", "org.freedesktop.DBus",
                               "RequestName", GLib.Variant("(su)", (POWER, 4)), None, 0, 2000, None)
@@ -277,7 +277,7 @@ def fixture(case, env, wait, done):
 
 
 def count(case):
-    if case in ("sleep-dimming", "sleep-screen-off") or case in FATAL or (case.startswith("seat-") and case != "seat-sleep"):
+    if case in ("sleep-dimming", "sleep-brightness", "sleep-brightness-dim", "sleep-screen-off") or case in FATAL or (case.startswith("seat-") and case != "seat-sleep"):
         return 1
     return 3 if case in ("sleep-auto", "sleep-auto-policy", "sleep-settings", "sleep-cycle", "sleep-lock", "sleep-renew") else 2
 
@@ -606,6 +606,118 @@ def exercise_screen_off(wait, events, signal, lock):
     assert "River reported unlock" not in events() and events().count("started Locker ") == 1
 
 
+def exercise_brightness(wait, events, signal, lock):
+    # No UPower on this bus. A hardware key needs only an active login
+    # and a single writable backlight through the private session proxy.
+    up, down = "XF86MonBrightnessUp", "XF86MonBrightnessDown"
+    status = Path(os.environ["XDG_RUNTIME_DIR"]) / "evergreen-dimming"
+    value = ROOT / "brightness"
+    writes = ROOT / "levels"
+    panel = Path.home() / "backlight/panel"
+    panel.parent.mkdir()
+    (ROOT / "max_brightness").write_text("1000")
+    value.write_text("501")
+    automatic_config(automatic=False)
+    wait("manual mode", lambda: "screen lock automatic=false" in events())
+
+    def keys(*args):
+        sp.run(["wtype", "-s", "120", *args], check=True, timeout=6)
+
+    def level(n):
+        wait(f"brightness {n}", lambda: value.read_text() == str(n))
+
+    def meter():
+        frame = lock["frame"](lock["PRIMARY"], lock["BUILTIN"])
+        # The accent bar is above the panel, in the lower center.
+        return bytes.fromhex("88caff") * 20 in frame[3 * 1280 * 575:3 * 1280 * 635]
+
+    keys("-k", up)
+    wait("missing backlight", lambda: "brightness adjustment failed" in events())
+    panel.symlink_to(ROOT)
+    duplicate = panel.with_name("other")
+    duplicate.symlink_to(ROOT)
+    keys("-k", down)
+    wait("ambiguous backlight", lambda: events().count("brightness adjustment failed") == 2)
+    assert not writes.exists()
+    duplicate.unlink()
+    log = ROOT / "focused"
+    with log.open("w") as output, sp.Popen(["stdbuf", "-oL", "wev"], stdout=output) as app:
+        try:
+            wait("keyboard focus", lambda: "wl_keyboard] enter:" in log.read_text())
+            keys("-k", up)
+            level(551)
+            wait("brightness meter", meter)
+            keys("-k", "x")
+            wait("typing with meter", lambda: "utf8: 'x'" in log.read_text())
+            assert "MonBrightness" not in log.read_text()
+            assert "wl_keyboard] leave:" not in log.read_text()
+            wait("meter dismissed", lambda: not meter())
+            assert writes.read_text().splitlines() == ["551"]
+            keys("-k", up, "-k", up, "-k", down)
+            level(601)
+            assert writes.read_text().splitlines() == ["551", "601", "651", "601"]
+            keys("-P", down, "-s", "820", "-p", down)
+            time.sleep(.25)
+            after = int(value.read_text())
+            assert 50 <= after < 551, after
+            time.sleep(.5)
+            level(after)
+            # River cancels repeats when an unrelated key is pressed.
+            keys("-P", up, "-s", "100", "-k", "x", "-s", "650", "-p", up)
+            level(after + 50)
+        finally:
+            app.terminate()
+
+    value.write_text("980")
+    keys("-k", up)
+    level(1000)
+    value.write_text("60")
+    keys("-k", down)
+    level(50)
+    (ROOT / "reject-once").touch()
+    keys("-k", up)
+    wait("rejected step", lambda: status.read_text() == "failed")
+    level(50)
+    keys("-k", up)
+    level(100)
+    signal("away")
+    wait("inactive", lambda: "local login inactive" in events())
+    keys("-k", up)
+    time.sleep(.3)
+    level(100)
+    signal("back")
+    wait("active again", lambda: "local login active again" in events())
+    keys("-k", down)
+    level(50)
+    lock["request"]()
+    wait("locked", lambda: "River reported lock" in events())
+    keys("-k", up)
+    time.sleep(.3)
+    level(50)
+
+
+def exercise_brightness_dim(wait, events):
+    panel = Path.home() / "backlight/panel"
+    panel.parent.mkdir()
+    (ROOT / "max_brightness").write_text("1000")
+    value = ROOT / "brightness"
+    value.write_text("701")
+    panel.symlink_to(ROOT)
+    path = Path.home() / ".config/evergreen/settings.toml"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text("dim_plugged_seconds = 30\n")
+    wait("idle dim", lambda: "idle display dimmed" in events(), timeout=40)
+    assert value.read_text() == "350"
+    sp.run(["wtype", "-s", "120", "-k", "XF86MonBrightnessDown"], check=True, timeout=5)
+    wait("step from normal level", lambda: value.read_text() == "651")
+    sp.run(["wtype", "-s", "120", "-k", "x"], check=True, timeout=5)
+    path.write_text("dim_plugged_seconds = 0\n")
+    wait("timer off", lambda: "display dim timer disabled" in events())
+    time.sleep(.3)
+    assert value.read_text() == "651"
+    assert "started Locker" not in events()
+
+
 def exercise_dimming(wait, events, trace, signal):
     status = Path(os.environ["XDG_RUNTIME_DIR"]) / "evergreen-dimming"
     wait("missing backlight", lambda: status.exists() and status.read_text() == "no-backlight")
@@ -760,6 +872,12 @@ def exercise(case, wait, events, crash, trace, lock, done, *, key=None, menu=Non
         return
     if case == "sleep-screen-off":
         exercise_screen_off(wait, events, signal, lock)
+        return
+    if case == "sleep-brightness":
+        exercise_brightness(wait, events, signal, lock)
+        return
+    if case == "sleep-brightness-dim":
+        exercise_brightness_dim(wait, events)
         return
     if case == "sleep-dimming":
         exercise_dimming(wait, events, trace, signal)

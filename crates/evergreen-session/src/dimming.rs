@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! Share UPower and session lifetime between independent idle monitors.
 //! This one changes backlight levels. screen_off owns output power.
-use crate::{backlight::Backlight, idle::Monitor, preferences::Preferences, seat};
+use crate::{backlight::Backlight, brightness, idle::Monitor, preferences::Preferences, seat};
 use evergreen_settings::PowerState;
 use futures_util::StreamExt;
 use std::{
@@ -20,6 +20,7 @@ const UPOWER: &str = "org.freedesktop.UPower";
 const RETRY: Duration = Duration::from_secs(15);
 
 pub struct Worker {
+    pub keys: brightness::Keys,
     stop: watch::Sender<()>,
     task: JoinHandle<()>,
 }
@@ -35,6 +36,7 @@ impl Worker {
         let (stop, done) = watch::channel(());
         let login = seat.session.clone();
         let active = seat.active.subscribe();
+        let (keys, controls) = brightness::channel(active.clone());
         let automatic = crate::automatic_sleep::Controller::new(guard, seat);
         let task = tokio::spawn(async move {
             let runtime = display.parent().expect("display socket in private runtime");
@@ -57,7 +59,7 @@ impl Worker {
                     settings,
                     source,
                     &active,
-                    &status,
+                    controls,
                     done,
                 )
                 .await;
@@ -74,7 +76,7 @@ impl Worker {
             tokio::join!(off, dim, suspend);
             observing.abort();
         });
-        Self { stop, task }
+        Self { keys, stop, task }
     }
 
     pub async fn stop(self) {
@@ -153,9 +155,10 @@ async fn run(
     mut settings: watch::Receiver<Preferences>,
     mut source: watch::Receiver<Option<bool>>,
     active: &watch::Receiver<bool>,
-    status: &Path,
+    mut controls: brightness::Controls,
     mut done: watch::Receiver<()>,
 ) -> io::Result<()> {
+    let status = socket.parent().unwrap().join(PowerState::FILE);
     let mut active = active.clone();
     let mut timer = Monitor::connect(socket, None).await?;
     timer.arm();
@@ -196,7 +199,7 @@ async fn run(
             Some(false) => PowerState::Plugged,
         };
         if Some(state) != last_status {
-            publish(status, state).await;
+            publish(&status, state).await;
             last_status = Some(state);
         }
         tokio::select! {
@@ -208,6 +211,27 @@ async fn run(
                 if changed.is_err() { break; }
                 if !available { available = light.available().await; }
             },
+            Some((when, up)) = controls.steps.recv() => {
+                // Keep slow writes serialized with dim/restore. Never apply
+                // stale commands from a previous visit to this seat.
+                if !awake || when.elapsed() > Duration::from_millis(350) {
+                    continue;
+                }
+                match light.adjust(up).await {
+                    Ok(level) => {
+                        available = true;
+                        failed = false;
+                        dimmed = false;
+                        controls.show(Some(level));
+                    }
+                    Err(error) => {
+                        eprintln!("brightness adjustment failed: {error}");
+                        available = light.available().await;
+                        failed = available;
+                        controls.show(None);
+                    }
+                }
+            }
             idle = timer.transition() => {
                 dimmed = idle? && delay.is_some();
                 if dimmed {

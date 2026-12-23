@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 mod applications;
+mod brightness;
 mod clock;
 mod direction;
 mod launcher;
@@ -42,6 +43,10 @@ const QUERY: &str = "menu-search";
 
 fn main() -> Result<(), iced_exwlshell::Error> {
     let endpoint = tasks::endpoint();
+    let meter = endpoint
+        .as_ref()
+        .filter(|_| std::env::args().any(|arg| arg == "--brightness-meter"))
+        .map(|peer| evergreen_state::receive(peer).expect("missing brightness endpoint"));
     let system = endpoint.is_some() && std::env::args().any(|arg| arg == "--system-status");
     let (shell_broadcast, events) = shell::channel();
     daemon(
@@ -50,6 +55,7 @@ fn main() -> Result<(), iced_exwlshell::Error> {
                 Panel::new(events.clone(), endpoint.is_none(), system),
                 Task::batch([
                     tasks::start(endpoint.as_ref()),
+                    brightness::listen(meter.as_ref()),
                     tray::start(endpoint.is_some()),
                     status::start(system),
                 ]),
@@ -109,6 +115,7 @@ enum Message {
     Tasks(tasks::Change),
     Tray(tray::Change),
     TrayMore,
+    Brightness(Option<u8>),
     VolumeOpen,
     VolumeEdit(window::Id, evergreen_panel::audio::Edit),
     PanelShortcut(evergreen_state::PanelShortcut),
@@ -155,6 +162,7 @@ struct Panel {
     outputs: Vec<u32>,
     bar: Option<window::Id>,
     switcher: Option<window::Id>,
+    meter: brightness::Meter,
     bar_width: i32,
     direction: Direction,
     menu: Menu,
@@ -177,6 +185,7 @@ impl Panel {
             outputs: Vec::new(),
             bar: None,
             switcher: None,
+            meter: brightness::Meter::default(),
             bar_width: 0,
             direction: if std::env::args().any(|arg| arg == "--rtl") {
                 Direction::Rtl
@@ -510,6 +519,9 @@ impl Panel {
 
     fn handle(&mut self, message: Message) -> Task<Message> {
         match message {
+            Message::Brightness(level) => {
+                return self.meter.show(level, self.outputs.first().copied());
+            }
             Message::Catalog(catalog) => {
                 if !self.standalone {
                     if let Some(background) = &mut self.background {
@@ -690,6 +702,7 @@ impl Panel {
                     // River removes surfaces on this output. Close the other backgrounds too.
                     self.bar = None;
                     self.switcher = None;
+                    self.meter.surface = None;
                     self.menu.popup = None;
                     let cleanup = self.dismiss();
                     if let Some(&next) = self.outputs.first() {
@@ -775,6 +788,7 @@ impl Panel {
                 return self.focus_search();
             }
             Message::Dismiss(id) if Some(id) == self.menu.popup => return self.dismiss(),
+            Message::Closed(id) if Some(id) == self.meter.surface => self.meter.surface = None,
             Message::Closed(id) if Some(id) == self.switcher => self.switcher = None,
             Message::Closed(id) if Some(id) == self.menu.popup => {
                 self.menu.popup = None;
@@ -947,6 +961,9 @@ impl Panel {
 
     fn view(&self, id: window::Id) -> Element<'_, Message> {
         let dir = self.direction;
+        if self.meter.surface == Some(id) {
+            return self.meter.view(dir);
+        }
         if self.switcher == Some(id) {
             return self.tasks.switcher(&self.launcher.icons, dir);
         }
