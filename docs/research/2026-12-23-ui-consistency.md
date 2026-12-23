@@ -68,4 +68,4 @@ These need a decision or a larger change:
 - **Tray captions.** The Super+B caption opens at the right edge instead of above the selected icon.
 - **Smallest Settings window.** Categories are icons whose names appear on hover.
 
-The physical display, the installed trial and right-to-left Settings were not checked. Hosted CI has not run on this branch.
+Trial release 20 is installed. Nobody has checked it on the physical display yet. Right-to-left Settings were not checked. Hosted CI has not run on this branch.
