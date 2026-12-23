@@ -51,6 +51,8 @@ The meter was viewed at 100% with a normal, muted and amplified level and with n
 
 `volume-keys` uses virtual speakers and headphones in a private PipeWire graph with synthetic keys. It covers single, quick and held presses, typing with the meter visible, quick mute toggles, an amplified output, switching and removing the output during a hold, the open popup and Start, a missing output, a restart of the audio service and a locked session. Levels were read with both `wpctl` and `pactl`.
 
+**Hosted checks.** [Both jobs](https://github.com/esotericode/evergreen/actions/runs/51416536871) passed in [PR #48](https://github.com/esotericode/evergreen/pull/48).
+
 ## Remaining
 
 - **Physical keys.** No one has pressed them yet. Check that one tap gives one step and that the firmware does not add its own.

@@ -14,6 +14,7 @@ use iced::{
     widget::{button, column, container, image, mouse_area, space, text},
 };
 use icon::Icon;
+pub use icon::installed;
 pub use menu::{Action, Menu};
 use menu::{Groups, Target};
 use tokio::sync::mpsc;

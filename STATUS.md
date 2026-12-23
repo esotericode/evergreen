@@ -1,23 +1,25 @@
 # Current status and handoff
 
-**2026-12-23 · [M4](ROADMAP.md) in progress · L37 and L38 merged · [L36 · Volume keys](docs/research/2026-12-23-volume-keys.md) on `feat/l36-volume-keys` · L39 next**
+**2026-12-23 · [M4](ROADMAP.md) in progress · L36–L38 merged · [L39 · Notifications](docs/research/2026-12-23-notifications.md) on `feat/l39-notifications` · L40 next**
 
-The test laptop has **Evergreen (Trial) 0.1.0-20** from `462edac`. All 23 installed files passed verification. Release 19 (`5c2adcb`) is available for [rollback](docs/research/2026-12-21-trial-entry.md). L31–L35 merged in [PR #43](https://github.com/esotericode/evergreen/pull/43), L37 in [PR #46](https://github.com/esotericode/evergreen/pull/46) and L38 in [PR #47](https://github.com/esotericode/evergreen/pull/47). The [progress log](docs/tracking/LOG.md) records the work and dated test reports.
+The test laptop has **Evergreen (Trial) 0.1.0-22** from `23888f5`, with the [Power page](docs/research/2026-12-23-session-actions.md) and [volume keys](docs/research/2026-12-23-volume-keys.md). All 23 installed files passed verification. Release 20 (`462edac`) is available for [rollback](docs/research/2026-12-21-trial-entry.md). L31–L35 merged in [PR #43](https://github.com/esotericode/evergreen/pull/43), L37 in [PR #46](https://github.com/esotericode/evergreen/pull/46), L38 in [PR #47](https://github.com/esotericode/evergreen/pull/47) and L36 in [PR #48](https://github.com/esotericode/evergreen/pull/48). The [progress log](docs/tracking/LOG.md) records the work and dated test reports.
 
 ## Resume here
 
-**Try the merged work on the laptop.** Trial release 20 has the [new look](docs/research/2026-12-23-ui-consistency.md) only. Build and install a new release while signed out. Then:
+**Try the merged work on the laptop.** Trial release 22 has the [new look](docs/research/2026-12-23-ui-consistency.md), the Power page and the volume keys:
 
 1. Leave an unsaved KWrite document open and choose **Start → Power → Restart**. Expect its save prompt and a notice that the [restart was cancelled](docs/research/2026-12-23-session-actions.md).
 2. Choose **Sleep**, wake the laptop and unlock. Expect the same windows.
 3. Tap each [volume key](docs/research/2026-12-23-volume-keys.md) once at a comfortable level. Expect one 5% step or one mute change for each tap.
 4. Close everything, then try **Sign out**, **Restart** and **Shut down** once each.
 
-**L39 · Show notifications.** Applications cannot tell the user anything yet, so a finished download or a new message goes unseen. Start with the design check in [AGENTS.md](AGENTS.md) and the [interaction guide](docs/INTERACTIONS.md). [0003](docs/decisions/0003-shell-platform.md) makes notifications part of the shell. Decide what stays visible after a notification leaves, how it behaves over a fullscreen window and what the lock screen hides.
+**L40 · Keep missed notifications.** A [card](docs/research/2026-12-23-notifications.md) that times out is gone, and an urgent one can only be dismissed with a pointer. Start with the design check in [AGENTS.md](AGENTS.md).
 
-- Own `org.freedesktop.Notifications` on the login’s bus before any application starts. With Plasma installed, an activation file for that name only waits for Plasma. Check whether a sender in Evergreen stalls on it today.
-- Reuse the [notice surface](crates/evergreen-panel/src/feedback.rs) and the shared [theme](crates/evergreen-settings/src/theme.rs). A notification must not take the keyboard.
+- Add a list beside the clock for what was missed, reachable by keyboard like [Super+B](docs/INTERACTIONS.md). Decide how long it keeps things and clear it at sign-out. Private text must not reach a log or a file.
+- Add Do Not Disturb in the same place. Something urgent should still get through.
 - Prefer the test laptop’s GPU. Use disposable sessions and synthetic data. Keep the dedicated trial home intact, sign out before upgrading, retain the previous package and keep Plasma available.
+
+**Next trial release.** Release 23 adds notifications. Install it while signed out, then send yourself a message from a browser or chat app and check that it appears above the clock.
 
 ## What works in the current trial
 
@@ -35,12 +37,12 @@ Earlier checks cover [speaker playback](docs/research/2026-12-22-trial-audio.md)
 - **Trial safety.** Use non-sensitive copies and save frequently. [Screen Lock](docs/research/2026-12-22-screen-lock.md) defaults to five minutes. Dark displays provide no privacy guarantee. Lock explicitly and wait for cover before switching users. [Rapid return](docs/research/2026-12-21-session-switch.md) can precede confirmation. A failed lock or fatal session error can cost unsaved work. See [security](docs/SECURITY.md) and [known limits](docs/LIMITS.md).
 - **Hardware.** Batch physical HDMI checks in the [second-display session](docs/tracking/SECOND-DISPLAY.md). A multi-device dock is still untested. Continue built-in and virtual output checks. Multiple touchpads and physical touchpad hotplug remain open.
 - **Compatibility.** [M3 was accepted with exceptions](docs/research/2026-12-21-m3-compatibility.md). Recheck Chrome tab reattachment and Firefox Alt+Tab cancellation after relevant changes. Track [intermittent composition failures](docs/research/2026-12-18-floating.md) and sustained [frame delays](docs/research/2026-12-19-firefox-startup.md). Prefer 100% or 125% on Meteor Lake pending [uncommon-scale retests](docs/research/2026-12-22-settings-review.md).
-- **M4 exit.** [Q8–Q10](docs/QUALITY.md) remain open. Further work includes Wi-Fi, Bluetooth, notifications, authentication prompts, desktop files and [portal consent and revocation in both browsers](docs/COMPATIBILITY.md). Keep [F05](LICENSE.md) open before external distribution.
+- **M4 exit.** [Q8–Q10](docs/QUALITY.md) remain open. Further work includes Wi-Fi, Bluetooth, authentication prompts, desktop files and [portal consent and revocation in both browsers](docs/COMPATIBILITY.md). Keep [F05](LICENSE.md) open before external distribution.
 
 ## Regression checks
 
 [Development guide](docs/DEVELOPMENT.md) · [GitHub workflow](.github/workflows/session.yml) · [Decision register](docs/decisions/README.md)
 
-- `./scripts/check-session --gtk`, `./scripts/check-f04` and `./scripts/check-f01` cover 208 unit tests, one private provider test, 103 live session cases (76 without GTK), 37 live panel cases and one permission case. Twenty-seven panel cases overlap. Add `--sandbox` to F01 where supported.
+- `./scripts/check-session --gtk`, `./scripts/check-f04` and `./scripts/check-f01` cover 218 unit tests, two private provider tests, 103 live session cases (76 without GTK), 37 live panel cases and one permission case. Twenty-seven panel cases overlap. Add `--sandbox` to F01 where supported.
 - `./scripts/check-apps --locks` covers 54 isolated lock, idle, display, sleep, power and login-switch cases. `./scripts/check-apps recovery-window` checks two manager replacements and three panel restarts over a minute. These checks use isolated sessions. The [L02 input check](docs/research/2026-12-21-locked-recovery.md) now waits for KWrite to observe Super release before measuring locked input.
 - [Browser and editor checks](scripts/check-m3) cover 22 cases, or 28 with `--full` on a prepared KVM host. Report first-attempt failures separately from successful recovery.

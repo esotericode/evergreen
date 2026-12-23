@@ -335,6 +335,9 @@ impl State {
             can_lock: self.test_lock,
             overflow: windows.next().is_some(),
             showing_desktop: desktop::active(visible),
+            fullscreen: visible
+                .iter()
+                .any(|c| c.visible() && c.fullscreen.is_some()),
             switcher: self
                 .inputs
                 .first()

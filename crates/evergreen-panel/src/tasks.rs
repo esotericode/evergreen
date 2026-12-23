@@ -535,6 +535,16 @@ impl Tasks {
         }
     }
 
+    pub fn unlocked(&self) -> bool {
+        self.view
+            .as_ref()
+            .is_some_and(|view| view.state.unlocked_since.is_some())
+    }
+
+    pub fn fullscreen(&self) -> bool {
+        self.view.as_ref().is_some_and(|view| view.state.fullscreen)
+    }
+
     pub fn lock_available(&self) -> bool {
         self.view
             .as_ref()
@@ -1226,6 +1236,7 @@ mod tests {
                 overflow: false,
                 workspace: wire::Workspace::One,
                 showing_desktop: false,
+                fullscreen: false,
                 switcher: None,
             }
             .into(),

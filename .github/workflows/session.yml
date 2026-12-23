@@ -47,7 +47,7 @@ jobs:
         run: |
           docker build --tag evergreen-locks --file - . <<'EOF'
           FROM archlinux:latest
-          RUN pacman -Syu --noconfirm --needed base-devel rustup dbus river grim wlr-randr wev wtype wayland libxkbcommon fontconfig ttf-dejavu python-gobject bubblewrap swaylock librsvg kate breeze mpv pipewire-audio pipewire-pulse wireplumber libpulse && useradd --create-home builder
+          RUN pacman -Syu --noconfirm --needed base-devel rustup dbus river grim wlr-randr wev wtype wayland libxkbcommon fontconfig ttf-dejavu python-gobject bubblewrap swaylock librsvg kate breeze mpv pipewire-audio pipewire-pulse wireplumber libpulse libnotify && useradd --create-home builder
           WORKDIR /home/builder
           COPY --chown=builder Cargo.toml Cargo.lock ./
           COPY --chown=builder crates/ crates/
@@ -71,6 +71,7 @@ jobs:
               grep -Fq "test result: ok. 1 passed" /tmp/audio-test.log
               ./scripts/check-apps volume
               ./scripts/check-apps volume-keys
+              ./scripts/check-apps notifications
               ./scripts/check-apps --locks
               ./scripts/check-apps recovery-window
             '
