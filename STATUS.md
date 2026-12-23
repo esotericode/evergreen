@@ -1,25 +1,25 @@
 # Current status and handoff
 
-**2026-12-23 · [M4](ROADMAP.md) in progress · L36–L38 merged · [L39 · Notifications](docs/research/2026-12-23-notifications.md) on `feat/l39-notifications` · L40 next**
+**2026-12-23 · [M4](ROADMAP.md) in progress · L36–L39 merged · L40 next**
 
-The test laptop has **Evergreen (Trial) 0.1.0-22** from `23888f5`, with the [Power page](docs/research/2026-12-23-session-actions.md) and [volume keys](docs/research/2026-12-23-volume-keys.md). All 23 installed files passed verification. Release 20 (`462edac`) is available for [rollback](docs/research/2026-12-21-trial-entry.md). L31–L35 merged in [PR #43](https://github.com/esotericode/evergreen/pull/43), L37 in [PR #46](https://github.com/esotericode/evergreen/pull/46), L38 in [PR #47](https://github.com/esotericode/evergreen/pull/47) and L36 in [PR #48](https://github.com/esotericode/evergreen/pull/48). The [progress log](docs/tracking/LOG.md) records the work and dated test reports.
+The test laptop has **Evergreen (Trial) 0.1.0-23** from `2f713bb`, which adds [notifications](docs/research/2026-12-23-notifications.md) to release 22. All 23 installed files passed verification. Release 22 (`23888f5`) is available for [rollback](docs/research/2026-12-21-trial-entry.md). L31–L35 merged in [PR #43](https://github.com/esotericode/evergreen/pull/43), L37 in [PR #46](https://github.com/esotericode/evergreen/pull/46), L38 in [PR #47](https://github.com/esotericode/evergreen/pull/47), L36 in [PR #48](https://github.com/esotericode/evergreen/pull/48) and L39 in [PR #49](https://github.com/esotericode/evergreen/pull/49). The [progress log](docs/tracking/LOG.md) records the work and dated test reports.
 
 ## Resume here
 
-**Try the merged work on the laptop.** Trial release 22 has the [new look](docs/research/2026-12-23-ui-consistency.md), the Power page and the volume keys:
+**Try the merged work on the laptop.** Trial release 23 has the [new look](docs/research/2026-12-23-ui-consistency.md), the Power page, the volume keys and notifications:
 
 1. Leave an unsaved KWrite document open and choose **Start → Power → Restart**. Expect its save prompt and a notice that the [restart was cancelled](docs/research/2026-12-23-session-actions.md).
 2. Choose **Sleep**, wake the laptop and unlock. Expect the same windows.
 3. Tap each [volume key](docs/research/2026-12-23-volume-keys.md) once at a comfortable level. Expect one 5% step or one mute change for each tap.
-4. Close everything, then try **Sign out**, **Restart** and **Shut down** once each.
+4. Send yourself a message from a browser or chat app. Expect a [card](docs/research/2026-12-23-notifications.md) above the clock that opens the message when clicked.
+5. Close everything, then try **Sign out**, **Restart** and **Shut down** once each.
 
 **L40 · Keep missed notifications.** A [card](docs/research/2026-12-23-notifications.md) that times out is gone, and an urgent one can only be dismissed with a pointer. Start with the design check in [AGENTS.md](AGENTS.md).
 
 - Add a list beside the clock for what was missed, reachable by keyboard like [Super+B](docs/INTERACTIONS.md). Decide how long it keeps things and clear it at sign-out. Private text must not reach a log or a file.
 - Add Do Not Disturb in the same place. Something urgent should still get through.
+- Include the [first-search fix](docs/tracking/LOG.md) in the next trial release. Release 23 lacks it: a search typed before the app list has loaded shows its match, but Enter ignores it.
 - Prefer the test laptop’s GPU. Use disposable sessions and synthetic data. Keep the dedicated trial home intact, sign out before upgrading, retain the previous package and keep Plasma available.
-
-**Next trial release.** Release 23 adds notifications. Install it while signed out, then send yourself a message from a browser or chat app and check that it appears above the clock.
 
 ## What works in the current trial
 

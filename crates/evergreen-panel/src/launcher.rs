@@ -146,6 +146,8 @@ pub struct Launcher {
     pub layout: Layout,
     pub icons: crate::quick::icons::Cache,
     pub catalog: Arc<Catalog>,
+    /// The first application list has arrived.
+    loaded: bool,
     pub query: String,
     pub all: bool,
     pub entries: Vec<Entry>,
@@ -169,6 +171,7 @@ impl Default for Launcher {
             layout: Layout::REGULAR,
             icons: Default::default(),
             catalog: Arc::default(),
+            loaded: false,
             query: String::new(),
             all: false,
             entries: Vec::new(),
@@ -324,6 +327,14 @@ impl Launcher {
 
     pub fn refresh(&mut self, catalog: Arc<Catalog>) -> Task<Message> {
         self.catalog = catalog;
+        let first = !std::mem::replace(&mut self.loaded, true);
+        if first && self.info.is_none() && !self.query.is_empty() {
+            // Typing can start before the list is ready. Search again as if
+            // it had been there, or Enter would ignore the match on screen.
+            let query = std::mem::take(&mut self.query);
+            let search = self.edit(query);
+            return Task::batch([self.icons.refresh(&self.catalog), search]);
+        }
         self.rebuild();
         // A replacement or removal must never arm the remaining match.
         self.selected = self
@@ -1293,6 +1304,7 @@ mod tests {
         // A keyword can lead to Settings. Start owns neither the preference
         // nor a fallback editor when the application is unavailable.
         let mut panel = crate::Panel::new(crate::shell::channel().1, false, false);
+        let _ = panel.launcher.refresh(Arc::default());
         let _ = panel.update(Message::OutputAdded(1, 720));
         let _ = panel.update(Message::Toggle);
         let id = panel.menu.popup.unwrap();
@@ -1434,6 +1446,23 @@ mod tests {
         let _ = menu.navigate(Named::ArrowUp);
         let _ = menu.edit("Éditeur".into());
         assert_eq!(menu.choice(), Some(second));
+    }
+
+    #[test]
+    fn typing_before_the_first_list_still_selects_the_match() {
+        let dir = tempfile::tempdir().unwrap();
+        put(dir.path(), "app", "Calendar");
+        let mut menu = Launcher::default();
+        let _ = menu.edit("calendar".into());
+        assert_eq!(menu.choice(), None);
+        let _ = menu.refresh(read(dir.path()));
+        assert_eq!(menu.choice().unwrap().label(), "Calendar");
+        // A later list must not select anything on its own.
+        let _ = menu.edit("notes".into());
+        put(dir.path(), "notes", "Notes");
+        let _ = menu.refresh(read(dir.path()));
+        assert_eq!(menu.entries.len(), 1);
+        assert_eq!(menu.choice(), None);
     }
 
     #[test]

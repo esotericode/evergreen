@@ -58,6 +58,8 @@ The one failure was `notifications-firefox`. No message had reached the desktop 
 
 [`notifications`](../../scripts/tests/notifications.py) sends through `notify-send` and `gdbus`. It checks the reply time, typing underneath, expiry, the cross, two named choices, the card itself, the half-second guard, replacement, withdrawal, a sender that leaves, broken pictures, odd types and markup, a moving and a resting pointer, five messages at once, a task menu, the lock screen and a crashed panel. The browser cases send from a local page in Firefox and Chrome, open it by clicking the card, and check full screen with an ordinary and an urgent message.
 
+The hosted `notifications` case first failed every time while the laptop always passed. The host runs Ubuntu, whose AppArmor profile for `/usr/bin/notify-send` applies by path, also inside the Arch container. It kept the program off the test’s private bus. The test now sends from a copy at another path and stops at once if the sender fails.
+
 Cards were viewed with short, long, Arabic and emoji text, with buttons, and from both browsers.
 
 Two findings changed the design during testing. A pointer that only rested in the corner held the cards for ten seconds, so now only movement counts. Right-aligned Arabic titles disappeared, so the block is aligned instead of the text inside it.
