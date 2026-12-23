@@ -19,3 +19,7 @@ quick_launch = ["org.kde.dolphin.desktop", "firefox.desktop", "@terminal"]
 # Choose 30, 60, 120, 300, 600, 900, 1800, 3600 or 0 for Never.
 # off_battery_seconds = 0
 # off_plugged_seconds = 0
+# Automatic sleep after inactivity. Zero means Never. Manual sleep stays available.
+# Choose 60, 120, 300, 600, 900, 1800, 3600 or 0 seconds.
+# sleep_battery_seconds = 0
+# sleep_plugged_seconds = 0

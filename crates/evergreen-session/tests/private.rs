@@ -2484,6 +2484,63 @@ fn terminal_settings_follow_external_edits_and_preserve_a_pending_wallpaper() {
 
 #[test]
 #[ignore = "requires private River, grim and wtype"]
+fn power_settings_apply_and_cancel_sleep_independently_of_display_and_lock() {
+    let run = application_session();
+    let dir = run.root().join("home/.config/evergreen");
+    fs::create_dir_all(&dir).unwrap();
+    let file = dir.join("settings.toml");
+    let original = "automatic_lock = false # keep\noff_plugged_seconds = 120\n";
+    fs::write(&file, original).unwrap();
+    for status in [
+        "evergreen-dimming",
+        "evergreen-screen-off",
+        "evergreen-automatic-sleep",
+    ] {
+        fs::write(run.root().join("run").join(status), "plugged").unwrap();
+    }
+    let mut mouse = Mouse::new(&run.socket());
+    mouse.move_to(1100, 570);
+    open_settings(&run);
+    press_at(&mut mouse, 270, 282, 0x110);
+    expect_settings_pixel(&run, "Power page", 247, 282, CHOSEN);
+    let apply = |color| expect_settings_pixel(&run, "sleep Apply", 940, 618, color);
+    mouse.move_to(745, 367);
+    expect_settings_pixel(&run, "sleep on battery", 670, 367, POINTED);
+    press_at(&mut mouse, 745, 367, 0x110);
+    // The bottom row has more room above the field.
+    expect_settings_pixel(&run, "sleep interval menu", 800, 162, APPLY_OFF);
+    mouse.move_to(745, 96);
+    expect_settings_pixel(&run, "one minute", 670, 96, CHOSEN);
+    press_at(&mut mouse, 745, 96, 0x110);
+    apply(APPLY_ON);
+    run.keys(&["-k", "Escape"]);
+    apply(APPLY_OFF);
+    assert_eq!(fs::read_to_string(&file).unwrap(), original);
+    run.keys(&["-k", "Home", "-k", "Tab", "-k", "Left", "-k", "Return"]);
+    apply(APPLY_OFF);
+    let saved = fs::read_to_string(&file).unwrap();
+    assert!(saved.starts_with(original));
+    assert!(
+        saved.contains("sleep_battery_seconds = 60")
+            && saved.contains("sleep_plugged_seconds = 3600"),
+        "{saved}"
+    );
+    run.keys(&["-k", "End", "-k", "Return"]);
+    apply(APPLY_OFF);
+    let end = Instant::now() + Duration::from_secs(5);
+    while !fs::read_to_string(&file)
+        .unwrap()
+        .contains("sleep_plugged_seconds = 0")
+    {
+        assert!(Instant::now() < end, "Never was not saved");
+        std::thread::sleep(Duration::from_millis(15));
+    }
+    kill_process(Pid::from_child(&run.child), Signal::INT).unwrap();
+    run.finish(true);
+}
+
+#[test]
+#[ignore = "requires private River, grim and wtype"]
 fn app_colors_keep_wallpaper_and_color_drafts_separate() {
     let run = application_session();
     let path = run.root().join("home/.config/evergreen/settings.toml");

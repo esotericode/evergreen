@@ -99,6 +99,9 @@ def serve(case):
         <method name="GetSessionByPID">
             <arg type="u" direction="in"/><arg type="o" direction="out"/>
         </method>
+        <method name="ListInhibitors"><arg type="a(ssssuu)" direction="out"/></method>
+        <method name="CanSuspend"><arg type="s" direction="out"/></method>
+        <method name="Suspend"><arg type="b" direction="in"/></method>
         <method name="Inhibit">
             <arg type="s" direction="in"/><arg type="s" direction="in"/>
             <arg type="s" direction="in"/><arg type="s" direction="in"/>
@@ -124,7 +127,36 @@ def serve(case):
     loop = GLib.MainLoop()
 
     def inhibit(conn, sender, path, iface, method, args, invocation):
-        nonlocal count
+        nonlocal count, preparing
+        if method == "ListInhibitors":
+            locks = [("sleep", "Evergreen", "Lock before sleep", "delay", 1000, 100)]
+            if (ROOT / "block").exists():
+                locks.append(((ROOT / "block").read_text(), "Test", "Busy", "block-weak", 1000, 101))
+            invocation.return_value(GLib.Variant("(a(ssssuu))", (locks,)))
+            return
+        if method == "CanSuspend":
+            result = "challenge" if (ROOT / "challenge").exists() else "yes"
+            def answer():
+                invocation.return_value(GLib.Variant("(s)", (result,)))
+                return False
+            if (ROOT / "slow").exists():
+                (ROOT / "checking").touch()
+                GLib.timeout_add(1200, answer)
+            else:
+                answer()
+            return
+        if method == "Suspend":
+            assert case in ("sleep-auto", "sleep-auto-policy") and active and not preparing
+            assert args.unpack() == (False,)
+            with (ROOT / "attempts").open("a") as log:
+                print("suspend", file=log)
+            if (ROOT / "deny").exists():
+                invocation.return_dbus_error("org.freedesktop.DBus.Error.AccessDenied", "denied")
+                return
+            preparing = True
+            bus.emit_signal(None, OBJECT, INTERFACE, "PrepareForSleep", GLib.Variant("(b)", (True,)))
+            invocation.return_value(None)
+            return
         if method == "SetBrightness":
             kind, name, value = args.unpack()
             assert case == "sleep-dimming" and active and (kind, name) == ("backlight", "panel")
@@ -212,13 +244,13 @@ def serve(case):
 
     bus.register_object(OBJECT, interface.interfaces[0], inhibit, prop, None)
     bus.register_object(PATH, interface.interfaces[1], inhibit, prop, None)
-    if case in ("sleep-dimming", "sleep-screen-off"):
+    if case in ("sleep-dimming", "sleep-screen-off", "sleep-auto", "sleep-auto-policy", "sleep-settings"):
         bus.register_object(POWER_PATH, interface.interfaces[2], None, prop, None)
         reply = bus.call_sync("org.freedesktop.DBus", "/org/freedesktop/DBus", "org.freedesktop.DBus",
                               "RequestName", GLib.Variant("(su)", (POWER, 4)), None, 0, 2000, None)
         assert reply.unpack() == (1,)
     reply = bus.call_sync("org.freedesktop.DBus", "/org/freedesktop/DBus", "org.freedesktop.DBus",
-                          "RequestName", GLib.Variant("(su)", (SERVICE, 4)), None, 0, 2000, None)
+                          "RequestName", GLib.Variant("(su)", ("org.evergreen.TestLogin1", 4)), None, 0, 2000, None)
     assert reply.unpack() == (1,)
     GLib.timeout_add(15, tick)
     (ROOT / "ready").touch()
@@ -247,7 +279,7 @@ def fixture(case, env, wait, done):
 def count(case):
     if case in ("sleep-dimming", "sleep-screen-off") or case in FATAL or (case.startswith("seat-") and case != "seat-sleep"):
         return 1
-    return 3 if case in ("sleep-settings", "sleep-cycle", "sleep-lock", "sleep-renew") else 2
+    return 3 if case in ("sleep-auto", "sleep-auto-policy", "sleep-settings", "sleep-cycle", "sleep-lock", "sleep-renew") else 2
 
 
 def request(command):
@@ -431,6 +463,120 @@ def exercise_prompt(case, wait, events, signal, released, lock):
     assert events().count("started Locker ") == 1 and "River reported unlock" not in events()
 
 
+def automatic_config(battery=0, plugged=0, automatic=True):
+    path = Path.home() / ".config/evergreen/settings.toml"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    temp = path.with_suffix(".tmp")
+    temp.write_text(f"automatic_lock = {str(automatic).lower()}\n"
+                    f"sleep_battery_seconds = {battery}\nsleep_plugged_seconds = {plugged}\n")
+    temp.replace(path)
+
+
+def attempts():
+    path = ROOT / "attempts"
+    return path.read_text().count("suspend") if path.exists() else 0
+
+
+def exercise_auto(wait, events, trace, signal, confirm):
+    # The dedicated private login1 name uses two seconds per configured minute.
+    status = Path(os.environ["XDG_RUNTIME_DIR"]) / "evergreen-automatic-sleep"
+    wait("sleep service", lambda: status.exists() and status.read_text() == "plugged")
+    player = sp.Popen(["mpv", "--no-config", "--no-audio", "--vo=wlshm", "--stop-screensaver=yes",
+                       "av://lavfi:testsrc=size=320x180:rate=12"], stdout=sp.DEVNULL)
+    try:
+        wait("playback inhibitor", lambda: b".create_inhibitor(" in trace.read_bytes())
+        automatic_config(plugged=60)
+        wait("AC timer", lambda: "automatic sleep timer 2000 ms" in events())
+        time.sleep(2.5)
+        assert attempts() == 0 and "started Locker " not in events()
+        (ROOT / "block").write_text("shutdown:sleep")
+    finally:
+        player.terminate()
+        player.wait(timeout=5)
+    wait("sleep block", lambda: status.read_text() == "blocked")
+    (ROOT / "block").write_text("idle")
+    wait("idle block", lambda: events().count("automatic sleep postponed by inhibitor") >= 2)
+    assert attempts() == 0
+    (ROOT / "block").unlink()
+    confirm(1, 1)
+    assert attempts() == 1
+    # Device activity on wake can end the compositor's idle period.
+    # It is not an unlock. Don't send the sleeping laptop straight back.
+    sp.run(["wtype", "-s", "100", "-k", "Escape"], check=True, timeout=5)
+    signal("battery")
+    wait("battery", lambda: status.read_text() == "battery")
+    signal("plugged")
+    wait("AC", lambda: status.read_text() == "plugged")
+    time.sleep(2.5)
+    assert attempts() == 1
+    # Never must not disable an explicit sleep or the existing guard.
+    automatic_config()
+    sp.run(["wtype", "-s", "150", "-k", "Escape"], check=True, timeout=5)
+    time.sleep(2.5)
+    assert attempts() == 1
+    signal("prepare")
+    confirm(2, 1)
+
+
+def exercise_policy(wait, events, signal, released):
+    status = Path(os.environ["XDG_RUNTIME_DIR"]) / "evergreen-automatic-sleep"
+    wait("sleep service", lambda: status.exists() and status.read_text() == "plugged")
+
+    def activity():
+        sp.run(["wtype", "-s", "100", "-k", "x"], check=True, timeout=5)
+
+    automatic_config(battery=60, automatic=False)
+    wait("manual lock policy", lambda: "screen lock automatic=false" in events())
+    time.sleep(2.4)
+    assert attempts() == 0
+    signal("battery")
+    wait("battery timer", lambda: "automatic sleep timer 2000 ms" in events())
+    signal("away")
+    time.sleep(2.5)
+    assert attempts() == 0
+    (ROOT / "slow").touch()
+    signal("back")
+    wait("slow capability query", lambda: (ROOT / "checking").exists())
+    activity()
+    (ROOT / "checking").unlink()
+    wait("next idle query", lambda: (ROOT / "checking").exists())
+    automatic_config(automatic=False)
+    wait("timer disabled", lambda: "automatic sleep timer disabled" in events().rsplit("2000 ms", 1)[-1])
+    time.sleep(1.5)
+    assert attempts() == 0
+    (ROOT / "checking").unlink()
+    automatic_config(battery=60, automatic=False)
+    wait("last slow query", lambda: (ROOT / "checking").exists())
+    (ROOT / "block").write_text("idle")
+    wait("inhibitor during capability check", lambda: status.read_text() == "blocked")
+    (ROOT / "slow").unlink()
+    (ROOT / "block").unlink()
+    (ROOT / "challenge").touch()
+    automatic_config(battery=60, automatic=False)
+    wait("challenge skipped", lambda: status.read_text() == "failed")
+    assert attempts() == 0
+    (ROOT / "challenge").unlink()
+    (ROOT / "deny").touch()
+    activity()
+    wait("denial", lambda: attempts() == 1 and "automatic sleep request failed" in events())
+    assert status.read_text() == "failed"
+    (ROOT / "deny").unlink()
+    time.sleep(2.5)
+    assert attempts() == 1 and not released(1)
+    activity()
+    wait("request after new activity", lambda: attempts() == 2 and released(1))
+    assert "sleep delay released in manual-only mode" in events()
+    activity()  # Activity during preparation must not count as a return.
+    signal("resume")
+    wait("protection renewed", lambda: events().count("sleep delay acquired") == 2)
+    time.sleep(2.5)
+    assert attempts() == 2 and "started Locker " not in events()
+    activity()
+    wait("fresh interval after return", lambda: attempts() == 3 and released(2))
+    signal("resume")
+    wait("second renewal", lambda: events().count("sleep delay acquired") == 3)
+
+
 def exercise_screen_off(wait, events, signal, lock):
     # Two outputs. The backlight is intentionally missing.
     runtime = Path(os.environ["XDG_RUNTIME_DIR"])
@@ -559,10 +705,13 @@ def exercise_preferences(wait, events, signal, released, lock, menu):
     signal("resume")
     wait("renewal", lambda: events().count("sleep delay acquired") == 3)
     # Changing the preference while locked must never release the lock.
-    write("automatic_lock = false", manual)
+    write("automatic_lock = false\nsleep_plugged_seconds = 60", manual)
     signal("Unlock")
     assert not Path("/tmp/finished-7").exists()
+    assert "automatic sleep timer 2000 ms" not in events()
     unlock(7)
+    wait("sleep possible after unlock", lambda: "automatic sleep timer 2000 ms" in events())
+    write("automatic_lock = false", "automatic sleep timer disabled")
     signal("Lock")
     unlock(8)
     write("idle_lock_minutes = 0", never)
@@ -603,6 +752,12 @@ def exercise(case, wait, events, crash, trace, lock, done, *, key=None, menu=Non
             assert lock["covered"](lock["EXTERNAL"], (960, 600), color)
 
     assert "sleep delay acquired" in events() and not released(1)
+    if case == "sleep-auto":
+        exercise_auto(wait, events, trace, signal, confirm)
+        return
+    if case == "sleep-auto-policy":
+        exercise_policy(wait, events, signal, released)
+        return
     if case == "sleep-screen-off":
         exercise_screen_off(wait, events, signal, lock)
         return

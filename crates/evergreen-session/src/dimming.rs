@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! Share UPower and session lifetime between two independent idle monitors.
+//! Share UPower and session lifetime between independent idle monitors.
 //! This one changes backlight levels. screen_off owns output power.
 use crate::{backlight::Backlight, idle::Monitor, preferences::Preferences, seat};
 use evergreen_settings::PowerState;
@@ -29,17 +29,20 @@ impl Worker {
         display: PathBuf,
         root: PathBuf,
         seat: &seat::Watch,
+        guard: &crate::sleep::Guard,
         settings: watch::Receiver<Preferences>,
     ) -> Self {
         let (stop, done) = watch::channel(());
         let login = seat.session.clone();
         let active = seat.active.subscribe();
+        let automatic = crate::automatic_sleep::Controller::new(guard, seat);
         let task = tokio::spawn(async move {
             let runtime = display.parent().expect("display socket in private runtime");
             let status = runtime.join(PowerState::FILE);
             let mut display_control = Backlight::new(root, login.clone());
             let (tx, source) = watch::channel(None);
             let observing = tokio::spawn(observe_source(login.connection().clone(), tx));
+            let suspend = automatic.run(&display, settings.clone(), source.clone(), done.clone());
             let off = crate::screen_off::run(
                 &display,
                 settings.clone(),
@@ -68,7 +71,7 @@ impl Worker {
                     eprintln!("could not restore brightness at exit: {e}");
                 }
             };
-            tokio::join!(off, dim);
+            tokio::join!(off, dim, suspend);
             observing.abort();
         });
         Self { stop, task }

@@ -12,7 +12,7 @@ use iced::{
 
 #[derive(Default)]
 pub struct Editor {
-    saved: ScreenLock,
+    pub(super) saved: ScreenLock,
     selected: ScreenLock,
     pub error: Option<&'static str>,
 }

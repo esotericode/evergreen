@@ -116,6 +116,7 @@ struct Snapshot {
     power: config::Power,
     dim_state: config::PowerState,
     off_state: config::PowerState,
+    sleep_state: config::PowerState,
 }
 
 #[derive(Debug, Clone)]
@@ -166,12 +167,14 @@ fn watch() -> impl Stream<Item = Message> {
                 let path = config::path();
                 let dim = config::PowerState::path(config::PowerState::FILE);
                 let off = config::PowerState::path(config::PowerState::OFF_FILE);
+                let sleep = config::PowerState::path(config::PowerState::SLEEP_FILE);
                 let files = path
                     .clone()
                     .into_iter()
                     .chain(WebLinks::watch_paths())
                     .chain(dim.clone())
-                    .chain(off.clone());
+                    .chain(off.clone())
+                    .chain(sleep.clone());
                 let watch = Watch::with_files(files, default_paths()).ok();
                 let defaults = Settings::initial();
                 let mut settings = Settings::default();
@@ -185,6 +188,7 @@ fn watch() -> impl Stream<Item = Message> {
                         power: settings.power(),
                         dim_state: config::PowerState::read(dim.as_deref()),
                         off_state: config::PowerState::read(off.as_deref()),
+                        sleep_state: config::PowerState::read(sleep.as_deref()),
                         terminal: settings.terminal().map(str::to_owned),
                         shortcuts: settings
                             .shortcuts()
@@ -355,6 +359,7 @@ impl Preferences {
                     power,
                     dim_state,
                     off_state,
+                    sleep_state,
                 } = match result {
                     Ok(values) => values,
                     Err(error) => {
@@ -369,6 +374,7 @@ impl Preferences {
                 self.lock.reload(lock);
                 self.power.dim = dim_state;
                 self.power.off = off_state;
+                self.power.sleep = sleep_state;
                 self.power.reload(power);
                 if self.active.is_none_or(|previous| previous == self.selected) {
                     self.selected = active;

@@ -23,6 +23,7 @@ pub enum PowerState {
     Battery,
     Plugged,
     NoBacklight,
+    Blocked,
     Failed,
     #[default]
     Unavailable,
@@ -30,6 +31,8 @@ pub enum PowerState {
 
 impl PowerState {
     pub const FILE: &str = "evergreen-dimming";
+
+    pub const SLEEP_FILE: &str = "evergreen-automatic-sleep";
 
     pub const OFF_FILE: &str = "evergreen-screen-off";
 
@@ -45,6 +48,7 @@ impl PowerState {
             Self::Battery => "battery",
             Self::Plugged => "plugged",
             Self::NoBacklight => "no-backlight",
+            Self::Blocked => "blocked",
             Self::Failed => "failed",
             Self::Unavailable => "unavailable",
         }
@@ -56,6 +60,7 @@ impl PowerState {
             Self::Battery,
             Self::Plugged,
             Self::NoBacklight,
+            Self::Blocked,
             Self::Failed,
         ]
         .into_iter()
@@ -89,6 +94,8 @@ pub struct Settings {
     dim_plugged_seconds: Option<toml::Spanned<u16>>,
     off_battery_seconds: Option<toml::Spanned<u16>>,
     off_plugged_seconds: Option<toml::Spanned<u16>>,
+    sleep_battery_seconds: Option<toml::Spanned<u16>>,
+    sleep_plugged_seconds: Option<toml::Spanned<u16>>,
 }
 
 /// A preference for applications that follow the desktop.
@@ -114,6 +121,7 @@ impl AppColors {
 pub struct Power {
     pub dim: Delays,
     pub off: Delays,
+    pub sleep: Delays,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -124,6 +132,8 @@ pub struct Delays {
 
 impl Delays {
     pub const DIM: [u16; 6] = [30, 60, 120, 300, 600, 0];
+
+    pub const SLEEP: [u16; 8] = [60, 120, 300, 600, 900, 1800, 3600, 0];
 
     pub const OFF: [u16; 9] = [30, 60, 120, 300, 600, 900, 1800, 3600, 0];
 
@@ -227,9 +237,13 @@ impl Settings {
             return Err("Invalid idle_lock_minutes");
         }
         let power = settings.power();
-        for (delays, allowed) in [(power.dim, &Delays::DIM[..]), (power.off, &Delays::OFF[..])] {
+        for (delays, allowed) in [
+            (power.dim, &Delays::DIM[..]),
+            (power.off, &Delays::OFF[..]),
+            (power.sleep, &Delays::SLEEP[..]),
+        ] {
             if !allowed.contains(&delays.battery) || !allowed.contains(&delays.plugged) {
-                return Err("Invalid display timeout");
+                return Err("Invalid power timeout");
             }
         }
         Ok(settings)
@@ -241,6 +255,10 @@ impl Settings {
             dim: Delays {
                 battery: seconds(&self.dim_battery_seconds),
                 plugged: seconds(&self.dim_plugged_seconds),
+            },
+            sleep: Delays {
+                battery: seconds(&self.sleep_battery_seconds),
+                plugged: seconds(&self.sleep_plugged_seconds),
             },
             off: Delays {
                 battery: seconds(&self.off_battery_seconds),
@@ -306,6 +324,8 @@ impl Settings {
         self.dim_plugged_seconds = next.dim_plugged_seconds;
         self.off_battery_seconds = next.off_battery_seconds;
         self.off_plugged_seconds = next.off_plugged_seconds;
+        self.sleep_battery_seconds = next.sleep_battery_seconds;
+        self.sleep_plugged_seconds = next.sleep_plugged_seconds;
         Ok(())
     }
 }
@@ -509,6 +529,16 @@ fn edit_at(path: &Path, change: Change<'_>) -> Result<(), &'static str> {
                     &settings.off_battery_seconds,
                     next.off.battery,
                 ),
+                (
+                    "off_plugged_seconds",
+                    &settings.off_plugged_seconds,
+                    next.off.plugged,
+                ),
+                (
+                    "sleep_battery_seconds",
+                    &settings.sleep_battery_seconds,
+                    next.sleep.battery,
+                ),
             ] {
                 edits.push((
                     key,
@@ -517,9 +547,9 @@ fn edit_at(path: &Path, change: Change<'_>) -> Result<(), &'static str> {
                 ));
             }
             (
-                "off_plugged_seconds",
-                settings.off_plugged_seconds.as_ref().map(|v| v.span()),
-                Some(next.off.plugged.to_string()),
+                "sleep_plugged_seconds",
+                settings.sleep_plugged_seconds.as_ref().map(|v| v.span()),
+                Some(next.sleep.plugged.to_string()),
             )
         }
         Change::ScreenLock(expected, next) if settings.screen_lock() == expected => {
@@ -699,7 +729,7 @@ mod tests {
     }
 
     #[test]
-    fn display_timers_are_opt_in_and_edits_preserve_lock_choices() {
+    fn power_timers_are_opt_in_and_edits_preserve_lock_choices() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("settings.toml");
         let initial = Settings::default().power();
@@ -708,10 +738,15 @@ mod tests {
             (None, None)
         );
         assert_eq!(initial.off, Delays::default());
+        assert_eq!(initial.sleep, Delays::default());
         let next = Power {
             dim: Delays {
                 battery: 30,
                 plugged: 600,
+            },
+            sleep: Delays {
+                battery: 120,
+                plugged: 0,
             },
             off: Delays {
                 battery: 300,
@@ -744,7 +779,9 @@ mod tests {
             edit_at(&path, Change::Power(initial, initial)),
             Err(CONFLICT)
         );
+        assert!(Settings::parse("sleep_plugged_seconds = 30").is_err());
         for bad in ["-1", "20", "65536", "false"] {
+            assert!(Settings::parse(&format!("sleep_battery_seconds = {bad}")).is_err());
             assert!(Settings::parse(&format!("off_plugged_seconds = {bad}")).is_err());
             assert!(Settings::parse(&format!("dim_battery_seconds = {bad}")).is_err());
         }

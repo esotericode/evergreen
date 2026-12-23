@@ -240,6 +240,9 @@ impl Locker {
             }
             Event::Unlocked => {
                 self.river_locked = false;
+                if let Some(guard) = &self.sleep {
+                    guard.unlocked();
+                }
                 if let Some(seat) = &mut self.seat {
                     seat.unlocked();
                 }

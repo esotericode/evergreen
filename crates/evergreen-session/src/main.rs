@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! Direct launcher for private, disposable console and dedicated trial sessions.
+mod automatic_sleep;
 mod backlight;
 mod console;
 mod cover;
@@ -320,7 +321,9 @@ impl Session {
                 let policy = rx.borrow_and_update().lock;
                 locker.configure(policy);
             }
-            if let (Some(rx), Some(seat)) = (&locker.preferences, &locker.seat) {
+            if let (Some(rx), Some(seat), Some(guard)) =
+                (&locker.preferences, &locker.seat, &locker.sleep)
+            {
                 // Private fixtures have a private login1 bus and a synthetic
                 // backlight in the disposable home. Never use host devices.
                 let root = if self.console {
@@ -332,6 +335,7 @@ impl Session {
                     self.display.clone().expect("started display"),
                     root,
                     seat,
+                    guard,
                     rx.clone(),
                 ));
             }

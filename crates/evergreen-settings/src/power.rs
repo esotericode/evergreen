@@ -18,17 +18,27 @@ pub enum Field {
     DimPlugged,
     OffBattery,
     OffPlugged,
+    SleepBattery,
+    SleepPlugged,
 }
 
 use Field::*;
 
 impl Field {
-    const ALL: [Self; 4] = [DimBattery, DimPlugged, OffBattery, OffPlugged];
+    const ALL: [Self; 6] = [
+        DimBattery,
+        DimPlugged,
+        OffBattery,
+        OffPlugged,
+        SleepBattery,
+        SleepPlugged,
+    ];
 
     fn options(self) -> &'static [u16] {
         match self {
             DimBattery | DimPlugged => &Delays::DIM,
             OffBattery | OffPlugged => &Delays::OFF,
+            SleepBattery | SleepPlugged => &Delays::SLEEP,
         }
     }
 
@@ -38,6 +48,8 @@ impl Field {
             DimPlugged => &mut power.dim.plugged,
             OffBattery => &mut power.off.battery,
             OffPlugged => &mut power.off.plugged,
+            SleepBattery => &mut power.sleep.battery,
+            SleepPlugged => &mut power.sleep.plugged,
         }
     }
 
@@ -47,6 +59,8 @@ impl Field {
             DimPlugged => power.dim.plugged,
             OffBattery => power.off.battery,
             OffPlugged => power.off.plugged,
+            SleepBattery => power.sleep.battery,
+            SleepPlugged => power.sleep.plugged,
         }
     }
 }
@@ -61,6 +75,7 @@ pub struct Editor {
     wrap_inputs: bool,
     pub dim: PowerState,
     pub off: PowerState,
+    pub sleep: PowerState,
     pub error: Option<&'static str>,
 }
 
@@ -79,10 +94,11 @@ impl Editor {
         let state = match field {
             DimBattery | DimPlugged => self.dim,
             OffBattery | OffPlugged => self.off,
+            SleepBattery | SleepPlugged => self.sleep,
         };
         matches!(
             state,
-            PowerState::Battery | PowerState::Plugged | PowerState::Failed
+            PowerState::Battery | PowerState::Plugged | PowerState::Failed | PowerState::Blocked
         )
     }
 
@@ -133,15 +149,18 @@ impl Editor {
                 }
             }
             Named::ArrowUp | Named::ArrowDown => {
-                let field = match (key, self.field) {
-                    (Named::ArrowUp, OffBattery) => DimBattery,
-                    (Named::ArrowUp, OffPlugged) => DimPlugged,
-                    (Named::ArrowDown, DimBattery) => OffBattery,
-                    (Named::ArrowDown, DimPlugged) => OffPlugged,
-                    _ => self.field,
-                };
-                if self.available(field) {
-                    self.field = field;
+                // The same column two entries away is the next timer.
+                // Skip rows that the current hardware cannot service.
+                let fields = Field::ALL;
+                let start = fields.iter().position(|&f| self.field == f).unwrap();
+                let step = if key == Named::ArrowUp { -2 } else { 2 };
+                let mut index = start;
+                while let Some(i) = index.checked_add_signed(step).filter(|&i| i < fields.len()) {
+                    if self.available(fields[i]) {
+                        self.field = fields[i];
+                        break;
+                    }
+                    index = i;
                 }
             }
             Named::Home => self.choose(self.field, choices[0]),
@@ -198,21 +217,21 @@ impl Preferences {
         let edit = &self.power;
         let editable = self.power_editable();
         let dirty = edit.saved != edit.selected;
-        let tight = fit.compact;
+        let tight = fit.size.height < 490.;
         let narrow = fit.size.width < 450.;
         let size = if tight || narrow { 12 } else { 14 };
         let inset = if tight {
-            5
+            4
         } else if narrow {
             9
         } else {
             16
         };
         let gap = if narrow { 5 } else { 12 };
-        let source = match edit.off {
-            PowerState::Plugged | PowerState::Battery => edit.off,
-            _ => edit.dim,
-        };
+        let source = [edit.off, edit.dim, edit.sleep]
+            .into_iter()
+            .find(|v| matches!(v, PowerState::Battery | PowerState::Plugged))
+            .unwrap_or_default();
         let header = |icon, name: &'static str, state| {
             let current = source == state;
             let label = text(name).font(SEMIBOLD).size(size).color(if current {
@@ -325,33 +344,52 @@ impl Preferences {
                 },
                 OffBattery,
                 OffPlugged
+            ),
+            chrome::line(),
+            entry(
+                if narrow { "Sleep" } else { "Automatic sleep" },
+                SleepBattery,
+                SleepPlugged
             )
         ]);
-        let note = if [true, false].iter().any(|&battery| {
+        let wake_unlocked = edit.selected.sleep != Delays::default() && !self.lock.saved.automatic;
+        let note = if wake_unlocked {
+            "Automatic locking is off. The computer can wake without asking for a password."
+        } else if [true, false].iter().any(|&battery| {
             matches!((edit.selected.off.delay(battery), edit.selected.dim.delay(battery)),
                 (Some(off), Some(dim)) if off <= dim)
         }) {
-            "When the screen turns off at or before the dimming time, it goes straight to black. The computer stays awake."
+            "When the screen turns off at or before the dimming time, it skips dimming. Sleep has its own timer."
         } else {
-            "Move the pointer or press a key to wake the screen. These timers leave the computer running and don’t change Screen Lock."
+            "All timers start after your last activity. Never turns off that timer only. Choose whether to lock on wake in Screen Lock."
         };
         let body = column![card]
-            .push((!tight).then(|| container(text(note).size(13).color(MUTED)).padding([0, 4])))
+            .push(
+                (fit.size.height >= 370.)
+                    .then(|| container(text(note).size(13).color(MUTED)).padding([0, 4])),
+            )
             .spacing(14);
         let error = self.invalid.or(edit.error).or(match (edit.dim, edit.off) {
             (PowerState::Failed, _) => Some("Brightness change failed"),
             (_, PowerState::Failed) => Some("Display power request failed"),
-            _ if !edit.available(OffBattery) && !edit.available(DimBattery) => {
+            _ if edit.sleep == PowerState::Failed => Some("Automatic sleep failed"),
+            _ if !edit.available(OffBattery)
+                && !edit.available(DimBattery)
+                && !edit.available(SleepBattery) =>
+            {
                 Some("Power controls unavailable")
             }
             _ if !edit.available(DimBattery) => Some("Dimming unavailable"),
             _ if !edit.available(OffBattery) => Some("Screen off unavailable"),
+            _ if !edit.available(SleepBattery) => Some("Sleep unavailable"),
             _ => None,
         });
         let status = if let Some(error) = error {
             error.to_owned()
         } else if self.saving {
             "Saving…".into()
+        } else if wake_unlocked && fit.size.height < 370. {
+            "No auto-lock".into()
         } else if dirty && !narrow && edit.field.read(edit.saved) != edit.field.read(edit.selected)
         {
             format!(
@@ -360,8 +398,10 @@ impl Preferences {
             )
         } else if dirty {
             "Not applied".into()
+        } else if edit.sleep == PowerState::Blocked {
+            "Sleep postponed".into()
         } else if edit.saved == Power::default() {
-            "Display timers off".into()
+            "All timers off".into()
         } else {
             "Settings saved".into()
         };
@@ -412,6 +452,31 @@ mod tests {
                 plugged: 3600
             }
         );
+        edit.key(Named::Escape);
+        assert_eq!(edit.selected, Power::default());
+    }
+
+    #[test]
+    fn sleep_has_independent_profiles_and_never_is_reachable_without_display_controls() {
+        let mut edit = Editor {
+            sleep: PowerState::Plugged,
+            ..Editor::default()
+        };
+        edit.key(Named::ArrowDown);
+        assert_eq!(edit.field, SleepBattery);
+        edit.key(Named::Home);
+        edit.key(Named::Tab);
+        edit.key(Named::ArrowLeft);
+        assert_eq!(
+            edit.selected.sleep,
+            Delays {
+                battery: 60,
+                plugged: 3600
+            }
+        );
+        edit.sleep = PowerState::Failed;
+        edit.key(Named::End);
+        assert_eq!(edit.selected.sleep.plugged, 0);
         edit.key(Named::Escape);
         assert_eq!(edit.selected, Power::default());
     }

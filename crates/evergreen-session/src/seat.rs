@@ -39,7 +39,7 @@ impl Watch {
             .map_err(io::Error::other)?;
         let proxy = |interface: &'static str| {
             zbus::proxy::Builder::<Proxy<'static>>::new(login.connection())
-                .destination("org.freedesktop.login1")
+                .destination(login.destination().clone())
                 .path(path.clone())
                 .interface(interface)
                 .cache_properties(CacheProperties::No)
