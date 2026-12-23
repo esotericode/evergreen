@@ -1153,3 +1153,17 @@ Use a second entry for additional work on the same ID. Evidence should let anoth
 - Evidence — [Design check and results](../research/2026-12-23-session-actions.md). On the Iris Xe laptop: formatting, Clippy, locked build, 206 unit tests, 103 session cases and 37 panel cases passed on the GPU, in software and with DejaVu. All 54 `--locks` cases passed, including four new `power-*` cases on a private login1. Of 33 other `./scripts/check-apps` cases, 32 passed. `dialog-chrome` is intermittent under load with and without this change, at 3 and 5 of 24 repeats.
 - Remaining — No real sleep, restart or shutdown was performed. Trial release 20 does not include this. Hosted CI has not run on this branch. The notice does not name a blocking application, and a second signed-in user prevents restart and shutdown.
 - Resume — Merge [PR #46](https://github.com/esotericode/evergreen/pull/46) first. Then follow the three hands-on steps in [STATUS](../../STATUS.md), and start L36.
+
+### 2026-12-23 · L37 and L38 follow-up · Merged
+
+- State — [PR #46](https://github.com/esotericode/evergreen/pull/46) and [PR #47](https://github.com/esotericode/evergreen/pull/47) merged at the maintainer’s request. `main` is at `7346840`.
+- Evidence — Both jobs passed on [PR #47](https://github.com/esotericode/evergreen/actions/runs/51407776663) and on [`main`](https://github.com/esotericode/evergreen/actions/runs/51411108619).
+- Remaining — Trial release 21 with the Power page was built and never installed. Release 22 replaces it.
+- Resume — Follow the hands-on steps in [STATUS](../../STATUS.md).
+
+### 2026-12-23 · L36 · Volume and mute keys
+
+- State — Complete on virtual devices on `feat/l36-volume-keys`, above `7346840`. The [manager](../../crates/evergreen-wm/src/shortcuts.rs) binds the three keys, the [panel](../../crates/evergreen-panel/src/volume.rs) repeats them and the [audio worker](../../crates/evergreen-panel/src/audio.rs) resolves each one against the current state. Volume, brightness and session notices share one [surface](../../crates/evergreen-panel/src/feedback.rs). Private channel version 14. Added `./scripts/check-apps volume-keys` and ran it in the hosted job. Updated the README and the interaction, architecture, security, limits, development and second-display guides.
+- Evidence — [Design check and results](../research/2026-12-23-volume-keys.md). On the Iris Xe laptop: formatting, Clippy, locked build, 208 unit tests, 103 session cases and 37 panel cases passed on the GPU, in software and with DejaVu. Both volume cases passed three times on each renderer. All 54 `--locks` cases and 33 of 34 other `./scripts/check-apps` cases passed.
+- Remaining — No one has pressed the physical keys. Microphone mute and media keys do nothing. The volume cannot be changed at the lock screen. `buttons-breeze-firefox` fails often with six copies at a time, here and on `main`.
+- Resume — Install trial release 22 while signed out and follow [STATUS](../../STATUS.md). Find out why Firefox misses its restored size under load. Then start L39.
