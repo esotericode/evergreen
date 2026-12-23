@@ -350,6 +350,9 @@ class List(Cards):
 
     def closed(self):
         self.wait("closed list", lambda: not self.is_open(), 4)
+        # The list disappears before the window has the keyboard again.
+        self.wait("keyboard back in the window", lambda: re.findall(
+            rb"wl_keyboard#\d+\.(enter|leave)\(", Path("window.log").read_bytes())[-1] == b"enter", 4)
         self.typed()
 
 
@@ -405,7 +408,11 @@ def unanswered(mouse, pointer, wait, screenshot, run, enters, events, crash):
         # An arrival joins the open list without taking the selection.
         first = cards.waiting("-A", "default=Open", "First", "Text")
         cards.holds(2, 0)
+        # The panel reports each key. Without waiting for this one, a busy
+        # computer could handle it after the next arrival and select that.
+        reports = events().count("notifications live=")
         cards.keys("Home")
+        wait("Home handled", lambda: events().count("notifications live=") > reports)
         second = cards.waiting("-A", "default=Open", "Second", "Text")
         cards.holds(3, 0)
         cards.keys("Return")
