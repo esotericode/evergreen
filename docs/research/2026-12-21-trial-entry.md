@@ -8,7 +8,7 @@ The existing display manager owns authentication and virtual terminal (VT) selec
 
 ## Build and inspect
 
-**Updated 2026-12-23 · Trial release 23.** The original L07 observations below used release 1. Check [current status](../../STATUS.md) before an upgrade.
+**Updated 2026-12-23 · Trial release 24.** The original L07 observations below used release 1. Check [current status](../../STATUS.md) before an upgrade.
 
 Use a reviewed checkout on an Arch x86-64 test system. Follow the [toolchain guide](../DEVELOPMENT.md) and install `base-devel`, `desktop-file-utils`, `librsvg` and the runtime dependencies listed in the package. The graphics driver must support Vulkan. Build as an ordinary user on the test machine. The package uses the current checkout, including local edits and the vendored dependency. Record the commit as well as the package release. Different local builds can have the same package version.
 
@@ -78,7 +78,7 @@ Removed the temporary account and package. Both original session entry checksums
 
 Sign out of Evergreen and use a separate working login. Preserve the trial home and back up its [settings file](../../crates/evergreen-settings/defaults.toml) before a downgrade. Check the trial account’s `$XDG_CONFIG_HOME/evergreen/settings.toml` or its default `~/.config/evergreen/settings.toml`. Keep the backup outside the active file.
 
-**Release 23 → 22** removes [notifications](2026-12-23-notifications.md). **Release 22 → 20** removes [Start → Power](2026-12-23-session-actions.md) and the [volume keys](2026-12-23-volume-keys.md). Release 21 was never installed. **Release 20 → 19** restores the look from before the [UI audit](2026-12-23-ui-consistency.md). **Release 19 → 18** removes [brightness keys and feedback](2026-12-22-brightness-keys.md). None of these needs a settings edit. Inspect the retained package with `pacman -Qip`, confirm its version, then install it with `sudo pacman -U` using its full path. Repeat the package, session entry and checksum checks above before signing back in.
+**Release 24 → 23** removes the [list of missed notifications](2026-12-23-missed-notifications.md) and the first-search fix in Start. **Release 23 → 22** removes [notifications](2026-12-23-notifications.md). **Release 22 → 20** removes [Start → Power](2026-12-23-session-actions.md) and the [volume keys](2026-12-23-volume-keys.md). Release 21 was never installed. **Release 20 → 19** restores the look from before the [UI audit](2026-12-23-ui-consistency.md). **Release 19 → 18** removes [brightness keys and feedback](2026-12-22-brightness-keys.md). None of these needs a settings edit. Inspect the retained package with `pacman -Qip`, confirm its version, then install it with `sudo pacman -U` using its full path. Repeat the package, session entry and checksum checks above before signing back in.
 
 For older builds, [the parser](../../crates/evergreen-settings/src/lib.rs) rejects unknown keys. Work down the table to the target release. Remove the listed keys if present from the working copy at **every boundary crossed**. For example, rolling back from 19 to 16 removes the two sleep keys and the app color key.
 
