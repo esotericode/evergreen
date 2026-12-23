@@ -38,14 +38,30 @@ def raw(summary, actions, hints, expire=-1, replaces=0):
 
 
 class Cards:
-    def __init__(self, mouse, pointer, wait, screenshot, events):
+    def __init__(self, mouse, pointer, wait, screenshot, run, events):
         self.mouse, self.pointer, self.wait = mouse, pointer, wait
-        self.screenshot, self.events = screenshot, events
+        self.screenshot, self.run, self.events = screenshot, run, events
         self.sender = None
 
     def __call__(self):
         found = re.findall(r"notifications live=(\d+) shown=(\d+) height=(\d+)", self.events())
         return tuple(map(int, found[-1])) if found else (0, 0, 0)
+
+    def waiting(self, *args):
+        self.sender = sp.Popen([SENDER, "--wait", *args], stdout=sp.PIPE, text=True)
+        return self.sender
+
+    def finished(self, sender, expected=""):
+        assert select.select([sender.stdout], [], [], 6)[0], "the sender never heard back"
+        out, _ = sender.communicate(timeout=6)
+        assert out.strip() == expected, out
+
+    def typed(self, name="z"):
+        keys = Path("keys.log")
+        offset = keys.stat().st_size
+        self.run("wtype", "-k", name)
+        self.wait("typing reached the window",
+                  lambda: re.search(rb"sym:\s*" + name.encode() + rb"\b", keys.read_bytes()[offset:]))
 
     def shows(self, live, shown):
         def arrived():
@@ -74,7 +90,7 @@ class Cards:
 
 def browser(case, folder, log, mouse, pointer, wait, screenshot, run, enters, events, open_browser, attribute):
     """A page sends real notifications through the browser's own service."""
-    cards = Cards(mouse, pointer, wait, screenshot, events)
+    cards = Cards(mouse, pointer, wait, screenshot, run, events)
 
     class Page(http.server.BaseHTTPRequestHandler):
         def log_message(self, *args):
@@ -160,32 +176,20 @@ def browser(case, folder, log, mouse, pointer, wait, screenshot, run, enters, ev
             app.wait(timeout=8)
 
 
+def window():
+    with Path("window.log").open("wb") as trace, Path("keys.log").open("wb") as output:
+        return sp.Popen(["stdbuf", "-oL", "wev"], stdout=output, stderr=trace,
+                        env=dict(os.environ, WAYLAND_DEBUG="client"))
+
+
 def exercise(mouse, pointer, wait, screenshot, run, enters, events, crash):
     if not __debug__ or Path(__file__) != Path("/check/notifications.py"):
         raise SystemExit("Run scripts/check-apps notifications")
-    log, keys = Path("window.log"), Path("keys.log")
-
-    cards = Cards(mouse, pointer, wait, screenshot, events)
-    shows, click = cards.shows, cards.click
-
-    def typed(name="z"):
-        offset = keys.stat().st_size
-        run("wtype", "-k", name)
-        wait("typing reached the window",
-             lambda: re.search(rb"sym:\s*" + name.encode() + rb"\b", keys.read_bytes()[offset:]))
-
-    def finished(sender, expected=""):
-        assert select.select([sender.stdout], [], [], 6)[0], "the sender never heard back"
-        out, _ = sender.communicate(timeout=6)
-        assert out.strip() == expected, out
-
-    def waiting(*args):
-        cards.sender = sp.Popen([SENDER, "--wait", *args], stdout=sp.PIPE, text=True)
-        return cards.sender
-
-    with log.open("wb") as trace, keys.open("wb") as output:
-        client = sp.Popen(["stdbuf", "-oL", "wev"], stdout=output, stderr=trace,
-                          env=dict(os.environ, WAYLAND_DEBUG="client"))
+    log = Path("window.log")
+    cards = Cards(mouse, pointer, wait, screenshot, run, events)
+    shows, click, typed = cards.shows, cards.click, cards.typed
+    waiting, finished = cards.waiting, cards.finished
+    client = window()
     try:
         wait("focused test window", lambda: enters(log))
         pointer(mouse, 640, 20, 1)
@@ -201,13 +205,26 @@ def exercise(mouse, pointer, wait, screenshot, run, enters, events, crash):
         shows(0, 0)
 
         # The close button, a named choice and the card itself.
-        sender = waiting("-u", "critical", "Battery", "Plug in the charger")
-        shows(1, 1)
-        pointer(mouse, RIGHT - 24, BOTTOM - 64, 1)
-        time.sleep(.2)
-        assert cards()[:2] == (1, 1), "a click landed on a card that had just appeared"
-        click(24, 64)
-        finished(sender)
+        # A busy machine can take too long to click a card that just appeared.
+        for _ in range(4):
+            sender = waiting("-u", "critical", "Battery", "Plug in the charger")
+            wait("a new card", lambda: cards()[:2] == (1, 1))
+            start = time.monotonic()
+            time.sleep(.15)
+            pointer(mouse, RIGHT - 24, BOTTOM - 64, 1)
+            prompt = time.monotonic() - start < .35
+            if prompt:
+                time.sleep(.2)
+                assert cards()[:2] == (1, 1), "a click landed on a card that had just appeared"
+                shows(1, 1)
+                click(24, 64)
+            else:
+                run("wtype", "-M", "logo", "-k", "n", "-m", "logo", "-s", "300", "-k", "Up", "-k", "Return")
+            finished(sender)
+            shows(0, 0)
+            if prompt:
+                break
+        assert prompt, "too busy to click in time"
         for choice, spot in (("later", (90, 28)), ("reply", (270, 28)), ("default", (200, 100))):
             sender = waiting("-A", "default=Open", "-A", "reply=Reply", "-A", "later=Later", "Mail", "Lunch?")
             assert shows(1, 1) == 130
@@ -296,6 +313,164 @@ def exercise(mouse, pointer, wait, screenshot, run, enters, events, crash):
         assert call("CloseNotification", str(old)).returncode != 0
         shows(1, 1)
         typed()
+    finally:
+        client.terminate()
+        client.wait(timeout=4)
+
+
+class List(Cards):
+    """What nobody acted on, behind the bell beside the clock."""
+    # Where to click the bell and Do Not Disturb on a 1280x720 output, and a
+    # spot in the left margin of the list, measured up from the lower edge.
+    BELL, QUIET, MARGIN = (1195, 698), (1076, 648), (890, 80)
+
+    def kept(self):
+        found = re.findall(r"kept=(\d+) unread=(\d+) quiet=(\w+)", self.events())
+        return (int(found[-1][0]), int(found[-1][1]), found[-1][2] == "true")
+
+    def holds(self, kept, unread, quiet=False):
+        self.wait(f"{kept} kept, {unread} unread, quiet={quiet}",
+                  lambda: self.kept() == (kept, unread, quiet), 9)
+
+    def is_open(self):
+        return self.screenshot(1)(*self.MARGIN, 35)
+
+    def ready(self):
+        # The surface can be drawn before it has the keyboard.
+        self.wait("open list", self.is_open, 4)
+        self.wait("keyboard in the list", lambda: re.findall(
+            r"panel update count=\d+ focus=(\d+)", self.events())[-1] == "0", 4)
+
+    def open(self):
+        self.run("wtype", "-M", "logo", "-k", "n", "-m", "logo")
+        self.ready()
+
+    def keys(self, *names):
+        self.run("wtype", *(arg for name in names for arg in ("-k", name)))
+
+    def closed(self):
+        self.wait("closed list", lambda: not self.is_open(), 4)
+        self.typed()
+
+
+def unanswered(mouse, pointer, wait, screenshot, run, enters, events, crash):
+    if not __debug__ or Path(__file__) != Path("/check/notifications.py"):
+        raise SystemExit("Run scripts/check-apps notification-list")
+    log = Path("window.log")
+    cards = List(mouse, pointer, wait, screenshot, run, events)
+    client = window()
+    try:
+        wait("focused test window", lambda: enters(log))
+        pointer(mouse, 640, 20, 1)
+        wait("service", lambda: call("GetCapabilities").returncode == 0)
+        assert "persistence" in call("GetCapabilities").stdout
+
+        # It opens empty, and the bell itself closes it again.
+        pointer(mouse, *cards.BELL, 1)
+        cards.ready()
+        pointer(mouse, *cards.BELL, 1)
+        cards.closed()
+
+        # A message that timed out marks the bell and still opens.
+        late = cards.waiting("-A", "default=Open", "Mail", "Lunch?")
+        cards.shows(1, 1)
+        cards.holds(1, 1)
+        assert late.poll() is None, "the sender was told to stop waiting"
+        # The keyboard can answer an urgent one that is still on screen.
+        urgent = cards.waiting("-u", "critical", "-A", "later=Later", "-A", "saver=Power saver",
+                               "Battery", "Plug in the charger")
+        cards.shows(1, 1)
+        cards.open()
+        cards.holds(2, 0)
+        assert cards()[:2] == (0, 0), "a card stayed beside the list"
+        cards.keys("Right", "Right", "Return")
+        cards.finished(urgent, "saver")
+        cards.closed()
+        cards.shows(0, 0)
+        cards.open()
+        cards.keys("Return")
+        cards.finished(late, "default")
+        cards.closed()
+
+        # Delete works without a pointer.
+        send("-t", "1", "Saved", "Draft.txt")
+        cards.holds(1, 1)
+        urgent = cards.waiting("-u", "critical", "Battery", "Plug in the charger")
+        cards.shows(1, 1)
+        cards.open()
+        cards.keys("Delete")
+        cards.finished(urgent)
+        cards.holds(1, 0)
+
+        # An arrival joins the open list without taking the selection.
+        first = cards.waiting("-A", "default=Open", "First", "Text")
+        cards.holds(2, 0)
+        cards.keys("Home")
+        second = cards.waiting("-A", "default=Open", "Second", "Text")
+        cards.holds(3, 0)
+        cards.keys("Return")
+        cards.finished(first, "default")
+        cards.closed()
+        assert cards()[:2] == (0, 0), "a listed message came back as a card"
+        # Withdrawing the selected one leaves nothing for Enter to act on.
+        gone = send("Gone", "Text")
+        cards.shows(1, 1)
+        cards.open()
+        assert call("CloseNotification", str(gone)).returncode == 0
+        cards.holds(2, 0)
+        cards.keys("Return")
+        time.sleep(.3)
+        assert second.poll() is None and cards.is_open()
+
+        # Do Not Disturb by pointer. Only something urgent still appears.
+        pointer(mouse, *cards.QUIET, 1)
+        cards.holds(2, 0, True)
+        cards.keys("Escape")
+        cards.closed()
+        send("Quiet", "Text")
+        cards.holds(3, 1, True)
+        assert cards()[:2] == (0, 0)
+        assert not screenshot(1)(RIGHT - 6, 720 - BOTTOM + 6, 35), "a card appeared"
+        send("-u", "critical", "Urgent", "Text")
+        cards.shows(1, 1)
+        send("-e", "Passing", "Text")
+        cards.open()
+        cards.holds(4, 0, True)
+        cards.keys("End", "space")
+        cards.holds(4, 0)
+
+        # The locker closes the list and shows nothing of it.
+        ready, done = os.pipe()
+        lock = sp.Popen(["swaylock", "-c", "000000", "-R", str(done)], pass_fds=[done])
+        os.close(done)
+        assert os.read(ready, 1) == b"\n"
+        wait("tasks hidden", lambda: re.findall(r"panel update count=(\d+)", events())[-1] == "0")
+        assert screenshot(1)(*cards.MARGIN, 0)
+        lock.send_signal(signal.SIGUSR1)
+        assert lock.wait(timeout=5) == 0
+        wait("tasks back", lambda: re.findall(r"panel update count=(\d+)", events())[-1] == "1")
+        cards.closed()
+
+        # The bell is part of the tray's keyboard order. Clear everything.
+        run("wtype", "-M", "logo", "-k", "b", "-m", "logo")
+        wait("tray selection", lambda: screenshot(1)(1250, 75, 35))
+        cards.keys("End", "Return")
+        cards.ready()
+        cards.keys("Up", "Return")
+        cards.finished(second)
+        cards.holds(0, 0)
+        cards.closed()
+
+        # Nothing outlives the panel.
+        send("-t", "1", "Before", "Text")
+        cards.holds(1, 1)
+        crash("Panel")
+        wait("panel replacement", lambda: "panel=44 restart=1" in events())
+        wait("service again", lambda: call("GetServerInformation").returncode == 0, 10)
+        cards.open()
+        cards.holds(0, 0)
+        cards.keys("Escape")
+        cards.closed()
     finally:
         client.terminate()
         client.wait(timeout=4)

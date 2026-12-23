@@ -126,7 +126,7 @@ pub fn speaker(
         .into()
 }
 
-fn surface(state: button::Status, selected: bool, inset: bool) -> button::Style {
+pub fn surface(state: button::Status, selected: bool, inset: bool) -> button::Style {
     let color = theme::fill(
         if inset { theme::CARD } else { theme::BAR },
         selected,

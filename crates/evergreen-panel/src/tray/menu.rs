@@ -11,6 +11,7 @@ pub const WIDTH: u32 = 224;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Target {
     Volume,
+    Notifications,
     More,
     Item(u64),
 }
@@ -25,7 +26,11 @@ pub struct Groups {
 impl Groups {
     pub fn new(items: &[(u64, Icon)], compact: bool) -> Self {
         let mut groups = Self::default();
-        let capacity = if compact { 2 } else { 5 };
+        // Keep one complete window button beside the bell on a narrow bar.
+        // The chevron takes as much room as the only icon it would hide.
+        let slots = if compact { 1 } else { 5 };
+        let passive = items.iter().any(|(_, icon)| icon.passive);
+        let capacity = slots + usize::from(!passive && items.len() == slots + 1);
         for (id, icon) in items {
             if !icon.passive && groups.bar.len() < capacity {
                 groups.bar.push(Target::Item(*id));
@@ -51,6 +56,7 @@ pub struct Menu {
 #[derive(Debug, PartialEq, Eq)]
 pub enum Action {
     Volume,
+    Notifications,
     Stay,
     Resize,
     Close,
@@ -60,6 +66,9 @@ pub enum Action {
 impl Menu {
     fn groups(tray: &Tray, compact: bool) -> Groups {
         let mut groups = Groups::new(&tray.items, compact);
+        if tray.bell {
+            groups.bar.push(Target::Notifications);
+        }
         if tray.volume {
             groups.bar.push(Target::Volume);
         }
@@ -68,6 +77,10 @@ impl Menu {
 
     pub fn volume_selected(&self) -> bool {
         self.selected == Target::Volume
+    }
+
+    pub fn bell_selected(&self) -> bool {
+        self.selected == Target::Notifications
     }
 
     pub fn open(tray: &Tray, compact: bool, keyboard: bool) -> Option<Self> {
@@ -132,6 +145,9 @@ impl Menu {
         if key == Enter && self.volume_selected() {
             return Action::Volume;
         }
+        if key == Enter && self.bell_selected() {
+            return Action::Notifications;
+        }
         if key == Enter
             && let Target::Item(id) = self.selected
         {
@@ -187,9 +203,11 @@ mod tests {
     }
 
     #[test]
-    fn volume_stays_last_as_status_items_change() {
-        let mut tray = Tray::new(true);
+    fn bell_and_volume_stay_last_as_status_items_change() {
+        let mut tray = Tray::new(true, true);
         let mut menu = Menu::open(&tray, false, true).unwrap();
+        assert_eq!(menu.key(Enter), Action::Notifications);
+        menu.key(ArrowRight);
         assert!(menu.volume_selected());
         tray.items = sample(4).items;
         assert_eq!(menu.refresh(&tray, true), Action::Stay);
@@ -199,7 +217,9 @@ mod tests {
         menu.key(End);
         assert!(menu.volume_selected());
         menu.key(ArrowLeft);
-        assert_eq!(menu.key(Enter), Action::Activate(2));
+        assert!(menu.bell_selected());
+        menu.key(ArrowLeft);
+        assert_eq!(menu.key(Enter), Action::Activate(1));
         tray.items.clear();
         assert_eq!(menu.refresh(&tray, true), Action::Close);
     }
@@ -212,6 +232,18 @@ mod tests {
         menu.key(ArrowLeft);
         assert_eq!(menu.key(Enter), Action::Activate(2));
         assert_eq!(menu.key(Escape), Action::Close);
+    }
+
+    #[test]
+    fn a_chevron_never_replaces_a_single_icon() {
+        let hidden = |count, compact| Groups::new(&sample(count).items, compact).hidden.len();
+        for (compact, expected) in [(true, [0, 0, 2, 3]), (false, [0, 0, 0, 0])] {
+            assert_eq!([1, 2, 3, 4].map(|n| hidden(n, compact)), expected);
+        }
+        assert_eq!([5, 6, 7].map(|n| hidden(n, false)), [0, 0, 2]);
+        let mut tray = sample(2);
+        tray.items[0].1.passive = true;
+        assert_eq!(Groups::new(&tray.items, true).hidden, [1]);
     }
 
     #[test]
@@ -237,9 +269,9 @@ mod tests {
         menu.key(ArrowUp);
         menu.key(ArrowRight);
         menu.key(ArrowDown);
-        assert_eq!(menu.selected, Target::Item(9));
+        assert_eq!(menu.selected, Target::Item(8));
         menu.key(ArrowUp);
-        assert_eq!(menu.selected, Target::Item(4));
+        assert_eq!(menu.selected, Target::Item(3));
         menu.key(End);
         assert_eq!(menu.selected, Target::Item(10));
         assert_eq!(menu.key(Escape), Action::Resize);

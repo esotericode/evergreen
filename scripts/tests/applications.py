@@ -62,7 +62,7 @@ NORMAL_LOCK = ("lock-normal", "lock-menu", "lock-menu-rtl", "lock-menu-keys", "l
 SUPERVISED = (*NORMAL_LOCK, "lock-supervised", "lock-early", "lock-retry", "lock-failure")
 FAILURES = {"manager": "Manager", "recover": "Manager", "river": "River",
             "bus": "Bus", "panel-limit": "Panel"}
-RESTARTS = {"recovery-window": 5, "notifications": 1, "lock-manager": 1, "lock": 1, "panel": 1, "panel125": 1, "panel-limit": 2, "recover": 1,
+RESTARTS = {"recovery-window": 5, "notifications": 1, "notification-list": 1, "lock-manager": 1, "lock": 1, "panel": 1, "panel125": 1, "panel-limit": 2, "recover": 1,
             "documents": 1, "profiles": 1, "chrome": 1, "tray": 2, "reuse": 2,
             "launch-chrome": 1, "launch-firefox": 1, "launch-kwrite": 1}
 RESTARTS.update(dict.fromkeys((*FORMS, *QUICK, *LOCK_CYCLES, "lock-supervised", "lock-early"), 1))
@@ -209,7 +209,7 @@ def task_targets(scale, active, numbered, count=2, minimized=None):
     # As in private.rs, wait for visible task fills before sending input.
     matches = screenshot(scale)
     targets = []
-    for i, x in enumerate((320, 500, 685)):
+    for i, x in enumerate((320, 470, 685)):
         if x >= 1280 / scale:
             return targets if i >= count else None
         tone = 43 if i < count else 26
@@ -255,7 +255,7 @@ def keyboard_tasks(logs, scale):
     def selected(index):
         matches = screenshot(scale)
         return all(matches(x, 37, (136, 202, 255)) == (i == index)
-                   for i, x in enumerate((320, 500)))
+                   for i, x in enumerate((320, 470)))
 
     for original, key, commit in [(1, "Left", False), (1, "Left", True), (0, "Right", True)]:
         target = 1 - original
@@ -276,7 +276,7 @@ def keyboard_tasks(logs, scale):
 def reorder_tasks(mouse, logs, scale):
     initial = warnings()
     previous = [enters(log) for log in logs]
-    pointer(mouse, 500, 720 / scale - 22, scale, dx=-180)
+    pointer(mouse, 470, 720 / scale - 22, scale, dx=-180)
     wait("dragged active task to first slot", lambda: buttons(scale, 0, True))
     assert [enters(log) for log in logs] == previous
 
@@ -303,7 +303,7 @@ def toggle_second(mouse, logs, scale, minimize, numbered=None):
     offset = PROTOCOL.stat().st_size
     active = 0 if minimize else 1
     previous = enters(logs[active])
-    pointer(mouse, 500, (720 / scale) - 22, scale)
+    pointer(mouse, 470, (720 / scale) - 22, scale)
     wait(request, lambda: request.encode() in PROTOCOL.read_bytes()[offset:])
     wait("focus after task press", lambda: enters(logs[active]) > previous)
     wait("minimized task" if minimize else "restored task",
@@ -505,7 +505,7 @@ def walkthrough(case, mouse, gpu, tray_log):
 
 def selected_task(scale):
     match = screenshot(scale)
-    return any(match(x, 37, (136, 202, 255)) for x in (240, 320, 380, 500, 685)
+    return any(match(x, 37, (136, 202, 255)) for x in (240, 320, 380, 470, 685)
                if x < 1280 / scale)
 
 
@@ -1981,7 +1981,7 @@ def reuse(mouse, gpu):
                         pointer(mouse, 320, 720 / scale - 22, scale)
                     else:
                         run("wtype", "-M", "logo", "-k", "t", "-m", "logo")
-                        wait("document selected", lambda: screenshot(scale)(500, 37, (136, 202, 255)))
+                        wait("document selected", lambda: screenshot(scale)(470, 37, (136, 202, 255)))
                         run("wtype", "-k", "Home", "-k", "Return")
                     wait("original task active", lambda: buttons(scale, 0))
                     if minimized == 0:
@@ -1991,7 +1991,7 @@ def reuse(mouse, gpu):
                     # its replacement. Each launch path sees both states.
                     previous = enters(log)
                     minimized = None if replaced else 0
-                    pointer(mouse, 500 if replaced else 320, 720 / scale - 22, scale)
+                    pointer(mouse, 470 if replaced else 320, 720 / scale - 22, scale)
                     wait("editor regained focus", lambda: enters(log) > previous and editor_active())
                 verify_gpu(gpu)
                 print(f"System Monitor scale={scale} replaced={replaced} replies={requests}", flush=True)
@@ -3096,9 +3096,10 @@ def exercise(case, gpu):
     if case in ("volume", "volume-keys"):
         verify_gpu(gpu)
         runpy.run_path("/check/volume.py")["exercise"](case, mouse, pointer, wait, screenshot, run, enters)
-    elif case == "notifications":
+    elif case in ("notifications", "notification-list"):
         verify_gpu(gpu)
-        runpy.run_path("/check/notifications.py")["exercise"](
+        test = "exercise" if case == "notifications" else "unanswered"
+        runpy.run_path("/check/notifications.py")[test](
             mouse, pointer, wait, screenshot, run, enters, events, crash)
     elif case in NOTIFY:
         runpy.run_path("/check/notifications.py")["browser"](
@@ -3363,6 +3364,7 @@ def main(case):
     apps["volume"] = ("wev", "pipewire", "wireplumber", "pipewire-pulse", "wpctl", "pactl")
     apps["volume-keys"] = (*apps["volume"], "swaylock")
     apps["notifications"] = ("wev", "stdbuf", "swaylock", "notify-send", "gdbus")
+    apps["notification-list"] = apps["notifications"]
     for name, target in NOTIFY.items():
         apps[name] = (*apps[target], "notify-send", "gdbus")
     apps["recovery-window"] = ("wev",)

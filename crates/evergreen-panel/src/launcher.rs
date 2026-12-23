@@ -904,6 +904,7 @@ impl Launcher {
                 ("Show the desktop", "Super+D"),
                 ("Workspace", "Super+PgUp / PgDn"),
                 ("Tray and volume", "Super+B"),
+                ("Notifications", "Super+N"),
             ];
             if self.lock {
                 desktop.push(("Lock", "Super+L"));
@@ -912,7 +913,7 @@ impl Launcher {
                 desktop.push(("Sign out", "Ctrl+Super+Esc twice"));
             }
             let compact = self.layout == Layout::COMPACT;
-            let (heading, row, note) = if compact { (20, 17, 20) } else { (30, 26, 28) };
+            let (heading, row, note) = if compact { (18, 16, 14) } else { (28, 23, 28) };
             let group = |title, rows: &[(&'static str, &'static str)]| {
                 column![container(section(dir, title)).center_y(heading)]
                     .extend(
@@ -930,7 +931,7 @@ impl Launcher {
                         group("Desktop", &desktop)
                     ]
                     .spacing(12)
-                    .height(heading + 7 * row),
+                    .height(heading + 8 * row),
                 )
                 .push(
                     container(

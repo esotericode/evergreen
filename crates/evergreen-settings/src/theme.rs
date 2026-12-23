@@ -2,9 +2,10 @@
 //! Grove's colors and line drawings, shared by the shell and Settings so the
 //! same state never has two slightly different tones.
 use iced::{
-    Border, Color, Theme,
-    widget::{image::Handle, scrollable, text_input},
+    Border, Color, Element, Theme,
+    widget::{container, image, image::Handle, scrollable, text_input},
 };
+use std::sync::LazyLock;
 
 /// The taskbar, active title bars and the Settings sidebar.
 pub const BAR: Color = Color::from_rgb8(26, 26, 26);
@@ -76,6 +77,26 @@ pub fn drawing(path: &str, color: &str) -> Handle {
         r##"<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24"><path d="{path}" fill="none" stroke="{color}" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"/></svg>"##
     );
     crate::icons::svg(svg.as_bytes()).expect("built-in icon")
+}
+
+pub static CHECK: LazyLock<Handle> = LazyLock::new(|| drawing("M5 12.5l5 5 9.5-11", "#88caff"));
+
+/// The box of an on or off choice. The row around it takes the press.
+pub fn checkbox<'a, Message: 'a>(checked: bool) -> Element<'a, Message> {
+    container(checked.then(|| image(CHECK.clone()).width(16).height(16)))
+        .center_x(20)
+        .center_y(20)
+        .style(move |_| {
+            container::Style::default()
+                .background(if checked { SELECTED } else { SURFACE })
+                .border(
+                    Border::default()
+                        .rounded(MARK_RADIUS)
+                        .width(1.5)
+                        .color(if checked { ACCENT } else { MUTED }),
+                )
+        })
+        .into()
 }
 
 /// Pair with [`scrollbar`]. The track stays invisible beside a short list.

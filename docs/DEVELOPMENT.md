@@ -465,10 +465,11 @@ For [L28 tray volume](research/2026-12-22-tray-volume.md), use the same prerequi
 
 Expect `PASS volume` and `PASS volume-keys`. The [test](../scripts/tests/volume.py) starts virtual speakers and headphones. A [test-only wrapper](../scripts/tests/volume-panel) connects the panel to the disposable Pulse socket. The test checks pointer and keyboard adjustments, mute, focus return, changing the output during a drag, device removal and the popup at 100%, 125% and 200%. The second case covers the [volume and mute keys](research/2026-12-23-volume-keys.md), including held keys, output changes, an amplified output, a service restart and the lock screen. It needs swaylock. The host audio service and devices stay outside the sandbox. Set `EVERGREEN_TEST_RENDER_NODE` as above to repeat on a GPU.
 
-For [L39 notifications](research/2026-12-23-notifications.md) add `notify-send` from libnotify, `gdbus`, `wev` and swaylock. The browser cases need Firefox and Google Chrome.
+For [L39 notifications](research/2026-12-23-notifications.md) and the [L40 list](research/2026-12-23-missed-notifications.md) add `notify-send` from libnotify, `gdbus`, `wev` and swaylock. The browser cases need Firefox and Google Chrome.
 
 ```sh
 ./scripts/check-apps notifications
+./scripts/check-apps notification-list
 ./scripts/check-apps notifications-firefox
 ./scripts/check-apps notifications-chrome
 ```

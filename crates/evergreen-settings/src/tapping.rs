@@ -161,7 +161,7 @@ impl Preferences {
             return chrome::page(fit, chrome::WIDTH, header, body, None);
         };
         let checked = editor.selected();
-        let check = chrome::checkbox(checked);
+        let check = config::theme::checkbox(checked);
         let description = if fingers >= 2 {
             "One finger to click, two to right-click."
         } else {

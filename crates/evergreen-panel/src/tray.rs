@@ -34,6 +34,7 @@ pub enum Change {
 
 #[derive(Default)]
 pub struct Tray {
+    bell: bool,
     volume: bool,
     items: Vec<(u64, Icon)>,
     commands: Option<mpsc::Sender<u64>>,
@@ -43,8 +44,9 @@ pub struct Tray {
 }
 
 impl Tray {
-    pub fn new(volume: bool) -> Self {
+    pub fn new(bell: bool, volume: bool) -> Self {
         Self {
+            bell,
             volume,
             ..Self::default()
         }
@@ -189,7 +191,7 @@ impl Tray {
                         });
                     items.push(more.into());
                 }
-                Target::Volume => {
+                Target::Volume | Target::Notifications => {
                     unreachable!("system controls are separate from app registrations")
                 }
                 Target::Item(id) => items.push(self.cell(id, focus, enabled, false)),
@@ -204,6 +206,7 @@ impl Tray {
         let target = hovered.map(Target::Item).unwrap_or(menu.selected);
         let label = match target {
             Target::Volume => "Volume".to_owned(),
+            Target::Notifications => "Notifications".to_owned(),
             Target::More => format!("Hidden icons ({})", hidden.len()),
             Target::Item(id) => self
                 .icon(id)

@@ -56,9 +56,7 @@ const PATHS: [&str; 13] = [
 pub fn symbol(symbol: Symbol, size: u32) -> image::Image {
     static LINES: LazyLock<[image::Handle; PATHS.len()]> =
         LazyLock::new(|| PATHS.map(|path| theme::drawing(path, "#dbe1e8")));
-    static CHECK: LazyLock<image::Handle> =
-        LazyLock::new(|| theme::drawing("M5 12.5l5 5 9.5-11", "#88caff"));
-    let handle = LINES.get(symbol as usize).unwrap_or(&CHECK);
+    let handle = LINES.get(symbol as usize).unwrap_or(&theme::CHECK);
     image(handle.clone()).width(size).height(size)
 }
 
@@ -390,28 +388,6 @@ pub fn select<'a, T: Clone + PartialEq + ToString + 'a>(
             style.border = Border::default().rounded(RADIUS).width(1.).color(LINE);
             style
         })
-}
-
-pub fn checkbox(checked: bool) -> Element<'static, Message> {
-    container(
-        checked
-            .then(|| symbol(Symbol::Check, 16))
-            .map(Element::from)
-            .unwrap_or_else(|| space().into()),
-    )
-    .center_x(20)
-    .center_y(20)
-    .style(move |_| {
-        container::Style::default()
-            .background(if checked { SELECTED } else { SURFACE })
-            .border(
-                Border::default()
-                    .rounded(theme::MARK_RADIUS)
-                    .width(1.5)
-                    .color(if checked { ACCENT } else { MUTED }),
-            )
-    })
-    .into()
 }
 
 pub fn line() -> Element<'static, Message> {
