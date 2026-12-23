@@ -2,6 +2,7 @@
 mod decorations;
 mod desktop;
 mod geometry;
+mod leave;
 mod outputs;
 mod panel;
 mod pointer;
@@ -87,7 +88,7 @@ struct State {
     locked: bool,
     test_lock: bool,
     brightness_keys: bool,
-    exit_deadline: Option<std::time::Instant>,
+    exit: Option<leave::Exit>,
     screens: Vec<Screen>,
     inputs: Vec<Input>,
     clients: Vec<Client>,
@@ -260,6 +261,7 @@ impl State {
     fn manage_shell(&mut self) {
         self.manage_shortcuts();
         self.manage_panel();
+        self.manage_exit();
         if let Some(screen) = self.screen() {
             screen.layer.set_default();
         }
@@ -318,7 +320,7 @@ impl State {
             if std::mem::take(&mut client.minimize_requested)
                 && self.panel.is_some()
                 && !self.locked
-                && self.exit_deadline.is_none()
+                && self.exit.is_none()
                 && let [input] = self.inputs.as_mut_slice()
                 && !input.pointer.busy()
                 && client.visible()
@@ -923,7 +925,7 @@ fn main() -> Result<(), Box<dyn Error>> {
         layers,
         keys,
         private,
-        exit_deadline: None,
+        exit: None,
         screens: vec![],
         inputs: vec![],
         clients: vec![],

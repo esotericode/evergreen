@@ -6,9 +6,11 @@ mod brightness;
 mod console;
 mod cover;
 mod dimming;
+mod feedback;
 mod idle;
 mod locker;
 mod notify;
+mod power;
 mod preferences;
 mod processes;
 mod recovery;
@@ -17,7 +19,12 @@ mod seat;
 mod sleep;
 mod trial;
 
-use evergreen_state::{layout::Layout, trace_line};
+use evergreen_state::{
+    SessionAction,
+    feedback::{Feedback, Reason},
+    layout::Layout,
+    trace_line,
+};
 use processes::{Children, Role};
 use recovery::{Checkpoints, Restarts};
 use std::{
@@ -39,7 +46,7 @@ use tokio::{
     io::{AsyncBufReadExt, BufReader, Lines},
     process::ChildStdout,
     signal::unix::{SignalKind, signal},
-    sync::watch,
+    sync::{mpsc, watch},
     time::sleep,
 };
 
@@ -96,6 +103,8 @@ struct Session {
     display: Option<PathBuf>,
     launched: bool,
     dimming: Option<dimming::Worker>,
+    feedback: feedback::Stream,
+    login: Option<zbus::Proxy<'static>>,
     panel_restarts: Restarts<2>,
     notify: notify::Notify,
 }
@@ -172,6 +181,8 @@ impl Session {
             display: None,
             launched: false,
             dimming: None,
+            feedback: feedback::Stream::default(),
+            login: None,
             panel_restarts: Restarts::default(),
             notify: notify::Notify::from_env()?,
         })
@@ -275,7 +286,7 @@ impl Session {
         mode: Mode,
         recover: bool,
         lock: Option<LockOptions>,
-    ) -> io::Result<()> {
+    ) -> io::Result<SessionAction> {
         self.start(children).await?;
         if matches!(mode, Mode::Trial(console::Login::Wayland))
             && let Some(path) = env::var_os("PAM_KWALLET5_LOGIN")
@@ -315,6 +326,7 @@ impl Session {
                     self.display.clone().expect("private display"),
                 )
                 .await?;
+                self.login = Some(sleep.login.clone());
                 locker.sleep = Some(sleep);
                 locker.seat = Some(seat);
             }
@@ -338,6 +350,7 @@ impl Session {
                     seat,
                     guard,
                     rx.clone(),
+                    self.feedback.clone(),
                 ));
             }
             children.locker = Some(locker);
@@ -373,16 +386,21 @@ impl Session {
             // Geometry is current state. It can change indefinitely
             // between panel launches, even with a slow status listener.
             let (tx, rx) = watch::channel(None);
+            let (requests, pending) = mpsc::channel(1);
+            let feedback = self.feedback.clone();
+            let power = power::serve(self.login.clone(), pending, &supervisor, feedback.clone());
+            let menu = Menu { requests, feedback };
             let outcome = tokio::select! {
-                result = watch_manager(reports, tx, lock, brightness) => result,
-                result = checkpoints.collect(&supervisor), if recover => return result,
-                result = self.run_panel(children, &mode, rx, &supervisor) => result.map(|_| End::Finished),
+                result = watch_manager(reports, tx, lock, brightness, menu) => result,
+                result = checkpoints.collect(&supervisor), if recover => return result.map(|()| SessionAction::SignOut),
+                result = self.run_panel(children, &mode, rx, &supervisor) => result.map(|_| End::Finished(SessionAction::SignOut)),
+                () = power => unreachable!("menu requests outlive their manager"),
             };
             // Only manager loss after a successful initial launch qualifies.
             // Replacements must keep checkpointing for later failures.
             children.check_core()?;
             match outcome {
-                Ok(End::Finished) => return Ok(()),
+                Ok(End::Finished(action)) => return Ok(action),
                 Err(error) if children.running(Role::Manager) => return Err(error),
                 _ if recover && self.launched && manager_restarts.allow(Instant::now()) => {}
                 Err(error) => return Err(error),
@@ -454,9 +472,10 @@ impl Session {
             // before starting a foreground client or waiting for readiness.
             {
                 let (peer, endpoint) = UnixStream::pair()?;
-                if let Some(worker) = &self.dimming {
-                    worker.keys.attach(&peer)?;
-                    panel.arg("--brightness-meter");
+                self.feedback.attach(&peer)?;
+                panel.arg("--feedback");
+                if self.login.is_some() {
+                    panel.arg("--power");
                 }
                 evergreen_state::attach(supervisor, &peer)?;
                 children.start_with_input(
@@ -581,8 +600,14 @@ impl Area {
 }
 
 enum End {
-    Finished,
+    Finished(SessionAction),
     ManagerLost,
+}
+
+/// Where the manager's menu reports go.
+struct Menu {
+    requests: mpsc::Sender<SessionAction>,
+    feedback: feedback::Stream,
 }
 
 async fn watch_manager(
@@ -590,6 +615,7 @@ async fn watch_manager(
     tx: watch::Sender<Option<Area>>,
     lock: Option<locker::Sender>,
     mut brightness: Option<brightness::Keys>,
+    menu: Menu,
 ) -> io::Result<End> {
     let mut bound = false;
     let mut held = None;
@@ -610,15 +636,31 @@ async fn watch_manager(
                 continue;
             }
         }
+        if let Some((report, name)) = line.split_once(' ')
+            && let Some(action) = SessionAction::parse(name)
+        {
+            match report {
+                "session-v1" => {
+                    let _ = menu.requests.try_send(action);
+                    continue;
+                }
+                "cancel-v2" => {
+                    eprintln!("Private session exit cancelled.");
+                    let stopped = Feedback::Stopped(action, Reason::WindowOpen);
+                    menu.feedback.show(stopped);
+                    continue;
+                }
+                "exit-v2" => {
+                    eprintln!("Private session exit confirmed.");
+                    return Ok(End::Finished(action));
+                }
+                _ => {}
+            }
+        }
         match line.as_str() {
             "confirm-v1" => eprintln!(
                 "Press Ctrl+Super+Escape again within 3 seconds to close windows and end this private session."
             ),
-            "cancel-v1" => eprintln!("Private session exit cancelled."),
-            "exit-v1" => {
-                eprintln!("Private session exit confirmed.");
-                return Ok(End::Finished);
-            }
             _ if line.starts_with("restored-v1 ") => {
                 let fields: Vec<_> = line.split_whitespace().collect();
                 if let [_, matched, live, focus] = fields.as_slice()
@@ -752,9 +794,9 @@ async fn main() -> io::Result<()> {
     let mut session = Session::new(&mode, scopes)?;
     let mut children = Children::new()?;
     let result = tokio::select! {
-        _ = interrupt.recv() => Ok(()),
-        _ = terminate.recv() => Ok(()),
-        _ = hangup.recv() => Ok(()),
+        _ = interrupt.recv() => Ok(SessionAction::SignOut),
+        _ = terminate.recv() => Ok(SessionAction::SignOut),
+        _ = hangup.recv() => Ok(SessionAction::SignOut),
         result = session.run(&mut children, mode, recover, lock) => result,
     };
     if session.launched {
@@ -763,9 +805,16 @@ async fn main() -> io::Result<()> {
     if let Some(worker) = session.dimming.take() {
         worker.stop().await;
     }
-    children.shutdown().await?;
+    let stopped = children.shutdown().await;
+    // A child that will not stop must not keep the computer running.
+    let requested = match &result {
+        Ok(action) => power::finish(session.login.as_ref(), *action).await,
+        Err(_) => Ok(()),
+    };
+    stopped?;
     session.dir.close()?;
-    result
+    result?;
+    requested
 }
 
 #[cfg(test)]

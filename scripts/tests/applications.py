@@ -50,7 +50,7 @@ TITLE_BUTTONS = {"buttons-kwrite": "documents", "buttons-chrome": "chrome",
                  "buttons-breeze-firefox": "profiles"}
 WALKTHROUGH = {"walkthrough-firefox": "profiles", "walkthrough-chrome": "chrome"}
 LOGIN_EDITOR = ("sleep-settings", "seat-return", "seat-fast", "seat-relock", "sleep-save", "sleep-reauth", "sleep-draft")
-SLEEP = (*LOGIN_EDITOR, "sleep-brightness", "sleep-brightness-dim", "sleep-auto", "sleep-auto-policy", "sleep-dimming", "sleep-screen-off", "seat-locked", "seat-delayed", "seat-sleep", "sleep-lock", "sleep-replug", "sleep-renew",
+SLEEP = (*LOGIN_EDITOR, "power-restart", "power-shutdown", "power-sleep", "power-failed", "sleep-brightness", "sleep-brightness-dim", "sleep-auto", "sleep-auto-policy", "sleep-dimming", "sleep-screen-off", "seat-locked", "seat-delayed", "seat-sleep", "sleep-lock", "sleep-replug", "sleep-renew",
          "sleep-prompt", "sleep-prompt-fallback",
          "sleep-deadline", "sleep-video", "sleep-delayed", "sleep-cycle",
          "sleep-failure", "sleep-early", "sleep-lost", "sleep-no-lock")
@@ -3133,7 +3133,7 @@ def exercise(case, gpu):
                 key("close")
                 assert editor.wait(timeout=10) == 0
         else:
-            exercise_sleep(case, wait, events, crash, PROTOCOL, lock, DONE)
+            exercise_sleep(case, wait, events, crash, PROTOCOL, lock, DONE, screenshot=screenshot)
     elif case in IDLE:
         verify_gpu(gpu)
         runpy.run_path("/check/lock.py")["idle"](case, wait, events, crash, PROTOCOL)
@@ -3358,7 +3358,7 @@ def main(case):
         apps[name] = ("swaylock", "mpv") if name in ("idle-video", "idle-manual", "sleep-video", "sleep-dimming", "sleep-auto") else ("swaylock",)
     for name in LOGIN_EDITOR:
         apps[name] = ("kwrite",)
-    for name in ("sleep-failure", "sleep-no-lock", "sleep-brightness"):
+    for name in ("sleep-failure", "sleep-no-lock", "sleep-brightness", "power-restart", "power-shutdown", "power-sleep", "power-failed"):
         apps[name] = ("swaylock", "wev")
     for name in LOCKS:
         apps[name] = ("swaylock", "wev")

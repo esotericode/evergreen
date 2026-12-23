@@ -410,7 +410,7 @@ impl State {
             let Some(press) = input.frame_input.click.take() else {
                 continue;
             };
-            if self.locked || input.pointer.busy() || self.exit_deadline.is_some() {
+            if self.locked || input.pointer.busy() || self.exit.is_some() {
                 continue;
             }
             let Some(client) = self.clients.iter_mut().find(|c| {

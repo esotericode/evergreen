@@ -142,6 +142,28 @@ impl Run {
         kill_process(pid, signal).unwrap();
     }
 
+    // Only this session's own clients, found by its private runtime path.
+    fn signal_clients(&self, name: &str, signal: Signal) {
+        let runtime = format!("XDG_RUNTIME_DIR={}/run", self.root().display());
+        let mut count = 0;
+        for entry in fs::read_dir("/proc").unwrap().flatten() {
+            let dir = entry.path();
+            let matches = |file: &str, test: &dyn Fn(&[u8]) -> bool| {
+                fs::read(dir.join(file)).is_ok_and(|bytes| test(&bytes))
+            };
+            if matches("comm", &|b| b.trim_ascii_end() == name.as_bytes())
+                && matches("environ", &|b| {
+                    b.split(|&c| c == 0).any(|v| v == runtime.as_bytes())
+                })
+            {
+                let id = entry.file_name().to_str().unwrap().parse().unwrap();
+                kill_process(Pid::from_raw(id).unwrap(), signal).unwrap();
+                count += 1;
+            }
+        }
+        assert!(count > 0, "no {name} in this session");
+    }
+
     fn socket(&self) -> PathBuf {
         let run = self.root().join("run");
         fs::read_dir(&run)
@@ -539,6 +561,109 @@ fn expired_exit_needs_fresh_confirmation_even_with_a_frozen_panel() {
         "{log}"
     );
     assert!(log.contains("Private session exit confirmed."), "{log}");
+}
+
+// Up selects Power, the last row on the home page. The extra Return arrives
+// with the new page, where nothing is selected yet.
+const POWER_KEYS: &[&str] = &["-k", "Up", "-k", "Return", "-k", "Return"];
+
+fn expect_notice(run: &Run, shown: bool) {
+    expect_frame(run, "notice above the taskbar", |pixels| {
+        let p = (608 * 1280 + 430) * 3;
+        (pixels[p..p + 3] == [35; 3]) == shown
+    });
+}
+
+#[test]
+#[ignore = "requires private River, GTK 4, PyGObject, grim and wtype"]
+fn gtk_power_menu_sign_out_yields_to_a_save_prompt() {
+    let mut run = unsaved_document();
+    expect_buttons(&run, 0, 1);
+    run.keys(LAUNCHER_KEYS);
+    expect_launcher(&run, true);
+    run.keys(POWER_KEYS);
+    // Without a login service, Sign out is the only action.
+    run.keys(&["-k", "Down"]);
+    expect_launcher_row(&run, 390);
+    assert!(!run.read("client").contains("close request"));
+    run.keys(&["-k", "Return"]);
+    run.expect("client", "dialog focused 1");
+    run.expect("events", "Private session exit cancelled.");
+    expect_notice(&run, true);
+    run.keys(&["-k", "Escape"]);
+    run.expect("client", "cancelled 1");
+    expect_buttons(&run, 0, 1);
+    run.keys(&["-k", "z"]);
+    run.expect("client", "owner received key 1");
+    expect_notice(&run, false);
+    kill_process(Pid::from_child(&run.child), Signal::INT).unwrap();
+    run.finish(true);
+}
+
+fn two_windows_behind_a_lasting_command() -> Run {
+    let mut run = Run::start(
+        &binaries()[0],
+        &[
+            "--",
+            "sh",
+            "-ec",
+            "sleep infinity | wtype - & stdbuf -oL wev & stdbuf -oL wev & exec sleep infinity",
+        ],
+    );
+    run.expect("events", "count=2 focus=");
+    run
+}
+
+#[test]
+#[ignore = "requires private River, wev, grim and wtype"]
+fn power_menu_signs_out_by_pointer_after_every_window_closed() {
+    let mut run = two_windows_behind_a_lasting_command();
+    run.keys(&["-M", "logo", "-k", "Down", "-m", "logo"]);
+    run.expect("events", "count=2 focus=");
+    let mut mouse = Mouse::new(&run.socket());
+    mouse.move_to(640, 100);
+    run.keys(LAUNCHER_KEYS);
+    expect_launcher(&run, true);
+    // A double click on Power opens the page and must not reach an action.
+    press_at(&mut mouse, 380, 582, 0x110);
+    press_at(&mut mouse, 380, 582, 0x110);
+    mouse.move_to(380, 390);
+    expect_frame(&run, "hovered Sign out", |pixels| {
+        let p = (390 * 1280 + 21) * 3;
+        pixels[p..p + 3].iter().all(|v| v.abs_diff(57) <= 2)
+    });
+    // Releasing outside the row cancels the press.
+    mouse.button(0x110, true);
+    mouse.move_to(380, 582);
+    mouse.button(0x110, false);
+    sleep(Duration::from_millis(200));
+    assert!(!run.read("client").contains("xdg_toplevel] close"));
+    press_at(&mut mouse, 380, 390, 0x110);
+    run.expect_count("client", "xdg_toplevel] close", 2);
+    let log = run.finish(true);
+    assert!(log.contains("Private session exit confirmed."), "{log}");
+}
+
+#[test]
+#[ignore = "requires private River, wev, grim and wtype"]
+fn exit_gives_up_on_a_silent_window_and_never_ends_later() {
+    let mut run = two_windows_behind_a_lasting_command();
+    run.keys(LAUNCHER_KEYS);
+    expect_launcher(&run, true);
+    run.signal_clients("wev", Signal::STOP);
+    run.keys(&["sign out"]);
+    expect_launcher_row(&run, RESULT_Y);
+    run.keys(&["-k", "Return"]);
+    // Neither window reports anything. The manager needs its own deadline.
+    run.expect("events", "Private session exit cancelled.");
+    expect_notice(&run, true);
+    run.signal_clients("wev", Signal::CONT);
+    run.expect("events", "count=0 focus=");
+    sleep(Duration::from_millis(300));
+    assert!(run.child.try_wait().unwrap().is_none());
+    assert!(!run.read("events").contains("exit confirmed"));
+    kill_process(Pid::from_child(&run.child), Signal::INT).unwrap();
+    run.finish(true);
 }
 
 fn unsaved_document() -> Run {
@@ -1642,7 +1767,7 @@ fn workspace_arrows_use_the_selected_home_row_and_leave_search_editable() {
     ] {
         run.keys(LAUNCHER_KEYS);
         expect_launcher(&run, true);
-        // Count from Close menu to stay independent of application shortcuts.
+        // Count from Power to stay independent of application shortcuts.
         run.keys(&[
             "-k", "Up", "-k", "Up", "-k", "Up", "-k", "Up", "-k", disabled,
         ]);

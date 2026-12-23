@@ -20,6 +20,7 @@ use std::{
 };
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 
+pub mod feedback;
 pub mod layout;
 
 /// The panel and launcher share stderr. Format each short record before
@@ -29,7 +30,7 @@ pub fn trace_line(message: std::fmt::Arguments<'_>) {
     let _ = io::stderr().write_all(format!("{message}\n").as_bytes());
 }
 
-const HEADER: &[u8; 8] = b"EVGW\0\0\0\x0c";
+const HEADER: &[u8; 8] = b"EVGW\0\0\0\x0d";
 const MAX_BYTES: usize = 4 * 1024 * 1024;
 pub const MAX_WINDOWS: usize = 1024;
 
@@ -44,6 +45,21 @@ pub fn inherited() -> io::Result<OwnedFd> {
     input.as_fd().try_clone_to_owned()
 }
 
+/// What the supervisor sends a running manager.
+pub enum Control {
+    Panel(UnixStream),
+    /// Close every window, then report the exit for this action.
+    Close(SessionAction),
+}
+
+const PANEL: u8 = b'P';
+
+/// Only the supervisor holds the other end of a manager's control socket.
+pub fn ask_to_close(control: impl AsFd, action: SessionAction) -> io::Result<()> {
+    rustix::net::send(control, &[action as u8], SendFlags::DONTWAIT)?;
+    Ok(())
+}
+
 /// Pass an unnamed stream before the receiver starts its normal protocol.
 pub fn attach(control: impl AsFd, peer: &UnixStream) -> io::Result<()> {
     let mut space = [MaybeUninit::uninit(); rustix::cmsg_space!(ScmRights(1))];
@@ -54,7 +70,7 @@ pub fn attach(control: impl AsFd, peer: &UnixStream) -> io::Result<()> {
     }
     sendmsg(
         control,
-        &[IoSlice::new(b"P")],
+        &[IoSlice::new(&[PANEL])],
         &mut buf,
         SendFlags::DONTWAIT,
     )?;
@@ -62,6 +78,13 @@ pub fn attach(control: impl AsFd, peer: &UnixStream) -> io::Result<()> {
 }
 
 pub fn receive(control: impl AsFd) -> io::Result<UnixStream> {
+    match receive_control(control)? {
+        Control::Panel(peer) => Ok(peer),
+        Control::Close(_) => Err(invalid()),
+    }
+}
+
+pub fn receive_control(control: impl AsFd) -> io::Result<Control> {
     let mut space = [MaybeUninit::uninit(); rustix::cmsg_space!(ScmRights(1))];
     let mut buf = RecvAncillaryBuffer::new(&mut space);
     let mut marker = [0; 2];
@@ -71,11 +94,16 @@ pub fn receive(control: impl AsFd) -> io::Result<UnixStream> {
         &mut buf,
         RecvFlags::CMSG_CLOEXEC | RecvFlags::DONTWAIT,
     )?;
-    if read.bytes != 1 || marker[0] != b'P' || read.flags.contains(rustix::net::ReturnFlags::CTRUNC)
-    {
+    if read.bytes != 1 || read.flags.contains(rustix::net::ReturnFlags::CTRUNC) {
         return Err(invalid());
     }
     let mut messages = buf.drain();
+    if marker[0] != PANEL {
+        return match (SessionAction::from_byte(marker[0]), messages.next()) {
+            (Some(action), None) if action.closes_windows() => Ok(Control::Close(action)),
+            _ => Err(invalid()),
+        };
+    }
     let Some(RecvAncillaryMessage::ScmRights(mut descriptors)) = messages.next() else {
         return Err(invalid());
     };
@@ -83,7 +111,7 @@ pub fn receive(control: impl AsFd) -> io::Result<UnixStream> {
     if descriptors.next().is_some() {
         return Err(invalid());
     }
-    Ok(peer.into())
+    Ok(Control::Panel(peer.into()))
 }
 
 pub async fn handshake(stream: &mut (impl AsyncRead + AsyncWrite + Unpin)) -> io::Result<()> {
@@ -166,8 +194,10 @@ pub struct State {
     pub revision: u64,
     pub windows: Vec<Window>,
     pub access: TaskAccess,
-    /// First revision in this unlocked interval, only with a supervised locker.
-    pub lock_since: Option<u64>,
+    /// First revision in this unlocked interval. Nothing while locked.
+    pub unlocked_since: Option<u64>,
+    /// A supervised locker is ready to take a request.
+    pub can_lock: bool,
     pub overflow: bool,
     pub showing_desktop: bool,
     pub switcher: Option<Switcher>,
@@ -195,6 +225,43 @@ impl State {
     }
 }
 
+/// Everything the menu can ask of the whole session.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum SessionAction {
+    Lock,
+    Sleep,
+    SignOut,
+    Restart,
+    ShutDown,
+}
+
+impl SessionAction {
+    const ALL: [(Self, &str); 5] = [
+        (Self::Lock, "lock"),
+        (Self::Sleep, "sleep"),
+        (Self::SignOut, "sign-out"),
+        (Self::Restart, "restart"),
+        (Self::ShutDown, "shut-down"),
+    ];
+
+    /// The name in manager reports.
+    pub fn name(self) -> &'static str {
+        Self::ALL[self as usize].1
+    }
+
+    pub fn parse(name: &str) -> Option<Self> {
+        Self::ALL.iter().find(|(_, n)| *n == name).map(|&(a, _)| a)
+    }
+
+    pub fn from_byte(byte: u8) -> Option<Self> {
+        Self::ALL.get(usize::from(byte)).map(|&(a, _)| a)
+    }
+
+    pub fn closes_windows(self) -> bool {
+        matches!(self, Self::SignOut | Self::Restart | Self::ShutDown)
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum TaskAction {
     Press,
@@ -202,9 +269,10 @@ pub enum TaskAction {
     Close,
     /// Occupy the destination window’s current slot, shifting intervening tasks.
     MoveTo(u64),
-    /// A session action. Window handles start at one, so zero is reserved.
+    /// Without a window. Window handles start at one, so zero is reserved.
     ShowDesktop,
-    Lock(Duration),
+    /// Carries the time of the request.
+    Session(SessionAction, Duration),
     SwitchWorkspace(Workspace),
     MoveWorkspace(Workspace),
 }
@@ -219,21 +287,32 @@ pub struct TaskRequest {
 }
 
 impl TaskRequest {
-    /// A session lock has no window target. It can arrive just before or
+    /// A session action has no window target. It can arrive just before or
     /// after the launcher returns focus. Count suspend time toward expiry.
-    pub fn current_lock(&self, generation: u64, state: &State) -> bool {
-        self.current_lock_at(generation, state, boottime())
+    pub fn current_session(&self, generation: u64, state: &State) -> Option<SessionAction> {
+        self.current_session_at(generation, state, boottime())
     }
 
-    fn current_lock_at(&self, generation: u64, state: &State, now: Duration) -> bool {
-        self.handle == 0
+    fn current_session_at(
+        &self,
+        generation: u64,
+        state: &State,
+        now: Duration,
+    ) -> Option<SessionAction> {
+        let TaskAction::Session(action, at) = self.action else {
+            return None;
+        };
+        (self.handle == 0
             && generation != 0
             && self.generation == generation
             && state
-                .lock_since
+                .unlocked_since
                 .is_some_and(|first| (first..=state.revision).contains(&self.revision))
-            && matches!(self.action, TaskAction::Lock(at)
-                if now.checked_sub(at).is_some_and(|age| age < Duration::from_secs(1)))
+            && (state.can_lock || action != SessionAction::Lock)
+            && now
+                .checked_sub(at)
+                .is_some_and(|age| age < Duration::from_secs(1)))
+        .then_some(action)
     }
 
     pub fn with_action(self, action: TaskAction) -> Self {
@@ -362,10 +441,13 @@ impl View {
         Ok(Self { generation, state })
     }
 
-    pub fn lock_request(&self) -> Option<TaskRequest> {
-        self.state
-            .lock_since
-            .map(|_| self.action(0).with_action(TaskAction::Lock(boottime())))
+    pub fn session_request(&self, action: SessionAction) -> Option<TaskRequest> {
+        (self.state.unlocked_since.is_some()
+            && (self.state.can_lock || action != SessionAction::Lock))
+            .then(|| {
+                self.action(0)
+                    .with_action(TaskAction::Session(action, boottime()))
+            })
     }
 
     pub fn desktop_request(&self) -> TaskRequest {
@@ -387,35 +469,81 @@ mod tests {
     use super::*;
 
     #[test]
-    fn menu_lock_requires_a_recent_request_from_this_unlocked_session() {
+    fn session_actions_require_a_recent_request_from_this_unlocked_session() {
+        use SessionAction::{Lock, ShutDown};
         let mut view = View {
             generation: 7,
             state: state(5),
         };
-        assert!(view.lock_request().is_none());
-        Arc::make_mut(&mut view.state).lock_since = Some(3);
-        let req = view.lock_request().unwrap();
-        let TaskAction::Lock(at) = req.action else {
-            panic!("expected lock")
+        assert!(view.session_request(ShutDown).is_none());
+        Arc::make_mut(&mut view.state).unlocked_since = Some(3);
+        // Signing out needs no locker. Locking does.
+        assert!(view.session_request(Lock).is_none());
+        let req = view.session_request(ShutDown).unwrap();
+        let TaskAction::Session(ShutDown, at) = req.action else {
+            panic!("expected a session action")
         };
         let mut current = (*view.state).clone();
+        let check = |req: TaskRequest, generation, state: &State, now| {
+            req.current_session_at(generation, state, now)
+        };
+        let lock = req.with_action(TaskAction::Session(Lock, at));
+        assert_eq!(check(lock, 7, &current, at), None);
+        current.can_lock = true;
+        assert_eq!(check(lock, 7, &current, at), Some(Lock));
         current.access = TaskAccess::OnDemand;
-        assert!(req.current_lock_at(7, &current, at));
+        assert_eq!(check(req, 7, &current, at), Some(ShutDown));
         current.access = TaskAccess::Available;
         current.revision += 1;
-        assert!(req.current_lock_at(7, &current, at + Duration::from_millis(999)));
-        assert!(!req.current_lock_at(7, &current, at + Duration::from_secs(1)));
-        assert!(!req.current_lock_at(8, &current, at));
-        assert!(!TaskRequest { handle: 1, ..req }.current_lock_at(7, &current, at));
-        assert!(!TaskRequest { revision: 9, ..req }.current_lock_at(7, &current, at));
-        assert!(
-            !req.with_action(TaskAction::ShowDesktop)
-                .current_lock_at(7, &current, at)
+        let late = at + Duration::from_millis(999);
+        assert_eq!(check(req, 7, &current, late), Some(ShutDown));
+        let expired = at + Duration::from_secs(1);
+        assert_eq!(check(req, 7, &current, expired), None);
+        assert_eq!(check(req, 8, &current, at), None);
+        assert_eq!(
+            check(TaskRequest { handle: 1, ..req }, 7, &current, at),
+            None
         );
-        current.lock_since = None;
-        assert!(!req.current_lock_at(7, &current, at));
-        current.lock_since = Some(current.revision);
-        assert!(!req.current_lock_at(7, &current, at));
+        assert_eq!(
+            check(TaskRequest { revision: 9, ..req }, 7, &current, at),
+            None
+        );
+        let desktop = req.with_action(TaskAction::ShowDesktop);
+        assert_eq!(check(desktop, 7, &current, at), None);
+        current.unlocked_since = None;
+        assert_eq!(check(req, 7, &current, at), None);
+        current.unlocked_since = Some(current.revision);
+        assert_eq!(check(req, 7, &current, at), None);
+    }
+
+    #[test]
+    fn session_actions_keep_one_name_and_byte_each() {
+        for (i, (action, name)) in SessionAction::ALL.into_iter().enumerate() {
+            assert_eq!(action as usize, i);
+            assert_eq!(SessionAction::from_byte(i as u8), Some(action));
+            assert_eq!(SessionAction::parse(name), Some(action));
+            assert_eq!(action.name(), name);
+        }
+        assert_eq!(SessionAction::from_byte(PANEL), None);
+        assert_eq!(SessionAction::parse("shutdown"), None);
+    }
+
+    #[test]
+    fn the_supervisor_can_only_ask_a_manager_to_close_windows() {
+        let (supervisor, manager) = std::os::unix::net::UnixDatagram::pair().unwrap();
+        let next = || receive_control(&manager);
+        ask_to_close(&supervisor, SessionAction::Restart).unwrap();
+        assert!(matches!(next(), Ok(Control::Close(SessionAction::Restart))));
+        // Neither of these closes a window. Never treat them as an exit.
+        for action in [SessionAction::Lock, SessionAction::Sleep] {
+            ask_to_close(&supervisor, action).unwrap();
+            assert!(next().is_err());
+        }
+        supervisor.send(&[9]).unwrap();
+        assert!(next().is_err());
+        // A brightness stream is never a place to close windows from.
+        ask_to_close(&supervisor, SessionAction::SignOut).unwrap();
+        assert!(receive(&manager).is_err());
     }
 
     #[test]
@@ -442,7 +570,7 @@ mod tests {
     #[tokio::test(flavor = "current_thread")]
     async fn incompatible_version_and_malformed_messages_fail() {
         let (mut a, mut b) = tokio::io::duplex(64);
-        b.write_all(b"EVGW\0\0\0\x0b").await.unwrap();
+        b.write_all(b"EVGW\0\0\0\x0c").await.unwrap();
         assert_eq!(
             handshake(&mut a).await.unwrap_err().kind(),
             io::ErrorKind::InvalidData

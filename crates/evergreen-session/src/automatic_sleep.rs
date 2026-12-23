@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! Request suspend once per idle period. The existing sleep guard handles
 //! PrepareForSleep for every caller, including this one.
+use crate::power::{Inhibitor, blocks};
 use crate::sleep::IdleGate;
 use crate::{dimming::publish, idle::Monitor, preferences::Preferences, seat, sleep};
 use evergreen_settings::PowerState;
@@ -9,7 +10,6 @@ use tokio::{sync::watch::Receiver, time::timeout};
 use zbus::Proxy;
 
 const LIMIT: Duration = Duration::from_secs(2);
-type Inhibitor = (String, String, String, String, u32, u32);
 
 pub struct Controller {
     login: Proxy<'static>,
@@ -24,10 +24,8 @@ enum Decision {
     Decline,
 }
 
-fn blocks(what: &str, mode: &str) -> bool {
-    // Delay locks (including our own) coordinate a sleep that is going
-    // ahead. Honor even weak blockers owned by this same user.
-    mode != "delay" && what.split(':').any(|s| matches!(s, "idle" | "sleep"))
+fn blocked(lock: &Inhibitor) -> bool {
+    blocks(lock, &["idle", "sleep"])
 }
 
 async fn check(login: &Proxy<'_>, session: &Proxy<'_>) -> zbus::Result<Decision> {
@@ -35,10 +33,7 @@ async fn check(login: &Proxy<'_>, session: &Proxy<'_>) -> zbus::Result<Decision>
     // Capability checks can take time. Check blockers afterwards so a
     // presentation or backup started during that call still wins.
     let locks: Vec<Inhibitor> = login.call("ListInhibitors", &()).await?;
-    if locks
-        .iter()
-        .any(|(what, _, _, mode, _, _)| blocks(what, mode))
-    {
+    if locks.iter().any(blocked) {
         return Ok(Decision::Postpone);
     }
     if capability != "yes"
@@ -215,10 +210,14 @@ mod tests {
 
     #[test]
     fn respect_system_idle_and_sleep_blocks_but_allow_preparation_delays() {
-        assert!(blocks("idle", "block"));
-        assert!(blocks("shutdown:sleep", "block-weak"));
-        assert!(blocks("idle:handle-lid-switch", "block"));
-        assert!(!blocks("sleep", "delay"));
-        assert!(!blocks("handle-suspend-key:shutdown", "block"));
+        let check = |what: &str, mode: &str| {
+            let text = String::new;
+            blocked(&(what.into(), text(), text(), mode.into(), 1, 1))
+        };
+        assert!(check("idle", "block"));
+        assert!(check("shutdown:sleep", "block-weak"));
+        assert!(check("idle:handle-lid-switch", "block"));
+        assert!(!check("sleep", "delay"));
+        assert!(!check("handle-suspend-key:shutdown", "block"));
     }
 }
