@@ -360,9 +360,11 @@ impl Launcher {
         {
             Some(only.clone())
         } else {
+            // Any edit drops a session action. Backspace after its full name
+            // must not leave Enter ready to restart the computer.
             self.selected
                 .take()
-                .filter(|item| self.entries.contains(item))
+                .filter(|item| !matches!(item, Entry::Session(_)) && self.entries.contains(item))
                 .or_else(|| match self.query.trim().to_ascii_lowercase().as_str() {
                     "term" | "terminal" => self.catalog.terminal.clone().map(Entry::App),
                     _ => None,
@@ -1242,8 +1244,10 @@ mod tests {
             assert_eq!(launcher.choice(), None, "{part}");
             let _ = launcher.edit(full.into());
             assert_eq!(launcher.choice(), Some(action.clone()), "{full}");
-            // Choosing the visible row is enough on its own.
+            // Going back to part of the name takes it away again.
             let _ = launcher.edit(part.into());
+            assert_eq!(launcher.choice(), None, "{part} after {full}");
+            // Choosing the visible row is enough on its own.
             let _ = launcher.navigate(Named::ArrowDown);
             assert_eq!(launcher.choice(), Some(action));
             launcher.home();
