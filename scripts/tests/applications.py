@@ -1480,12 +1480,15 @@ def title_buttons(case, mouse, gpu):
         zoom(False, None)
 
     # Fresh Firefox can briefly supply a 700px-tall frame before accepting
-    # the fit above the 44px panel. Save the actual settled restore point.
+    # the fit above the 44px panel. Under load the first size after leaving
+    # maximize can still be the maximized one. Save the settled restore point.
     def fitted():
         rect = windows(True)[handle]
         _, x, y, width, height = rect
-        if x + width <= full[1] + full[3] and y + height <= full[2] + full[4]:
-            return rect
+        if (rect != full and x + width <= full[1] + full[3]
+                and y + height <= full[2] + full[4]):
+            time.sleep(.3)
+            return rect if windows(True)[handle] == rect else None
 
     initial = wait("window fitted before clicking Maximize", fitted)
     for slot, label in enumerate(("Close", "Maximize", "Minimize")):

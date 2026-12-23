@@ -47,7 +47,7 @@ Run on the Intel Iris Xe test laptop in private sessions with virtual outputs.
 
 The meter was viewed at 100% with a normal, muted and amplified level and with no output.
 
-**A failure that is not new.** `buttons-breeze-firefox` failed in the parallel run. With six copies at a time it failed 19 of 24 repeats here and 18 of 24 on `main` at `7346840`. Most of them waited ten seconds for Firefox to return to its earlier size after Restore. It passed in the parallel run for [L38](2026-12-23-session-actions.md), which used the same load of mixed cases. The cause is open. Until it is known, treat it as a possible fault in the desktop and not only in the test.
+**A faulty test, now fixed.** `buttons-breeze-firefox` failed in the parallel run. With six copies at a time it failed 19 of 24 repeats here and 18 of 24 on `main` at `7346840`. Most of them waited ten seconds for Firefox to return to its earlier size after Restore. The desktop had restored the window correctly, to 1242 × 676. The [test](../../scripts/tests/applications.py) had noted the wrong starting size. Under load it read Firefox while the window was still maximized and then waited for that size to return. It now waits for a settled size that is not maximized. After that, 24 of 24 repeats passed under the same load.
 
 `volume-keys` uses virtual speakers and headphones in a private PipeWire graph with synthetic keys. It covers single, quick and held presses, typing with the meter visible, quick mute toggles, an amplified output, switching and removing the output during a hold, the open popup and Start, a missing output, a restart of the audio service and a locked session. Levels were read with both `wpctl` and `pactl`.
 

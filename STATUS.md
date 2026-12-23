@@ -13,8 +13,6 @@ The test laptop has **Evergreen (Trial) 0.1.0-20** from `462edac`. All 23 instal
 3. Tap each [volume key](docs/research/2026-12-23-volume-keys.md) once at a comfortable level. Expect one 5% step or one mute change for each tap.
 4. Close everything, then try **Sign out**, **Restart** and **Shut down** once each.
 
-**Check Restore under load.** `./scripts/check-apps buttons-breeze-firefox` fails in [most runs](docs/research/2026-12-23-volume-keys.md) when six copies run together, also before L36. Firefox does not return to its earlier size after Restore. Find out whether the desktop or the test is at fault.
-
 **L39 · Show notifications.** Applications cannot tell the user anything yet, so a finished download or a new message goes unseen. Start with the design check in [AGENTS.md](AGENTS.md) and the [interaction guide](docs/INTERACTIONS.md). [0003](docs/decisions/0003-shell-platform.md) makes notifications part of the shell. Decide what stays visible after a notification leaves, how it behaves over a fullscreen window and what the lock screen hides.
 
 - Own `org.freedesktop.Notifications` on the login’s bus before any application starts. With Plasma installed, an activation file for that name only waits for Plasma. Check whether a sender in Evergreen stalls on it today.
