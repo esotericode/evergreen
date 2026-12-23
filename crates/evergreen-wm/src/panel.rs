@@ -29,9 +29,15 @@ pub struct Panel {
     views: watch::Sender<Arc<wire::State>>,
     actions: mpsc::Receiver<Request>,
     shortcuts: mpsc::Sender<wire::PanelShortcut>,
+    volume: mpsc::Sender<(u64, wire::VolumePress)>,
     exits: mpsc::Receiver<SessionAction>,
     wakes: watch::Sender<Option<std::time::Instant>>,
     generation: Arc<AtomicU64>,
+}
+
+struct Presses {
+    shortcuts: mpsc::Receiver<wire::PanelShortcut>,
+    volume: mpsc::Receiver<(u64, wire::VolumePress)>,
 }
 
 impl Panel {
@@ -54,7 +60,12 @@ impl Panel {
         }
         let (views, rx) = watch::channel(Arc::new(wire::State::default()));
         let (tx, actions) = mpsc::channel(4);
-        let (shortcuts, mut presses) = mpsc::channel(1);
+        let (shortcuts, pending) = mpsc::channel(1);
+        let (volume, keys) = mpsc::channel(8);
+        let mut presses = Presses {
+            shortcuts: pending,
+            volume: keys,
+        };
         let (approved, exits) = mpsc::channel(1);
         let (wakes, mut deadlines) = watch::channel(None::<std::time::Instant>);
         let generation = Arc::new(AtomicU64::new(0));
@@ -136,6 +147,7 @@ impl Panel {
             views,
             actions,
             shortcuts,
+            volume,
             exits,
             wakes,
             generation,
@@ -153,7 +165,7 @@ async fn serve(
     generation: u64,
     mut views: watch::Receiver<Arc<wire::State>>,
     actions: &mpsc::Sender<Request>,
-    presses: &mut mpsc::Receiver<wire::PanelShortcut>,
+    presses: &mut Presses,
     manager: &Manager,
     connection: &Connection,
 ) -> io::Result<()> {
@@ -205,7 +217,14 @@ async fn serve(
                     Event::change(generation,Some(previous),state)
                 }
                 reply=replies.recv()=>reply.ok_or(io::ErrorKind::BrokenPipe)?,
-                press=presses.recv()=>{
+                press=presses.volume.recv()=>{
+                    let (target,press)=press.ok_or(io::ErrorKind::BrokenPipe)?;
+                    if target != generation {
+                        continue;
+                    }
+                    Event::Volume(press)
+                }
+                press=presses.shortcuts.recv()=>{
                     let press=press.ok_or(io::ErrorKind::BrokenPipe)?;
                     if press.generation != generation || press.revision != revision {
                         continue;
@@ -236,6 +255,16 @@ impl State {
                     view.revision,
                 ));
             }
+        }
+    }
+
+    /// The panel owns the audio connection. Losing it also ends a held key.
+    pub fn press_volume(&self, key: Option<wire::VolumeKey>) {
+        if let Some(panel) = &self.panel {
+            let generation = panel.generation.load(Ordering::Acquire);
+            let _ = panel
+                .volume
+                .try_send((generation, wire::VolumePress::new(key)));
         }
     }
 

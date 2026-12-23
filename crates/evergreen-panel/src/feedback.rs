@@ -1,9 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! Short messages from the supervisor on one input-transparent surface.
+//! Short messages and level meters on one input-transparent surface.
 use crate::{
     Direction, Message, SEMIBOLD, flow,
     launcher::symbols::{Symbol, icon},
+    volume,
 };
+use evergreen_panel::audio::{Reading, Snapshot};
 use evergreen_settings::theme;
 use evergreen_state::{
     SessionAction,
@@ -11,7 +13,7 @@ use evergreen_state::{
 };
 use iced::{
     Alignment::Center,
-    Border, Element, Fill, Task,
+    Border, Color, Element, Fill, Task,
     futures::SinkExt,
     widget::{container, image, progress_bar, text},
     window,
@@ -20,7 +22,7 @@ use iced_exwlshell::reexport::{
     Anchor, KeyboardInteractivity, Layer, LayerSize, Margin, NewLayerShellSettings, OutputOption,
 };
 use std::{os::unix::net::UnixStream, sync::LazyLock, time::Duration};
-use tokio::{io::AsyncReadExt, time::timeout};
+use tokio::io::AsyncReadExt;
 
 pub fn listen(stream: Option<&UnixStream>) -> Task<Message> {
     let Some(stream) = stream else {
@@ -37,17 +39,10 @@ pub fn listen(stream: Option<&UnixStream>) -> Task<Message> {
             let Ok(mut reader) = tokio::net::UnixStream::from_std(socket) else {
                 return;
             };
-            while let Ok(mut byte) = reader.read_u8().await {
-                while let Some(message) = Feedback::from_byte(byte) {
-                    if output.send(Message::Feedback(Some(message))).await.is_err() {
-                        return;
-                    }
-                    match timeout(duration(message), reader.read_u8()).await {
-                        Ok(Ok(next)) => byte = next,
-                        _ => break,
-                    }
-                }
-                if output.send(Message::Feedback(None)).await.is_err() {
+            while let Ok(byte) = reader.read_u8().await {
+                if let Some(message) = Feedback::from_byte(byte)
+                    && output.send(Message::Feedback(message)).await.is_err()
+                {
                     return;
                 }
             }
@@ -56,18 +51,27 @@ pub fn listen(stream: Option<&UnixStream>) -> Task<Message> {
     )
 }
 
-fn duration(message: Feedback) -> Duration {
-    match message {
-        Feedback::Brightness(_) => Duration::from_millis(1250),
-        // Time to read a sentence, as for a failed launch.
-        Feedback::Stopped(..) => Duration::from_secs(5),
-    }
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Notice {
+    Session(Feedback),
+    /// Draws the live reading, so it only ever shows a confirmed level.
+    Volume,
 }
 
-fn width(message: Feedback) -> u32 {
-    match message {
-        Feedback::Brightness(_) => 252,
-        Feedback::Stopped(..) => 440,
+impl Notice {
+    fn duration(self) -> Duration {
+        match self {
+            // Time to read a sentence, as for a failed launch.
+            Self::Session(Feedback::Stopped(..)) => Duration::from_secs(5),
+            _ => Duration::from_millis(1250),
+        }
+    }
+
+    fn width(self) -> u32 {
+        match self {
+            Self::Session(Feedback::Stopped(..)) => 440,
+            _ => 252,
+        }
     }
 }
 
@@ -90,24 +94,32 @@ fn explain(action: SessionAction, reason: Reason) -> String {
 #[derive(Default)]
 pub struct Overlay {
     pub surface: Option<window::Id>,
-    message: Option<Feedback>,
+    notice: Option<Notice>,
+    token: u64,
 }
 
 impl Overlay {
-    pub fn show(&mut self, message: Option<Feedback>, output: Option<u32>) -> Task<Message> {
-        let (Some(message), Some(output)) = (message, output) else {
-            return self.surface.take().map_or_else(Task::none, window::close);
+    /// The latest notice wins and starts its own time.
+    pub fn show(&mut self, notice: Notice, output: Option<u32>) -> Task<Message> {
+        let Some(output) = output else {
+            return self.close();
         };
-        let last = self.message.replace(message);
+        self.token += 1;
+        let token = self.token;
+        let time = notice.duration();
+        let expire = Task::perform(async move { tokio::time::sleep(time).await }, move |()| {
+            Message::NoticeDone(token)
+        });
+        let last = self.notice.replace(notice);
         let mut close = Task::none();
         if let Some(id) = self.surface {
-            if last.is_some_and(|last| width(last) == width(message)) {
-                return Task::none();
+            if last.is_some_and(|last| last.width() == notice.width()) {
+                return expire;
             }
             close = window::close(id);
         }
         let (id, open) = Message::layershell_open(NewLayerShellSettings {
-            size: LayerSize::px(width(message), 52),
+            size: LayerSize::px(notice.width(), 52),
             anchor: Anchor::Bottom,
             margin: Some(Margin {
                 bottom: 86,
@@ -122,10 +134,22 @@ impl Overlay {
             ..Default::default()
         });
         self.surface = Some(id);
-        Task::batch([close, open])
+        Task::batch([close, open, expire])
     }
 
-    pub fn view(&self, dir: Direction) -> Element<'_, Message> {
+    pub fn done(&mut self, token: u64) -> Task<Message> {
+        if token == self.token {
+            self.close()
+        } else {
+            Task::none()
+        }
+    }
+
+    fn close(&mut self) -> Task<Message> {
+        self.surface.take().map_or_else(Task::none, window::close)
+    }
+
+    pub fn view(&self, audio: Option<&Snapshot>, dir: Direction) -> Element<'_, Message> {
         static SUN: LazyLock<image::Handle> = LazyLock::new(|| {
             theme::drawing(
                 "M17 12a5 5 0 1 1-10 0a5 5 0 1 1 10 0 M12 1.5v2 M12 20.5v2 M1.5 12h2 M20.5 12h2 M4.6 4.6l1.4 1.4 M18 18l1.4 1.4 M4.6 19.4L6 18 M18 6l1.4-1.4",
@@ -134,24 +158,27 @@ impl Overlay {
         });
         let sun = || image(SUN.clone()).width(22).height(22);
         let line = |content: String| text(content).size(15).wrapping(text::Wrapping::None);
-        let content = match self.message {
-            Some(Feedback::Brightness(Some(level))) => {
-                let bar = progress_bar(0.0..=100.0, f32::from(level))
-                    .girth(6)
-                    .length(Fill)
-                    .style(|_| progress_bar::Style {
-                        background: theme::TRACK.into(),
-                        bar: theme::ACCENT.into(),
-                        border: Border::default().rounded(3),
-                    });
-                let number = text(format!("{level}%"))
-                    .font(SEMIBOLD)
-                    .size(15)
-                    .width(43)
-                    .align_x(dir.opposite().start());
-                flow![dir, sun(), bar, number]
+        let meter = |symbol, level: u32, color: Color| {
+            let bar = progress_bar(0.0..=100.0, level.min(100) as f32)
+                .girth(6)
+                .length(Fill)
+                .style(move |_| progress_bar::Style {
+                    background: theme::TRACK.into(),
+                    bar: color.into(),
+                    border: Border::default().rounded(3),
+                });
+            let number = text(format!("{level}%"))
+                .font(SEMIBOLD)
+                .size(15)
+                .width(43)
+                .align_x(dir.opposite().start());
+            flow![dir, symbol, bar, number]
+        };
+        let content = match self.notice {
+            Some(Notice::Session(Feedback::Brightness(Some(level)))) => {
+                meter(sun(), level.into(), theme::ACCENT)
             }
-            Some(Feedback::Stopped(action, reason)) => {
+            Some(Notice::Session(Feedback::Stopped(action, reason))) => {
                 let symbol = match action {
                     SessionAction::Lock => Symbol::Lock,
                     SessionAction::Sleep => Symbol::Sleep,
@@ -161,7 +188,22 @@ impl Overlay {
                 };
                 flow![dir, icon(symbol, 22), line(explain(action, reason))]
             }
-            Some(Feedback::Brightness(None)) | None => {
+            Some(Notice::Volume) => {
+                let reading = audio.map(|a| &a.reading);
+                let speaker = image(volume::glyph(reading)).width(22).height(22);
+                match reading {
+                    Some(_) if audio.is_some_and(|a| a.failed) => {
+                        flow![dir, speaker, line("Volume not changed".into())]
+                    }
+                    Some(r @ Reading::Output { muted, .. }) => {
+                        let color = if *muted { theme::MUTED } else { theme::ACCENT };
+                        meter(speaker, r.percent().unwrap_or_default(), color)
+                    }
+                    Some(Reading::NoOutput) => flow![dir, speaker, line("No audio output".into())],
+                    _ => flow![dir, speaker, line("Audio unavailable".into())],
+                }
+            }
+            Some(Notice::Session(Feedback::Brightness(None))) | None => {
                 flow![dir, sun(), line("Brightness unavailable".into())]
             }
         };
@@ -203,14 +245,22 @@ mod tests {
     #[test]
     fn a_notice_replaces_the_meter_but_a_new_level_reuses_it() {
         let mut overlay = Overlay::default();
-        let _ = overlay.show(Some(Feedback::Brightness(Some(40))), Some(1));
+        let brightness = |level| Notice::Session(Feedback::Brightness(Some(level)));
+        let _ = overlay.show(brightness(40), Some(1));
         let meter = overlay.surface;
-        let _ = overlay.show(Some(Feedback::Brightness(Some(45))), Some(1));
+        let _ = overlay.show(brightness(45), Some(1));
+        let _ = overlay.show(Notice::Volume, Some(1));
         assert_eq!(overlay.surface, meter);
-        let notice = Feedback::Stopped(SessionAction::Restart, Reason::Blocked);
-        let _ = overlay.show(Some(notice), Some(1));
+        let refused = Feedback::Stopped(SessionAction::Restart, Reason::Blocked);
+        let _ = overlay.show(Notice::Session(refused), Some(1));
         assert!(overlay.surface.is_some() && overlay.surface != meter);
-        let _ = overlay.show(None, Some(1));
+        // Only the newest notice may close the surface.
+        let _ = overlay.done(3);
+        assert!(overlay.surface.is_some());
+        let _ = overlay.done(4);
+        assert_eq!(overlay.surface, None);
+        let _ = overlay.show(Notice::Volume, Some(1));
+        let _ = overlay.show(Notice::Volume, None);
         assert_eq!(overlay.surface, None);
     }
 }

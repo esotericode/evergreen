@@ -3089,9 +3089,9 @@ def exercise(case, gpu):
     if secondary:
         run("wlr-randr", "--output", secondary, "--off",
             "--output", "HEADLESS-1", "--pos", "0,0", "--custom-mode", "1280x720@60Hz")
-    if case == "volume":
+    if case in ("volume", "volume-keys"):
         verify_gpu(gpu)
-        runpy.run_path("/check/volume.py")["exercise"](mouse, pointer, wait, screenshot, run, enters)
+        runpy.run_path("/check/volume.py")["exercise"](case, mouse, pointer, wait, screenshot, run, enters)
     elif case == "recovery-window":
         verify_gpu(gpu)
         recovery_window()
@@ -3348,6 +3348,7 @@ def main(case):
     apps["browser-portal"] = apps["browser-no-provider"] = apps["browser-defaults"] + (
         "flatpak", "dbus-update-activation-environment", "dbus-monitor", "stdbuf")
     apps["volume"] = ("wev", "pipewire", "wireplumber", "pipewire-pulse", "wpctl", "pactl")
+    apps["volume-keys"] = (*apps["volume"], "swaylock")
     apps["recovery-window"] = ("wev",)
     apps["save-as"] = apps["save-as-unplug"] = apps["save-as-devices"] = apps["documents"]
     for name in (*LOCK_CYCLES, *NORMAL_LOCK):

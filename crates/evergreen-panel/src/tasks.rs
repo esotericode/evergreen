@@ -77,6 +77,13 @@ pub fn start(endpoint: Option<&UnixStream>) -> Task<Message> {
                                 .map_err(|_| io::ErrorKind::BrokenPipe)?;
                             continue;
                         }
+                        if let Event::Volume(press) = event {
+                            output
+                                .send(Message::VolumeKey(press))
+                                .await
+                                .map_err(|_| io::ErrorKind::BrokenPipe)?;
+                            continue;
+                        }
                         if let Event::Result { accepted, .. } = event {
                             if trace {
                                 wire::trace_line(format_args!("panel action accepted={accepted}"));

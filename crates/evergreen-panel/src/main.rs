@@ -115,9 +115,12 @@ enum Message {
     Tasks(tasks::Change),
     Tray(tray::Change),
     TrayMore,
-    Feedback(Option<evergreen_state::feedback::Feedback>),
+    Feedback(evergreen_state::feedback::Feedback),
+    NoticeDone(u64),
     VolumeOpen,
     VolumeEdit(window::Id, evergreen_panel::audio::Edit),
+    VolumeKey(evergreen_state::VolumePress),
+    VolumeRepeat(u64),
     PanelShortcut(evergreen_state::PanelShortcut),
     TaskList(tasks::Start, tasks::Strip),
     TaskOverflow(TaskRequest),
@@ -163,6 +166,7 @@ struct Panel {
     bar: Option<window::Id>,
     switcher: Option<window::Id>,
     overlay: feedback::Overlay,
+    volume_key: volume::Hold,
     bar_width: i32,
     direction: Direction,
     menu: Menu,
@@ -186,6 +190,7 @@ impl Panel {
             bar: None,
             switcher: None,
             overlay: feedback::Overlay::default(),
+            volume_key: volume::Hold::default(),
             bar_width: 0,
             direction: if std::env::args().any(|arg| arg == "--rtl") {
                 Direction::Rtl
@@ -525,7 +530,22 @@ impl Panel {
     fn handle(&mut self, message: Message) -> Task<Message> {
         match message {
             Message::Feedback(message) => {
-                return self.overlay.show(message, self.outputs.first().copied());
+                return self.show_notice(feedback::Notice::Session(message));
+            }
+            Message::NoticeDone(token) => return self.overlay.done(token),
+            Message::VolumeKey(press) if self.status.is_some() && press.current() => {
+                let audio = self.status.as_mut().and_then(|s| s.audio.as_mut());
+                let next = self.volume_key.press(press.key, audio);
+                return match press.key {
+                    Some(_) => Task::batch([next, self.show_volume()]),
+                    None => next,
+                };
+            }
+            Message::VolumeRepeat(token) => {
+                let audio = self.status.as_ref().and_then(|s| s.audio.as_ref());
+                if let Some(next) = self.volume_key.repeat(token, audio) {
+                    return Task::batch([next, self.show_volume()]);
+                }
             }
             Message::Catalog(catalog) => {
                 if !self.standalone {
@@ -551,7 +571,8 @@ impl Panel {
                 if let Some(audio) = self.status.as_mut().and_then(|s| s.audio.as_mut())
                     && let Some(target) = &audio.target
                 {
-                    audio.failed = !target.request(edit);
+                    // The worker reports whether the service accepted it.
+                    audio.failed |= !target.request(edit);
                 }
             }
             Message::TrayMore
@@ -963,6 +984,18 @@ impl Panel {
         Task::none()
     }
 
+    fn show_notice(&mut self, notice: feedback::Notice) -> Task<Message> {
+        self.overlay.show(notice, self.outputs.first().copied())
+    }
+
+    fn show_volume(&mut self) -> Task<Message> {
+        // The open popup already shows the level.
+        if self.menu.volume {
+            return Task::none();
+        }
+        self.show_notice(feedback::Notice::Volume)
+    }
+
     fn compact(&self) -> bool {
         self.bar_width > 0 && self.bar_width < 760
     }
@@ -970,7 +1003,8 @@ impl Panel {
     fn view(&self, id: window::Id) -> Element<'_, Message> {
         let dir = self.direction;
         if self.overlay.surface == Some(id) {
-            return self.overlay.view(dir);
+            let audio = self.status.as_ref().and_then(|s| s.audio.as_ref());
+            return self.overlay.view(audio, dir);
         }
         if self.switcher == Some(id) {
             return self.tasks.switcher(&self.launcher.icons, dir);
