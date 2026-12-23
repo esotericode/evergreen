@@ -2975,12 +2975,7 @@ fn web_settings_apply_only_the_visible_role_and_escape_cancels() {
     run.keys(&["-k", "Tab"]);
     apply(APPLY_ON);
     run.keys(&["-k", "Return"]);
-    apply(APPLY_OFF);
-    assert!(
-        fs::read_to_string(settings)
-            .unwrap()
-            .contains("000-term.desktop")
-    );
+    expect_applied_setting(&run, &settings, "terminal = \"000-term.desktop\"");
     assert_eq!(fs::read_to_string(links).unwrap(), saved);
     run.keys(&["-M", "alt", "-k", "F4", "-m", "alt"]);
     kill_process(Pid::from_child(&run.child), Signal::INT).unwrap();
