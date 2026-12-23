@@ -1,6 +1,6 @@
 # Current status and handoff
 
-**2026-12-23 · [M4](ROADMAP.md) in progress · [L31–L35 · PR #43](https://github.com/esotericode/evergreen/pull/43) · L36 ready**
+**2026-12-23 · [M4](ROADMAP.md) in progress · [L31–L35 · PR #43](https://github.com/esotericode/evergreen/pull/43) at `d946852` · L36 ready**
 
 The test laptop has **Evergreen (Trial) 0.1.0-19** from `5c2adcb`. All 23 installed files passed verification. Release 18 (`fc9d810`) is available for [rollback](docs/research/2026-12-21-trial-entry.md). The [progress log](docs/tracking/LOG.md) records the work and dated test reports.
 
@@ -41,5 +41,5 @@ Earlier checks cover [speaker playback](docs/research/2026-12-22-trial-audio.md)
 [Development guide](docs/DEVELOPMENT.md) · [GitHub workflow](.github/workflows/session.yml) · [Decision register](docs/decisions/README.md)
 
 - `./scripts/check-session --gtk`, `./scripts/check-f04` and `./scripts/check-f01` cover 197 unit tests, one private provider test, 100 live session cases (74 without GTK), 37 live panel cases and one permission case. Twenty-seven panel cases overlap. Add `--sandbox` to F01 where supported.
-- `./scripts/check-apps --locks` covers 50 isolated lock, idle, display, sleep and login-switch cases. `./scripts/check-apps recovery-window` checks two manager replacements and three panel restarts over a minute. These checks use isolated sessions.
+- `./scripts/check-apps --locks` covers 50 isolated lock, idle, display, sleep and login-switch cases. `./scripts/check-apps recovery-window` checks two manager replacements and three panel restarts over a minute. These checks use isolated sessions. The [L02 input check](docs/research/2026-12-21-locked-recovery.md) now waits for KWrite to observe Super release before measuring locked input.
 - [Browser and editor checks](scripts/check-m3) cover 22 cases, or 28 with `--full` on a prepared KVM host. Report first-attempt failures separately from successful recovery.
