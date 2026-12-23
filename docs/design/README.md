@@ -32,6 +32,6 @@ This is a visual reference. The user, windows, files and system controls are sim
 
 ## Provenance
 
-The five original backgrounds were generated for Evergreen with OpenAI’s image generation tool. Daybreak takes inspiration from the open landscape of the Windows XP wallpaper *Bliss* and uses a new composition. The mockup embeds a compressed copy of Daybreak. The screenshots show the design study.
+The five original backgrounds were generated for Evergreen with OpenAI’s image generation tool. Daybreak takes inspiration from the open landscape of the Windows XP wallpaper *Bliss* and uses a new composition. The mockup embeds a compressed copy of Daybreak. The screenshots here show the design study. The one on the [home page](desktop.webp) is a capture of the native desktop on 2026-12-23, from a private session with sample documents.
 
 The Firefox and Google Chrome icons in the study come from the respective installed applications. They identify example launchers. Resolve actual installed icons in the desktop. The [documentation license](../../LICENSE.md) covers this guide’s original text. The mockup, images and third-party icons are excluded. Track their terms under [F05](../../ROADMAP.md). Before packaging, review provenance, distribution terms, crop quality and the need for higher-resolution originals.
