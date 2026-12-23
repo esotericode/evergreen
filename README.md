@@ -1,51 +1,51 @@
 # Evergreen Desktop
 
-**A Wayland desktop for people who like to see their open windows.**
+A Wayland desktop with a classic taskbar. Every open window gets its own labeled button. Written in Rust on the [River](https://isaacfreund.com/software/river/) compositor, for Arch Linux.
 
-Open three documents in the same editor and get three labeled buttons on the bottom taskbar. Click the document you want. Drag it to the edge to work side by side. Your launchers, tray and clock stay where you left them.
+![Three KWrite documents open over a green hillside wallpaper. The Start menu is open above a dark taskbar with a labeled button for each document.](docs/design/desktop.webp)
 
-Evergreen takes its name from an idea that has aged well. A desktop should feel familiar, respond immediately and make it easy to return to your work.
+> **Early trial.** There is no release to download yet. Evergreen runs as a real login session on one test laptop, and a crash can still cost unsaved work. Don't make it your only desktop.
 
-> **M4 · Dedicated trial.** On Arch Linux, the [local trial package](docs/research/2026-12-21-trial-entry.md) adds **Evergreen (Trial)** to the login screen for a dedicated `evergreen-trial` account. Keep another desktop available and use copies of non-sensitive files. A failed lock or session crash can still cost unsaved work. For development, [run an isolated session](docs/DEVELOPMENT.md) without installing the desktop.
+## What works
 
-[Current status and next task](STATUS.md) · [Known limits](docs/LIMITS.md) · [Roadmap](ROADMAP.md)
+- **Taskbar.** One button per window, drag to reorder, three quick launch slots, system tray, volume and clock.
+- **Start menu.** Installed apps and desktop actions, filtered as you type. It never searches your files or the web.
+- **Windows.** Move, resize, snap to half the screen, maximize, fullscreen, Alt+Tab and two workspaces.
+- **Session.** Screen lock, idle dimming, screen off, automatic sleep and laptop brightness keys.
+- **Settings.** Wallpaper, light or dark apps, default terminal and browser, quick launch, tap to click, lock and power timers.
 
-Evergreen uses **upstream River** as its compositor. The independent window manager and desktop components use **Rust** on the latest stable toolchain. The panel uses **upstream Iced**, with Arch Linux as the first reference platform.
+Wayland apps built with GTK and Qt work. Firefox and Google Chrome are the browsers it is tested with.
 
-## The planned default desktop
+## What's missing
 
-![Grove concept with the two-column menu open above a dark taskbar, against the bright green hills and blue sky of Daybreak](docs/design/grove-daybreak.png)
+Notifications, Wi-Fi and Bluetooth controls, volume keys, restart and shut down, password prompts for admin tasks, desktop icons and X11 apps. Screen sharing is untested in real use. [Known limits](docs/LIMITS.md) has the details.
 
-**Grove** is the design reference. **Daybreak** is the default wallpaper. [Explore the mockup and all five wallpapers](docs/design/README.md).
+## Try it
 
-- One bottom bar with an Evergreen menu, separate quick launch area, a labeled button for each working window, a system tray and a clock.
-- A two-column menu with a separate [Settings app](docs/INTERACTIONS.md). Typing filters its entries immediately. Files, browsing history and the web stay out of search.
-- Floating windows with clear controls, keyboard switching, edge snapping and predictable restore.
-- Neutral dark surfaces, legible text, precise alignment and visible focus. Color comes from wallpaper and familiar application icons.
-- A native Wayland session that works well with existing Linux applications and services.
+You need Arch Linux, River 0.5.2 and the latest stable Rust.
 
-The individual task buttons recall Windows XP, the snapping recalls Windows 7 and the direct controls will feel familiar to MATE users. Evergreen has its own visual identity and aims for one polished default experience.
+- **As a login session.** [Build the trial package](docs/research/2026-12-21-trial-entry.md). It adds **Evergreen (Trial)** to your login screen, for a separate `evergreen-trial` account. Your current desktop stays installed.
+- **For development.** [Build and test](docs/DEVELOPMENT.md) in a private session that doesn't touch your own.
 
-## In the trial
-
-Open **Start → Settings** for wallpaper, app colors, default applications, quick launch, touchpad tapping, Screen Lock and Power. The speaker beside the clock adjusts the current output. The brightness keys control the built-in display on supported laptops.
-
-Press **Super+L** to lock. Wait for the lock screen, type your password and press Enter. To sign out, hold **Ctrl+Super** and tap **Escape** twice within three seconds. Respond to any save prompts.
-
-## Explore the project
-
-| To understand… | Start here |
+| Keys | Action |
 |---|---|
-| What is worth building and what can wait | [Product direction](docs/PRODUCT.md) |
-| Which limitations and fallback behaviors to expect | [Compatibility limits and recovery](docs/LIMITS.md) |
-| Where controls belong and why | [Desktop design research](docs/research/2026-12-21-desktop-design.md) and [Start and Settings](docs/decisions/0007-settings-and-start.md) |
-| What a click, key press or drag should do | [Interaction guide](docs/INTERACTIONS.md) |
-| How the pieces fit together | [Architecture](docs/ARCHITECTURE.md) and [decision records](docs/decisions/README.md) |
-| Why River and Rust, and how upgrades work | [Compositor decision](docs/decisions/0001-compositor.md), [Rust and updates](docs/decisions/0002-rust-and-updates.md) and [River evaluation](docs/research/river-0.5.2.md) |
-| Which applications come first | [Platform and application scope](docs/decisions/0003-shell-platform.md) and [Firefox and Google Chrome compatibility](docs/COMPATIBILITY.md) |
-| What counts as fast, reliable and compatible | [Quality and measurement](docs/QUALITY.md) and [trust boundaries](docs/SECURITY.md) |
-| How to pick up work | [Agent instructions](AGENTS.md), [live handoff](STATUS.md) and [progress log](docs/tracking/LOG.md) |
+| Alt+F1 | Open Start |
+| Alt+Tab | Switch windows |
+| Super+Left / Right | Snap to half the screen |
+| Super+Up / Down | Maximize / restore |
+| Super+D | Show the desktop |
+| Super+L | Lock |
+| Ctrl+Super+Escape, twice | Sign out |
 
-Evergreen is designed for development across successive AI coding sessions. The repository carries the decisions and evidence needed to continue without a private conversation.
+## Learn more
 
-Evergreen documentation is licensed under [CC BY 4.0](LICENSE.md). The selected software license is [GPL-3.0-or-later](LICENSE.md). The [mockup, screenshots and artwork](docs/design/README.md) are excluded from both and await separate review.
+- [Status](STATUS.md) and [roadmap](ROADMAP.md): what is being worked on and what comes next
+- [Interaction guide](docs/INTERACTIONS.md): how every click, key and drag should behave
+- [Product direction](docs/PRODUCT.md) and [design reference](docs/design/README.md): what Evergreen is aiming for
+- [Architecture](docs/ARCHITECTURE.md) and [decisions](docs/decisions/README.md): how it is built and why
+
+AI coding agents write Evergreen under a maintainer's direction. [AGENTS.md](AGENTS.md) is where they start.
+
+## License
+
+Code is [GPL-3.0-or-later](COPYING) and documentation is [CC BY 4.0](LICENSE.md). Neither covers the artwork, wallpapers and screenshots yet.

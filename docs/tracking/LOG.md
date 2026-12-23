@@ -1126,6 +1126,13 @@ Use a second entry for additional work on the same ID. Evidence should let anoth
 - Remaining — This exercises virtual output removal in private River sessions. It makes no new physical login or display coverage claim. The [HDMI checklist](SECOND-DISPLAY.md) stays open.
 - Resume — Start [L36](../../STATUS.md) with `./scripts/check-apps volume` and expect the isolated speaker and headphone checks to pass.
 
+### 2026-12-23 · D08 · Shorter home page with a current screenshot
+
+- State — Rewrote the [README](../../README.md) around what works, what is missing and how to try the desktop. Replaced the design mockup there with a [capture of the native desktop](../design/desktop.webp). The mockup stays in the [design reference](../design/README.md).
+- Evidence — Built `b56853a` on the dedicated laptop. Captured KWrite, the Start menu and Daybreak on Iris Xe in a private session with sample documents. Checked shortcuts and missing features against the [manager bindings](../../crates/evergreen-wm/src/shortcuts.rs), [launcher](../../crates/evergreen-panel/src/launcher.rs) and [session](../../crates/evergreen-session/src/main.rs). Ordinary sessions start River with `-no-xwayland`, so X11 applications are listed as missing. Relative links and diff whitespace passed. No code changed.
+- Remaining — Screenshot terms stay open under [F05](../../ROADMAP.md).
+- Resume — Update the two feature lists in the README when a listed item changes. L36 remains the next feature task in [STATUS](../../STATUS.md).
+
 ### 2026-12-23 · L37 · Consistent look and controls
 
 - State — On `ui/consistency` above `d946852`. The [panel](../../crates/evergreen-panel/src/main.rs) and [Settings](../../crates/evergreen-settings/src/chrome.rs) take their colors, corners and popup style from one [theme](../../crates/evergreen-settings/src/theme.rs). Start lists the window, lock and sign-out shortcuts. Crowded tasks keep their icon. Settings pages share their names, tabs, delay lists and footer. Updated the [interactions](../INTERACTIONS.md) and [Grove rules](../design/README.md). Commands, shortcuts, saved values and [0007](../decisions/0007-settings-and-start.md) are unchanged.
