@@ -43,5 +43,5 @@ Earlier checks cover [speaker playback](docs/research/2026-12-22-trial-audio.md)
 [Development guide](docs/DEVELOPMENT.md) · [GitHub workflow](.github/workflows/session.yml) · [Decision register](docs/decisions/README.md)
 
 - `./scripts/check-session --gtk`, `./scripts/check-f04` and `./scripts/check-f01` cover 197 unit tests, one private provider test, 100 live session cases (74 without GTK), 37 live panel cases and one permission case. Twenty-seven panel cases overlap. Add `--sandbox` to F01 where supported.
-- `./scripts/check-apps --locks` covers 50 isolated lock, idle, display, sleep and login-switch cases. `./scripts/check-apps recovery-window` checks two manager replacements and three panel restarts over a minute. These checks use isolated sessions.
+- `./scripts/check-apps --locks` covers 50 isolated lock, idle, display, sleep and login-switch cases. `./scripts/check-apps recovery-window` checks two manager replacements and three panel restarts over a minute. These checks use isolated sessions. The [L02 input check](docs/research/2026-12-21-locked-recovery.md) now waits for KWrite to observe Super release before measuring locked input.
 - [Browser and editor checks](scripts/check-m3) cover 22 cases, or 28 with `--full` on a prepared KVM host. Report first-attempt failures separately from successful recovery.

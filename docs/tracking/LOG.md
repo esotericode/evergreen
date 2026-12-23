@@ -1119,6 +1119,13 @@ Use a second entry for additional work on the same ID. Evidence should let anoth
 - Remaining — No physical retest was needed for the test-only changes. The [hardware checks](SECOND-DISPLAY.md) remain open. Use the PR checks for the hosted result on the final revision.
 - Resume — Use [L36](../../STATUS.md) and `./scripts/check-apps volume` for the next implementation task.
 
+### 2026-12-23 · L02 follow-up · Keyboard boundary in the locked display test
+
+- State — [PR #43](https://github.com/esotericode/evergreen/pull/43) merged L31–L35 at `d946852` after [both PR jobs passed](https://github.com/esotericode/evergreen/actions/runs/51377233392). The follow-up changes the [private editor fixture](../../scripts/tests/applications.py) and [test instructions](../DEVELOPMENT.md). The desktop binaries and [lock policy](../SECURITY.md) are unchanged.
+- Evidence — The [post-merge lock job](https://github.com/esotericode/evergreen/actions/runs/51380037649/job/158747099552) failed on `lock-unplug`. [Isolated reproduction](../research/2026-12-21-locked-recovery.md) showed a delayed Super release before focus left the editor. After synchronization all ten editor lock cases passed on Iris Xe. The expected `lock-gap` result required a second lock cycle. Ten consecutive two-core software repeats of `lock-unplug` passed on the test laptop. Software `lock-unplug`, `lock-resume` and `lock-changed` passed on the development laptop. A temporary extra synthetic key just after the marker failed the unchanged input assertion as intended.
+- Remaining — This exercises virtual output removal in private River sessions. It makes no new physical login or display coverage claim. The [HDMI checklist](SECOND-DISPLAY.md) stays open.
+- Resume — Start [L36](../../STATUS.md) with `./scripts/check-apps volume` and expect the isolated speaker and headphone checks to pass.
+
 ### 2026-12-23 · L37 · Consistent look and controls
 
 - State — On `ui/consistency` above `d946852`. The [panel](../../crates/evergreen-panel/src/main.rs) and [Settings](../../crates/evergreen-settings/src/chrome.rs) take their colors, corners and popup style from one [theme](../../crates/evergreen-settings/src/theme.rs). Start lists the window, lock and sign-out shortcuts. Crowded tasks keep their icon. Settings pages share their names, tabs, delay lists and footer. Updated the [interactions](../INTERACTIONS.md) and [Grove rules](../design/README.md). Commands, shortcuts, saved values and [0007](../decisions/0007-settings-and-start.md) are unchanged.

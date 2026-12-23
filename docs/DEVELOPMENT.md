@@ -361,7 +361,7 @@ For [L02](research/2026-12-21-locked-recovery.md), add KWrite. The following che
 ./scripts/check-apps lock-gap
 ```
 
-Expect KWrite to save both edits after manager loss. The cases cover an unchanged window, removal of the display holding it, another window closing and an unlock between managers. The last case reports `DEGRADED` when it needs a second test lock cycle to recover. All cases require clean shutdown. Never use the test client on a login display.
+Expect KWrite to save both edits after manager loss. The [editor fixture](../scripts/tests/applications.py) waits for the release of Super after each placement shortcut before it starts counting input. The replacement checks still reject any editor key or focus entry during the lock. The cases cover an unchanged window, removal of the display holding it, another window closing and an unlock between managers. The last case reports `DEGRADED` when it needs a second test lock cycle to recover. All cases require clean shutdown. Never use the test client on a login display.
 
 For [L03](research/2026-12-21-lock-supervision.md), keep the same dependencies. These private cases exercise the Super+L binding, a foreground locker across manager loss, a delayed start, a missed unlock and bounded failure. Use no passwords in these fixtures.
 
