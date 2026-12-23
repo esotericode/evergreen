@@ -128,6 +128,8 @@ Open **Settings** from the Desktop column in Start, from All applications or by 
 
 Under **[Screen Lock](research/2026-12-22-screen-lock.md)**, choose how long the desktop can sit idle. **Never** stops just that timer. With **Lock automatically** checked, sleep and switching users still request a lock. Clear the checkbox for manual locking only. Review the warning and choose **Apply**. Space toggles automatic locking, the arrows change the interval, Home selects one minute and End selects Never. Enter applies. Escape or Undo discards the draft. Each action keeps focus in Settings. Use Super+L or Start → Lock at any time.
 
+Use the laptop’s [brightness keys](research/2026-12-22-brightness-keys.md) for an immediate adjustment. Tap for one step or hold to repeat. The sun and percentage above the taskbar disappear on their own. If the screen dimmed while idle, the first step adjusts your normal level. A manual change leaves all timers intact.
+
 Under **[Power](research/2026-12-22-automatic-sleep.md)**, set three delays for **On battery** and **Plugged in**. **Dim screen** lowers the built-in backlight. **Turn screen off** powers down the displays. **Automatic sleep** suspends the computer. All six choices start at **Never**. Each interval runs from the last activity. A sleep delay of Never still lets you suspend manually. Choose an earlier dimming time if you want to see it before the screen turns off. The active column follows the charger.
 
 Click a delay to choose a time. Tab moves between available choices. Up and Down move between timers in one column. Left and Right change the time, Home selects the shortest delay (one minute for sleep, 30 seconds for display timers) and End selects Never. Escape closes an open list first. Enter or **Apply** saves the page. Escape or Undo discards unsaved choices. Move the pointer or press a key to wake the display. A [manual brightness adjustment](research/2026-12-22-idle-dimming.md) takes priority. Screen Lock still controls whether waking requires authentication.
@@ -226,6 +228,7 @@ If a display disappears, its windows move to a surviving display. The bar moves 
 | Super + Left / Right | Snap to the indicated half. |
 | Super + Up / Down | Maximize / restore, then minimize from normal state. From fullscreen, Down first returns to the previous placement. |
 | Super + D | Toggle Show Desktop. |
+| Brightness Down / Up | Adjust the built-in display while the trial session is active and unlocked. |
 | Alt + F4 | Request normal close of the focused application window. Leave windows behind an active menu alone. An application may ask to save or decline the request. |
 
 In the [private development session](DEVELOPMENT.md), press Ctrl + Super + Escape twice within three seconds to request session exit. A newly opened prompt cancels the request. When a focused prompt closes with no other focus history or selection, return to its still-visible parent. The first press alone closes nothing. The [S02 checks](research/2026-12-18-shortcuts.md) cover the development shortcut. The everyday logout interaction is still open.
