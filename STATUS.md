@@ -2,7 +2,7 @@
 
 **2026-12-22 · M4 · Trial services**
 
-**L33 · [Automatic sleep](docs/research/2026-12-22-automatic-sleep.md) on `feat/l33-automatic-sleep`, following L34.** The Power page offers separate battery and plugged-in delays, both initially Never. The first physical run postponed sleep, locked, slept and woke on the alarm. The laptop went offline again a minute later. The corrected build at `fc9d810` waits for unlock or fresh activity. Repeat on hardware before upgrading the trial.
+**L33 · [Automatic sleep](docs/research/2026-12-22-automatic-sleep.md) on `feat/l33-automatic-sleep`, following L34.** Release 18 is installed. Both sleep delays default to Never. The journal confirmed the first build requested another suspend one minute after wake. The corrected build slept once for 33 seconds and remained locked for 70 seconds after wake without a second request. Repeat with local unlock and [HDMI](docs/tracking/SECOND-DISPLAY.md).
 
 **L34 · [App colors](docs/research/2026-12-22-app-colors.md) on `feat/l34-app-appearance`, following L32.** Release 17 requests dark colors by default. On the built-in screen, Firefox and Chrome changed their tab strips and offline pages together when Settings → Customization → App colors switched to Light and back. The maintainer confirmed dark toolbars and visible window controls in both browsers after signing in.
 
@@ -127,8 +127,9 @@
 |---|---|---|
 | H01-F | Verified · Single display | [Launch checks](crates/evergreen-session/tests/private.rs) cover stacking and typing without a click. Watch for interruptions from background apps. |
 | W20-C | Verified · Scripted input | [Cursor restoration](docs/research/2026-12-20-cursors.md) passed on the physical display. Try quick movements between resize handles, application content and the desktop by hand. |
+| L35 | Ready | Check laptop brightness keys, manual adjustment during idle dimming and recovery when a backlight is unavailable. |
 | L34 | Trial installed | [App colors](docs/research/2026-12-22-app-colors.md) passed in a disposable physical session. Both browsers also opened dark and followed Light and Dark on the persistent account. |
-| L33 | Physical retest pending | [Automatic sleep](docs/research/2026-12-22-automatic-sleep.md) and Never passed in private sessions. Check the corrected return from suspend before installing release 18. |
+| L33 | Trial installed | [Automatic sleep](docs/research/2026-12-22-automatic-sleep.md) passed the physical retest on AC. Check local unlock and a fresh idle cycle later. |
 | L32 | Trial installed | [Screen off](docs/research/2026-12-22-screen-off.md) passed. Repeat locked wake and output removal on [HDMI](docs/tracking/SECOND-DISPLAY.md). |
 | L31 | Trial installed | [Dimming checks](docs/research/2026-12-22-idle-dimming.md) passed. Repeat with [HDMI](docs/tracking/SECOND-DISPLAY.md). |
 | L30 | Merged | [Screen Lock checks](docs/research/2026-12-22-screen-lock.md) passed with scripted input. Confirm typing after a local unlock. |
@@ -203,7 +204,7 @@
 
 ## Resume here
 
-**L33 · Next for [M4](ROADMAP.md).** On the dedicated laptop, check the suspend journal and end any remaining disposable console session. Rebuild from `fc9d810` or later. Discard the earlier test package. Repeat [the physical check](docs/research/2026-12-22-automatic-sleep.md) with a timed wake and an independent blocker after resume. Expect a single sleep and a renewed delay, then no automatic request while locked. Verify the [trial upgrade](docs/research/2026-12-21-trial-entry.md) after that passes. Run `./scripts/check-apps sleep-auto` and `./scripts/check-apps sleep-auto-policy` for the private equivalents.
+**L35 · Next for [M4](ROADMAP.md).** Check which brightness keys the dedicated laptop delivers to River and whether firmware already changes the panel level. Read [shortcuts](crates/evergreen-wm/src/shortcuts.rs) and the [backlight controller](crates/evergreen-session/src/backlight.rs). Run `./scripts/check-apps sleep-dimming` as a baseline. Expect dimming and a successful restore after a temporary error. Then verify one step per key press and that a manual adjustment survives the next activity event. Restore the initial brightness after testing.
 
 **L26-P · Daily laptop essentials for M4.** Prioritize [Evergreen Settings](docs/decisions/0007-settings-and-start.md) for these tasks alongside sound, brightness keys, session actions, Wi-Fi, notifications, authentication prompts and Bluetooth.
 
@@ -212,7 +213,7 @@
 
 **Physical follow-up.** Keep HDMI checks in the [second-display session](docs/tracking/SECOND-DISPLAY.md). Retest dragging from Dolphin when the [Wayland adapter](docs/research/2026-12-22-settings-login.md) supports file transfers.
 
-**Trial installation.** The [dedicated account](docs/research/2026-12-21-trial-entry.md) runs 0.1.0-17 (release binaries at `105ed37`). Retained 0.1.0-16 (`d2d729d`) for rollback. Keep this dedicated test laptop updated as tested changes land. You may stop and restart its trial session as needed. Preserve its home, sign out before upgrades and keep automation in disposable sessions. Keep Plasma available.
+**Trial installation.** The [dedicated account](docs/research/2026-12-21-trial-entry.md) runs 0.1.0-18 (release binaries at `fc9d810`). Retained 0.1.0-17 (`105ed37`) for rollback. Keep this dedicated test laptop updated as tested changes land. You may stop and restart its trial session as needed. Preserve its home, sign out before upgrades and keep automation in disposable sessions. Keep Plasma available.
 
 For the [M3 exceptions](docs/research/2026-12-21-m3-compatibility.md), recheck Q5 on browser or River changes or failed recovery. Repeat Q6 with a monitor and an input device on one dock when available.
 
