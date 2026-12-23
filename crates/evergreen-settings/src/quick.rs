@@ -82,7 +82,7 @@ impl Editor {
             .style(|_| {
                 container::Style::default()
                     .background(theme::LINE)
-                    .border(Border::default().rounded(5))
+                    .border(Border::default().rounded(theme::MARK_RADIUS))
             })
             .into()
     }
@@ -310,7 +310,7 @@ impl Preferences {
                 .style(|_| {
                     container::Style::default()
                         .background(chrome::SURFACE)
-                        .border(Border::default().rounded(5))
+                        .border(Border::default().rounded(config::theme::MARK_RADIUS))
                 });
             let line = row![
                 key,
@@ -330,40 +330,32 @@ impl Preferences {
                     .on_press(Message::Quick(Action::Open(i))),
             );
         }
-        let error = self.invalid.or(editor.error);
+        let error = self
+            .invalid
+            .or(editor.error)
+            .or((self.active.is_some() && editor.stale())
+                .then_some("App unavailable. Choose another."));
         let dirty = editor.draft != editor.active;
-        let status = if let Some(reason) = error {
-            reason
-        } else if self.saving {
-            "Saving…"
-        } else if self.active.is_none() {
-            "Loading…"
-        } else if editor.stale() {
-            "App unavailable. Choose another."
-        } else if dirty && fit.narrow {
-            "Ctrl+Enter to apply"
-        } else if dirty {
-            "Unsaved changes · Ctrl+Enter to apply"
-        } else if fit.narrow {
-            "Enter to choose"
-        } else {
-            "Enter to choose · Delete to clear"
-        };
+        let body = column![chrome::card(rows)]
+            .push((!fit.compact).then(|| {
+                chrome::note(
+                    "Enter chooses an app. Delete clears the row. Ctrl+Enter applies all three.",
+                )
+            }))
+            .spacing(14);
         chrome::page(
             fit,
             chrome::WIDTH,
-            chrome::heading(
-                fit,
-                "Quick launch",
-                Some("The three shortcuts beside Start on the taskbar."),
-            ),
-            chrome::card(rows),
-            Some(Actions {
-                status: status.into(),
-                error: error.is_some(),
-                ready: self.quick_ready(),
-                dirty: dirty && !self.saving,
-            }),
+            chrome::heading(fit, "Taskbar", Some("Quick launch buttons beside Start.")),
+            body.into(),
+            Some(Actions::new(
+                error,
+                self.saving,
+                self.active.is_some(),
+                self.quick_ready(),
+                dirty,
+                "",
+            )),
         )
     }
 }
@@ -388,19 +380,7 @@ impl Editor {
             .on_submit(Message::Quick(Action::Accept))
             .size(14)
             .padding([if fit.compact { 6 } else { 9 }, 12])
-            .style(|theme, status| {
-                let mut style = text_input::default(theme, status);
-                style.background = Color::from_rgb8(25, 25, 25).into();
-                style.placeholder = Color::from_rgb8(174, 179, 186);
-                style.border = Border::default().rounded(6).width(1).color(
-                    if matches!(status, text_input::Status::Focused { .. }) {
-                        Color::from_rgb8(126, 181, 228)
-                    } else {
-                        Color::from_rgb8(92, 92, 92)
-                    },
-                );
-                style
-            });
+            .style(config::theme::field);
         let body: Element<'_, Message> = if self.results.is_empty() {
             container(text("No matching applications").size(14).color(MUTED))
                 .center(Fill)

@@ -176,16 +176,7 @@ impl Shortcuts {
                 .width(Fill)
                 .center_y(34)
                 .padding([0, 10])
-                .style(|_| {
-                    container::Style {
-                        border: Border::default()
-                            .rounded(5)
-                            .width(1)
-                            .color(Color::from_rgb8(88, 88, 88)),
-                        ..Default::default()
-                    }
-                    .background(theme::SURFACE)
-                })
+                .style(crate::popup_style)
                 .into(),
         )
     }
@@ -232,18 +223,16 @@ impl Shortcuts {
             let active = self.pressed == Some(index);
             let hover = self.hover == Some(index);
             let surface = container(icon).center_x(34).center_y(34).style(move |_| {
-                let tone = if active {
-                    72
-                } else if hover && enabled {
-                    57
-                } else {
-                    26
-                };
                 container::Style {
-                    border: Border::default().rounded(5),
+                    border: Border::default().rounded(theme::RADIUS),
                     ..Default::default()
                 }
-                .background(Color::from_rgb8(tone, tone, tone))
+                .background(theme::fill(
+                    theme::BAR,
+                    false,
+                    hover && enabled,
+                    active,
+                ))
             });
             let event = |kind| Message::QuickPointer(id, index, kind);
             let item = mouse_area(surface)

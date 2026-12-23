@@ -2,6 +2,7 @@
 //! A read-only view of the manager's selection. No layer here takes input.
 use super::{Tasks, badge, caption, key_hint, layout};
 use crate::{Direction, Message, direction::flow, quick::icons::Cache};
+use evergreen_settings::theme::{self, MUTED};
 use evergreen_state::Window;
 use iced::{
     Alignment, Color, Element, Fill, Task,
@@ -17,7 +18,6 @@ const ROWS: usize = 5;
 const WIDTH: u32 = 464;
 const ROW: u32 = 52;
 const BAND: u32 = 44;
-const MUTED: Color = Color::from_rgb8(187, 197, 209);
 
 // The switcher presents a dialog family as one choice. A generic prompt
 // title is much easier to identify alongside the document that opened it.
@@ -126,11 +126,7 @@ impl Tasks {
             let subtitle = detail(window, &state.windows, app, width).map(|name| {
                 text(name)
                     .size(12)
-                    .color(if selected {
-                        Color::from_rgb8(205, 225, 247)
-                    } else {
-                        MUTED
-                    })
+                    .color(MUTED)
                     .shaping(text::Shaping::Advanced)
                     .wrapping(text::Wrapping::None)
             });
@@ -148,9 +144,9 @@ impl Tasks {
                         .padding([2, 7])
                         .style(|_| container::Style {
                             border: iced::Border::default()
-                                .rounded(5)
+                                .rounded(theme::MARK_RADIUS)
                                 .width(1)
-                                .color(Color::from_rgb8(88, 100, 112)),
+                                .color(theme::EDGE),
                             ..Default::default()
                         })
                         .into(),
@@ -168,21 +164,7 @@ impl Tasks {
             .width(Fill)
             .center_y(48)
             .padding([0, 12])
-            .style(move |_| {
-                if selected {
-                    container::Style {
-                        text_color: Some(Color::WHITE),
-                        background: Some(Color::from_rgb8(45, 65, 86).into()),
-                        border: iced::Border::default()
-                            .rounded(7)
-                            .width(2)
-                            .color(Color::from_rgb8(134, 191, 249)),
-                        ..Default::default()
-                    }
-                } else {
-                    container::Style::default()
-                }
-            });
+            .style(move |_| crate::row_style(selected, false, false));
             rows = rows.push(container(item).center_y(ROW as f32));
         }
         let footer = container(

@@ -1,10 +1,12 @@
 # Current status and handoff
 
-**2026-12-23 · [M4](ROADMAP.md) in progress · [L31–L35 · PR #43](https://github.com/esotericode/evergreen/pull/43) · L36 ready**
+**2026-12-23 · [M4](ROADMAP.md) in progress · [L37 · UI audit](docs/research/2026-12-23-ui-consistency.md) on `ui/consistency` · L36 ready**
 
-The test laptop has **Evergreen (Trial) 0.1.0-19** from `5c2adcb`. All 23 installed files passed verification. Release 18 (`fc9d810`) is available for [rollback](docs/research/2026-12-21-trial-entry.md). The [progress log](docs/tracking/LOG.md) records the work and dated test reports.
+The test laptop has **Evergreen (Trial) 0.1.0-19** from `5c2adcb`. All 23 installed files passed verification. Release 18 (`fc9d810`) is available for [rollback](docs/research/2026-12-21-trial-entry.md). L31–L35 merged in [PR #43](https://github.com/esotericode/evergreen/pull/43). The L37 branch is not in the installed trial. The [progress log](docs/tracking/LOG.md) records the work and dated test reports.
 
 ## Resume here
+
+**L37 · Judge the new look.** The [audit report](docs/research/2026-12-23-ui-consistency.md) lists what changed in Start, the taskbar and Settings, and six open choices. Review and merge `ui/consistency` before starting L36, because the volume meter should use its shared popup style. The report recommends a session entry in Start as the next feature.
 
 **L36 · Add output volume and mute keys.** Start from the integrated code on a work branch. Read [AGENTS.md](AGENTS.md), the [interaction guide](docs/INTERACTIONS.md) and [design checklist](docs/QUALITY.md). Follow the [build and audio test instructions](docs/DEVELOPMENT.md) and run the existing baseline.
 

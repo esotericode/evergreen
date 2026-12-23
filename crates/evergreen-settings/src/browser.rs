@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 use super::{
     Message, Preferences, Result, WebLinks,
-    chrome::{self, Fit, MUTED},
+    chrome::{self, Actions, Fit, MUTED},
     config::desktop::App,
 };
 use iced::{
@@ -57,14 +57,6 @@ impl Picker {
         http.map_or("Automatic", |id| {
             self.app(id).map_or(id, |app| app.name.as_str())
         })
-    }
-
-    /// The saved app when both schemes agree on an installed one.
-    pub fn chosen(&self) -> Option<&App> {
-        match self.current()? {
-            Choice::App(id) => self.app(&id),
-            Choice::Automatic => None,
-        }
     }
 
     pub fn dirty(&self) -> bool {
@@ -167,29 +159,29 @@ impl Picker {
         ))
     }
 
-    pub fn status(&self, saving: bool) -> (&'static str, bool) {
-        if let Some(error) = self.error {
-            return (error, true);
-        }
-        if saving {
-            return ("Saving…", false);
-        }
-        if self.links.is_none() {
-            return ("Loading…", false);
-        }
-        if self.pending.is_some() && !self.ready() {
-            return ("Unavailable. Choose another.", true);
-        }
-        if self.ready() {
-            return ("Unsaved change", false);
-        }
-        if self.apps.is_empty() {
-            return ("No compatible browser found", true);
-        }
-        if !self.automatic() {
-            return ("Keeping custom fallbacks", false);
-        }
-        ("", false)
+    pub fn actions(&self, saving: bool) -> Actions {
+        let loaded = self.links.is_some();
+        let problem = if !loaded {
+            None
+        } else if self.pending.is_some() && !self.ready() {
+            Some("Unavailable. Choose another.")
+        } else if self.pending.is_none() && self.apps.is_empty() {
+            Some("No compatible browser found")
+        } else {
+            None
+        };
+        Actions::new(
+            self.error.or(problem),
+            saving,
+            loaded,
+            self.ready(),
+            self.dirty(),
+            if self.automatic() {
+                ""
+            } else {
+                "Keeping custom fallbacks"
+            },
+        )
     }
 }
 

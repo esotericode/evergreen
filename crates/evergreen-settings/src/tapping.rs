@@ -135,7 +135,7 @@ fn guide(two: bool, label: &'static str, action: &'static str) -> Element<'stati
 impl Preferences {
     pub fn touchpad(&self, fit: Fit) -> Element<'_, Message> {
         let editor = &self.tapping;
-        let header = chrome::heading(fit, "Touchpad", None);
+        let header = chrome::heading(fit, "Mouse & Touchpad", None);
         let Status::Ready {
             fingers,
             enabled,
@@ -167,7 +167,7 @@ impl Preferences {
         } else {
             "Tap with one finger to click."
         };
-        let title = column![text("Tap to click").size(15).font(SEMIBOLD)]
+        let title = column![text("Tap to click").size(14).font(SEMIBOLD)]
             .push((!fit.compact && !fit.narrow).then(|| {
                 text("Click without pressing down on the touchpad.")
                     .size(13)
@@ -191,7 +191,7 @@ impl Preferences {
                 .push(chrome::line())
                 .push(container(guide).padding([18, 16]));
         }
-        let mut body = column![chrome::card(card)].spacing(18);
+        let mut body = column![chrome::card(card)].spacing(14);
         if !fit.compact {
             let result = match editor.click {
                 Some((Click::Left, _)) => "Left click",
@@ -211,7 +211,7 @@ impl Preferences {
             .style(move |_| {
                 container::Style::default().border(
                     Border::default()
-                        .rounded(chrome::RADIUS)
+                        .rounded(chrome::PANEL_RADIUS)
                         .width(1.)
                         .color(if active { ACCENT } else { chrome::LINE }),
                 )
@@ -222,36 +222,33 @@ impl Preferences {
                     .on_right_press(Message::TestClick(Click::Right)),
             );
         }
-        let error = self.invalid.or(editor.error);
         let dirty = editor.draft.is_some();
-        let (label, warning) = if let Some(error) = error {
-            (error, true)
-        } else if self.saving {
-            ("Saving…", false)
-        } else if dirty {
-            ("Not applied", false)
+        let mismatch = if dirty {
+            None
         } else if editor.saved.is_some() && editor.saved != enabled {
-            ("Saved, but not active", true)
+            Some("Saved, but not active")
         } else if enabled.is_none() {
-            ("Touchpads differ", true)
+            Some("Touchpads differ")
         } else if checked && !right_click {
-            ("Two-finger mapping differs", true)
-        } else if checked {
-            ("Tapping is on", false)
+            Some("Two-finger mapping differs")
         } else {
-            ("Tapping is off", false)
+            None
         };
         chrome::page(
             fit,
             chrome::WIDTH,
             header,
             body.into(),
-            Some(chrome::Actions {
-                status: label.into(),
-                error: warning,
-                dirty: dirty && !self.saving,
-                ready: dirty && !self.saving && self.invalid.is_none(),
-            }),
+            Some(chrome::Actions::new(
+                self.invalid
+                    .or(editor.error)
+                    .or(mismatch.filter(|_| !self.saving)),
+                self.saving,
+                true,
+                dirty && self.invalid.is_none(),
+                dirty,
+                "",
+            )),
         )
     }
 }

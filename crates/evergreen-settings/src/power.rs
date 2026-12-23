@@ -5,9 +5,10 @@ use super::{
     config::{self, Delays, Power, PowerState},
 };
 use iced::{
-    Border, Center, Color, Element, Fill, Task,
+    Center, Color, Element, Fill, Task,
+    alignment::Vertical::Top,
     keyboard::key::Named,
-    widget::{column, container, pick_list, row, text},
+    widget::{column, container, row, text},
 };
 use std::fmt;
 
@@ -71,8 +72,7 @@ pub struct Editor {
     selected: Power,
     field: Field,
     keyboard: bool,
-    menu_open: bool,
-    wrap_inputs: bool,
+    menu: chrome::Dropdown,
     pub dim: PowerState,
     pub off: PowerState,
     pub sleep: PowerState,
@@ -103,7 +103,7 @@ impl Editor {
     }
 
     pub fn menu(&mut self, field: Option<Field>) {
-        self.menu_open = field.is_some();
+        self.menu.set(field.is_some());
         if let Some(field) = field {
             self.keyboard = false;
             self.field = field;
@@ -111,13 +111,7 @@ impl Editor {
     }
 
     pub fn dismiss(&mut self) -> bool {
-        // A pointer-opened Iced pick list otherwise keeps its overlay when
-        // Escape reaches the page. Rebuild it only on keyboard dismissal.
-        if std::mem::take(&mut self.menu_open) {
-            self.wrap_inputs = !self.wrap_inputs;
-            return true;
-        }
-        false
+        self.menu.dismiss()
     }
 
     pub fn choose(&mut self, field: Field, seconds: u16) {
@@ -194,8 +188,9 @@ impl Editor {
     }
 }
 
+/// A delay in seconds, or zero for Never.
 #[derive(Clone, Copy, PartialEq)]
-struct Interval(u16);
+pub struct Interval(pub u16);
 
 impl fmt::Display for Interval {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -243,9 +238,10 @@ impl Preferences {
                 .push((!narrow).then(|| chrome::symbol(icon, 18)))
                 .push(label)
                 .spacing(7)
+                .height(20)
                 .align_y(Center);
             let mut column = column![title].align_x(Center).spacing(3);
-            if !tight {
+            if !tight && source != PowerState::default() {
                 column = column.push(
                     text(if current { "In use" } else { "" })
                         .size(12)
@@ -269,60 +265,28 @@ impl Preferences {
                 .copied()
                 .map(Interval)
                 .collect::<Vec<_>>();
-            let input = pick_list(options, Some(value), move |v| Message::Delay(field, v.0))
-                .on_open(Message::DelayMenu(Some(field)))
-                .on_close(Message::DelayMenu(None))
-                .width(Fill)
-                .text_size(size)
-                .padding([if tight { 4 } else { 8 }, if narrow { 6 } else { 12 }])
-                .style(move |theme, status| {
-                    let mut style = pick_list::default(theme, status);
-                    let hover = !matches!(status, pick_list::Status::Active);
-                    style.background = if hover {
-                        chrome::HOVER
-                    } else if changed {
-                        chrome::SELECTED
-                    } else {
-                        chrome::SURFACE
-                    }
-                    .into();
-                    style.border = Border::default()
-                        .rounded(6)
-                        .width(if current { 2. } else { 1. })
-                        .color(if current || changed || hover {
-                            ACCENT
-                        } else {
-                            chrome::LINE
-                        });
-                    style.text_color = if changed { ACCENT } else { Color::WHITE };
-                    style.handle_color = MUTED;
-                    style
-                })
-                .menu_style(|theme| {
-                    let mut style = iced::widget::overlay::menu::default(theme);
-                    style.background = chrome::CARD.into();
-                    style.text_color = Color::WHITE;
-                    style.selected_background = chrome::SELECTED.into();
-                    style.selected_text_color = ACCENT;
-                    style.border = Border::default().rounded(6).width(1.).color(chrome::LINE);
-                    style
-                });
-            // Iced 0.14 has no close command for a pick list. Changing the
-            // parent resets its local overlay without dropping the draft.
-            if edit.wrap_inputs {
-                row![input].width(Fill).into()
-            } else {
-                input.into()
-            }
+            let input = chrome::select(
+                options,
+                value,
+                current,
+                changed,
+                move |v| Message::Delay(field, v.0),
+                [Message::DelayMenu(Some(field)), Message::DelayMenu(None)],
+            )
+            .text_size(size)
+            .padding([if tight { 4 } else { 8 }, if narrow { 6 } else { 12 }]);
+            edit.menu.show(input)
         };
         let first = |label: &'static str| text(label).size(size).width(Fill);
         let headings = row![
-            first(if narrow { "Idle" } else { "After inactivity" }).color(MUTED),
+            container(first(if narrow { "Idle" } else { "After inactivity" }).color(MUTED))
+                .width(Fill)
+                .center_y(20),
             header(Symbol::Power, "On battery", PowerState::Battery),
             header(Symbol::Plug, "Plugged in", PowerState::Plugged)
         ]
         .spacing(gap)
-        .align_y(Center);
+        .align_y(Top);
         let entry = |label, battery, plugged| {
             container(
                 row![first(label).font(SEMIBOLD), field(battery), field(plugged)]
@@ -364,10 +328,7 @@ impl Preferences {
             "All timers start after your last activity. Never turns off that timer only. Choose whether to lock on wake in Screen Lock."
         };
         let body = column![card]
-            .push(
-                (fit.size.height >= 370.)
-                    .then(|| container(text(note).size(13).color(MUTED)).padding([0, 4])),
-            )
+            .push((fit.size.height >= 370.).then(|| chrome::note(note)))
             .spacing(14);
         let error = self.invalid.or(edit.error).or(match (edit.dim, edit.off) {
             (PowerState::Failed, _) => Some("Brightness change failed"),
@@ -384,38 +345,28 @@ impl Preferences {
             _ if !edit.available(SleepBattery) => Some("Sleep unavailable"),
             _ => None,
         });
-        let status = if let Some(error) = error {
-            error.to_owned()
-        } else if self.saving {
-            "Saving…".into()
-        } else if wake_unlocked && fit.size.height < 370. {
-            "No auto-lock".into()
-        } else if dirty && !narrow && edit.field.read(edit.saved) != edit.field.read(edit.selected)
-        {
-            format!(
-                "Not applied · Saved {}",
-                Interval(edit.field.read(edit.saved))
-            )
-        } else if dirty {
-            "Not applied".into()
-        } else if edit.sleep == PowerState::Blocked {
-            "Sleep postponed".into()
-        } else if edit.saved == Power::default() {
-            "All timers off".into()
-        } else {
-            "Settings saved".into()
-        };
+        let mut actions = Actions::new(
+            error,
+            self.saving,
+            self.active.is_some(),
+            editable && dirty,
+            dirty,
+            if edit.sleep == PowerState::Blocked {
+                "Sleep postponed"
+            } else {
+                ""
+            },
+        );
+        // The note that carries this warning is hidden on a short window.
+        if wake_unlocked && fit.size.height < 370. && error.is_none() && !self.saving {
+            actions.status = "No auto-lock".into();
+        }
         chrome::page(
             fit,
             chrome::WIDTH,
             chrome::heading(fit, "Power", None),
             body.into(),
-            Some(Actions {
-                status,
-                error: error.is_some(),
-                ready: editable && dirty,
-                dirty: dirty && !self.saving,
-            }),
+            Some(actions),
         )
     }
 }

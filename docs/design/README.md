@@ -28,6 +28,7 @@ This is a visual reference. The user, windows, files and system controls are sim
 
 - Keep the launcher and menu aligned. Compare icon centers, label baselines, column starts, row spacing and the search and power control heights. Check narrow widths, long translations and fractional scale before settling exact measurements.
 - Keep the same neutral surfaces and visible focus over every wallpaper. Let applications keep their recognizable colors. Refine the mark, icons, measurements and content where the native result works better. Judge changes by the full interaction, including [focus transitions on a crowded bar](../research/2026-12-19-first-polish.md).
+- Take colors and corners from [theme.rs](../../crates/evergreen-settings/src/theme.rs). Do not write a new gray in a widget. A press is blue-gray, the pointer lifts a control to a lighter gray, and the selected row or an open menu's button is dark blue. The light blue outline marks where Enter or the arrow keys act. Corners are 4 for marks inside a control, 6 for controls and 8 for cards and menus. Task buttons keep their own fills, because an active window has to stand out from its neighbors.
 - Use the [quality checks](../QUALITY.md) on the native shell. A matching screenshot alone cannot establish performance, keyboard access or application compatibility.
 
 ## Provenance

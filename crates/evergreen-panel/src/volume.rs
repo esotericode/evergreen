@@ -8,7 +8,7 @@ use evergreen_panel::audio::{Edit, Reading, Snapshot};
 use evergreen_settings::theme;
 use iced::{
     Alignment::Center,
-    Border, Color, Element, Fill,
+    Color, Element, Fill,
     keyboard::key::Named,
     widget::{button, column, container, image, slider, text},
     window,
@@ -65,18 +65,14 @@ pub fn speaker(
 }
 
 fn surface(state: button::Status, selected: bool, inset: bool) -> button::Style {
-    let color = match state {
-        button::Status::Pressed => theme::PRESSED,
-        button::Status::Hovered => theme::HOVER,
-        _ if selected => theme::SELECTED,
-        _ if inset => theme::CARD,
-        _ => theme::BAR,
-    };
+    let color = theme::fill(
+        if inset { theme::CARD } else { theme::BAR },
+        selected,
+        state == button::Status::Hovered,
+        state == button::Status::Pressed,
+    );
     button::Style {
-        border: Border::default()
-            .rounded(5)
-            .width(if selected { 1.5 } else { 0. })
-            .color(theme::ACCENT),
+        border: theme::ring(selected),
         text_color: Color::WHITE,
         ..Default::default()
     }
@@ -161,7 +157,7 @@ pub fn popup(id: window::Id, snapshot: Option<&Snapshot>, dir: Direction) -> Ele
                     },
                 );
                 let fill = if muted { theme::MUTED } else { theme::ACCENT };
-                style.rail.backgrounds = (fill.into(), Color::from_rgb8(84, 88, 93).into());
+                style.rail.backgrounds = (fill.into(), theme::TRACK.into());
                 style.handle.background = fill.into();
                 style
             });

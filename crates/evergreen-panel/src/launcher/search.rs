@@ -2,8 +2,9 @@
 //! Keep Escape and subsequent edits in the same input queue.
 use super::symbols::{Symbol, icon};
 use crate::{Message, QUERY, direction::Direction};
+use evergreen_settings::theme;
 use iced::{
-    Color, Element, Event, Length, Rectangle, Renderer, Size, Theme,
+    Element, Event, Length, Rectangle, Renderer, Size, Theme,
     advanced::{
         Clipboard, Layout, Shell, Widget, layout, mouse, renderer, text,
         widget::{Operation, Tree, tree},
@@ -43,18 +44,7 @@ fn input(id: window::Id, query: &str, dir: Direction) -> TextInput<'static, Mess
         // Start the text where the names in the list start.
         .padding(dir.padding(9., 42.))
         .align_x(dir.start())
-        .style(|theme, status| {
-            let mut style = text_input::default(theme, status);
-            style.background = Color::from_rgb8(25, 25, 25).into();
-            style.placeholder = Color::from_rgb8(174, 179, 186);
-            style.border.radius = 6.into();
-            style.border.color = if matches!(status, text_input::Status::Focused { .. }) {
-                Color::from_rgb8(126, 181, 228)
-            } else {
-                Color::from_rgb8(92, 92, 92)
-            };
-            style
-        })
+        .style(theme::field)
         .on_input(move |query| Message::Search(id, query))
         .on_submit(Message::Submit(id))
 }

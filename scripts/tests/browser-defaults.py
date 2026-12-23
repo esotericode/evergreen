@@ -87,7 +87,7 @@ def exercise(scenario, wait, protocol, panel_state, screenshot):
              and screenshot(1)(396, 628, (45, 58, 72)))
         sp.run(["wtype", "-M", "ctrl", "-k", "Tab", "-m", "ctrl", "-k", "Tab"],
                check=True, timeout=5)
-        wait("Web links", lambda: screenshot(1)(1005, 565, (45, 58, 72)))
+        wait("Web links", lambda: screenshot(1)(810, 627, (45, 58, 72)))
         target = {"google-chrome": ["-k", "End"], "firefox": ["-k", "Home", "-k", "Down"],
                   "automatic": ["-k", "Home"]}[browser]
         sp.run(["wtype", *target], check=True, timeout=5)

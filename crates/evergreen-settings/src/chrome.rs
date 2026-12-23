@@ -5,12 +5,13 @@ use super::{Message, config::theme};
 use iced::{
     Border, Center, Color, Element, Fill, Font, Size, Theme,
     keyboard::key::Named,
-    widget::{button, column, container, image, row, rule, scrollable, space, text},
+    widget::{button, column, container, image, pick_list, row, rule, scrollable, space, text},
 };
 use std::sync::LazyLock;
 
-pub use theme::{ACCENT, CARD, ERROR, HOVER, LINE, MUTED, PRESSED, SELECTED, SURFACE};
-pub const RADIUS: u32 = 8;
+pub use theme::{
+    ACCENT, CARD, ERROR, HOVER, LINE, MUTED, PANEL_RADIUS, PRESSED, RADIUS, SELECTED, SURFACE,
+};
 const INK: Color = Color::from_rgb8(20, 20, 20);
 
 pub const SEMIBOLD: Font = Font {
@@ -99,6 +100,33 @@ pub struct Actions {
     pub dirty: bool,
 }
 
+impl Actions {
+    /// Every page uses the same words. A saved page has nothing to report, so
+    /// its line stays empty unless `idle` names a state worth knowing.
+    pub fn new(
+        error: Option<&str>,
+        saving: bool,
+        loaded: bool,
+        ready: bool,
+        dirty: bool,
+        idle: &str,
+    ) -> Self {
+        let status = match error {
+            Some(error) => error,
+            None if saving => "Saving…",
+            None if !loaded => "Loading…",
+            None if dirty => "Not applied",
+            None => idle,
+        };
+        Self {
+            status: status.into(),
+            error: error.is_some(),
+            ready: ready && !saving,
+            dirty: dirty && !saving,
+        }
+    }
+}
+
 /// On a maximized window keep labels within reach of their controls.
 pub const WIDTH: f32 = 760.;
 
@@ -152,6 +180,62 @@ pub fn heading<'a>(fit: Fit, title: &'static str, note: Option<&'a str>) -> Elem
         .into()
 }
 
+/// One of the two parts of a page. `value` names what the other part would
+/// show, when nothing else on the page says it.
+pub struct Part<'a> {
+    pub name: &'static str,
+    pub value: Option<&'a str>,
+    pub selected: bool,
+    pub show: Message,
+}
+
+/// A page with two parts keeps the switch beside its name. Where they do not
+/// both fit, the list of pages still shows the name.
+pub fn tabbed<'a>(
+    fit: Fit,
+    width: f32,
+    title: &'static str,
+    parts: [Part<'a>; 2],
+    action: Option<Element<'a, Message>>,
+) -> Element<'a, Message> {
+    let room = width.min(fit.size.width - 2. * f32::from(fit.side()));
+    let roomy = room >= 500.;
+    let tabs = parts.map(|part| {
+        let name = text(part.name)
+            .size(if fit.narrow { 13 } else { 14 })
+            .font(SEMIBOLD);
+        let value = part.value.filter(|_| roomy && !fit.compact).map(|value| {
+            container(
+                text(value)
+                    .size(13)
+                    .color(MUTED)
+                    .wrapping(text::Wrapping::None),
+            )
+            .max_width(104)
+            .clip(true)
+        });
+        let selected = part.selected;
+        button(row![name].push(value).spacing(8).align_y(Center))
+            .padding([6, if fit.narrow { 8 } else { 12 }])
+            .on_press_maybe((!selected).then_some(part.show))
+            .style(move |_, status| row_style(selected, status))
+            .into()
+    });
+    row![]
+        .push(roomy.then(|| heading(fit, title, None)))
+        .push(row(tabs).spacing(4))
+        .push(space::horizontal())
+        .push(action)
+        .spacing(16)
+        .align_y(Center)
+        .into()
+}
+
+/// What a control means, below the card that holds it.
+pub fn note<'a>(value: &'a str) -> Element<'a, Message> {
+    text(value).size(13).color(MUTED).into()
+}
+
 fn footer(actions: Actions) -> Element<'static, Message> {
     let Actions {
         status,
@@ -194,7 +278,7 @@ fn filled(background: Color, text_color: Color) -> button::Style {
     button::Style {
         background: Some(background.into()),
         text_color,
-        border: Border::default().rounded(6),
+        border: Border::default().rounded(RADIUS),
         ..Default::default()
     }
 }
@@ -202,7 +286,7 @@ fn filled(background: Color, text_color: Color) -> button::Style {
 /// A secondary button that keeps a visible edge at rest.
 pub fn quiet(_: &Theme, status: button::Status) -> button::Style {
     match status {
-        button::Status::Hovered => filled(Color::from_rgb8(72, 72, 72), Color::WHITE),
+        button::Status::Hovered => filled(theme::RAISED_HOVER, Color::WHITE),
         button::Status::Pressed => filled(PRESSED, Color::WHITE),
         button::Status::Disabled => filled(CARD, Color::from_rgb8(140, 140, 140)),
         button::Status::Active => filled(HOVER, Color::WHITE),
@@ -229,46 +313,83 @@ pub fn cursor_style(cursor: bool, status: button::Status) -> button::Style {
 /// Rows have no boxes of their own. As in Start, only the chosen or pointed row
 /// is filled.
 pub fn row_style(selected: bool, status: button::Status) -> button::Style {
-    let color = match (selected, status) {
-        (_, button::Status::Pressed) => PRESSED,
-        (true, button::Status::Hovered) => Color::from_rgb8(52, 67, 83),
-        (true, _) => SELECTED,
-        (false, button::Status::Hovered) => HOVER,
-        _ => Color::TRANSPARENT,
-    };
+    let color = theme::fill(
+        Color::TRANSPARENT,
+        selected,
+        status == button::Status::Hovered,
+        status == button::Status::Pressed,
+    );
     filled(color, Color::WHITE)
 }
 
-pub fn interval(
-    label: String,
-    size: u32,
-    tight: bool,
-    selected: bool,
-    focus: bool,
-    action: Option<Message>,
-) -> Element<'static, Message> {
-    button(container(text(label).size(size)).center_x(Fill))
+/// Iced 0.14 has no close command for a pick list. Opened with the pointer it
+/// keeps its overlay when Escape reaches the page, so a keyboard dismissal
+/// changes the parent instead. That resets the overlay and keeps the draft.
+#[derive(Default)]
+pub struct Dropdown {
+    open: bool,
+    wrap: bool,
+}
+
+impl Dropdown {
+    pub fn set(&mut self, open: bool) {
+        self.open = open;
+    }
+
+    pub fn dismiss(&mut self) -> bool {
+        let open = std::mem::take(&mut self.open);
+        self.wrap ^= open;
+        open
+    }
+
+    pub fn show<'a>(&self, input: impl Into<Element<'a, Message>>) -> Element<'a, Message> {
+        if self.wrap {
+            row![input.into()].width(Fill).into()
+        } else {
+            input.into()
+        }
+    }
+}
+
+/// One value out of a fixed list. A draft that differs from the saved value is
+/// tinted, and `cursor` marks where the arrow keys act.
+pub fn select<'a, T: Clone + PartialEq + ToString + 'a>(
+    options: Vec<T>,
+    value: T,
+    cursor: bool,
+    changed: bool,
+    choose: impl Fn(T) -> Message + 'a,
+    [opened, closed]: [Message; 2],
+) -> pick_list::PickList<'a, T, Vec<T>, T, Message> {
+    pick_list(options, Some(value), choose)
+        .on_open(opened)
+        .on_close(closed)
         .width(Fill)
-        .padding([if tight { 4 } else { 9 }, 2])
-        .on_press_maybe(action)
-        .style(move |_, status| {
-            let mut style = row_style(selected, status);
+        .style(move |theme, status| {
+            let mut style = pick_list::default(theme, status);
+            let hover = !matches!(status, pick_list::Status::Active);
+            style.background = theme::fill(SURFACE, changed, hover, false).into();
             style.border = Border::default()
-                .rounded(6)
-                .width(if focus { 2. } else { 1. })
-                .color(if focus {
-                    Color::WHITE
-                } else if selected {
+                .rounded(RADIUS)
+                .width(if cursor { 2. } else { 1. })
+                .color(if cursor || changed || hover {
                     ACCENT
                 } else {
                     LINE
                 });
-            if selected {
-                style.text_color = ACCENT;
-            }
+            style.text_color = if changed { ACCENT } else { Color::WHITE };
+            style.handle_color = MUTED;
             style
         })
-        .into()
+        .menu_style(|theme| {
+            let mut style = iced::widget::overlay::menu::default(theme);
+            style.background = CARD.into();
+            style.text_color = Color::WHITE;
+            style.selected_background = SELECTED.into();
+            style.selected_text_color = ACCENT;
+            style.border = Border::default().rounded(RADIUS).width(1.).color(LINE);
+            style
+        })
 }
 
 pub fn checkbox(checked: bool) -> Element<'static, Message> {
@@ -283,11 +404,12 @@ pub fn checkbox(checked: bool) -> Element<'static, Message> {
     .style(move |_| {
         container::Style::default()
             .background(if checked { SELECTED } else { SURFACE })
-            .border(Border::default().rounded(5).width(1.5).color(if checked {
-                ACCENT
-            } else {
-                MUTED
-            }))
+            .border(
+                Border::default()
+                    .rounded(theme::MARK_RADIUS)
+                    .width(1.5)
+                    .color(if checked { ACCENT } else { MUTED }),
+            )
     })
     .into()
 }
@@ -310,7 +432,7 @@ pub fn card<'a>(content: impl Into<Element<'a, Message>>) -> Element<'a, Message
         .style(|_| {
             container::Style::default()
                 .background(CARD)
-                .border(Border::default().rounded(RADIUS))
+                .border(Border::default().rounded(PANEL_RADIUS))
         })
         .into()
 }

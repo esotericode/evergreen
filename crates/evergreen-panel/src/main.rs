@@ -1009,24 +1009,7 @@ impl Panel {
         )
         .padding(0)
         .on_press(Message::Toggle)
-        .style(|_, status| {
-            let tone = match status {
-                button::Status::Pressed => 43,
-                button::Status::Hovered => 72,
-                _ if self.menu.popup.is_some() && self.menu.launcher() => 63,
-                _ => 48,
-            };
-            button::Style {
-                text_color: Color::WHITE,
-                border: Border {
-                    radius: 5.into(),
-                    width: 1.,
-                    color: Color::from_rgb8(88, 88, 88),
-                },
-                ..Default::default()
-            }
-            .with_background(Color::from_rgb8(tone, tone, tone))
-        });
+        .style(|_, status| raised(status, self.menu.popup.is_some() && self.menu.launcher()));
 
         let bar = container(
             flow![
@@ -1094,12 +1077,41 @@ impl Panel {
 fn popup_style(_: &Theme) -> container::Style {
     container::Style {
         border: Border::default()
-            .color(Color::from_rgb8(83, 83, 83))
+            .color(theme::EDGE)
             .width(1)
-            .rounded(9),
+            .rounded(theme::PANEL_RADIUS),
         ..Default::default()
     }
     .background(theme::SURFACE)
+}
+
+// The Evergreen button and the count of hidden windows. Both open a menu and
+// keep the selection color while it is up.
+fn raised(status: button::Status, open: bool) -> button::Style {
+    button::Style {
+        text_color: Color::WHITE,
+        border: Border::default()
+            .rounded(theme::RADIUS)
+            .width(1)
+            .color(theme::EDGE),
+        ..Default::default()
+    }
+    .with_background(match status {
+        button::Status::Pressed => theme::PRESSED,
+        button::Status::Hovered => theme::RAISED_HOVER,
+        _ if open => theme::SELECTED,
+        _ => theme::RAISED,
+    })
+}
+
+// A row in a menu or list. The outline marks where Enter acts.
+fn row_style(selected: bool, hovered: bool, pressed: bool) -> container::Style {
+    container::Style {
+        text_color: Some(Color::WHITE),
+        border: theme::ring(selected),
+        ..Default::default()
+    }
+    .background(theme::fill(Color::TRANSPARENT, selected, hovered, pressed))
 }
 
 fn divider(_: &iced::Theme) -> rule::Style {
@@ -1112,13 +1124,18 @@ fn divider(_: &iced::Theme) -> rule::Style {
 }
 
 fn key_cap(key: &'static str) -> iced::widget::Container<'static, Message> {
-    container(text(key).size(12).color(Color::WHITE))
-        .padding([2, 5])
-        .style(|_| container::Style {
-            background: Some(Color::from_rgb8(62, 62, 62).into()),
-            border: Border::default().rounded(4),
-            ..Default::default()
-        })
+    container(
+        text(key)
+            .size(12)
+            .color(Color::WHITE)
+            .wrapping(text::Wrapping::None),
+    )
+    .padding([2, 5])
+    .style(|_| container::Style {
+        background: Some(Color::from_rgb8(62, 62, 62).into()),
+        border: Border::default().rounded(theme::MARK_RADIUS),
+        ..Default::default()
+    })
 }
 
 fn brand_mark() -> Element<'static, Message> {
