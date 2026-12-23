@@ -80,7 +80,9 @@ def browser(case, folder, log, mouse, pointer, wait, screenshot, run, enters, ev
                 <script>
                 let count = 0;
                 onkeydown = event => {
+                    if (event.key === 'r') document.title = 'Listening';
                     if (event.key !== 'n') return;
+                    document.title = 'Sending';
                     const note = new Notification('Lunch?', {body: 'From the test page'});
                     note.onshow = () => document.title = 'Shown ' + ++count;
                     note.onclick = () => document.title = 'Opened';
@@ -107,6 +109,19 @@ def browser(case, folder, log, mouse, pointer, wait, screenshot, run, enters, ev
         try:
             wait("browser focused", lambda: enters(log), 22)
             wait("test page", lambda: "Ready" in (attribute(log, "title") or ""), 22)
+
+            # A starting browser can drop keys. Only this harmless one repeats,
+            # so a message that gets lost after it still fails the test.
+            tries = 0
+
+            def listening():
+                nonlocal tries
+                tries += 1
+                run("wtype", "-k", "r")
+                time.sleep(.2)
+                return "Listening" in (attribute(log, "title") or "")
+            wait("page receives keys", listening)
+            print(f"Page received key press {tries}", flush=True)
             focused = enters(log)
             run("wtype", "-k", "n")
             cards.shows(1, 1)

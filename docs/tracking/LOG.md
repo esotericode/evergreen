@@ -1167,3 +1167,17 @@ Use a second entry for additional work on the same ID. Evidence should let anoth
 - Evidence — [Design check and results](../research/2026-12-23-volume-keys.md). On the Iris Xe laptop: formatting, Clippy, locked build, 208 unit tests, 103 session cases and 37 panel cases passed on the GPU, in software and with DejaVu. Both volume cases passed three times on each renderer. All 54 `--locks` cases and 33 of 34 other `./scripts/check-apps` cases passed. The last one, `buttons-breeze-firefox`, noted its starting size too early under load. It also failed on `main`. With the [test](../../scripts/tests/applications.py) corrected it passed 24 of 24 repeats.
 - Remaining — No one has pressed the physical keys. Microphone mute and media keys do nothing. The volume cannot be changed at the lock screen.
 - Resume — Install trial release 22 while signed out and follow [STATUS](../../STATUS.md). Then start L39.
+
+### 2026-12-23 · L36 follow-up · Merged, trial release 22 installed
+
+- State — [PR #48](https://github.com/esotericode/evergreen/pull/48) merged. `main` is at `d97fa00`. The laptop has release 22 from `23888f5`, installed while the trial account was signed out.
+- Evidence — Both jobs passed on [PR #48](https://github.com/esotericode/evergreen/actions/runs/51416536871) and on [`main`](https://github.com/esotericode/evergreen/actions/runs/51419150896). Pacman verified all 23 files, the session entry validates and the Plasma and River entries kept their checksums.
+- Remaining — Nobody has signed in to release 22 yet. The Power page and the volume keys still need their hands-on check.
+- Resume — Follow the steps in [STATUS](../../STATUS.md).
+
+### 2026-12-23 · L39 · Notifications
+
+- State — Complete on virtual outputs on `feat/l39-notifications`, above `d97fa00`. The panel owns `org.freedesktop.Notifications` and shows up to three [cards](../../crates/evergreen-panel/src/notifications.rs) above the clock. The manager reports full screen windows. Private channel version 15. Added `./scripts/check-apps notifications`, `notifications-firefox` and `notifications-chrome`, and ran the first in the hosted job. Updated the README and the interaction, architecture, security, limits and development guides.
+- Evidence — [Design check and results](../research/2026-12-23-notifications.md). Before this change `notify-send` was still waiting after 60 seconds. On the Iris Xe laptop: 218 unit tests, 103 session cases and 37 panel cases passed on the GPU, in software and with DejaVu. All 54 `--locks` cases and 36 of 37 other `./scripts/check-apps` cases passed. The last one, `notifications-firefox`, sent a key before the page was ready. With the [test](../../scripts/tests/notifications.py) corrected, 72 browser runs passed.
+- Remaining — A card that times out is gone. Dismissing an urgent one needs a pointer. Everyday apps and Flatpak apps are untried.
+- Resume — Merge after the hosted checks. Install trial release 23 while signed out. Then start L40.
