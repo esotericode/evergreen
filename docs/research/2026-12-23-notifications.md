@@ -24,7 +24,7 @@ Someone is typing when a download finishes or a message arrives. They want to kn
 
 The urgent style uses a red outline and the word **Urgent**, so it does not depend on color.
 
-**Not decided here.** A card that times out is gone. A list of missed notifications, keyboard access to it and Do Not Disturb belong together and are the next step.
+**Not decided here.** A card that times out is gone. A list of missed notifications, keyboard access to it and Do Not Disturb belong together. They followed in [L40](2026-12-23-missed-notifications.md).
 
 ## How it works
 
@@ -66,7 +66,7 @@ Two findings changed the design during testing. A pointer that only rested in th
 
 ## Remaining
 
-- **Missed notifications.** See above. Dismissing an urgent card needs a pointer until then.
+- **Missed notifications.** Done in [L40](2026-12-23-missed-notifications.md), which also dismisses an urgent card by keyboard.
 - **Bringing the app forward.** River 0.5.2 [ignores such requests](2026-12-17-integration.md). A click reaches the app, but its window stays where it is. Use the taskbar.
 - **Pictures by path.** Some apps send a photo as a file. The card shows the app’s icon instead.
 - **Sandboxed apps.** Flatpak apps use a portal. That route has not been tried.

@@ -3342,7 +3342,7 @@ fn quick_launch_narrow_recovers_without_moving_the_second_slot() {
     mouse.button(0x110, false);
     run.expect("events", "count=2 focus=2");
     expect_frame(&run, "two complete tasks beside the shortcuts", |pixels| {
-        [(200, 43), (350, 43), (392, 62), (543, 62)]
+        [(190, 43), (350, 43), (372, 62), (532, 62)]
             .into_iter()
             .all(|(x, tone): (usize, u8)| {
                 let at = ((720 - 66) * 1280 + 2 * x) * 3;
@@ -4634,12 +4634,12 @@ fn gtk_mirrored_tasks_tray_and_desktop_follow_the_visible_controls() {
     expect_tray_focus(&run, x + 56, 2);
     run.keys(&["-k", "Up"]);
     let (first, _) = find_status(&run, 1, 2, false);
-    let (second, _) = find_status(&run, 3, 2, false);
+    let (second, _) = find_status(&run, 2, 2, false);
     assert!(second < first && first < 472);
     run.expect_new_event("count=8 focus=1", |run| {
         run.keys(&["-k", "Left", "-k", "Return"])
     });
-    run.expect("client", "activated /Icon3");
+    run.expect("client", "activated /Icon2");
 
     run.keys(TASK_KEYS);
     let (row_x, _) = expect_task_list(&run, 0);
@@ -4705,7 +4705,7 @@ fn gtk_task_overflow_with_tray_and_mixed_titles() {
         let line = |y: usize| pixels[y * 3840..(y + 1) * 3840].as_chunks::<3>().0;
         let bar = line(654);
         let icons = line(676);
-        if !icons.contains(&[80, 155, 213]) || icons.contains(&[104, 155, 213]) {
+        if !icons.contains(&[32, 155, 213]) || icons.contains(&[80, 155, 213]) {
             return false;
         }
         let Some(x) = bar
@@ -4801,12 +4801,10 @@ fn many_items(scale: usize) -> Run {
 
 fn expect_compact_tray(run: &Run) {
     // At 2x the first scaled frame may still use the five-slot layout.
-    // Wait for exactly the first two non-passive items before measuring.
-    expect_frame(run, "two inline tray icons", |pixels| {
+    // Wait for exactly the first non-passive item before measuring.
+    expect_frame(run, "one inline tray icon", |pixels| {
         let row = &pixels[676 * 1280 * 3..677 * 1280 * 3].as_chunks::<3>().0;
-        row.contains(&[32, 155, 213])
-            && row.contains(&[80, 155, 213])
-            && !row.contains(&[104, 155, 213])
+        row.contains(&[32, 155, 213]) && !row.contains(&[80, 155, 213])
     });
 }
 
@@ -4953,7 +4951,7 @@ fn gtk_tray_narrow_pointer_escape_and_restart() {
     run.keys(&["-k", "Return"]);
     find_status(&run, 1, 2, false);
     run.keys(&["-k", "Down", "-k", "Return"]);
-    run.expect("client", "activated /Icon7");
+    run.expect("client", "activated /Icon6");
     kill_process(Pid::from_child(&run.child), Signal::INT).unwrap();
     run.finish(true);
 }

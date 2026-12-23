@@ -59,7 +59,7 @@ def exercise(case, mouse, pointer, wait, screenshot, run, enters):
 
         before = enters(log)
         run("wtype", "-M", "logo", "-k", "b", "-m", "logo")
-        wait("tray selection", lambda: screenshot(1)(1060, 75, 35))
+        wait("tray selection", lambda: screenshot(1)(1250, 75, 35))
         key("End")
         key("Return")
         wait("keyboard volume flyout", visible)

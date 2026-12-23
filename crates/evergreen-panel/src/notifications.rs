@@ -1,19 +1,27 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! Messages from applications, stacked above the clock. The newest is at the
 //! bottom. A card never takes the keyboard and never brings a window forward.
+//! One nobody acted on stays in the list behind the bell, in memory only.
 mod content;
+mod list;
 mod service;
 mod view;
 use crate::{Direction, Message};
+use chrono::{DateTime, Utc};
 use iced::{Task, futures::SinkExt, widget::image::Handle, window};
 use iced_exwlshell::reexport::{
     KeyboardInteractivity, Layer, LayerSize, NewLayerShellSettings, OutputOption,
 };
+pub use list::Action;
+use list::List;
 use service::{Command, Reason};
 use std::time::{Duration, Instant};
 use tokio::sync::mpsc::UnboundedSender;
 
-const MAX: usize = 32;
+/// Everything still unanswered. The oldest makes room.
+const MAX: usize = 50;
+/// Beyond this many waiting cards the oldest go straight to the list.
+const QUEUE: usize = 6;
 /// With others waiting, a card has had its turn after this long.
 const TURN: Duration = Duration::from_secs(3);
 /// Moving the pointer over the cards keeps them still for this long.
@@ -31,6 +39,8 @@ pub enum Change {
     Orphaned(Vec<u32>),
     Choose(u32, String),
     Dismiss(u32),
+    Clear,
+    Quiet,
     /// The horizontal pointer position.
     Hover(f32),
     Leave,
@@ -45,15 +55,23 @@ pub struct Card {
     icon: Option<Handle>,
     title: (String, usize),
     body: (String, usize),
+    /// What the list shows of a body that did not fit on the card.
+    full: Option<(String, usize)>,
     urgent: bool,
     /// Clicking the card itself runs the application's default action.
     opens: bool,
     resident: bool,
+    /// The application does not want it kept.
+    transient: bool,
     choices: Vec<(String, String)>,
     /// Nothing means it stays until someone acts on it.
     stay: Option<Duration>,
     seen: Duration,
     shown: Option<Instant>,
+    arrived: DateTime<Utc>,
+    /// Only the list still shows it.
+    kept: bool,
+    unread: bool,
 }
 
 // The text is private to the application and its reader.
@@ -74,6 +92,10 @@ pub enum Mode {
 
 pub struct Stack {
     pub surface: Option<window::Id>,
+    /// Do Not Disturb. It ends with the login, so nobody forgets it for days.
+    quiet: bool,
+    list: Option<List>,
+    output: u32,
     // In order of arrival.
     cards: Vec<Card>,
     commands: Option<UnboundedSender<Command>>,
@@ -91,6 +113,9 @@ impl Default for Stack {
     fn default() -> Self {
         Self {
             surface: None,
+            quiet: false,
+            list: None,
+            output: 0,
             cards: Vec::new(),
             commands: None,
             mode: Mode::Hidden,
@@ -108,20 +133,25 @@ impl Default for Stack {
 impl Stack {
     /// Returns whether the cards need another look.
     pub fn place(&mut self, mode: Mode, output_height: u32) -> bool {
+        self.output = output_height;
         let slots = if output_height >= 620 { 3 } else { 2 };
         let changed = (mode, slots) != (self.mode, self.slots);
         (self.mode, self.slots) = (mode, slots);
         changed
     }
 
+    /// Returns whether anything came of it.
     pub fn update(&mut self, change: Change, now: Instant) -> bool {
         self.settle(now);
+        let before = self.list.as_ref().map(|_| self.heights());
         match change {
             Change::Connected(commands) => self.commands = Some(commands),
             Change::Unavailable => {
                 self.commands = None;
                 // Applications get an error from now on. Say so once.
-                self.cards = vec![Card {
+                self.forget_choice(|_| true);
+                self.orphan(|_| true);
+                self.add(Card {
                     app: "Evergreen".into(),
                     ..Card::new(
                         0,
@@ -130,49 +160,37 @@ impl Stack {
                         false,
                         Some(Duration::from_secs(12)),
                     )
-                }];
+                });
             }
             Change::Show(card) => {
-                if let Some(old) = self.cards.iter_mut().find(|old| old.id == card.id) {
+                self.forget_choice(|id| id == card.id);
+                let live = |old: &&mut Card| old.id == card.id && !old.kept;
+                if let Some(old) = self.cards.iter_mut().find(live) {
                     // Keep its place, and give the new content its own time.
                     let shown = old.shown.map(|_| now);
+                    let id = card.id;
                     *old = Card { shown, ..*card };
+                    self.route(id);
                 } else {
-                    self.cards.push(*card);
-                    self.shed();
+                    self.cards.retain(|old| old.id != card.id);
+                    self.add(*card);
                 }
             }
             Change::Withdraw(id) => self.cards.retain(|card| card.id != id),
             Change::Orphaned(ids) => {
-                for card in self.cards.iter_mut().filter(|c| ids.contains(&c.id)) {
-                    card.opens = false;
-                    card.choices.clear();
-                }
+                self.forget_choice(|id| ids.contains(&id));
+                self.orphan(|id| ids.contains(&id));
             }
-            Change::Choose(id, key) => {
-                let Some(card) = self.pressed(id, now) else {
-                    return false;
-                };
-                let known = match key.as_str() {
-                    "default" => card.opens,
-                    key => card.choices.iter().any(|(known, _)| known == key),
-                };
-                if !known {
-                    return false;
-                }
-                let keep = card.resident;
-                self.send(Command::Chosen(id, key, keep));
-                if keep {
-                    return false;
-                }
-                self.cards.retain(|card| card.id != id);
-            }
+            Change::Choose(id, key) => return self.pressed(id, now) && self.choose(id, &key),
             Change::Dismiss(id) => {
-                if self.pressed(id, now).is_none() {
+                if !self.pressed(id, now) {
                     return false;
                 }
                 self.close(id, Reason::Dismissed);
+                return true;
             }
+            Change::Clear => return self.settled(now) && self.clear(),
+            Change::Quiet => self.quiet = !self.quiet,
             Change::Hover(x) => {
                 // A card can appear or grow under a pointer that merely rests
                 // in the corner. Growing changes the height above it, so only
@@ -197,13 +215,73 @@ impl Stack {
             }
             Change::Due(token) => return token == self.token,
         }
+        if let Some(before) = before {
+            self.follow(before, now);
+        }
         true
     }
 
-    fn pressed(&self, id: u32, now: Instant) -> Option<&Card> {
-        self.cards
-            .iter()
-            .find(|card| card.id == id && card.shown.is_some_and(|since| since + SETTLE <= now))
+    fn add(&mut self, card: Card) {
+        let id = card.id;
+        self.cards.push(card);
+        self.route(id);
+        self.shed();
+    }
+
+    // Decide whether new content may become a card at all.
+    fn route(&mut self, id: u32) {
+        let hush = |card: &Card| card.id == id && self.quiet && !card.urgent;
+        if self.list.is_some() || self.cards.iter().any(hush) {
+            self.keep(id);
+        }
+    }
+
+    /// Its time on screen is over. The list has it from now on.
+    fn keep(&mut self, id: u32) {
+        let listed = self.list.is_some();
+        if let Some(card) = self.cards.iter_mut().find(|card| card.id == id) {
+            if card.transient && !listed {
+                return self.close(id, Reason::Expired);
+            }
+            card.shown = None;
+            card.kept = true;
+            card.unread = !listed;
+        }
+    }
+
+    fn orphan(&mut self, gone: impl Fn(u32) -> bool) {
+        for card in self.cards.iter_mut().filter(|card| gone(card.id)) {
+            card.opens = false;
+            card.choices.clear();
+        }
+    }
+
+    // Ignore a click that was meant for whatever was there a moment ago.
+    fn pressed(&self, id: u32, now: Instant) -> bool {
+        self.settled(now)
+            && self.cards.iter().any(|card| {
+                let visible = card.shown.is_some_and(|since| since + SETTLE <= now);
+                card.id == id && (visible || self.list.is_some())
+            })
+    }
+
+    fn choose(&mut self, id: u32, key: &str) -> bool {
+        let Some(card) = self.cards.iter().find(|card| card.id == id) else {
+            return false;
+        };
+        let known = match key {
+            "default" => card.opens,
+            key => card.choices.iter().any(|(known, _)| known == key),
+        };
+        if !known {
+            return false;
+        }
+        let keep = card.resident;
+        self.send(Command::Chosen(id, key.to_owned(), keep));
+        if !keep {
+            self.cards.retain(|card| card.id != id);
+        }
+        true
     }
 
     fn send(&self, command: Command) {
@@ -217,13 +295,18 @@ impl Stack {
         self.send(Command::Closed(id, reason));
     }
 
-    // Give up the oldest one nobody asked to keep, before anything on screen.
     fn shed(&mut self) {
-        if self.cards.len() > MAX {
-            let rank = |card: &Card| (card.shown.is_some(), card.stay.is_none());
-            if let Some(id) = self.cards.iter().min_by_key(|c| rank(c)).map(|c| c.id) {
-                self.close(id, Reason::Dropped);
-            }
+        let waits = |c: &&Card| !c.kept && c.shown.is_none() && c.stay.is_some();
+        while self.cards.iter().filter(waits).count() > QUEUE {
+            let id = self.cards.iter().find(waits).expect("one waits").id;
+            self.keep(id);
+        }
+        // Give up the oldest one in the list before anything still to come.
+        while self.cards.len() > MAX {
+            let rank = |card: &Card| (card.shown.is_some(), !card.kept, card.stay.is_none());
+            let oldest = self.cards.iter().min_by_key(|c| rank(c));
+            let id = oldest.expect("the stack is full").id;
+            self.close(id, Reason::Dropped);
         }
     }
 
@@ -258,6 +341,7 @@ impl Stack {
         let fixed = self.shown().filter(|c| c.stay.is_none()).count();
         self.cards.iter().position(|card| {
             card.shown.is_none()
+                && !card.kept
                 && self.allowed(card)
                 && (card.stay.is_some() || fixed < self.slots - 1)
         })
@@ -279,7 +363,7 @@ impl Stack {
             .map(|c| c.id)
             .collect();
         for id in over {
-            self.close(id, Reason::Expired);
+            self.keep(id);
         }
         while let Some(i) = self.next() {
             if self.shown().count() >= self.slots {
@@ -287,7 +371,7 @@ impl Stack {
                 let Some(id) = self.shown().find(turn).map(|c| c.id) else {
                     break;
                 };
-                self.close(id, Reason::Expired);
+                self.keep(id);
                 continue;
             }
             self.cards[i].shown = Some(now);
@@ -314,10 +398,14 @@ impl Stack {
         self.token += 1;
         let token = self.token;
         if self.trace {
+            let count = |which: fn(&&Card) -> bool| self.cards.iter().filter(which).count();
             evergreen_state::trace_line(format_args!(
-                "notifications live={} shown={} height={height}",
-                self.cards.len(),
-                self.shown().count()
+                "notifications live={} shown={} height={height} kept={} unread={} quiet={}",
+                count(|c| !c.kept),
+                count(|c| c.shown.is_some()),
+                count(|c| c.kept),
+                count(|c| c.unread),
+                self.quiet
             ));
         }
         let Some(output) = output.filter(|_| height > 0) else {
@@ -435,6 +523,20 @@ mod tests {
             self.look()
         }
 
+        fn kept(&self) -> Vec<u32> {
+            let kept = |card: &&Card| card.kept;
+            self.0
+                .listed()
+                .into_iter()
+                .filter(kept)
+                .map(|c| c.id)
+                .collect()
+        }
+
+        fn unread(&self) -> bool {
+            self.0.cards.iter().any(|card| card.unread)
+        }
+
         fn closed(&mut self) -> Vec<(u32, u32)> {
             std::iter::from_fn(|| self.2.try_recv().ok())
                 .map(|command| match command {
@@ -459,7 +561,9 @@ mod tests {
         assert_eq!(desk.pass(3.4), [3, 4, 5]);
         assert_eq!(desk.pass(0.1), [4, 5]);
         assert_eq!(desk.pass(9.), [0u32; 0]);
-        assert_eq!(desk.closed(), [(1, 1), (2, 1), (3, 1), (4, 1), (5, 1)]);
+        // The senders may still get an answer from the list.
+        assert_eq!(desk.closed(), []);
+        assert_eq!(desk.kept(), [5, 4, 3, 2, 1]);
     }
 
     #[test]
@@ -476,7 +580,8 @@ mod tests {
         );
         assert_eq!(desk.pass(6.), [1, 2]);
         assert_eq!(desk.after(1., Change::Dismiss(1)), [2, 3]);
-        assert_eq!(desk.closed(), [(4, 1), (1, 2)]);
+        assert_eq!(desk.closed(), [(1, 2)]);
+        assert_eq!(desk.kept(), [4]);
     }
 
     #[test]
@@ -491,7 +596,7 @@ mod tests {
         assert_eq!(desk.mode(Mode::Open), [1, 2]);
         assert_eq!(desk.pass(3.9), [1, 2]);
         assert_eq!(desk.pass(0.1), [2]);
-        assert_eq!(desk.closed(), [(1, 1)]);
+        assert_eq!(desk.kept(), [1]);
     }
 
     #[test]
@@ -541,22 +646,82 @@ mod tests {
     }
 
     #[test]
-    fn a_flood_drops_waiting_cards_before_visible_or_lasting_ones() {
+    fn a_flood_moves_on_to_the_list_and_the_oldest_makes_room() {
         let mut desk = Desk::new();
         desk.after(0., Change::Show(Card::sample(1, Some(6))));
         desk.mode(Mode::Hidden);
         desk.after(0., Change::Show(Card::sample(2, None)));
-        for id in 3..=34 {
+        for id in 3..=60 {
             desk.after(0., Change::Show(Card::sample(id, Some(6))));
         }
         assert_eq!(desk.0.cards.len(), MAX);
-        assert_eq!(desk.closed(), [(1, 4), (3, 4)]);
+        let dropped: Vec<_> = [1].into_iter().chain(3..=11).map(|id| (id, 4)).collect();
+        assert_eq!(desk.closed(), dropped);
+        // After unlocking, a few recent ones still get their turn.
+        assert_eq!(desk.kept(), (12..=54).rev().collect::<Vec<_>>());
+        assert_eq!(desk.mode(Mode::Open), [2, 55, 56]);
         desk.after(0., Change::Withdraw(2));
-        assert_eq!(desk.0.cards.len(), MAX - 1);
         assert_eq!(desk.closed(), []);
-        // A lost service leaves one explanation in place of the stale cards.
-        desk.mode(Mode::Open);
-        assert_eq!(desk.after(0., Change::Unavailable), [0]);
-        assert_eq!(desk.after(1., Change::Dismiss(0)), [0u32; 0]);
+        // Losing the service leaves the text and one explanation.
+        desk.after(0., Change::Unavailable);
+        assert!(desk.0.cards.iter().all(|card| !card.opens));
+        assert_eq!(desk.0.cards.last().unwrap().id, 0);
+    }
+
+    #[test]
+    fn a_missed_message_marks_the_bell_and_still_opens_from_the_list() {
+        let mut desk = Desk::new();
+        let mut card = Card::sample(1, Some(6));
+        card.opens = true;
+        desk.after(0., Change::Show(card.clone()));
+        assert!(!desk.unread(), "it is still on screen");
+        desk.pass(6.);
+        assert!(desk.unread());
+        // Opening the list also takes the cards off the screen for good.
+        desk.after(0., Change::Show(Card::sample(2, None)));
+        assert_eq!(desk.look(), [2]);
+        desk.0.open(false);
+        assert!(!desk.unread());
+        desk.0.leave();
+        assert_eq!(desk.look(), [0u32; 0]);
+        assert_eq!(desk.kept(), [2, 1]);
+        // New content for a missed message counts as a new one.
+        desk.after(1., Change::Show(card));
+        assert_eq!((desk.look(), desk.kept()), (vec![1], vec![2]));
+        desk.pass(6.);
+        desk.0.open(false);
+        assert!(!desk.0.update(Change::Choose(2, "default".into()), desk.1));
+        assert!(desk.0.update(Change::Choose(1, "default".into()), desk.1));
+        assert_eq!(desk.closed(), [(1, 0)]);
+        assert_eq!(desk.kept(), [2]);
+    }
+
+    #[test]
+    fn do_not_disturb_lets_only_urgent_cards_through() {
+        let mut desk = Desk::new();
+        desk.0.open(false);
+        desk.after(0., Change::Quiet);
+        desk.0.leave();
+        desk.after(0., Change::Show(Card::sample(1, Some(6))));
+        desk.after(0., Change::Show(Card::sample(2, None)));
+        assert_eq!((desk.look(), desk.kept()), (vec![2], vec![1]));
+        assert!(desk.unread());
+        // An urgent card can turn into an ordinary one.
+        desk.after(0., Change::Show(Card::sample(2, Some(6))));
+        assert_eq!((desk.look(), desk.kept()), (vec![], vec![2, 1]));
+        // One that must not be kept has nowhere to go.
+        let mut passing = Card::sample(3, Some(6));
+        passing.transient = true;
+        desk.after(0., Change::Show(passing.clone()));
+        assert_eq!(desk.closed(), [(3, 1)]);
+        // Turning it off brings nothing back.
+        desk.after(0., Change::Quiet);
+        assert_eq!(desk.look(), [0u32; 0]);
+        // While the list is open such a card is only there.
+        desk.0.open(false);
+        desk.after(0., Change::Show(passing));
+        assert_eq!(desk.kept(), [3, 2, 1]);
+        desk.0.leave();
+        assert_eq!(desk.closed(), [(3, 1)]);
     }
 }

@@ -104,7 +104,7 @@ impl Preferences {
             .spacing(4)
             .width(Fill);
         let toggle = button(
-            row![chrome::checkbox(enabled), label]
+            row![config::theme::checkbox(enabled), label]
                 .spacing(12)
                 .width(Fill),
         )

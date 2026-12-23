@@ -155,6 +155,7 @@ impl Server {
             icon,
             opens,
             resident: content::flag(&hints, "resident"),
+            transient: content::flag(&hints, "transient"),
             choices,
             ..Card::new(id, summary, body, urgent, stay)
         })))
@@ -176,8 +177,9 @@ impl Server {
     }
 
     // No markup and no sound. Applications then send text we can show as is.
+    // Persistence: one that timed out stays open in the list.
     fn get_capabilities(&self) -> Vec<&str> {
-        vec!["actions", "body", "icon-static"]
+        vec!["actions", "body", "icon-static", "persistence"]
     }
 
     fn get_server_information(&self) -> (&str, &str, &str, &str) {

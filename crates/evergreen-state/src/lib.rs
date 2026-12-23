@@ -30,7 +30,7 @@ pub fn trace_line(message: std::fmt::Arguments<'_>) {
     let _ = io::stderr().write_all(format!("{message}\n").as_bytes());
 }
 
-const HEADER: &[u8; 8] = b"EVGW\0\0\0\x0f";
+const HEADER: &[u8; 8] = b"EVGW\0\0\0\x10";
 const MAX_BYTES: usize = 4 * 1024 * 1024;
 pub const MAX_WINDOWS: usize = 1024;
 
@@ -373,6 +373,7 @@ pub enum PanelTarget {
     Launcher,
     QuickLaunch(u8),
     Tray,
+    Notifications,
 }
 
 // A shortcut is transient. A slow panel must not take keyboard focus

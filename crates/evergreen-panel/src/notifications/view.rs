@@ -1,19 +1,24 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! Every card knows its height before it is drawn, so the surface is never
 //! larger than what is on it and never covers a window for nothing.
-use super::{Card, Change, Stack, content};
+use super::{
+    Card, Change, Stack, content,
+    list::{Focus, Part},
+};
 use crate::{
     Direction, Message, SEMIBOLD, flow,
     launcher::symbols::{Symbol, icon},
-    pointer, quick,
+    pointer, quick, volume,
 };
-use evergreen_settings::theme;
+use chrono::{DateTime, Local, TimeZone, Utc};
+use evergreen_settings::{icons, theme};
 use iced::{
     Alignment::Center,
     Border, Color, Element, Fill, Font, Pixels, mouse,
-    widget::{button, column, container, image, keyed_column, mouse_area, text},
+    widget::{button, column, container, image, keyed_column, mouse_area, rule, scrollable, text},
+    window,
 };
-use std::time::Duration;
+use std::{sync::LazyLock, time::Duration};
 
 pub const WIDTH: u32 = 360;
 const GAP: u32 = 8;
@@ -23,28 +28,60 @@ const HEAD: u32 = 24;
 const LINE: u32 = 20;
 const CHOICE: u32 = 32;
 const TEXT: u32 = WIDTH - 2 * PAD - ICON - 12;
+/// The list holds cards of the same width.
+pub const LIST: u32 = WIDTH + 2 * PAD;
+const TITLE: u32 = 28;
+const QUIET: u32 = 36;
+const EMPTY: u32 = 64;
+/// Everything in the list's surface around the cards.
+pub const FRAME: u32 = PAD + TITLE + GAP + GAP + 1 + 4 + QUIET + 4;
+/// More text than on a card, for whoever missed it.
+const LINES: usize = 10;
+
+/// How a card in the list differs from one above the clock.
+#[derive(Clone, Copy)]
+struct Listed {
+    focus: Option<Part>,
+}
 
 impl Card {
     pub fn new(id: u32, title: String, body: String, urgent: bool, stay: Option<Duration>) -> Self {
+        let fit = |lines| content::wrap(&body, TEXT as f32, 14., Font::DEFAULT, lines);
+        let short = fit(3);
         Self {
             id,
             app: String::new(),
             entry: None,
             icon: None,
             title: content::wrap(&title, TEXT as f32, 15., SEMIBOLD, 2),
-            body: content::wrap(&body, TEXT as f32, 14., Font::DEFAULT, 3),
+            full: (short.0 != body).then(|| fit(LINES)),
+            body: short,
             urgent,
             opens: false,
             resident: false,
+            transient: false,
             choices: Vec::new(),
             stay,
             seen: Duration::ZERO,
             shown: None,
+            arrived: Utc::now(),
+            kept: false,
+            unread: false,
         }
     }
 
-    fn height(&self) -> u32 {
-        let lines = (self.title.1 + self.body.1) as u32;
+    fn body(&self, listed: bool) -> &(String, usize) {
+        let full = self.full.as_ref().filter(|_| listed);
+        full.unwrap_or(&self.body)
+    }
+
+    /// How many of the choices fit.
+    pub fn offered(&self) -> usize {
+        content::choices(&self.choices, (WIDTH - 2 * PAD) as f32)
+    }
+
+    pub fn height(&self, listed: bool) -> u32 {
+        let lines = (self.title.1 + self.body(listed).1) as u32;
         let choices = if self.choices.is_empty() {
             0
         } else {
@@ -53,8 +90,14 @@ impl Card {
         2 * PAD + (HEAD + lines * LINE).max(ICON) + choices
     }
 
-    fn view(&self, icons: &quick::icons::Cache, dir: Direction) -> Element<'_, Message> {
+    fn view(
+        &self,
+        icons: &quick::icons::Cache,
+        dir: Direction,
+        listed: Option<Listed>,
+    ) -> Element<'_, Message> {
         let id = self.id;
+        let focus = listed.and_then(|look| look.focus);
         let known = self.entry.as_deref();
         let picture = self
             .icon
@@ -97,20 +140,30 @@ impl Card {
         let close = button(container(icon(Symbol::Close, 14)).center(HEAD))
             .padding(0)
             .on_press(Message::Notifications(Change::Dismiss(id)))
-            .style(|_, status| {
+            .style(move |_, status| {
+                let selected = focus == Some(Part::Close);
                 button::Style {
-                    border: Border::default().rounded(theme::MARK_RADIUS),
+                    border: theme::ring(selected).rounded(theme::MARK_RADIUS),
                     ..Default::default()
                 }
                 .with_background(theme::fill(
                     Color::TRANSPARENT,
-                    false,
+                    selected,
                     status == button::Status::Hovered,
                     status == button::Status::Pressed,
                 ))
             });
         let caption = line(app, 13., Font::DEFAULT, theme::MUTED, text::Wrapping::None);
-        let head = flow![dir, caption, close].align_y(Center).height(HEAD);
+        let time = listed.map(|_| {
+            text(when(self.arrived, &Local::now()))
+                .size(13)
+                .color(theme::MUTED)
+                .wrapping(text::Wrapping::None)
+        });
+        let head = flow![dir, caption, time, close]
+            .spacing(8)
+            .align_y(Center)
+            .height(HEAD);
         let mut words = column![head].width(TEXT);
         if self.title.1 > 0 {
             let title = self.title.0.clone();
@@ -122,8 +175,9 @@ impl Card {
                 text::Wrapping::WordOrGlyph,
             ));
         }
-        if self.body.1 > 0 {
-            let body = self.body.0.clone();
+        let body = self.body(listed.is_some());
+        if body.1 > 0 {
+            let body = body.0.clone();
             words = words.push(line(
                 body,
                 14.,
@@ -134,8 +188,9 @@ impl Card {
         }
         let mut card = column![flow![dir, picture, words].spacing(12)].spacing(10);
         if !self.choices.is_empty() {
-            let shown = content::choices(&self.choices, (WIDTH - 2 * PAD) as f32);
-            let choices = self.choices[..shown].iter().map(|(key, label)| {
+            let shown = self.choices[..self.offered()].iter().enumerate();
+            let choices = shown.map(|(index, (key, label))| {
+                let selected = focus == Some(Part::Choice(index));
                 let label = text(label.as_str())
                     .size(14)
                     .shaping(text::Shaping::Advanced)
@@ -145,7 +200,13 @@ impl Card {
                     .width(Fill)
                     .height(CHOICE)
                     .on_press(Message::Notifications(Change::Choose(id, key.clone())))
-                    .style(|_, status| crate::raised(status, false))
+                    .style(move |_, status| {
+                        let mut style = crate::raised(status, selected);
+                        if selected {
+                            style.border = theme::ring(true);
+                        }
+                        style
+                    })
                     .into()
             });
             card = card.push(dir.row(choices.collect()).spacing(8).width(Fill));
@@ -154,43 +215,251 @@ impl Card {
         button(card)
             .padding(PAD as u16)
             .width(WIDTH)
-            .height(self.height())
+            .height(self.height(listed.is_some()))
             .on_press_maybe(
                 self.opens
                     .then(|| Message::Notifications(Change::Choose(id, "default".into()))),
             )
             .style(move |_, status| {
-                button::Style {
-                    text_color: Color::WHITE,
-                    border: Border::default()
+                let selected = focus == Some(Part::Body);
+                let border = if selected {
+                    theme::ring(true)
+                } else {
+                    Border::default()
                         .color(if urgent { theme::ERROR } else { theme::EDGE })
                         .width(1)
-                        .rounded(theme::PANEL_RADIUS),
+                };
+                // In the list the surface behind the card has its usual color.
+                let (rest, hovered, pressed) = if listed.is_some() {
+                    (theme::CARD, theme::HOVER, theme::PRESSED)
+                } else {
+                    (theme::SURFACE, theme::CARD, theme::HOVER)
+                };
+                button::Style {
+                    text_color: Color::WHITE,
+                    border: border.rounded(theme::PANEL_RADIUS),
                     ..Default::default()
                 }
                 .with_background(match status {
-                    button::Status::Hovered => theme::CARD,
-                    button::Status::Pressed => theme::HOVER,
-                    _ => theme::SURFACE,
+                    button::Status::Hovered => hovered,
+                    button::Status::Pressed => pressed,
+                    _ => rest,
                 })
             })
             .into()
     }
 }
 
-pub fn height<'a>(cards: impl Iterator<Item = &'a Card>) -> u32 {
-    cards
-        .map(|card| card.height() + GAP)
+/// The time of day, then the weekday, then the date.
+fn when<Z: TimeZone>(at: DateTime<Utc>, now: &DateTime<Z>) -> String
+where
+    Z::Offset: std::fmt::Display,
+{
+    let at = at.with_timezone(&now.timezone());
+    let days = now.date_naive() - at.date_naive();
+    let format = match days.num_days() {
+        0 => "%H:%M",
+        1..7 => "%a %H:%M",
+        _ => "%b %-d",
+    };
+    at.format(format).to_string()
+}
+
+pub fn stacked(heights: impl Iterator<Item = u32>) -> u32 {
+    heights
+        .map(|height| height + GAP)
         .sum::<u32>()
         .saturating_sub(GAP)
 }
 
+pub fn height<'a>(cards: impl Iterator<Item = &'a Card>) -> u32 {
+    stacked(cards.map(|card| card.height(false)))
+}
+
+pub fn tops(rows: &[(u32, u32)]) -> Vec<(u32, u32)> {
+    let mut top = 0;
+    rows.iter()
+        .map(|&(id, height)| {
+            let at = top;
+            top += height + GAP;
+            (id, at)
+        })
+        .collect()
+}
+
+/// As tall as its cards, within what the taskbar leaves free.
+pub fn list_height(rows: &[(u32, u32)], output: u32) -> u32 {
+    let cards = stacked(rows.iter().map(|row| row.1)).max(EMPTY);
+    let room = output.saturating_sub(crate::HEIGHT + 12);
+    (FRAME + cards).min(room.max(FRAME + EMPTY))
+}
+
+fn bell_icon(quiet: bool, unread: bool) -> image::Handle {
+    const DOT: &str = r##"<circle cx="18" cy="6" r="4" fill="#88caff" stroke="none"/>"##;
+    // Leave a gap around the stroke and the dot. A mask keeps it clear on
+    // every state of the button behind it.
+    static ICONS: LazyLock<[image::Handle; 4]> = LazyLock::new(|| {
+        [(false, false), (false, true), (true, false), (true, true)].map(|(quiet, unread)| {
+            let (color, slash, gap) = if quiet {
+                (
+                    "#abb4be",
+                    r##"<path d="M4 3.5L20 20.5" stroke="#abb4be"/>"##,
+                    r#"<path d="M5.6 2L21.6 19" stroke="black" stroke-width="2.4"/>"#,
+                )
+            } else {
+                ("#edf1f6", "", "")
+            };
+            // The stroke leaves only specks of the bell next to the dot.
+            let (dot, radius) = match (unread, quiet) {
+                (false, _) => ("", 0.),
+                (true, false) => (DOT, 5.8),
+                (true, true) => (DOT, 8.),
+            };
+            let hole = |radius| {
+                format!(r#"<circle cx="18" cy="6" r="{radius}" fill="black" stroke="none"/>"#)
+            };
+            let (bell, slashed) = (hole(radius), hole(f32::min(radius, 5.8)));
+            let svg = format!(
+                r#"<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" fill="none" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><mask id="a" maskUnits="userSpaceOnUse" x="0" y="0" width="24" height="24"><rect width="24" height="24" fill="white" stroke="none"/>{gap}{bell}</mask><mask id="b" maskUnits="userSpaceOnUse" x="0" y="0" width="24" height="24"><rect width="24" height="24" fill="white" stroke="none"/>{slashed}</mask><path mask="url(#a)" d="M6 17v-6a6 6 0 0 1 12 0v6l1.5 2h-15z M10 21.5h4" stroke="{color}"/><g mask="url(#b)">{slash}</g>{dot}</svg>"#
+            );
+            icons::svg(svg.as_bytes()).expect("built-in icon")
+        })
+    });
+    ICONS[usize::from(quiet) * 2 + usize::from(unread)].clone()
+}
+
 impl Stack {
+    /// The button beside the clock. A dot means something arrived since the
+    /// list was last open. A stroke through the bell means Do Not Disturb.
+    pub fn bell(&self, enabled: bool, selected: bool, compact: bool) -> Element<'static, Message> {
+        let unread = self.cards.iter().any(|card| card.unread);
+        let icon = image(bell_icon(self.quiet, unread)).width(20).height(20);
+        let width = if compact { 28 } else { 34 };
+        button(container(icon).center_x(width).center_y(32))
+            .padding(0)
+            .on_press_maybe(enabled.then_some(Message::NotificationList))
+            .style(move |_, state| volume::surface(state, selected, false))
+            .into()
+    }
+
+    pub fn list<'a>(
+        &'a self,
+        id: window::Id,
+        icons: &quick::icons::Cache,
+        dir: Direction,
+    ) -> Element<'a, Message> {
+        let Some(list) = &self.list else {
+            return iced::widget::space().into();
+        };
+        let cards = self.listed();
+        let title = container(text("Notifications").size(15).font(SEMIBOLD))
+            .width(Fill)
+            .align_x(dir.start());
+        let selected = list.focus == Some(Focus::Clear);
+        let clear = (!cards.is_empty()).then(|| {
+            button(
+                container(text("Clear all").size(13))
+                    .center_y(TITLE)
+                    .padding([0, 12]),
+            )
+            .padding(0)
+            .on_press(Message::Notifications(Change::Clear))
+            .style(move |_, status| {
+                let mut style = crate::raised(status, selected);
+                if selected {
+                    style.border = theme::ring(true);
+                }
+                style
+            })
+        });
+        let head = container(flow![dir, title, clear].align_y(Center).height(TITLE)).width(WIDTH);
+        let body: Element<'_, Message> = if cards.is_empty() {
+            container(text("No notifications").size(14).color(theme::MUTED))
+                .center_x(WIDTH)
+                .center_y(Fill)
+                .into()
+        } else {
+            let row = |card: &'a Card| {
+                let focus = match list.focus {
+                    Some(Focus::Card(id, part)) if id == card.id => Some(part),
+                    _ => None,
+                };
+                (card.id, card.view(icons, dir, Some(Listed { focus })))
+            };
+            let rows = keyed_column(cards.into_iter().map(row)).spacing(GAP);
+            let name = list.id.clone();
+            scrollable(rows.width(WIDTH))
+                .id(name.clone())
+                .width(Fill)
+                .height(Fill)
+                .direction(theme::scrollbar(3))
+                .style(theme::scroller)
+                .on_scroll(move |view| Message::Scroll(id, name.clone(), view.absolute_offset().y))
+                .into()
+        };
+        let selected = list.focus == Some(Focus::Quiet);
+        let note = self.quiet.then(|| {
+            text("Urgent ones still appear")
+                .size(13)
+                .color(theme::MUTED)
+                .wrapping(text::Wrapping::None)
+        });
+        let label = container(text("Do Not Disturb").size(14))
+            .width(Fill)
+            .align_x(dir.start());
+        let quiet = button(
+            flow![dir, theme::checkbox(self.quiet), label, note]
+                .spacing(10)
+                .align_y(Center)
+                .height(Fill),
+        )
+        .padding([0, 8])
+        .width(WIDTH)
+        .height(QUIET)
+        .on_press(Message::Notifications(Change::Quiet))
+        .style(move |_, status| {
+            button::Style {
+                text_color: Color::WHITE,
+                border: theme::ring(selected),
+                ..Default::default()
+            }
+            .with_background(theme::fill(
+                theme::SURFACE,
+                selected,
+                status == button::Status::Hovered,
+                status == button::Status::Pressed,
+            ))
+        });
+        let foot = column![
+            container(rule::horizontal(1).style(crate::divider)).width(WIDTH),
+            quiet
+        ]
+        .spacing(4);
+        let column = column![column![head, body].spacing(GAP).height(Fill), foot].spacing(GAP);
+        // The scrollbar uses the margin beside the cards.
+        pointer::ordered(
+            container(column)
+                .padding(iced::Padding {
+                    top: PAD as f32,
+                    right: 3.,
+                    bottom: 4.,
+                    left: PAD as f32,
+                })
+                .width(Fill)
+                .height(Fill)
+                .style(crate::popup_style)
+                .into(),
+        )
+    }
+
     pub fn view(&self, icons: &quick::icons::Cache, dir: Direction) -> Element<'_, Message> {
         // Follow the card, not the position. Otherwise a press on one could
         // finish on the next after the first leaves.
-        let cards =
-            keyed_column(self.shown().map(|card| (card.id, card.view(icons, dir)))).spacing(GAP);
+        let cards = keyed_column(
+            self.shown()
+                .map(|card| (card.id, card.view(icons, dir, None))),
+        )
+        .spacing(GAP);
         let stack = container(cards).width(Fill).height(Fill).align_bottom(Fill);
         pointer::ordered(
             mouse_area(stack)
@@ -199,5 +468,36 @@ impl Stack {
                 .on_exit(Message::Notifications(Change::Leave))
                 .into(),
         )
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use chrono::FixedOffset;
+
+    #[test]
+    fn a_message_shows_when_it_arrived() {
+        let zone = FixedOffset::east_opt(3600).unwrap();
+        let now = zone.with_ymd_and_hms(2026, 12, 23, 0, 30, 0).unwrap();
+        let ago = |minutes| when((now - chrono::TimeDelta::minutes(minutes)).to_utc(), &now);
+        assert_eq!(ago(25), "00:05");
+        assert_eq!(ago(31), "Tue 23:59");
+        assert_eq!(ago(6 * 1440), "Thu 00:30");
+        assert_eq!(ago(7 * 1440), "Dec 16");
+        // The clock was set back since.
+        assert_eq!(ago(-1440), "Dec 24");
+    }
+
+    #[test]
+    fn the_list_shows_more_of_a_long_message() {
+        let body = "The meeting moved to a later time. ".repeat(12);
+        let long = Card::new(1, "Title".into(), body, false, None);
+        assert_eq!(long.body(false).1, 3);
+        assert!(long.body(true).1 > 5);
+        assert!(long.height(true) > long.height(false));
+        let short = Card::new(1, "Title".into(), "Text".into(), false, None);
+        assert!(short.full.is_none());
+        assert_eq!(short.height(true), short.height(false));
     }
 }
