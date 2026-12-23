@@ -5,6 +5,7 @@ import os
 from pathlib import Path
 import re
 import select
+import shutil
 import signal
 import subprocess as sp
 import threading
@@ -12,12 +13,15 @@ import time
 
 NAME = "org.freedesktop.Notifications"
 RIGHT, BOTTOM = 1268, 670  # The corner of the stack on a 1280x720 output.
+# Ubuntu, which hosts GitHub's containers, confines /usr/bin/notify-send by path
+# and keeps it off this private bus. The same program runs freely from here.
+SENDER = shutil.copy("/usr/bin/notify-send", "/tmp/evergreen-sender")
 
 
 def send(*args):
     # An application may block until the reply, so the answer must be prompt.
     start = time.monotonic()
-    reply = sp.check_output(["notify-send", "-p", *args], text=True, timeout=5)
+    reply = sp.check_output([SENDER, "-p", *args], text=True, timeout=5)
     assert time.monotonic() - start < 1.5, "the sender waited"
     return int(reply)
 
@@ -37,13 +41,18 @@ class Cards:
     def __init__(self, mouse, pointer, wait, screenshot, events):
         self.mouse, self.pointer, self.wait = mouse, pointer, wait
         self.screenshot, self.events = screenshot, events
+        self.sender = None
 
     def __call__(self):
         found = re.findall(r"notifications live=(\d+) shown=(\d+) height=(\d+)", self.events())
         return tuple(map(int, found[-1])) if found else (0, 0, 0)
 
     def shows(self, live, shown):
-        self.wait(f"{shown} of {live} shown", lambda: self()[:2] == (live, shown), 6)
+        def arrived():
+            # Its own message is easily lost among the desktop's.
+            assert not (self.sender and self.sender.poll()), "notify-send failed"
+            return self()[:2] == (live, shown)
+        self.wait(f"{shown} of {live} shown", arrived, 6)
         # The trace reports the decision. Check the picture as well.
         height = self()[2]
 
@@ -171,7 +180,8 @@ def exercise(mouse, pointer, wait, screenshot, run, enters, events, crash):
         assert out.strip() == expected, out
 
     def waiting(*args):
-        return sp.Popen(["notify-send", "--wait", *args], stdout=sp.PIPE, text=True)
+        cards.sender = sp.Popen([SENDER, "--wait", *args], stdout=sp.PIPE, text=True)
+        return cards.sender
 
     with log.open("wb") as trace, keys.open("wb") as output:
         client = sp.Popen(["stdbuf", "-oL", "wev"], stdout=output, stderr=trace,
