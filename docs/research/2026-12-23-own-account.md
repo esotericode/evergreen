@@ -51,7 +51,7 @@ The first package of release 28 did not run on the second laptop. The test lapto
 
 ## Remaining
 
-- Nobody has signed in to a real everyday account yet.
+- The maintainer signed in to their everyday account on 2026-12-24. [KDE’s colors were missing](2026-12-24-kde-colors.md).
 - Programs that Plasma starts at login do not start here, and there is no prompt for administrator passwords.
 - The login screen returns without a word when Evergreen refuses. The reason is only in the log of that login.
 - Evergreen could find out by itself which store a browser profile uses.

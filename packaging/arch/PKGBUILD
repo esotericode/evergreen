@@ -2,7 +2,7 @@
 # Local trial only. Build from packaging/arch in a reviewed Evergreen checkout.
 pkgname=evergreen-trial
 pkgver=0.1.0
-pkgrel=28
+pkgrel=29
 pkgdesc='Evergreen Wayland session for a dedicated or prepared account'
 arch=('x86_64')
 url='https://github.com/esotericode/evergreen'
@@ -15,6 +15,7 @@ optdepends=('xdg-desktop-portal-gtk: GTK settings and file chooser for compatibl
             'networkmanager: Join Wi-Fi networks from the taskbar'
             'gsettings-desktop-schemas: Desktop button layout for compatible applications'
             'kdialog: Browse for a custom wallpaper in Evergreen Settings'
+            'plasma-integration: KDE colors in Konsole, Dolphin and other Qt applications'
             'pipewire-audio: Play audio through the login’s PipeWire service'
             'pipewire-pulse: Connect PulseAudio applications to PipeWire')
 makedepends=('librsvg')
