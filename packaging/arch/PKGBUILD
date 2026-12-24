@@ -13,6 +13,7 @@ depends=('river>=0.5.2' 'swaylock>=1.8.6' 'dbus' 'systemd' 'glibc' 'gcc-libs'
 optdepends=('xdg-desktop-portal-gtk: GTK settings and file chooser for compatible applications'
             'upower: Detect the power source for display and sleep timers'
             'networkmanager: Join Wi-Fi networks from the taskbar'
+            'polkit>=127: Password prompts for administrator tasks'
             'gsettings-desktop-schemas: Desktop button layout for compatible applications'
             'kdialog: Browse for a custom wallpaper in Evergreen Settings'
             'plasma-integration: KDE colors in Konsole, Dolphin and other Qt applications'
@@ -44,7 +45,7 @@ check() {
 
 package() {
     local binary
-    for binary in evergreen-session evergreen-wm evergreen-panel evergreen-settings evergreen-appearance; do
+    for binary in evergreen-session evergreen-wm evergreen-panel evergreen-settings evergreen-appearance evergreen-agent; do
         install -Dm755 "$startdir/../../target/release/$binary" "$pkgdir/usr/lib/$pkgname/$binary"
     done
     local share="$pkgdir/usr/lib/$pkgname/share"

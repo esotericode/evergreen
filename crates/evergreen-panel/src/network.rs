@@ -1,6 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! The network button beside the speaker and the list of Wi-Fi networks.
-mod field;
 mod service;
 mod state;
 mod view;

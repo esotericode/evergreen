@@ -1,13 +1,13 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! Draw the network button and the list of networks.
 use super::{
-    Event, Failure, Form, List, PASSWORD, Part, Secret, Wifi, field, plausible,
+    Event, Failure, Form, List, PASSWORD, Part, Secret, Wifi, plausible,
     state::{Access, Current, Key, Link, Network, Phase, Radio},
 };
 use crate::{
-    Message, SEMIBOLD,
+    Message, SEMIBOLD, controls,
     direction::{Direction, flow},
-    pointer, tasks, volume,
+    field, pointer, tasks, volume,
 };
 use evergreen_settings::theme;
 use iced::{
@@ -174,37 +174,9 @@ fn action(
     label: &'static str,
     width: u32,
     part: Option<Part>,
-    (selected, primary): (bool, bool),
+    look: (bool, bool),
 ) -> Element<'static, Message> {
-    let usable = part.is_some();
-    let label = text(label).size(14).wrapping(text::Wrapping::None);
-    button(container(label).center_x(width).center_y(32))
-        .padding(0)
-        .on_press_maybe(part.map(|part| press(id, part)))
-        .style(move |_, status| {
-            let rest = if primary && usable {
-                theme::SELECTED
-            } else {
-                theme::RAISED
-            };
-            let border = match (selected, primary && usable) {
-                (true, _) => theme::ring(true),
-                (_, true) => theme::ring(true).width(1),
-                _ => theme::ring(true).width(1).color(theme::EDGE),
-            };
-            button::Style {
-                text_color: if usable { Color::WHITE } else { theme::MUTED },
-                border,
-                ..Default::default()
-            }
-            .with_background(theme::fill(
-                rest,
-                selected,
-                status == button::Status::Hovered,
-                status == button::Status::Pressed,
-            ))
-        })
-        .into()
+    controls::action(label, width, part.map(|part| press(id, part)), look)
 }
 
 fn switch(id: window::Id, on: bool, selected: bool, dir: Direction) -> Element<'static, Message> {
@@ -566,7 +538,7 @@ impl Wifi {
         container(
             column![
                 head,
-                stack![field::watch(id, input), eye],
+                stack![field::watch(Message::Network(Event::Edit(id)), input), eye],
                 problem,
                 space().height(8),
                 buttons

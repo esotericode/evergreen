@@ -2,7 +2,6 @@
 //! The shell adapter passes one final cursor to an entire batch of events.
 //! Replay positions in order so a quick drag or a click followed by
 //! movement cannot activate the control under the final pointer position.
-use crate::Message;
 use iced::{
     Element, Event, Length, Rectangle, Renderer, Size, Theme,
     advanced::{
@@ -11,16 +10,16 @@ use iced::{
     },
 };
 
-pub fn ordered(content: Element<'_, Message>) -> Element<'_, Message> {
+pub fn ordered<'a, M: 'a>(content: Element<'a, M>) -> Element<'a, M> {
     Element::new(Ordered(content))
 }
 
-struct Ordered<'a>(Element<'a, Message>);
+struct Ordered<'a, M>(Element<'a, M>);
 
 #[derive(Default)]
 struct Position(Option<mouse::Cursor>);
 
-impl Widget<Message, Theme, Renderer> for Ordered<'_> {
+impl<M> Widget<M, Theme, Renderer> for Ordered<'_, M> {
     fn update(
         &mut self,
         tree: &mut Tree,
@@ -29,7 +28,7 @@ impl Widget<Message, Theme, Renderer> for Ordered<'_> {
         cursor: mouse::Cursor,
         renderer: &Renderer,
         clipboard: &mut dyn Clipboard,
-        shell: &mut Shell<'_, Message>,
+        shell: &mut Shell<'_, M>,
         viewport: &Rectangle,
     ) {
         let last = &mut tree.state.downcast_mut::<Position>().0;

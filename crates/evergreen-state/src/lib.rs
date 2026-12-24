@@ -20,6 +20,7 @@ use std::{
 };
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 
+pub mod authentication;
 pub mod feedback;
 pub mod layout;
 
