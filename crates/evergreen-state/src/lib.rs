@@ -347,6 +347,15 @@ impl SpecialKey {
             Self::Play | Self::Pause | Self::Stop | Self::Next | Self::Previous
         )
     }
+
+    /// How late a press may arrive on a busy computer. The volume moves on
+    /// while its key is down, so it must stop soon after.
+    fn patience(self) -> Duration {
+        Duration::from_millis(match self {
+            Self::Up | Self::Down => 350,
+            _ => 1000,
+        })
+    }
 }
 
 /// One of them went down, or up when `key` is empty. It never moves focus,
@@ -371,10 +380,9 @@ impl SpecialPress {
     }
 
     fn current_at(&self, now: Duration) -> bool {
-        self.key.is_none()
-            || now
-                .checked_sub(self.at)
-                .is_some_and(|age| age < Duration::from_millis(350))
+        let age = now.checked_sub(self.at);
+        self.key
+            .is_none_or(|key| age.is_some_and(|age| age < key.patience()))
     }
 }
 
@@ -561,6 +569,11 @@ mod tests {
         // A clock that runs backwards is not a fresh press either.
         assert!(!press.current_at(press.at - Duration::from_nanos(1)));
         assert!(release.current_at(later(60_000)));
+        let once = SpecialPress {
+            key: Some(SpecialKey::Screenshot),
+            ..press
+        };
+        assert!(once.current_at(later(999)) && !once.current_at(later(1000)));
     }
 
     #[test]

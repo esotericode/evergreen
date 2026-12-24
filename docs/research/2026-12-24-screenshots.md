@@ -44,6 +44,8 @@ Both were found by watching one color of the display while the picker opened.
 - In a release build the picker appears about 70 ms after the key at 1920×1200, and after 160 ms at 3840×2160. The file is complete 30 ms or 90 ms after the choice.
 - A mouse button that is already down when the key is pressed takes no picture when it is released.
 
+The first hosted run dropped the Print key. A press had to arrive within 350 ms, a limit made for volume keys that repeat while held. Keys that act once now have a second, as the other shortcuts do. After that the session suite passed twice on four processor cores.
+
 The full runs also explained an unreliable older case. The power settings case took **Sleep unavailable** for **Dimming unavailable** and went on too early. It now watches the control itself and passed 12 times out of 12 under load.
 
 ## Remaining
