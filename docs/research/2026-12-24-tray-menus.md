@@ -38,3 +38,17 @@ Icons that an application marks as passive still go behind the arrow, and so do 
 - Two copies of one program with the same icon name are hidden together. So are two Flatpak applications with the same icon name, because the bus only sees Flatpak’s own helper.
 - A test program made with Qt’s widget menus ended itself when it was asked for a submenu. The same single request from `gdbus` ends it too, so this is a fault in Qt.
 
+## Results
+
+| Check | Result |
+| --- | --- |
+| Battery: charging, full, low, critical, in use, removed, service stopped | Passed, also at 125% and 200% |
+| Menu of a real Qt program, by pointer and keyboard | Passed with software rendering, on the GPU and from right to left |
+| Hide the icon, start the program again, bring the icon back | Passed. The icon stayed hidden in between |
+| A program that refuses clicks, one without a menu, one that never answers | Menu, **Open**, and the line that says so |
+| 310 unit tests, 38 panel cases, 109 session cases | Passed |
+
+## Remaining
+
+- Nobody has used it in a real session yet. Try the icons of a chat application, a music player and a cloud client.
+- Look at the battery symbol through one day with and without the charger.

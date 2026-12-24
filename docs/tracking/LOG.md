@@ -1360,3 +1360,12 @@ Use a second entry for additional work on the same ID. Evidence should let anoth
 - Evidence — The fault in lru 0.16.4 ([RUSTSEC-2026-0253](https://rustsec.org/advisories/RUSTSEC-2026-0253.html)) needs `LruCache::pop()`. Only cryoglyph 0.1.0, the text renderer of Iced, uses lru, and it never calls that function.
 - Remaining — The other two unmaintained libraries, paste and ttf-parser, come with others.
 - Resume — The number of the next release is 35.
+
+### 2026-12-24 · L59–L61 · A tray to work with
+
+- State — Complete on `feat/l59-tray`. The battery is a [symbol](../../crates/evergreen-panel/src/battery.rs) with its charge in a popup, instead of a percentage in words. A right click on a tray icon opens the [menu of its application](../../crates/evergreen-panel/src/tray/app_menu.rs). **Hide icon** at its end moves the icon behind the arrow, also after a restart. Evergreen keeps the choice in `tray.toml`, with the [file handling](../../crates/evergreen-settings/src/lists.rs) of the favorites. Updated the README and the architecture, security, limits, interaction, quality and development guides.
+- State — Icons of Chrome and Electron applications had no name, because they only fill in the tool tip. That text is now used. One such icon on the second laptop showed this, and that Electron joins its command line into one word. Applications that refuse a click get their menu opened instead, checked with a stand-in.
+- Evidence — 310 unit tests and 38 panel cases passed with four cores and only DejaVu, and so did ten application checks. The 109 session cases passed before the last change to how a program is named. The new `tray-menu` check also passed on the GPU and from right to left. [Design check and results](../research/2026-12-24-tray-menus.md).
+- Evidence — `panel_recovery_on_display_removal` failed once while the session suite ran beside it. Alone it passed 8 of 8. With ten copies at once on four cores it failed in 6 of 12 runs here and in 6 of 10 on `main`, so it is not new. It types a word and presses Enter 0.18 seconds later.
+- Remaining — Pictures and key hints in application menus are left out. Flatpak applications with the same icon name are hidden together.
+- Resume — Merge after the hosted checks, then build release 35.
