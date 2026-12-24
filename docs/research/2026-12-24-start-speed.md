@@ -1,5 +1,7 @@
 # A faster Start
 
+> **Replaced the same day.** The maintainer does not want Evergreen to change priorities, so [L52](2026-12-24-panel-work.md) removed the rules below before any release with them was installed. It also removed the invisible surface.
+
 Work ID: L51. Date: 2026-12-24. The maintainer noticed a delay when opening Start on the second laptop and did not remember it from before.
 
 ## What the trace showed
@@ -21,7 +23,7 @@ In the maintainer’s own session the panel had worked for 7.4 seconds and waite
 
 ## What changed
 
-- The package brings [priority rules](../../packaging/arch/evergreen.rules). The window manager gets the same priority as River. The panel gets the same as Konsole and Google Chrome, because applications opened from Start inherit it.
+- The package brings [priority rules](https://github.com/esotericode/evergreen/blob/c88b364/packaging/arch/evergreen.rules). The window manager gets the same priority as River. The panel gets the same as Konsole and Google Chrome, because applications opened from Start inherit it.
 - Start opens first. The invisible surface follows as soon as the search field can take text, so that no early letter gets lost.
 - Start remembers how much room it had. After a change of the display size or scale it measures again before it opens, and so does the first opening after a login.
 
@@ -46,6 +48,5 @@ For about 20 ms after Start appears, a click on the empty desktop does not close
 
 ## Remaining
 
-- ananicy-cpp has to read the new rules once, after `sudo systemctl reload ananicy-cpp` or a restart of the computer. Then check with `ps -eo ni,comm | grep evergreen`.
 - The first opening after a login takes about 40 ms.
 - The menus for the volume, networks and notifications still open after their invisible surface.
