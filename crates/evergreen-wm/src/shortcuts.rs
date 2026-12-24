@@ -10,17 +10,24 @@ use crate::{
         wm::river_seat_v1::Modifiers,
     },
 };
-use evergreen_state::{PanelTarget, VolumeKey, layout::Placement};
+use evergreen_state::{PanelTarget, SoundKey, layout::Placement};
 use std::time::Instant;
 use wayland_client::{Connection, Dispatch, QueueHandle, delegate_noop};
 use xkeysym::key;
 
 delegate_noop!(State: ignore Bindings);
 
-const VOLUME: [(u32, VolumeKey); 3] = [
-    (key::XF86_AudioLowerVolume, VolumeKey::Down),
-    (key::XF86_AudioRaiseVolume, VolumeKey::Up),
-    (key::XF86_AudioMute, VolumeKey::Mute),
+const SOUND: [(u32, SoundKey); 9] = [
+    (key::XF86_AudioLowerVolume, SoundKey::Down),
+    (key::XF86_AudioRaiseVolume, SoundKey::Up),
+    (key::XF86_AudioMute, SoundKey::Mute),
+    (key::XF86_AudioMicMute, SoundKey::Microphone),
+    // Keyboards have one key for both. A headset can also ask for a pause.
+    (key::XF86_AudioPlay, SoundKey::Play),
+    (key::XF86_AudioPause, SoundKey::Pause),
+    (key::XF86_AudioStop, SoundKey::Stop),
+    (key::XF86_AudioNext, SoundKey::Next),
+    (key::XF86_AudioPrev, SoundKey::Previous),
 ];
 
 enum WorkspaceRequest {
@@ -42,12 +49,15 @@ pub struct Shortcuts {
     lock: Option<Binding>,
     brightness: Option<[Binding; 2]>,
     held: Option<Binding>,
-    volume: Vec<(Binding, VolumeKey)>,
-    volume_held: Option<Binding>,
+    sound: Vec<(Binding, SoundKey)>,
+    sound_held: Option<Binding>,
     desktop: Option<Binding>,
     toggle_desktop: bool,
     panel: Vec<(Binding, PanelTarget)>,
     panel_target: Option<PanelTarget>,
+    /// Either Super key, without another key or button before its release.
+    tap: Vec<Binding>,
+    tapping: bool,
     enabled: bool,
     close_request: Option<Window>,
     guard: ExitGuard,
@@ -120,22 +130,30 @@ impl Shortcuts {
             toggle_desktop: false,
             panel: bindings,
             panel_target: None,
+            tap: if panel {
+                [key::Super_L, key::Super_R]
+                    .map(|key| keys.get_xkb_binding(seat, key, Modifiers::empty(), qh, ()))
+                    .into()
+            } else {
+                Vec::new()
+            },
+            tapping: false,
             brightness: brightness.then(|| {
                 [key::XF86_MonBrightnessDown, key::XF86_MonBrightnessUp]
                     .map(|symbol| keys.get_xkb_binding(seat, symbol, Modifiers::empty(), qh, ()))
             }),
             held: None,
-            volume: if panel {
-                VOLUME
-                    .map(|(symbol, volume)| {
+            sound: if panel {
+                SOUND
+                    .map(|(symbol, sound)| {
                         let none = Modifiers::empty();
-                        (keys.get_xkb_binding(seat, symbol, none, qh, ()), volume)
+                        (keys.get_xkb_binding(seat, symbol, none, qh, ()), sound)
                     })
                     .into()
             } else {
                 Vec::new()
             },
-            volume_held: None,
+            sound_held: None,
             lock: test_lock.then(|| keys.get_xkb_binding(seat, key::l, Modifiers::Mod4, qh, ())),
             exit: private.then(|| {
                 keys.get_xkb_binding(seat, key::Escape, Modifiers::Ctrl | Modifiers::Mod4, qh, ())
@@ -155,7 +173,7 @@ impl Shortcuts {
         for binding in self.brightness.into_iter().flatten() {
             binding.destroy();
         }
-        for (binding, _) in self.volume {
+        for (binding, _) in self.sound {
             binding.destroy();
         }
         for binding in self.displays {
@@ -168,6 +186,9 @@ impl Shortcuts {
             binding.destroy();
         }
         for (binding, _) in self.panel {
+            binding.destroy();
+        }
+        for binding in self.tap {
             binding.destroy();
         }
         if let Some(desktop) = self.desktop {
@@ -199,9 +220,10 @@ impl Shortcuts {
                 .chain(&self.exit)
                 .chain(&self.lock)
                 .chain(self.brightness.iter().flatten())
-                .chain(self.volume.iter().map(|(binding, _)| binding))
+                .chain(self.sound.iter().map(|(binding, _)| binding))
                 .chain(&self.desktop)
                 .chain(self.panel.iter().map(|(binding, _)| binding))
+                .chain(&self.tap)
             {
                 if enabled {
                     binding.enable();
@@ -223,8 +245,14 @@ impl Shortcuts {
         }
     }
 
+    /// Super belongs to something else, such as a drag.
+    pub fn cancel_tap(&mut self) {
+        self.tapping = false;
+    }
+
     fn reset(&mut self) {
         self.cancel_switch();
+        self.cancel_tap();
         self.guard = ExitGuard::default();
         self.confirmed = false;
         self.close_request = None;
@@ -252,7 +280,20 @@ impl Dispatch<Binding, ()> for State {
                 break;
             }
             let keys = &mut input.shortcuts;
-            if let Some(pair) = &keys.brightness
+            // Start can also close again with the same key.
+            let start =
+                !input.pointer.busy() && (input.focus.available() || input.focus.on_demand());
+            if keys.tap.contains(binding) {
+                match event {
+                    Event::Pressed => keys.tapping = start,
+                    // River sends this for any other key, also an unbound one.
+                    Event::StopRepeat => keys.tapping = false,
+                    Event::Released if std::mem::take(&mut keys.tapping) && start => {
+                        keys.panel_target = Some(PanelTarget::Launcher);
+                    }
+                    _ => {}
+                }
+            } else if let Some(pair) = &keys.brightness
                 && pair.contains(binding)
             {
                 match event {
@@ -272,18 +313,18 @@ impl Dispatch<Binding, ()> for State {
                     }
                     _ => {}
                 }
-            } else if let Some(&(_, volume)) = keys.volume.iter().find(|(key, _)| key == binding) {
+            } else if let Some(&(_, sound)) = keys.sound.iter().find(|(key, _)| key == binding) {
                 match event {
                     Event::Pressed => {
                         keys.guard = ExitGuard::default();
-                        keys.volume_held = Some(binding.clone());
-                        state.press_volume(Some(volume));
+                        keys.sound_held = Some(binding.clone());
+                        state.press_sound(Some(sound));
                     }
                     Event::Released | Event::StopRepeat
-                        if keys.volume_held.as_ref() == Some(binding) =>
+                        if keys.sound_held.as_ref() == Some(binding) =>
                     {
-                        keys.volume_held = None;
-                        state.press_volume(None);
+                        keys.sound_held = None;
+                        state.press_sound(None);
                     }
                     _ => {}
                 }
@@ -335,7 +376,7 @@ impl Dispatch<Binding, ()> for State {
                 && let Some((_, target)) = keys.panel.iter().find(|(key, _)| key == binding)
             {
                 keys.guard = ExitGuard::default();
-                if input.focus.available() && !input.pointer.busy() {
+                if start && (input.focus.available() || *target == PanelTarget::Launcher) {
                     keys.panel_target = Some(*target);
                 }
             } else if keys.lock.as_ref() == Some(binding) && matches!(event, Event::Pressed) {
@@ -381,14 +422,14 @@ impl State {
         let mut release = false;
         for input in &mut self.inputs {
             stop |= input.shortcuts.held.take().is_some();
-            release |= input.shortcuts.volume_held.take().is_some();
+            release |= input.shortcuts.sound_held.take().is_some();
             input.shortcuts.reset();
         }
         if stop {
             self.report("brightness-stop-v1");
         }
         if release {
-            self.press_volume(None);
+            self.press_sound(None);
         }
     }
 

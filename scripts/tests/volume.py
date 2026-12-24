@@ -258,6 +258,39 @@ def exercise(case, mouse, pointer, wait, screenshot, run, enters):
         press("Escape")
         focus(before)
 
+        # The microphone key says what it did. The monitor of an output is no
+        # microphone.
+        wait("meter dismissed", lambda: not meter())
+        assert output("pactl", "get-default-source") == "@DEFAULT_SOURCE@"
+        press("XF86AudioMicMute")
+        wait("no microphone message", message)
+        assert output("pactl", "get-source-mute", "Speakers.monitor") == "Mute: no"
+        wait("message dismissed", lambda: not message())
+        output("pw-cli", "create-node", "adapter",
+               "{ factory.name=support.null-audio-sink media.class=Audio/Source/Virtual "
+               "node.name=Mic node.description=Mic audio.position=[ MONO ] object.linger=true }")
+
+        def silent(expected):
+            check("microphone", lambda: output("pactl", "get-source-mute", "Mic"),
+                  lambda value: value == "Mute: " + ("yes" if expected else "no"))
+        check("Mic", lambda: output("pactl", "get-default-source"), lambda s: s == "Mic")
+        silent(False)
+        time.sleep(.3)
+        press("XF86AudioMicMute")
+        silent(True)
+        wait("microphone message", message)
+        press("XF86AudioMicMute", "XF86AudioMicMute")
+        time.sleep(.5)
+        silent(True)
+        output("pactl", "set-source-mute", "Mic", "0")
+        time.sleep(.3)
+        press("XF86AudioMicMute")
+        silent(True)
+        press("XF86AudioMicMute")
+        silent(False)
+        level("Speakers", 35, False)
+        wait("message dismissed", lambda: not message())
+
         # Without a device the key explains itself and the next one works.
         wait("meter dismissed", lambda: not meter())
         output("pw-cli", "destroy", desk)

@@ -21,13 +21,14 @@ pub enum Symbol {
     Restart,
     Close,
     Bell,
+    Play,
     Up,
     Star,
     StarFilled,
 }
 
 // Original 24-unit line drawings, rasterized once at twice the largest size.
-const PATHS: [&str; 17] = [
+const PATHS: [&str; 18] = [
     "M4 4h16q1 0 1 1v11q0 1-1 1H4q-1 0-1-1V5q0-1 1-1z M12 17v3 M8 20h8",
     "M4 5h16q2 0 2 2v10q0 2-2 2H4q-2 0-2-2V7q0-2 2-2z M6 9h.1M10 9h.1M14 9h.1M18 9h.1 M6 12h.1M10 12h.1M14 12h.1M18 12h.1 M8 15h8",
     "M21 12a9 9 0 1 1-18 0a9 9 0 1 1 18 0 M12 8v.2 M11 11h1v5h1",
@@ -42,6 +43,7 @@ const PATHS: [&str; 17] = [
     "M20 5v6h-6 M20 11a8 8 0 1 0-1 6",
     "M6 6l12 12 M18 6L6 18",
     "M6 17v-6a6 6 0 0 1 12 0v6l1.5 2h-15z M10 21.5h4",
+    "M8 5l11 7-11 7z",
     "M5 15l7-7 7 7",
     STAR,
     STAR,

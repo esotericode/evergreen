@@ -6,7 +6,7 @@ use crate::{
 };
 use evergreen_panel::audio::{Edit, Reading, Snapshot, Target};
 use evergreen_settings::theme;
-use evergreen_state::VolumeKey;
+use evergreen_state::SoundKey;
 use iced::{
     Alignment::Center,
     Color, Element, Fill, Task,
@@ -32,22 +32,29 @@ pub struct Hold {
 
 impl Hold {
     /// Any key ends the previous hold. No key means the last one was released.
-    pub fn press(&mut self, key: Option<VolumeKey>, audio: Option<&mut Snapshot>) -> Task<Message> {
+    /// The keys for media players are not for the output.
+    pub fn press(&mut self, key: Option<SoundKey>, audio: Option<&mut Snapshot>) -> Task<Message> {
         self.repeat = None;
         let (Some(key), Some(audio)) = (key, audio) else {
             return Task::none();
         };
-        let Some(target) = audio.target.clone() else {
+        let (target, edit) = match key {
+            SoundKey::Down => (&audio.target, Edit::Step(-STEP)),
+            SoundKey::Up => (&audio.target, Edit::Raise(STEP)),
+            SoundKey::Mute => (&audio.target, Edit::Toggle),
+            SoundKey::Microphone => (&audio.microphone.target, Edit::Toggle),
+            _ => return Task::none(),
+        };
+        let Some(target) = target.clone() else {
             return Task::none();
         };
-        let edit = match key {
-            VolumeKey::Down => Edit::Step(-STEP),
-            VolumeKey::Up => Edit::Raise(STEP),
-            VolumeKey::Mute => Edit::Toggle,
-        };
         if !target.request(edit) {
-            audio.failed = true;
-        } else if key != VolumeKey::Mute {
+            if key == SoundKey::Microphone {
+                audio.microphone.failed = true;
+            } else {
+                audio.failed = true;
+            }
+        } else if edit != Edit::Toggle {
             self.token += 1;
             self.repeat = Some((edit, target, REPEATS));
             return self.wait(Duration::from_millis(420));

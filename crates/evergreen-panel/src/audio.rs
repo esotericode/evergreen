@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! Monitor and adjust the login's default output through the Pulse service. All libpulse
+//! Monitor and adjust the login's default output through the Pulse service, and
+//! mute its default microphone. All libpulse
 //! objects and callbacks belong to one worker, separate from Iced's executor.
 use iced::futures::{SinkExt, Stream};
 use libpulse_binding::{
@@ -77,10 +78,19 @@ impl PartialEq for Target {
 }
 impl Eq for Target {}
 
+/// Without a target there is no microphone.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Microphone {
+    pub target: Option<Target>,
+    pub muted: bool,
+    pub failed: bool,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Snapshot {
     pub reading: Reading,
     pub target: Option<Target>,
+    pub microphone: Microphone,
     pub failed: bool,
 }
 
@@ -89,6 +99,7 @@ impl Snapshot {
         Self {
             reading: Reading::Unavailable,
             target: None,
+            microphone: Microphone::default(),
             failed: false,
         }
     }
@@ -230,6 +241,26 @@ impl Connection {
         Some(true)
     }
 
+    /// The index and the mute state of the default input. The monitor of an
+    /// output is the default when there is no real one.
+    fn microphone(&mut self) -> Option<Option<(u32, bool)>> {
+        let result = Rc::new(Cell::new(None));
+        let reply = result.clone();
+        let op =
+            self.context
+                .introspect()
+                .get_source_info_by_name("@DEFAULT_SOURCE@", move |item| {
+                    if let ListResult::Item(source) = item
+                        && source.monitor_of_sink.is_none()
+                        && source.name.as_deref() != Some("auto_null.monitor")
+                    {
+                        reply.set(Some((source.index, source.mute)));
+                    }
+                });
+        self.finish(op)?;
+        Some(result.take())
+    }
+
     fn confirm(&mut self, start: impl FnOnce(Reply) -> Operation<dyn FnMut(bool)>) -> Option<bool> {
         let ok = Rc::new(Cell::new(false));
         let reply = ok.clone();
@@ -316,23 +347,29 @@ fn listen(
         })));
     let accepted = Rc::new(Cell::new(false));
     let ack = accepted.clone();
-    let op = conn
-        .context
-        .subscribe(InterestMaskSet::SERVER | InterestMaskSet::SINK, move |ok| {
-            ack.set(ok)
-        });
+    let op = conn.context.subscribe(
+        InterestMaskSet::SERVER | InterestMaskSet::SINK | InterestMaskSet::SOURCE,
+        move |ok| ack.set(ok),
+    );
     conn.finish(op)?;
     if !accepted.get() {
         return None;
     }
     let mut selected = None;
     let mut target = None;
+    let mut input = None;
+    let mut microphone = Microphone::default();
     let mut failed = false;
+    let select = || Target {
+        port: port.clone(),
+        generation: Arc::new(()),
+    };
     loop {
         while !dirty.get() && !pending.get() {
             conn.dispatch(None)?;
         }
         dirty.set(false);
+        let source = conn.microphone()?;
         let mut sample = conn.read()?;
         if sample.1 == Reading::NoOutput {
             // Allow policy to pick the fallback. On PipeWire a long-lived
@@ -364,12 +401,16 @@ fn listen(
         };
         if identity != selected {
             selected = identity;
-            target = selected.as_ref().map(|_| Target {
-                port: port.clone(),
-                generation: Arc::new(()),
-            });
+            target = selected.as_ref().map(|_| select());
             failed = false;
         }
+        let index_of = |source: (u32, bool)| source.0;
+        if source.map(index_of) != input {
+            input = source.map(index_of);
+            microphone.target = input.map(|_| select());
+            microphone.failed = false;
+        }
+        microphone.muted = source.is_some_and(|(_, muted)| muted);
         if pending.get() {
             let request = {
                 let port = port.upgrade()?;
@@ -378,17 +419,27 @@ fn listen(
                 pending.set(!queue.is_empty());
                 request
             };
-            if let Some((expected, edit)) = request
-                && target.as_ref() == Some(&expected)
-            {
-                failed = !conn.apply(index, &reading, edit)?;
-                dirty.set(true);
-                continue;
+            if let Some((expected, edit)) = request {
+                if target.as_ref() == Some(&expected) {
+                    failed = !conn.apply(index, &reading, edit)?;
+                    dirty.set(true);
+                    continue;
+                }
+                if microphone.target.as_ref() == Some(&expected)
+                    && let Some((index, muted)) = source
+                {
+                    let mut api = conn.context.introspect();
+                    microphone.failed =
+                        !conn.confirm(|done| api.set_source_mute_by_index(index, !muted, done))?;
+                    dirty.set(true);
+                    continue;
+                }
             }
         }
         let snapshot = Snapshot {
             reading,
             target: target.clone(),
+            microphone: microphone.clone(),
             failed,
         };
         updates.send_if_modified(|last| {
@@ -419,6 +470,7 @@ fn connect(server: String) -> Option<(Arc<Port>, watch::Receiver<Snapshot>)> {
                 updates.send_replace(Snapshot {
                     reading: Reading::NoOutput,
                     target: None,
+                    microphone: Microphone::default(),
                     failed: false,
                 });
             }

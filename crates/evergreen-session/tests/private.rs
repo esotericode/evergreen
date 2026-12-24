@@ -3245,6 +3245,205 @@ fn quick_launch_live_settings_retain_last_valid_entry_and_recover() {
     run.finish(true);
 }
 
+type Calls = std::sync::Arc<std::sync::Mutex<Vec<String>>>;
+
+/// A music player as the panel sees it.
+struct Player {
+    name: &'static str,
+    status: &'static str,
+    calls: Calls,
+}
+
+impl Player {
+    fn note(&self, method: &str) {
+        let call = format!("{} {method}", self.name);
+        self.calls.lock().unwrap().push(call);
+    }
+}
+
+#[zbus::interface(name = "org.mpris.MediaPlayer2.Player")]
+impl Player {
+    #[zbus(property)]
+    fn playback_status(&self) -> &str {
+        self.status
+    }
+    async fn play_pause(
+        &mut self,
+        #[zbus(signal_emitter)] emitter: zbus::object_server::SignalEmitter<'_>,
+    ) {
+        self.note("PlayPause");
+        self.status = if self.status == "Playing" {
+            "Paused"
+        } else {
+            "Playing"
+        };
+        self.playback_status_changed(&emitter).await.unwrap();
+    }
+    fn pause(&self) {
+        self.note("Pause");
+    }
+    fn stop(&self) {
+        self.note("Stop");
+    }
+    fn next(&self) {
+        self.note("Next");
+    }
+    fn previous(&self) {
+        self.note("Previous");
+    }
+}
+
+#[test]
+#[ignore = "requires private River, wev, grim and wtype"]
+fn media_keys_go_to_the_player_that_played_last() {
+    let run = application_session();
+    let runtime = tokio::runtime::Builder::new_multi_thread()
+        .worker_threads(1)
+        .enable_all()
+        .build()
+        .unwrap();
+    let calls = Calls::default();
+    let address = format!(
+        "unix:path={}",
+        run.socket().parent().unwrap().join("bus").display()
+    );
+    let join = |name: &'static str, status| {
+        let player = Player {
+            name,
+            status,
+            calls: calls.clone(),
+        };
+        runtime.block_on(async {
+            zbus::connection::Builder::address(address.as_str())
+                .serve_at("/org/mpris/MediaPlayer2", player)
+                .name(format!("org.mpris.MediaPlayer2.{name}"))
+                .build()
+                .await
+                .unwrap()
+        })
+    };
+    let press = |run: &Run, key: &str| run.keys(&["-k", key]);
+    let expect = |expected: &[&str]| {
+        let until = Instant::now() + Duration::from_secs(3);
+        while calls.lock().unwrap().len() < expected.len() && Instant::now() < until {
+            sleep(Duration::from_millis(20));
+        }
+        assert_eq!(*calls.lock().unwrap(), expected);
+        calls.lock().unwrap().clear();
+    };
+    let notice = |run: &Run, shown: bool| {
+        expect_frame(run, "media notice", |pixels| {
+            // The left end of the notice, above the bar.
+            let at = (608 * 1280 + 520) * 3;
+            pixels[at..at + 3].iter().all(|v| v.abs_diff(35) <= 2) == shown
+        });
+    };
+    press(&run, "XF86AudioPlay");
+    notice(&run, true);
+    notice(&run, false);
+
+    let film = join("film", "Paused");
+    let music = join("music", "Playing");
+    press(&run, "XF86AudioNext");
+    expect(&["music Next"]);
+    // Pause and go on. Both are paused in between.
+    press(&run, "XF86AudioPlay");
+    press(&run, "XF86AudioPlay");
+    press(&run, "XF86AudioPlay");
+    expect(&["music PlayPause"; 3]);
+    press(&run, "XF86AudioPrev");
+    expect(&["music Previous"]);
+    // A menu does not take the key.
+    run.keys(LAUNCHER_KEYS);
+    expect_launcher(&run, true);
+    press(&run, "XF86AudioStop");
+    expect(&["music Stop"]);
+    expect_launcher(&run, true);
+    run.keys(LAUNCHER_KEYS);
+    expect_launcher(&run, false);
+    runtime.block_on(music.close()).unwrap();
+    press(&run, "XF86AudioPause");
+    expect(&["film Pause"]);
+    runtime.block_on(film.close()).unwrap();
+    press(&run, "XF86AudioPlay");
+    notice(&run, true);
+    expect(&[]);
+    kill_process(Pid::from_child(&run.child), Signal::INT).unwrap();
+    run.finish(true);
+}
+
+/// A real Super key counts as a modifier only after its own press.
+const SUPER: &[&str] = &["-P", "Super_L", "-p", "Super_L"];
+
+#[test]
+#[ignore = "requires private River, wev, grim and wtype"]
+fn super_alone_toggles_start_and_leaves_its_combinations_alone() {
+    let mut run = application_session();
+    install_app(&run, "quick", "Quick test");
+    let mut mouse = Mouse::new(&run.socket());
+    mouse.move_to(900, 300);
+    for key in ["Super_L", "Super_R"] {
+        run.keys(&["-P", key, "-p", key]);
+        expect_launcher(&run, true);
+        run.keys(&["quick"]);
+        run.keys(&["-P", key, "-p", key]);
+        expect_launcher(&run, false);
+    }
+    run.keys(QUICK_ONE);
+    run.expect("events", "count=1 focus=1");
+    // After each of these, one tap must open Start. It would close it if the
+    // combination had opened it before.
+    let toggles = |run: &Run| {
+        run.keys(SUPER);
+        expect_launcher(run, true);
+        run.keys(SUPER);
+        expect_launcher(run, false);
+    };
+    // A key of the application, and one of the desktop.
+    run.keys(&[
+        "-P", "Super_L", "-M", "logo", "-k", "x", "-m", "logo", "-p", "Super_L",
+    ]);
+    toggles(&run);
+    run.keys(&[
+        "-P", "Super_L", "-M", "logo", "-k", "t", "-m", "logo", "-p", "Super_L",
+    ]);
+    // The tap closes the window menu that Super+T opened.
+    run.keys(SUPER);
+    toggles(&run);
+    // Another modifier belongs to a combination too, before and after.
+    run.keys(&[
+        "-P",
+        "Super_L",
+        "-P",
+        "Control_L",
+        "-p",
+        "Control_L",
+        "-p",
+        "Super_L",
+    ]);
+    run.keys(&["-M", "ctrl", "-P", "Super_L", "-p", "Super_L", "-m", "ctrl"]);
+    toggles(&run);
+    // Moving a window.
+    let socket = run.socket();
+    let mut held = Command::new("wtype")
+        .env("XDG_RUNTIME_DIR", socket.parent().unwrap())
+        .env("WAYLAND_DISPLAY", &socket)
+        .args(["-s", "150", "-P", "Super_L", "-M", "logo", "-s", "900"])
+        .args(["-m", "logo", "-p", "Super_L"])
+        .spawn()
+        .unwrap();
+    std::thread::sleep(Duration::from_millis(450));
+    mouse.move_to(640, 380);
+    mouse.button(0x110, true);
+    mouse.move_to(700, 420);
+    mouse.button(0x110, false);
+    assert!(held.wait().unwrap().success());
+    toggles(&run);
+    run.type_in("f", "launch-1", &[]);
+    kill_process(Pid::from_child(&run.child), Signal::INT).unwrap();
+    run.finish(true);
+}
+
 #[test]
 #[ignore = "requires private River, wev, grim and wtype"]
 fn quick_launch_twice_keeps_one_shortcut_and_two_independent_tasks() {

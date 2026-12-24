@@ -78,9 +78,9 @@ pub fn start(endpoint: Option<&UnixStream>) -> Task<Message> {
                                 .map_err(|_| io::ErrorKind::BrokenPipe)?;
                             continue;
                         }
-                        if let Event::Volume(press) = event {
+                        if let Event::Sound(press) = event {
                             output
-                                .send(Message::VolumeKey(press))
+                                .send(Message::SoundKey(press))
                                 .await
                                 .map_err(|_| io::ErrorKind::BrokenPipe)?;
                             continue;

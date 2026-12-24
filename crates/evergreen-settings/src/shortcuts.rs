@@ -27,7 +27,7 @@ const WINDOWS: &Keys = &[
     ("Send to the other workspace", "Super + Shift + PgUp / PgDn"),
 ];
 const DESKTOP: &Keys = &[
-    ("Open Start", "Alt + F1"),
+    ("Open Start", "Super, or Alt + F1"),
     ("Quick launch", "Super + 1, 2 or 3"),
     ("Show the desktop", "Super + D"),
     ("Switch workspace", "Super + PgUp / PgDn"),

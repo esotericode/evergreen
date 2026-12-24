@@ -293,6 +293,7 @@ impl Dispatch<Button, ()> for State {
             } else {
                 continue;
             };
+            input.shortcuts.cancel_tap();
             if let Some(window) = pointer.hovered.clone()
                 && pointer.enabled
                 && pointer.drag.is_none()
