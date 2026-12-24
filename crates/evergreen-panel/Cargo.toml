@@ -14,7 +14,7 @@ serde = { version = "1", features = ["derive"] }
 evergreen-state = { path = "../evergreen-state" }
 iced = { version = "0.14", default-features = false, features = ["wayland", "tokio", "wgpu", "tiny-skia", "selector", "image-without-codecs", "advanced"] }
 iced_exwlshell = { version = "0.21.4", default-features = false, features = ["macros"] }
-chrono = { version = "0.4", default-features = false, features = ["clock"] }
+jiff = { version = "1.1", default-features = false, features = ["std", "tz-system", "tzdb-zoneinfo"] }
 tokio = { version = "1", features = ["io-util", "macros", "net", "process", "sync", "time"] }
 rustix = { version = "1", features = ["fs", "time", "process"] }
 freedesktop-desktop-entry = { version = "0.8.4", default-features = false }

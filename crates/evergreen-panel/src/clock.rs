@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-use chrono::Local;
 use iced::futures::{SinkExt, Stream};
+use jiff::{ZonedDateTime, tz::reset_system_time_zone_cache};
 use rustix::{
     fs::inotify::{self, CreateFlags, ReadFlags, WatchFlags},
     io::Errno,
@@ -13,7 +13,7 @@ use std::{io, mem::MaybeUninit, os::fd::OwnedFd, path::Path, time::Duration};
 use tokio::io::{Interest, unix::AsyncFd};
 
 pub fn display() -> String {
-    Local::now().format("%H:%M").to_string()
+    ZonedDateTime::now().strftime("%H:%M").to_string()
 }
 
 pub fn ticks() -> impl Stream<Item = String> {
@@ -21,8 +21,8 @@ pub fn ticks() -> impl Stream<Item = String> {
         let mut last = String::new();
         let mut watch = Watch::new(Path::new("/etc")).ok();
         loop {
-            let now = Local::now();
-            let label = now.format("%H:%M").to_string();
+            let now = ZonedDateTime::now();
+            let label = now.strftime("%H:%M").to_string();
             if last != label {
                 if output.send(label.clone()).await.is_err() {
                     return;
@@ -30,13 +30,14 @@ pub fn ticks() -> impl Stream<Item = String> {
                 last = label;
             }
             if let Some(ref watcher) = watch {
-                if watcher.wait(now.timestamp()).await.is_ok() {
+                if watcher.wait(now.timestamp().as_second()).await.is_ok() {
                     continue;
                 }
                 watch = None;
             }
             // Keep the clock usable if file watches or timers are unavailable.
             tokio::time::sleep(Duration::from_secs(1)).await;
+            reset_system_time_zone_cache();
         }
     })
 }
@@ -102,8 +103,8 @@ impl Watch {
             }) => result,
             result = self.zone.async_io(Interest::READABLE, localtime_changed) => {
                 result?;
-                // Chrono caches the local offset for up to one second.
-                tokio::time::sleep(Duration::from_secs(1)).await;
+                // Jiff keeps the zone for five minutes.
+                reset_system_time_zone_cache();
                 Ok(())
             }
         }
@@ -126,13 +127,14 @@ fn localtime_changed(fd: &OwnedFd) -> io::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use jiff::Timestamp;
     use tokio::time::timeout;
 
     #[tokio::test]
     async fn missed_minute_is_due_immediately() {
         let dir = tempfile::tempdir().unwrap();
         let watcher = Watch::new(dir.path()).unwrap();
-        let before_suspend = Local::now().timestamp() - 3600;
+        let before_suspend = Timestamp::now().as_second() - 3600;
         timeout(Duration::from_secs(2), watcher.wait(before_suspend))
             .await
             .unwrap()
@@ -143,7 +145,7 @@ mod tests {
     async fn timezone_replacement_interrupts_a_future_deadline() {
         let dir = tempfile::tempdir().unwrap();
         let watcher = Watch::new(dir.path()).unwrap();
-        let future = Local::now().timestamp() + 3600;
+        let future = Timestamp::now().as_second() + 3600;
         let staged = dir.path().join("staged");
         std::fs::write(&staged, []).unwrap();
         assert!(

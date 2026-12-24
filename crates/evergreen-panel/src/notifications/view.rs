@@ -10,7 +10,6 @@ use crate::{
     launcher::symbols::{Symbol, icon},
     pointer, quick, volume,
 };
-use chrono::{DateTime, Local, TimeZone, Utc};
 use evergreen_settings::{icons, theme};
 use iced::{
     Alignment::Center,
@@ -18,6 +17,7 @@ use iced::{
     widget::{button, column, container, image, keyed_column, mouse_area, rule, scrollable, text},
     window,
 };
+use jiff::{Timestamp, ZonedDateTime};
 use std::{sync::LazyLock, time::Duration};
 
 pub const WIDTH: u32 = 360;
@@ -64,7 +64,7 @@ impl Card {
             stay,
             seen: Duration::ZERO,
             shown: None,
-            arrived: Utc::now(),
+            arrived: Timestamp::now(),
             kept: false,
             unread: false,
         }
@@ -155,7 +155,7 @@ impl Card {
             });
         let caption = line(app, 13., Font::DEFAULT, theme::MUTED, text::Wrapping::None);
         let time = listed.map(|_| {
-            text(when(self.arrived, &Local::now()))
+            text(when(self.arrived, &ZonedDateTime::now()))
                 .size(13)
                 .color(theme::MUTED)
                 .wrapping(text::Wrapping::None)
@@ -251,18 +251,14 @@ impl Card {
 }
 
 /// The time of day, then the weekday, then the date.
-fn when<Z: TimeZone>(at: DateTime<Utc>, now: &DateTime<Z>) -> String
-where
-    Z::Offset: std::fmt::Display,
-{
-    let at = at.with_timezone(&now.timezone());
-    let days = now.date_naive() - at.date_naive();
-    let format = match days.num_days() {
+fn when(at: Timestamp, now: &ZonedDateTime) -> String {
+    let at = at.to_zoned_datetime(now.time_zone().clone());
+    let format = match (now.date() - at.date()).get_days() {
         0 => "%H:%M",
         1..7 => "%a %H:%M",
         _ => "%b %-d",
     };
-    at.format(format).to_string()
+    at.strftime(format).to_string()
 }
 
 pub fn stacked(heights: impl Iterator<Item = u32>) -> u32 {
@@ -474,13 +470,16 @@ impl Stack {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use chrono::FixedOffset;
+    use jiff::{SignedDuration, civil::date, tz};
 
     #[test]
     fn a_message_shows_when_it_arrived() {
-        let zone = FixedOffset::east_opt(3600).unwrap();
-        let now = zone.with_ymd_and_hms(2026, 12, 23, 0, 30, 0).unwrap();
-        let ago = |minutes| when((now - chrono::TimeDelta::minutes(minutes)).to_utc(), &now);
+        let zone = tz::offset(1).to_time_zone();
+        let now = date(2026, 12, 23)
+            .at(0, 30, 0, 0)
+            .to_zoned_datetime(zone)
+            .unwrap();
+        let ago = |minutes| when(now.timestamp() - SignedDuration::from_mins(minutes), &now);
         assert_eq!(ago(25), "00:05");
         assert_eq!(ago(31), "Tue 23:59");
         assert_eq!(ago(6 * 1440), "Thu 00:30");

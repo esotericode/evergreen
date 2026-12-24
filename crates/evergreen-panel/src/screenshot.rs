@@ -342,7 +342,7 @@ fn keep(shot: &Shot, area: Option<Area>) -> io::Result<Saved> {
     let (png, icon) = encode(shot, area)?;
     let png: Arc<[u8]> = png.into();
     clipboard::offer(png.clone());
-    let name = chrono::Local::now().format("Screenshot %Y-%m-%d %H-%M-%S");
+    let name = jiff::ZonedDateTime::now().strftime("Screenshot %Y-%m-%d %H-%M-%S");
     let folder = folders::pictures()
         .ok_or_else(|| io::Error::from(ErrorKind::NotFound))
         .map(|pictures| pictures.join("Screenshots"))
