@@ -33,17 +33,30 @@ def exercise(mouse, pointer, wait, screenshot, run, enters):
                 and not match(x, 50 + height + 6, 35))
 
     def symbol():
-        # Tell the symbols apart by what is lit in them.
-        shot = sp.check_output(["grim", "-g", "1146,688 20x20", "-t", "ppm", "-"], timeout=5)
-        head = b"P6\n20 20\n255\n"
+        # Go by its shape. A wider font for the clock moves it to the left.
+        width, height = 36, 20
+        shot = sp.check_output(
+            ["grim", "-g", f"1136,688 {width}x{height}", "-t", "ppm", "-"], timeout=5)
+        head = f"P6\n{width} {height}\n255\n".encode()
         assert shot.startswith(head)
-        light = [min(shot[at:at + 3]) > 150 for at in range(len(head), len(shot), 3)]
-        total, foot = sum(light), sum(light[15 * 20:18 * 20])
-        # The socket is wide at the bottom. The fan has its dot there, and the
-        # stroke through it ends above. A dot alone means it is connecting.
-        name = ("none" if not total else "dot" if total < 20 else
-                "cable" if foot > 10 else "fan" if foot > 2 else "slash")
-        symbols.append((name, total, foot))
+        pixels = shot[len(head):]
+        lit = {(at % width, at // width) for at in range(width * height)
+               if min(pixels[3 * at:3 * at + 3]) > 150}
+        total, foot = len(lit), sum(15 <= y < 18 for _, y in lit)
+        pieces = 0
+        while lit:
+            pieces += 1
+            edge = [lit.pop()]
+            while edge:
+                x, y = edge.pop()
+                near = lit & {(x + i, y + j) for i in (-1, 0, 1) for j in (-1, 0, 1)}
+                lit -= near
+                edge += near
+        # The dot and the waves of the fan do not touch. The socket is wide at
+        # the bottom, unlike the stroke. A dot alone means it is connecting.
+        name = ("none" if not total else "fan" if pieces > 1 else "dot" if total < 20 else
+                "cable" if foot > 10 else "slash")
+        symbols.append((name, total, foot, pieces))
         return name
 
     def tell(event):

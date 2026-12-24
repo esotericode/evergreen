@@ -1264,4 +1264,11 @@ Use a second entry for additional work on the same ID. Evidence should let anoth
 - State — Complete on virtual outputs on `feat/l41-wifi`. A [symbol](../../crates/evergreen-panel/src/network/view.rs) beside the speaker replaces the word **Online** and opens the [networks nearby](../../crates/evergreen-panel/src/network.rs). A saved or open one joins with a click, a new one asks for its password in the row. NetworkManager stores the password. New networks belong to the account, see a made-up hardware address and do not get the computer’s name. The package is numbered 0.1.0-27. Updated the README and the interaction, security, limits, quality, architecture and development guides.
 - Evidence — [Design check, privacy choices and results](../research/2026-12-23-wifi.md). 256 unit tests passed. All 104 session cases and 37 panel cases passed in software, on the GPU and with DejaVu. All 54 `--locks` cases and all 35 other `./scripts/check-apps` cases passed, with `wifi` new among them. The worker also joined simulated WPA2, WPA3 and open networks through the real NetworkManager in a virtual machine.
 - Remaining — Nobody has joined a real network with it yet. Hidden networks, networks that ask for a user name and forgetting a network are open.
-- Resume — Merge after the hosted checks. Install trial release 27 while signed out and follow the steps in [STATUS](../../STATUS.md). Password prompts for admin tasks are next.
+- Resume — Merge after the hosted checks. Follow the steps in [STATUS](../../STATUS.md). Password prompts for admin tasks are next.
+
+### 2026-12-23 · L41 follow-up · Trial release 27 installed
+
+- State — [PR #58](https://github.com/esotericode/evergreen/pull/58) is open. The laptop has release 27 from `e820f41`, installed while the trial account was signed out.
+- Evidence — `wifi`, `volume`, `notification-list` and `tray` passed with the packaged programs in software and on the GPU. Pacman verified all 23 files, the session entry validates and the other entries kept their checksums. The first hosted `locks` job failed because the `wifi` test looked for the symbol at a fixed place. It now goes by the shape and passed with Noto Sans and DejaVu.
+- Remaining — No feedback from the trial on release 27 yet.
+- Resume — Merge after the hosted checks.
