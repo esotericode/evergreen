@@ -1209,3 +1209,10 @@ Use a second entry for additional work on the same ID. Evidence should let anoth
 - Evidence — [Rules, review and results](../research/2026-12-23-start-menu.md). On the Iris Xe laptop: 243 unit tests, 101 session cases and 37 panel cases passed on the GPU and in software. DejaVu found a sidebar label that wrapped, now fixed. 52 of 54 `--locks` cases and 33 of 34 other `./scripts/check-apps` cases passed. `power-restart` had a test fault, now fixed and passed 32 of 32. `sleep-prompt` fails as often on `main`. `profiles` passed 5 of 5 when repeated.
 - Remaining — Touch cannot add a favorite. No visible control shows or switches the workspace until L43. Folders are not found by search until L44. Nobody has used the menu in the trial yet.
 - Resume — Merge after the hosted checks. Then finish L43 and L44 from [STATUS](../../STATUS.md) and build trial release 25.
+
+### 2026-12-23 · L43 · Workspace switcher on the taskbar
+
+- State — [PR #53](https://github.com/esotericode/evergreen/pull/53) merged as `281d154`. On `feat/l43-workspace-switcher`: the taskbar shows [**1** and **2**](../../crates/evergreen-panel/src/tasks/workspaces.rs) before the tray icons, and one click switches. The current one looks like the button of the active window. Bars under 840 logical pixels leave the pair out. The bar now chooses its contents from the width it is laid out with. Updated the interaction and quality guides.
+- Evidence — [Design check and results](../research/2026-12-23-workspace-switcher.md). 243 unit tests, 102 session cases and 37 panel cases passed in software. The `volume` case exposed a one-frame layout fault after a change of scale. With the fix it passed 40 of 40 under load.
+- Remaining — Super+T and Super+B skip the pair. Nobody has used it in the trial yet.
+- Resume — Merge after the hosted checks. L44, folders in search, is next.

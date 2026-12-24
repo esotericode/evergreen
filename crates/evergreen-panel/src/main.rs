@@ -43,6 +43,8 @@ const SEMIBOLD: Font = Font {
     ..Font::DEFAULT
 };
 const HEIGHT: u32 = 44;
+/// Bars narrower than this leave out what the window buttons need more.
+const COMPACT: f32 = 840.;
 const QUERY: &str = "menu-search";
 
 fn main() -> Result<(), iced_exwlshell::Error> {
@@ -1155,7 +1157,7 @@ impl Panel {
     }
 
     fn compact(&self) -> bool {
-        self.bar_width > 0 && self.bar_width < 840
+        self.bar_width > 0 && (self.bar_width as f32) < COMPACT
     }
 
     fn view(&self, id: window::Id) -> Element<'_, Message> {
@@ -1196,8 +1198,17 @@ impl Panel {
         if Some(id) != self.bar {
             return self.outside(iced::widget::Space::new().width(Fill).height(Fill).into());
         }
+        // Use the width of this layout. The recorded one follows a new size a
+        // moment later, and until then the old contents could push the buttons
+        // at the end of a narrower bar away from the pointer.
+        let bar = iced::widget::responsive(move |size| self.bar(id, size.width));
+        self.outside(bar.into())
+    }
+
+    fn bar(&self, id: window::Id, width: f32) -> Element<'_, Message> {
+        let dir = self.direction;
         // Preserve two complete window buttons at 640 logical pixels.
-        let compact = self.compact();
+        let compact = width < COMPACT;
         let enabled = self.menu.popup.is_none()
             && self.tasks.access() == Some(evergreen_state::TaskAccess::Available);
         let focused = |test: fn(&tray::Menu) -> bool| self.menu.tray.as_ref().is_some_and(test);
@@ -1220,7 +1231,7 @@ impl Panel {
         .on_press(Message::Toggle)
         .style(|_, status| raised(status, self.menu.popup.is_some() && self.menu.launcher()));
 
-        let bar = container(
+        container(
             flow![
                 dir,
                 launcher,
@@ -1236,11 +1247,13 @@ impl Panel {
                     .catalog
                     .settings_error
                     .map(|error| text(error).size(13).color(theme::ERROR)),
+                // A narrow bar needs the room for its window buttons.
+                (!compact && !self.standalone)
+                    .then(|| self.tasks.workspaces(dir))
+                    .flatten(),
                 self.tray
                     .view(compact, enabled, self.menu.tray.as_ref(), dir),
-                self.status
-                    .as_ref()
-                    .map(|s| s.view(self.bar_width < 1000, dir)),
+                self.status.as_ref().map(|s| s.view(width < 1000., dir)),
                 (!self.standalone).then(|| self.notifications.bell(
                     enabled,
                     self.menu.notifications || focused(tray::Menu::bell_selected),
@@ -1259,8 +1272,8 @@ impl Panel {
         .padding(dir.padding(0., 6.))
         .center_y(Fill)
         .width(Fill)
-        .style(|_| container::Style::default().background(theme::BAR));
-        self.outside(bar.into())
+        .style(|_| container::Style::default().background(theme::BAR))
+        .into()
     }
 
     // Children get first refusal so the launcher button still toggles once.

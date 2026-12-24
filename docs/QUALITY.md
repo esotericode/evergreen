@@ -18,7 +18,7 @@ For the [wallpaper example](research/2026-12-21-desktop-design.md), run the [lau
 
 ```sh
 cargo +stable test --locked -p evergreen-panel --bin evergreen-panel wallpaper_search_hands_off
-cargo +stable test --locked -p evergreen-session --test private -- --ignored wallpaper_settings terminal_settings quick_settings workspace_arrows touchpad_settings screen_lock_settings
+cargo +stable test --locked -p evergreen-session --test private -- --ignored wallpaper_settings terminal_settings quick_settings workspace_buttons touchpad_settings screen_lock_settings
 ```
 
 Expect one unit case and ten live cases. With a matching Settings entry, Start hands off to an application. A missing entry offers no built-in picker. Preview, cancel, save and repair stay in Settings. Workspace switching remains a direct action. These tests check behavior. Finding the right control unaided still needs observation.
