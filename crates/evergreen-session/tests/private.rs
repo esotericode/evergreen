@@ -3297,9 +3297,9 @@ fn print_saves_and_copies_an_area_or_the_whole_display() {
     };
     let chooser = |run: &Run, open: bool| {
         expect_frame(run, "area chooser", |pixels| {
-            // The bar is darker, and the hint lies above it.
+            // The bar is darker. The hint lies above it, as wide as its font.
             let at = |x: usize, y: usize| pixels[(y * 1280 + x) * 3];
-            (at(1270 - 100, 680) < 20) == open && (at(440, 608) == 35) == open
+            (at(1270 - 100, 680) < 20) == open && (at(640, 594) == 35) == open
         });
     };
     let paste = |run: &Run| {

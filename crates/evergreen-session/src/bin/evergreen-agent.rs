@@ -196,7 +196,6 @@ impl Agent {
         let line = request
             .encode()
             .ok_or_else(|| failed(io::Error::other("unexpected question")))?;
-        let _turn = self.turn.lock().await;
         let mut child = Command::new(&self.prompt)
             .arg("--ask-password")
             .stdin(Stdio::piped())
@@ -237,16 +236,20 @@ impl Agent {
         let Some(uid) = choose(&users(&identities), own) else {
             return Err(Error::Failed("No account can answer".into()));
         };
+        let program = program(details.get("polkit.subject-pid"));
+        let command = command(details.get("polkit.caller-pid"), message);
         let ask = async {
+            // Get in line before anything that takes time.
+            let _turn = self.turn.lock().await;
             let user = account(uid)
                 .await
                 .map_err(|error| Error::Failed(error.to_string()))?;
             self.ask(&Request {
                 user,
                 own: uid == own,
-                program: program(details.get("polkit.subject-pid")),
+                program,
                 message: message.to_owned(),
-                command: command(details.get("polkit.caller-pid"), message),
+                command,
                 cookie: cookie.to_owned(),
             })
             .await
