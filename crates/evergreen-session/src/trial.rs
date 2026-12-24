@@ -100,13 +100,8 @@ impl Account {
             .env("SHELL", &self.shell)
             .env("XDG_CURRENT_DESKTOP", "Evergreen")
             .env("XDG_SESSION_DESKTOP", "evergreen-trial");
-        for (name, default) in [
-            ("XDG_CONFIG_HOME", ".config"),
-            ("XDG_DATA_HOME", ".local/share"),
-            ("XDG_STATE_HOME", ".local/state"),
-            ("XDG_CACHE_HOME", ".cache"),
-        ] {
-            let path = env::var_os(name)
+        let private = |name: &str, default: &str| {
+            env::var_os(name)
                 .map(PathBuf::from)
                 .filter(|p| {
                     p.is_absolute()
@@ -115,13 +110,33 @@ impl Account {
                             .components()
                             .any(|part| part == std::path::Component::ParentDir)
                 })
-                .unwrap_or_else(|| self.home.join(default));
-            command.env(name, path);
-        }
+                .unwrap_or_else(|| self.home.join(default))
+        };
+        let config = private("XDG_CONFIG_HOME", ".config");
+        command
+            .env("XDG_CONFIG_HOME", &config)
+            .env("XDG_DATA_HOME", private("XDG_DATA_HOME", ".local/share"))
+            .env("XDG_STATE_HOME", private("XDG_STATE_HOME", ".local/state"))
+            .env("XDG_CACHE_HOME", private("XDG_CACHE_HOME", ".cache"));
         for name in ["LANG", "XDG_SESSION_ID", "XDG_SEAT", "XDG_VTNR"] {
             if let Some(value) = env::var_os(name) {
                 command.env(name, value);
             }
+        }
+        // Qt loads KDE's colors by itself only under Plasma. Without them, KDE
+        // programs and Chrome's Qt theme fall back to a light window with a
+        // blue title. Qt ignores the name if the plugin is not installed.
+        let theme = env::var_os("QT_QPA_PLATFORMTHEME").filter(|name| !name.is_empty());
+        command.env(
+            "QT_QPA_PLATFORMTHEME",
+            theme.unwrap_or_else(|| "kde".into()),
+        );
+        // Plasma keeps the choices of its global theme here.
+        let defaults = config.join("kdedefaults");
+        if defaults.is_dir() && !defaults.as_os_str().as_encoded_bytes().contains(&b':') {
+            let mut dirs = defaults.into_os_string();
+            dirs.push(":/etc/xdg");
+            command.env("XDG_CONFIG_DIRS", dirs);
         }
     }
 }
@@ -283,6 +298,31 @@ mod tests {
         drop(account);
         let _second = open().unwrap();
         assert!(home.join("Keep").is_file());
+    }
+
+    #[test]
+    fn kde_colors_reach_programs() {
+        let temp = tempfile::tempdir().unwrap();
+        let home = temp.path().canonicalize().unwrap();
+        let uid = rustix::process::getuid().as_raw();
+        let record = format!("{NAME}:x:{uid}:101::{}:/bin/bash", home.display());
+        let account = Account::validate(uid, &record, &home).unwrap();
+        let get = |key: &str| {
+            let mut app = Command::new("/usr/bin/true");
+            app.env_clear();
+            account.apply(&mut app);
+            app.get_envs()
+                .find(|(name, _)| *name == key)
+                .and_then(|(_, value)| value.map(|v| v.to_owned()))
+        };
+        assert_eq!(get("QT_QPA_PLATFORMTHEME"), Some("kde".into()));
+        assert_eq!(get("XDG_CONFIG_DIRS"), None);
+        let defaults = home.join(".config/kdedefaults");
+        fs::create_dir_all(&defaults).unwrap();
+        assert_eq!(
+            get("XDG_CONFIG_DIRS"),
+            Some(format!("{}:/etc/xdg", defaults.display()).into())
+        );
     }
 
     #[test]

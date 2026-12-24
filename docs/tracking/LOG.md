@@ -1275,7 +1275,14 @@ Use a second entry for additional work on the same ID. Evidence should let anoth
 
 ### 2026-12-23 · L47 · Evergreen in an everyday account
 
-- State — Complete in a virtual machine on `feat/l47-own-account`. The maintainer asked to sign in with their usual account on a second laptop. The [launcher](../../crates/evergreen-session/src/trial.rs) accepts an account that was [prepared](../OWN-ACCOUNT.md) with one file, and refuses while that account has another desktop open. See [decision 0009](../decisions/0009-own-account.md). The package is numbered 0.1.0-28.
+- State — [PR #59](https://github.com/esotericode/evergreen/pull/59) merged as `7083574`. The maintainer asked to sign in with their usual account on a second laptop. The [launcher](../../crates/evergreen-session/src/trial.rs) accepts an account that was [prepared](../OWN-ACCOUNT.md) with one file, and refuses while that account has another desktop open. See [decision 0009](../decisions/0009-own-account.md). The package is numbered 0.1.0-28.
 - Evidence — [Checks](../research/2026-12-23-own-account.md). An ordinary account signed in through logind, used Start, locked and signed out, with its files unchanged. Google Chrome deleted cookies saved under Plasma after one start under Evergreen. `--password-store=kwallet6` prevents that. 258 unit tests passed. The first package crashed on the second laptop because it was tuned to the test laptop’s processor. It now builds for any x86-64 processor.
-- Remaining — Nobody has signed in to a real everyday account yet. The login screen does not say why it refused.
-- Resume — Merge after the hosted checks. Prepare the second laptop with the guide, then install release 28 there.
+- Remaining — The login screen does not say why it refused.
+- Resume — Release 28 is installed on the second laptop. Act on what the maintainer finds there.
+
+### 2026-12-24 · L48 · KDE colors in an everyday account
+
+- State — Complete on `feat/l48-qt-colors`. The maintainer signed in with their usual account and found Chrome with a blue title bar and Konsole with a light toolbar. The [launcher](../../crates/evergreen-session/src/trial.rs) now asks Qt for KDE’s color plugin. The package is numbered 0.1.0-29.
+- Evidence — [Report](../research/2026-12-24-kde-colors.md). Chrome with its Qt theme and Konsole were light before and dark after, in a private session on that laptop. 259 unit tests passed.
+- Remaining — KDE programs follow Plasma’s color scheme, not App colors in Evergreen Settings.
+- Resume — Merge after the hosted checks. Install release 29 on the second laptop after signing out.
