@@ -1,12 +1,15 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 mod applications;
 mod clock;
+mod controls;
 mod direction;
 mod feedback;
+mod field;
 mod launcher;
 mod network;
 mod notifications;
 mod pointer;
+mod prompt;
 mod quick;
 mod status;
 mod tasks;
@@ -54,6 +57,11 @@ fn start_width(compact: bool) -> u32 {
 const QUERY: &str = "menu-search";
 
 fn main() -> Result<(), iced_exwlshell::Error> {
+    // The same program, so that both look alike. A process of its own, so
+    // that no administrator's password ever passes through the taskbar.
+    if std::env::args().nth(1).as_deref() == Some("--ask-password") {
+        return prompt::run();
+    }
     let endpoint = tasks::endpoint();
     let notices = endpoint
         .as_ref()

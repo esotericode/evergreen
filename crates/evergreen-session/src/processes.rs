@@ -24,6 +24,8 @@ pub enum Role {
     Manager,
     Panel,
     Client,
+    /// Asks for passwords. The desktop works without it.
+    Agent,
 }
 
 pub struct Children {
@@ -80,6 +82,10 @@ impl Children {
                 }
                 if let Some(index) = self.running.iter().position(|&(id, _)| id == pid) {
                     let (_, role) = self.running.remove(index);
+                    if role == Role::Agent {
+                        eprintln!("no password prompts until the next login: {status}");
+                        continue;
+                    }
                     return Ok((role, status));
                 }
             }

@@ -1,8 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! The password field. Escape and Tab belong to the list around it, and a
+//! A password field. Escape and Tab belong to the controls around it, and a
 //! press on another control does not take the text cursor away.
-use super::Event as Change;
-use crate::Message;
 use iced::{
     Element, Event, Length, Rectangle, Renderer, Size, Theme,
     advanced::{
@@ -11,16 +9,16 @@ use iced::{
     },
     keyboard::{self, key::Named},
     widget::TextInput,
-    window,
 };
 
-pub fn watch<'a>(id: window::Id, input: TextInput<'a, Message>) -> Element<'a, Message> {
-    Element::new(Field(id, input))
+/// `pressed` tells that a click put the text cursor into the field.
+pub fn watch<'a, M: Clone + 'a>(pressed: M, input: TextInput<'a, M>) -> Element<'a, M> {
+    Element::new(Field(pressed, input))
 }
 
-struct Field<'a>(window::Id, TextInput<'a, Message>);
+struct Field<'a, M>(M, TextInput<'a, M>);
 
-impl Widget<Message, Theme, Renderer> for Field<'_> {
+impl<M: Clone> Widget<M, Theme, Renderer> for Field<'_, M> {
     fn update(
         &mut self,
         tree: &mut Tree,
@@ -29,10 +27,10 @@ impl Widget<Message, Theme, Renderer> for Field<'_> {
         cursor: mouse::Cursor,
         renderer: &Renderer,
         clipboard: &mut dyn Clipboard,
-        shell: &mut Shell<'_, Message>,
+        shell: &mut Shell<'_, M>,
         viewport: &Rectangle,
     ) {
-        // The panel reads them with Enter and the arrows, in the same order.
+        // The surface reads them with Enter and the arrows, in the same order.
         if let Event::Keyboard(keyboard::Event::KeyPressed {
             key: keyboard::Key::Named(Named::Escape | Named::Tab),
             ..
@@ -49,7 +47,7 @@ impl Widget<Message, Theme, Renderer> for Field<'_> {
             if !cursor.is_over(layout.bounds()) {
                 return;
             }
-            shell.publish(Message::Network(Change::Edit(self.0)));
+            shell.publish(self.0.clone());
         }
         self.1.update(
             tree, event, layout, cursor, renderer, clipboard, shell, viewport,

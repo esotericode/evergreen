@@ -509,6 +509,17 @@ impl Session {
                 if let Some(idle) = children.locker.as_mut().and_then(|l| l.idle.as_mut()) {
                     idle.arm();
                 }
+                if self.trial.is_some() {
+                    let mut agent = self.command(self.bin.join("evergreen-agent"));
+                    // For the prompts. Without the GPU the desktop behind
+                    // them is black instead of dimmed, but they still work.
+                    agent
+                        .env("ICED_BACKEND", "wgpu,tiny-skia")
+                        .env("WGPU_BACKEND", "vulkan");
+                    if let Err(error) = children.start(Role::Agent, &mut agent) {
+                        eprintln!("no password prompts: {error}");
+                    }
+                }
                 self.notify.ready(&status)?;
                 self.launched = true;
             } else {
