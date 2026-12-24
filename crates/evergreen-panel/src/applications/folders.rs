@@ -72,6 +72,28 @@ impl Catalog {
             .map(AsRef::as_ref)
     }
 
+    /// Open a folder that is not one of the usual ones.
+    pub fn open(&self, path: PathBuf) -> Option<impl Future<Output = bool> + use<>> {
+        let by = |app: &Arc<Application>| Some(app.folder.as_ref()?.1.clone());
+        let by = self.pages.iter().find_map(by)?;
+        let deadline = super::now() + super::LAUNCH_TIMEOUT;
+        Some(async move {
+            let find = move || {
+                let folder = Folder {
+                    name: path.file_name()?.to_str()?.to_owned(),
+                    usual: "",
+                    icon: "folder",
+                    path,
+                };
+                Application::folders(super::default_paths(), &by, vec![folder]).pop()
+            };
+            match tokio::task::spawn_blocking(find).await {
+                Ok(Some(app)) => Arc::new(app).launch(deadline).await,
+                _ => false,
+            }
+        })
+    }
+
     pub(super) fn add_folders(
         &mut self,
         folders: Vec<Folder>,

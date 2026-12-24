@@ -12,6 +12,7 @@ mod notifications;
 mod pointer;
 mod prompt;
 mod quick;
+mod screenshot;
 mod status;
 mod tasks;
 mod tray;
@@ -20,7 +21,7 @@ mod wallpaper;
 use applications::{Application, Catalog};
 use direction::{Direction, flow};
 use evergreen_settings::theme;
-use evergreen_state::{SessionAction, TaskAction, TaskRequest};
+use evergreen_state::{SessionAction, SpecialKey, TaskAction, TaskRequest};
 use iced::{
     Alignment, Border, Color, Element, Event, Fill, Font, Subscription, Task, Theme, event,
     keyboard,
@@ -150,8 +151,9 @@ enum Message {
     Network(network::Event),
     VolumeOpen,
     VolumeEdit(window::Id, evergreen_panel::audio::Edit),
-    SoundKey(evergreen_state::SoundPress),
+    SpecialKey(evergreen_state::SpecialPress),
     Media(media::Event),
+    Screenshot(screenshot::Event),
     VolumeRepeat(u64),
     PanelShortcut(evergreen_state::PanelShortcut),
     TaskList(tasks::Start, tasks::Strip),
@@ -208,6 +210,7 @@ struct Panel {
     notifications: notifications::Stack,
     volume_key: volume::Hold,
     media: media::Media,
+    screenshot: screenshot::Screenshot,
     bar_width: i32,
     direction: Direction,
     menu: Menu,
@@ -236,6 +239,7 @@ impl Panel {
             notifications: notifications::Stack::default(),
             volume_key: volume::Hold::default(),
             media: media::Media::default(),
+            screenshot: screenshot::Screenshot::default(),
             bar_width: 0,
             direction: if std::env::args().any(|arg| arg == "--rtl") {
                 Direction::Rtl
@@ -650,6 +654,19 @@ impl Panel {
         Task::perform(app.launch(deadline), move |ok| Message::Launched(id, ok))
     }
 
+    fn open_screenshots(&mut self) -> Task<Message> {
+        if matches!(self.launch, Launch::Running | Launch::Waiting(..)) {
+            return Task::none();
+        }
+        let folder = self.screenshot.folder.clone();
+        let Some(open) = folder.and_then(|path| self.launcher.catalog.open(path)) else {
+            return Task::none();
+        };
+        let id = window::Id::unique();
+        self.launch = Launch::Running;
+        Task::perform(open, move |ok| Message::Launched(id, ok))
+    }
+
     fn quick_launch(&mut self, index: usize, deadline: Duration) -> Task<Message> {
         if self.menu.popup.is_some() || matches!(self.launch, Launch::Running | Launch::Waiting(..))
         {
@@ -679,8 +696,10 @@ impl Panel {
             task
         };
         if refresh {
+            let available = self.tasks.access() == Some(evergreen_state::TaskAccess::Available);
             return Task::batch([
                 task,
+                self.screenshot.follow(self.tasks.unlocked(), available),
                 self.tasks
                     .sync_switcher(&mut self.switcher, self.outputs.first().copied()),
             ]);
@@ -699,8 +718,12 @@ impl Panel {
                 use notifications::Change::{Choose, Clear};
                 let now = Instant::now();
                 let done = matches!(change, Choose(..) | Clear);
+                let ours = matches!(change, Choose(screenshot::CARD, _));
                 if self.notifications.update(change, now) {
-                    let cards = self.show_notifications(now);
+                    let mut cards = self.show_notifications(now);
+                    if ours {
+                        cards = Task::batch([cards, self.open_screenshots()]);
+                    }
                     if !self.menu.notifications {
                         return cards;
                     }
@@ -726,21 +749,42 @@ impl Panel {
                     return self.dismiss();
                 }
             }
-            Message::SoundKey(press) if press.current() => {
-                use evergreen_state::SoundKey;
+            // The displays are frozen already, so the second press may be late.
+            Message::SpecialKey(press)
+                if press.key == Some(SpecialKey::Screenshot) && self.screenshot.choosing() =>
+            {
+                return self.screenshot.press();
+            }
+            Message::SpecialKey(press) if press.current() => {
                 let audio = self.status.as_mut().and_then(|s| s.audio.as_mut());
                 let next = self.volume_key.press(press.key, audio);
                 let notice = match press.key {
+                    Some(SpecialKey::Screenshot) => {
+                        return Task::batch([next, self.screenshot.press()]);
+                    }
                     Some(key) if key.media() => {
                         self.media.press(key);
                         return next;
                     }
                     Some(_) if self.status.is_none() => return next,
-                    Some(SoundKey::Microphone) => self.show_notice(feedback::Notice::Microphone),
+                    Some(SpecialKey::Microphone) => self.show_notice(feedback::Notice::Microphone),
                     Some(_) => self.show_volume(),
                     None => return next,
                 };
                 return Task::batch([next, notice]);
+            }
+            Message::Screenshot(event) => {
+                let screens = self.screenshot.update(event, &self.outputs);
+                if self.screenshot.choosing() && self.menu.popup.is_some() {
+                    return Task::batch([self.dismiss(), screens]);
+                }
+                return screens;
+            }
+            Message::Closed(id) | Message::Escape(id) if self.screenshot.owns(id) => {
+                return self.screenshot.cancel();
+            }
+            Message::MenuKey(id, keyboard::key::Named::Enter) if self.screenshot.owns(id) => {
+                return self.screenshot.press();
             }
             Message::Media(event) => {
                 if self.media.update(event) {
@@ -1128,6 +1172,10 @@ impl Panel {
                         );
                         return Task::batch([close, expiry]);
                     }
+                    Entry::Screenshot => {
+                        self.screenshot.wait();
+                        return self.dismiss();
+                    }
                     Entry::Desktop(_) | Entry::Workspaces(_) => {
                         if let Some(origin) = self.menu.desktop.take() {
                             let action = if let Entry::Workspaces(current) = entry {
@@ -1232,13 +1280,15 @@ impl Panel {
     }
 
     // Tray popups and the cards share a corner, so an open one goes first.
-    // Something private should not appear over a presentation either.
+    // Something private should not appear over a presentation either. The
+    // picture for a screenshot already has the cards that were there.
     fn notification_mode(&self) -> notifications::Mode {
         use notifications::Mode;
         // Start and a card fit beside each other from this width.
         let narrow = self.bar_width > 0 && self.bar_width < 912;
         let menu = self.menu.popup.is_some() && (!self.menu.launcher() || narrow);
-        if self.outputs.is_empty() || menu || !self.tasks.unlocked() {
+        let covered = menu || self.screenshot.choosing();
+        if self.outputs.is_empty() || covered || !self.tasks.unlocked() {
             Mode::Hidden
         } else if self.tasks.fullscreen() {
             Mode::Urgent
@@ -1267,6 +1317,9 @@ impl Panel {
         }
         if self.notifications.surface == Some(id) {
             return self.notifications.view(&self.launcher.icons, dir);
+        }
+        if let Some(screen) = self.screenshot.view(id) {
+            return screen;
         }
         if self.switcher == Some(id) {
             return self.tasks.switcher(&self.launcher.icons, dir);

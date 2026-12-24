@@ -85,15 +85,28 @@ fn named(text: &str, home: &Path) -> Vec<Folder> {
     folders
 }
 
+fn read(home: &Path) -> Vec<Folder> {
+    let text = config_home(None)
+        .and_then(|dir| source(&dir.join("user-dirs.dirs"), false).ok()?)
+        .unwrap_or_default();
+    named(&text, home)
+}
+
+/// Where pictures go, whether it exists yet or not. The home folder itself if
+/// there is no separate one.
+pub fn pictures() -> Option<PathBuf> {
+    let home = home()?;
+    let mut folders = read(&home).into_iter();
+    let found = folders.find(|folder| folder.usual == "Pictures");
+    Some(found.map_or(home, |folder| folder.path))
+}
+
 /// The folders that exist now. Call this on a worker.
 pub fn existing() -> Vec<Folder> {
     let Some(home) = home() else {
         return vec![];
     };
-    let text = config_home(None)
-        .and_then(|dir| source(&dir.join("user-dirs.dirs"), false).ok()?)
-        .unwrap_or_default();
-    let folders = named(&text, &home);
+    let folders = read(&home);
     // One of them can be on a network drive that does not answer. The list
     // of applications must not wait for it.
     let (found, answers) = mpsc::channel();

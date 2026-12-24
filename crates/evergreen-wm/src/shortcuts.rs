@@ -10,24 +10,25 @@ use crate::{
         wm::river_seat_v1::Modifiers,
     },
 };
-use evergreen_state::{PanelTarget, SoundKey, layout::Placement};
+use evergreen_state::{PanelTarget, SpecialKey, layout::Placement};
 use std::time::Instant;
 use wayland_client::{Connection, Dispatch, QueueHandle, delegate_noop};
 use xkeysym::key;
 
 delegate_noop!(State: ignore Bindings);
 
-const SOUND: [(u32, SoundKey); 9] = [
-    (key::XF86_AudioLowerVolume, SoundKey::Down),
-    (key::XF86_AudioRaiseVolume, SoundKey::Up),
-    (key::XF86_AudioMute, SoundKey::Mute),
-    (key::XF86_AudioMicMute, SoundKey::Microphone),
+const SPECIAL: [(u32, SpecialKey); 10] = [
+    (key::XF86_AudioLowerVolume, SpecialKey::Down),
+    (key::XF86_AudioRaiseVolume, SpecialKey::Up),
+    (key::XF86_AudioMute, SpecialKey::Mute),
+    (key::XF86_AudioMicMute, SpecialKey::Microphone),
     // Keyboards have one key for both. A headset can also ask for a pause.
-    (key::XF86_AudioPlay, SoundKey::Play),
-    (key::XF86_AudioPause, SoundKey::Pause),
-    (key::XF86_AudioStop, SoundKey::Stop),
-    (key::XF86_AudioNext, SoundKey::Next),
-    (key::XF86_AudioPrev, SoundKey::Previous),
+    (key::XF86_AudioPlay, SpecialKey::Play),
+    (key::XF86_AudioPause, SpecialKey::Pause),
+    (key::XF86_AudioStop, SpecialKey::Stop),
+    (key::XF86_AudioNext, SpecialKey::Next),
+    (key::XF86_AudioPrev, SpecialKey::Previous),
+    (key::Print, SpecialKey::Screenshot),
 ];
 
 enum WorkspaceRequest {
@@ -49,8 +50,8 @@ pub struct Shortcuts {
     lock: Option<Binding>,
     brightness: Option<[Binding; 2]>,
     held: Option<Binding>,
-    sound: Vec<(Binding, SoundKey)>,
-    sound_held: Option<Binding>,
+    special: Vec<(Binding, SpecialKey)>,
+    special_held: Option<Binding>,
     desktop: Option<Binding>,
     toggle_desktop: bool,
     panel: Vec<(Binding, PanelTarget)>,
@@ -143,17 +144,17 @@ impl Shortcuts {
                     .map(|symbol| keys.get_xkb_binding(seat, symbol, Modifiers::empty(), qh, ()))
             }),
             held: None,
-            sound: if panel {
-                SOUND
-                    .map(|(symbol, sound)| {
+            special: if panel {
+                SPECIAL
+                    .map(|(symbol, special)| {
                         let none = Modifiers::empty();
-                        (keys.get_xkb_binding(seat, symbol, none, qh, ()), sound)
+                        (keys.get_xkb_binding(seat, symbol, none, qh, ()), special)
                     })
                     .into()
             } else {
                 Vec::new()
             },
-            sound_held: None,
+            special_held: None,
             lock: test_lock.then(|| keys.get_xkb_binding(seat, key::l, Modifiers::Mod4, qh, ())),
             exit: private.then(|| {
                 keys.get_xkb_binding(seat, key::Escape, Modifiers::Ctrl | Modifiers::Mod4, qh, ())
@@ -173,7 +174,7 @@ impl Shortcuts {
         for binding in self.brightness.into_iter().flatten() {
             binding.destroy();
         }
-        for (binding, _) in self.sound {
+        for (binding, _) in self.special {
             binding.destroy();
         }
         for binding in self.displays {
@@ -220,7 +221,7 @@ impl Shortcuts {
                 .chain(&self.exit)
                 .chain(&self.lock)
                 .chain(self.brightness.iter().flatten())
-                .chain(self.sound.iter().map(|(binding, _)| binding))
+                .chain(self.special.iter().map(|(binding, _)| binding))
                 .chain(&self.desktop)
                 .chain(self.panel.iter().map(|(binding, _)| binding))
                 .chain(&self.tap)
@@ -313,18 +314,19 @@ impl Dispatch<Binding, ()> for State {
                     }
                     _ => {}
                 }
-            } else if let Some(&(_, sound)) = keys.sound.iter().find(|(key, _)| key == binding) {
+            } else if let Some(&(_, special)) = keys.special.iter().find(|(key, _)| key == binding)
+            {
                 match event {
                     Event::Pressed => {
                         keys.guard = ExitGuard::default();
-                        keys.sound_held = Some(binding.clone());
-                        state.press_sound(Some(sound));
+                        keys.special_held = Some(binding.clone());
+                        state.press_special(Some(special));
                     }
                     Event::Released | Event::StopRepeat
-                        if keys.sound_held.as_ref() == Some(binding) =>
+                        if keys.special_held.as_ref() == Some(binding) =>
                     {
-                        keys.sound_held = None;
-                        state.press_sound(None);
+                        keys.special_held = None;
+                        state.press_special(None);
                     }
                     _ => {}
                 }
@@ -422,14 +424,14 @@ impl State {
         let mut release = false;
         for input in &mut self.inputs {
             stop |= input.shortcuts.held.take().is_some();
-            release |= input.shortcuts.sound_held.take().is_some();
+            release |= input.shortcuts.special_held.take().is_some();
             input.shortcuts.reset();
         }
         if stop {
             self.report("brightness-stop-v1");
         }
         if release {
-            self.press_sound(None);
+            self.press_special(None);
         }
     }
 

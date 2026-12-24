@@ -74,6 +74,19 @@ pub struct Card {
     unread: bool,
 }
 
+impl Change {
+    /// A card from the desktop itself. No application waits for an answer.
+    pub fn own(id: u32, title: &str, body: String, icon: Option<Handle>, opens: bool) -> Self {
+        let stay = Some(Duration::from_secs(8));
+        Self::Show(Box::new(Card {
+            app: "Evergreen".into(),
+            icon,
+            opens,
+            ..Card::new(id, title.into(), body, false, stay)
+        }))
+    }
+}
+
 // The text is private to the application and its reader.
 impl std::fmt::Debug for Card {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {

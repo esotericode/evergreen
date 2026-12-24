@@ -12,6 +12,7 @@ A Wayland desktop with a classic taskbar. Every open window gets its own labeled
 - **Start menu.** Your favorites beside every installed app, filtered as you type. Search also finds folders such as Documents by name. It never looks inside them or at the web.
 - **Windows.** Move, resize, snap to half the screen, maximize, fullscreen, Alt+Tab and two workspaces.
 - **Session.** Sleep, sign out, restart and shut down from Start, password prompts for admin tasks, screen lock, idle dimming, screen off, automatic sleep and the laptop’s brightness, volume, microphone and media keys.
+- **Screenshots.** Press Print, then drag over an area or click for the whole display. The picture is saved and ready to paste.
 - **Settings.** Wallpaper, light or dark apps, default terminal and browser, quick launch, tap to click, lock and power timers.
 
 Wayland apps built with GTK and Qt work. Firefox and Google Chrome are the browsers it is tested with.

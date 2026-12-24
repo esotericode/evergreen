@@ -33,6 +33,7 @@ const DESKTOP: &Keys = &[
     ("Switch workspace", "Super + PgUp / PgDn"),
     ("Tray and volume", "Super + B"),
     ("Notifications", "Super + N"),
+    ("Take a screenshot", "Print"),
     ("Lock the screen", "Super + L"),
     ("Sign out", "Ctrl + Super + Esc twice"),
 ];
