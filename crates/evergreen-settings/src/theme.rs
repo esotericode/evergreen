@@ -23,6 +23,9 @@ pub const ERROR: Color = Color::from_rgb8(255, 164, 148);
 /// A button that shows its shape before it is pointed at.
 pub const RAISED: Color = Color::from_rgb8(50, 50, 50);
 pub const RAISED_HOVER: Color = Color::from_rgb8(72, 72, 72);
+/// The window and the workspace in use on the taskbar, with their outline.
+pub const CURRENT: Color = Color::from_rgb8(62, 62, 62);
+pub const CURRENT_EDGE: Color = Color::from_rgb8(150, 188, 227);
 /// The outline of menus, hints and raised buttons.
 pub const EDGE: Color = Color::from_rgb8(88, 88, 88);
 /// The unfilled part of a slider or meter.

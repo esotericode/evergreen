@@ -3,6 +3,7 @@
 //! handle and revision at button-down, before a later redraw can reuse a slot.
 pub(crate) mod layout;
 mod switcher;
+mod workspaces;
 use crate::{
     Message,
     direction::{Direction, flow},
@@ -1089,7 +1090,7 @@ impl Tasks {
                         } else if hovered {
                             Color::from_rgb8(138, 146, 156)
                         } else if active {
-                            Color::from_rgb8(150, 188, 227)
+                            theme::CURRENT_EDGE
                         } else {
                             Color::from_rgb8(69, 69, 69)
                         },

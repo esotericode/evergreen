@@ -1721,6 +1721,54 @@ fn workspace_move_keeps_desktop_groups_separate_across_recovery() {
     run.finish(true);
 }
 
+/// The left edge of the button for the current workspace. It has the fill of
+/// the active window button, which ends further left.
+#[track_caller]
+fn workspace_button(run: &Run, not: Option<usize>) -> usize {
+    let found = std::cell::Cell::new(0);
+    expect_frame(run, "the current workspace button", |pixels| {
+        let row = &pixels[688 * 1280 * 3..689 * 1280 * 3];
+        // The rounded edge of the other one can pass through the same gray.
+        let first = (900..1260).find(|x| row[x * 3..(x + 16) * 3].iter().all(|&v| v == 62));
+        found.set(first.unwrap_or_default());
+        first.is_some() && first != not
+    });
+    found.get()
+}
+
+#[test]
+#[ignore = "requires private River, wev, grim and wtype"]
+fn workspace_buttons_switch_with_one_click_and_mark_the_current_one() {
+    let mut run = two_clients(false);
+    let mut mouse = Mouse::new(&run.socket());
+    let mut click = |x: usize| {
+        mouse.move_to(x as _, 698);
+        mouse.button(0x110, true);
+        mouse.button(0x110, false);
+    };
+    let one = workspace_button(&run, None);
+    // The current one does nothing, so a double click cannot switch back.
+    click(one + 12);
+    click(one + 12);
+    run.type_in("a", "second", &["first"]);
+    click(one + 28 + 12);
+    expect_tasks(&run, None, 0, &[]);
+    let two = workspace_button(&run, Some(one));
+    assert_eq!(two - one, 28);
+    click(two + 12);
+    click(one + 12);
+    expect_tasks(&run, Some(1), 2, &[]);
+    assert_eq!(workspace_button(&run, Some(two)), one);
+    run.type_in("b", "second", &["first"]);
+    // The shortcuts move the mark too.
+    run.keys(NEXT_WORKSPACE);
+    assert_eq!(workspace_button(&run, Some(one)), two);
+    run.keys(PREVIOUS_WORKSPACE);
+    expect_tasks(&run, Some(1), 2, &[]);
+    kill_process(Pid::from_child(&run.child), Signal::INT).unwrap();
+    run.finish(true);
+}
+
 #[test]
 #[ignore = "requires private River, wev, grim and wtype"]
 fn workspace_menus_can_send_a_minimized_task_and_return_from_an_empty_desktop() {

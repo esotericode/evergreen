@@ -81,7 +81,7 @@ Keep the active task visible when the list closes. Shorten long names in the mid
 
 **[Two workspaces](research/2026-12-20-workspaces.md).** Press Super+Page Up or Super+Page Down to switch. Both directions wrap. The taskbar, Super+T, Alt+Tab and Show Desktop follow the active workspace. Returning restores its last eligible focus. Minimized tasks stay on that workspace’s bar. An empty workspace has no application focus.
 
-Type `workspace` in Start to switch without the shortcut. The result names the other workspace. A switcher on the taskbar is planned.
+The taskbar shows [**1** and **2**](research/2026-12-23-workspace-switcher.md) before the tray icons. The outlined one is on screen, like the button of the active window. Click the other to switch. Clicking the current one does nothing, so a double click cannot switch back. Bars under 840 logical pixels leave the pair out and keep the room for window buttons. Typing `workspace` in Start works everywhere and names the other workspace.
 
 Press Super+Shift+Page Up or Super+Shift+Page Down to send the focused window to the other workspace. Or right-click a task and choose **Move to workspace 1** or **Move to workspace 2**. The owner and its linked dialogs move together. You stay on the source workspace. A minimized task stays minimized. A task sent while hidden by Show Desktop arrives minimized so you can restore it separately.
 

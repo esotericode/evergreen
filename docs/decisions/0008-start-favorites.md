@@ -15,7 +15,7 @@ The maintainer compared four mockups with the menu of release 24. Three were the
 ## Consequences
 
 - A star adds or removes a favorite. The list is kept in `start.toml`, next to `settings.toml`. Until the user changes it, Start suggests one application for each everyday task that the taskbar does not cover.
-- Show desktop, the workspace switch and the keyboard shortcuts leave the menu. Search still finds them. The shortcuts are now a page in Settings, which follows [0007](0007-settings-and-start.md). A workspace switcher on the taskbar follows as separate work.
+- Show desktop, the workspace switch and the keyboard shortcuts leave the menu. Search still finds them. The shortcuts are now a page in Settings, which follows [0007](0007-settings-and-start.md). The [taskbar](../research/2026-12-23-workspace-switcher.md) shows and switches the workspace.
 - The words that find an application include its everyday purpose, such as `photo` for an image viewer. That is still a search over known entries. It never looks at files.
 - Part of a name never selects Sleep, Sign out, Restart or Shut down.
 
