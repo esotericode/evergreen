@@ -1282,7 +1282,14 @@ Use a second entry for additional work on the same ID. Evidence should let anoth
 
 ### 2026-12-24 · L48 · KDE colors in an everyday account
 
-- State — Complete on `feat/l48-qt-colors`. The maintainer signed in with their usual account and found Chrome with a blue title bar and Konsole with a light toolbar. The [launcher](../../crates/evergreen-session/src/trial.rs) now asks Qt for KDE’s color plugin. The package is numbered 0.1.0-29.
+- State — [PR #60](https://github.com/esotericode/evergreen/pull/60) merged as `2407162`. The maintainer signed in with their usual account and found Chrome with a blue title bar and Konsole with a light toolbar. The [launcher](../../crates/evergreen-session/src/trial.rs) now asks Qt for KDE’s color plugin. The package is numbered 0.1.0-29.
 - Evidence — [Report](../research/2026-12-24-kde-colors.md). Chrome with its Qt theme and Konsole were light before and dark after, in a private session on that laptop. 259 unit tests passed.
 - Remaining — KDE programs follow Plasma’s color scheme, not App colors in Evergreen Settings.
-- Resume — Merge after the hosted checks. Install release 29 on the second laptop after signing out.
+- Resume — Release 29 is installed on the second laptop and takes effect at the next login.
+
+### 2026-12-24 · L49 · Three lines on the Start button
+
+- State — Complete on `feat/l49-start-lines`. The maintainer no longer liked the tree and chose three lines that get shorter. The same [drawing](../../crates/evergreen-settings/src/theme.rs) is on the About page. The package is numbered 0.1.0-30.
+- Evidence — [Design check and results](../research/2026-12-24-start-lines.md). 259 unit tests and 17 session cases around the button passed. The full session and lock suites run in the hosted checks.
+- Remaining — The drawing does not turn around in the mirrored layout.
+- Resume — Merge after the hosted checks. Install release 30 on the second laptop.

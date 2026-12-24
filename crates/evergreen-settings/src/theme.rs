@@ -91,19 +91,10 @@ fn shape(path: &str, color: &str, fill: &str) -> Handle {
     crate::icons::svg(svg.as_bytes()).expect("built-in icon")
 }
 
-/// The Evergreen tree, cut into slices. It is the whole label of the Start
-/// button, so it has to read at 26 pixels.
-pub static TREE: LazyLock<Handle> = LazyLock::new(|| {
-    let slices = [
-        ("M12 1.6L15.4 6.6H8.6Z", "#a9e6c1"),
-        ("M10 9H14L18 13.2H6Z", "#7fcf9f"),
-        ("M8.6 15.6H15.4L20.6 20H3.4Z", "#5fb387"),
-    ]
-    .map(|(path, color)| format!(r#"<path d="{path}" fill="{color}" stroke="{color}"/>"#))
-    .concat();
-    let svg = format!(
-        r##"<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24"><g stroke-width="1.4" stroke-linejoin="round">{slices}</g><rect x="10.7" y="21.4" width="2.6" height="2.4" rx=".8" fill="#4f9f76"/></svg>"##
-    );
+/// The whole label of the Start button. At 26 pixels the lines are centered on
+/// whole pixels, so all three look equally sharp.
+pub static START: LazyLock<Handle> = LazyLock::new(|| {
+    let svg = r##"<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24"><path d="M2.95 5.54H21.05M2.95 12H15.51M2.95 18.46H9.97" stroke="#edf1f6" stroke-width="2.2" stroke-linecap="round"/></svg>"##;
     crate::icons::svg(svg.as_bytes()).expect("built-in icon")
 });
 
