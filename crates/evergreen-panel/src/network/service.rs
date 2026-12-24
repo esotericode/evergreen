@@ -35,6 +35,7 @@ const SETTLE: Duration = Duration::from_millis(120);
 const SEARCH: Duration = Duration::from_secs(12);
 const POINTS: &str = "/org/freedesktop/NetworkManager/AccessPoint/";
 const DEVICE: &str = "org.freedesktop.NetworkManager.Device";
+const COUNTERS: &str = "org.freedesktop.NetworkManager.Device.Statistics";
 
 /// Never printed, not even while debugging.
 #[derive(Clone, PartialEq, Eq)]
@@ -139,6 +140,15 @@ impl Seen {
             return;
         }
         let interface = header.interface().map(|name| name.as_str());
+        // Neither do its traffic counters, twice a second while another
+        // program wants to see them.
+        if member == "PropertiesChanged" {
+            let body = message.body();
+            let changed = body.deserialize::<(&str, HashMap<&str, Variant<'_>>, Vec<&str>)>();
+            if changed.is_ok_and(|(interface, ..)| interface == COUNTERS) {
+                return;
+            }
+        }
         if interface == Some(PROFILE) {
             lock(&self.stale).push(path.to_owned());
         }
@@ -590,4 +600,39 @@ pub fn listen() -> impl iced::futures::Stream<Item = Update> {
             sleep(Duration::from_secs(5)).await;
         }
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use iced::futures::FutureExt;
+
+    #[test]
+    fn only_changes_that_matter_cause_another_look() {
+        let seen = Seen::default();
+        let point = |number: u32| format!("{POINTS}{number}");
+        *lock(&seen.point) = Some(point(1).try_into().unwrap());
+        let looks = |path: &str, interface: &str, name: &str| {
+            let change = (
+                interface,
+                HashMap::from([(name, Variant::from(7_u64))]),
+                Vec::<&str>::new(),
+            );
+            let message =
+                Message::signal(path, "org.freedesktop.DBus.Properties", "PropertiesChanged")
+                    .build(&change)
+                    .unwrap();
+            seen.note(&message);
+            seen.changed.notified().now_or_never().is_some()
+        };
+        let device = "/org/freedesktop/NetworkManager/Devices/3";
+        let access = "org.freedesktop.NetworkManager.AccessPoint";
+        assert!(looks(device, DEVICE, "State"));
+        assert!(!looks(device, COUNTERS, "RxBytes"));
+        assert!(looks(&point(1), access, "Strength"));
+        assert!(!looks(&point(2), access, "Strength"));
+        seen.detailed.store(true, Ordering::Relaxed);
+        assert!(looks(&point(2), access, "Strength"));
+        assert!(!looks(device, COUNTERS, "TxBytes"));
+    }
 }

@@ -1,7 +1,7 @@
 [workspace]
 members = ["crates/evergreen-state", "crates/evergreen-wm", "crates/evergreen-panel", "crates/evergreen-settings", "crates/evergreen-session", "crates/evergreen-test-support"]
 resolver = "3"
-exclude = ["vendor/exwlshellev"]
+exclude = ["vendor/exwlshellev", "vendor/iced_exwlshell"]
 
 [workspace.package]
 version = "0.1.0"
@@ -10,6 +10,7 @@ license = "GPL-3.0-or-later"
 repository = "https://github.com/esotericode/evergreen"
 publish = false
 
-# B18. Remove once new layers can start at the current output scale upstream.
+# B18, L16-W and L52. The reasons and when to remove them are in vendor/README.md.
 [patch.crates-io]
 exwlshellev = { path = "vendor/exwlshellev" }
+iced_exwlshell = { path = "vendor/iced_exwlshell" }

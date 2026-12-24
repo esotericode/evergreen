@@ -1296,14 +1296,21 @@ Use a second entry for additional work on the same ID. Evidence should let anoth
 
 ### 2026-12-24 · L51 · Start opens in half the time
 
-- State — [PR #62](https://github.com/esotericode/evergreen/pull/62) merged as `c88b364`. The maintainer noticed a delay when opening Start on the second laptop. CachyOS runs ananicy-cpp there, which gives the login manager a very low priority, and Evergreen inherited it. The package now brings [rules](../../packaging/arch/evergreen.rules) for Evergreen’s own programs. Start also [opens before](../../crates/evergreen-panel/src/main.rs) the invisible surface that catches outside clicks. The package is numbered 0.1.0-31.
+- State — [PR #62](https://github.com/esotericode/evergreen/pull/62) merged as `c88b364`. The maintainer noticed a delay when opening Start on the second laptop. CachyOS runs ananicy-cpp there, which gives the login manager a very low priority, and Evergreen inherited it. The package now brings [rules](https://github.com/esotericode/evergreen/blob/c88b364/packaging/arch/evergreen.rules) for Evergreen’s own programs. Start also [opens before](../../crates/evergreen-panel/src/main.rs) the invisible surface that catches outside clicks. The package is numbered 0.1.0-31.
 - Evidence — [Trace and results](../research/2026-12-24-start-speed.md). With all processors busy, Start took 39 ms at normal priority and 181 ms or more at the inherited one. On an idle test laptop the time from press to menu fell from 32 to 15 ms. Releases 19 to 30 all took about 30 ms, so no release had made it slower. 259 unit tests, 37 panel cases, 77 session cases on both renderers and ten app cases passed.
 - Remaining — The first opening after a login still takes about 40 ms. ananicy-cpp accepts the rules, but has not applied them to an installed release yet.
 - Resume — After installing the package, reload ananicy-cpp, sign in again and check the priorities.
 
 ### 2026-12-24 · L50 · Password prompts for administrator tasks
 
-- State — Complete on `feat/l50-password-prompt`. An [agent](../../crates/evergreen-session/src/bin/evergreen-agent.rs) registers with polkit at login and starts a [prompt](../../crates/evergreen-panel/src/prompt.rs) for each question. The password goes to polkit’s root helper only. See [decision 0010](../decisions/0010-password-prompts.md). Both are in trial release 31, together with L51. Updated the README and the architecture, security, limits, interaction, development and account guides.
+- State — [PR #63](https://github.com/esotericode/evergreen/pull/63) merged as `f12541a`. An [agent](../../crates/evergreen-session/src/bin/evergreen-agent.rs) registers with polkit at login and starts a [prompt](../../crates/evergreen-panel/src/prompt.rs) for each question. The password goes to polkit’s root helper only. See [decision 0010](../decisions/0010-password-prompts.md). Both are in trial release 31, together with L51. Updated the README and the architecture, security, limits, interaction, development and account guides.
 - Evidence — [Design check and results](../research/2026-12-24-password-prompts.md). 275 unit tests, 37 panel cases, 77 session cases and the new `password` case of `./scripts/check-apps` passed. In a virtual machine the real polkit accepted, refused and withdrew questions, and no password reached the system log.
 - Remaining — Nobody has used it on a real login yet. It cannot switch to another administrator.
-- Resume — Merge after the hosted checks. Install release 31 on the second laptop, reload ananicy-cpp and sign in again. Try it with `pkexec id` in a terminal.
+- Resume — Install a release with it on the second laptop and sign in again. Try it with `pkexec id` in a terminal.
+
+### 2026-12-24 · L52 · Less work for each menu
+
+- State — Complete on `perf/l52-panel-work`. The maintainer wanted performance problems fixed in the code and no process priorities changed. The rules of L51 are gone from the package. The [wallpaper](../../crates/evergreen-panel/src/wallpaper.rs) takes the clicks beside an open menu, so no invisible surface covers each output any more. A [local copy of iced_exwlshell](../../vendor/README.md) sets up a new window once instead of twice. The [network list](../../crates/evergreen-panel/src/network/service.rs) ignores traffic counters.
+- Evidence — [Measurements and checks](../research/2026-12-24-panel-work.md). Start opens in 13.3 ms at the median instead of 15.9, and the slowest tenth starts at 16.6 ms instead of 28.1. Panel and River together need 22% less processor time for an opening and closing. Unit tests, 37 panel cases, 77 session cases on both renderers and six app cases passed.
+- Remaining — The change to iced_exwlshell should go upstream.
+- Resume — Release 31 still has the priority rules. Do not install it. Build the next release from `main`.

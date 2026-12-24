@@ -27,8 +27,6 @@ mkdir -p ~/.config/evergreen && touch ~/.config/evergreen/allow-login
 
 Then choose **Evergreen (Trial)** on the login screen and sign in with your usual password.
 
-On CachyOS, restart the computer once after installing Evergreen, or run `sudo systemctl reload ananicy-cpp` before you sign in. That service then learns [which priority](research/2026-12-24-start-speed.md) Evergreen needs. Otherwise Start opens late while the computer is busy.
-
 ## What is different
 
 - A program that needs an administrator asks for your password in a prompt of Evergreen, not of Plasma. After three wrong passwords Arch locks the account for ten minutes, also for `sudo`.

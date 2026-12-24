@@ -22,7 +22,6 @@ optdepends=('xdg-desktop-portal-gtk: GTK settings and file chooser for compatibl
 makedepends=('librsvg')
 checkdepends=('desktop-file-utils')
 options=('!strip' '!debug')
-backup=('etc/ananicy.d/evergreen.rules')
 
 build() {
     rsvg-convert "$startdir/lock-prompt.svg" -o "$srcdir/lock-prompt.png"
@@ -55,8 +54,6 @@ package() {
         -t "$share/dbus-1/services"
     install -Dm644 "$startdir/50_evergreen.gschema.override" \
         "$pkgdir/usr/share/glib-2.0/schemas/50_evergreen.gschema.override"
-    # Without ananicy-cpp nobody reads this file.
-    install -Dm644 "$startdir/evergreen.rules" -t "$pkgdir/etc/ananicy.d"
     install -Dm644 "$srcdir/lock-prompt.png" "$pkgdir/usr/lib/evergreen-trial/lock-prompt.png"
     install -Dm644 "$startdir/evergreen-trial.desktop" \
         "$pkgdir/usr/share/wayland-sessions/evergreen-trial.desktop"

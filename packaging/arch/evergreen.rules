@@ -1,6 +1,0 @@
-# Priorities for ananicy-cpp, which CachyOS uses by default.
-# Its own rules put the login manager behind everything else, and Evergreen
-# would inherit that. Start then opens late whenever the computer is busy.
-{ "name": "evergreen-session", "nice": 0, "ioclass": "best-effort", "ionice": 4 }
-{ "name": "evergreen-wm", "nice": -12, "ioclass": "best-effort", "ionice": 0 }
-{ "name": "evergreen-panel", "nice": -4, "ioclass": "best-effort", "ionice": 4 }
