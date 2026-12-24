@@ -1216,3 +1216,10 @@ Use a second entry for additional work on the same ID. Evidence should let anoth
 - Evidence — [Design check and results](../research/2026-12-23-workspace-switcher.md). 243 unit tests, 102 session cases and 37 panel cases passed in software. The `volume` case exposed a one-frame layout fault after a change of scale. With the fix it passed 40 of 40 under load.
 - Remaining — Super+T and Super+B skip the pair. Nobody has used it in the trial yet.
 - Resume — Merge after the hosted checks. L44, folders in search, is next.
+
+### 2026-12-23 · L44 · Folders in search, trial release 25 numbered
+
+- State — Complete on virtual outputs on `feat/l44-folders`, above the L43 request ([PR #54](https://github.com/esotericode/evergreen/pull/54)). Search in Start finds Home, Documents, Downloads, Music, Pictures and Videos by [name](../../crates/evergreen-settings/src/folders.rs) and opens them in the [file manager](../../crates/evergreen-panel/src/applications/folders.rs) through the checked launch. Updated the README and the interaction and security guides. The package is numbered 0.1.0-25.
+- Evidence — [Rules and results](../research/2026-12-23-folders.md). On the Iris Xe laptop with L43: 246 unit tests, 103 session cases and 37 panel cases passed on the GPU, in software and with DejaVu. All 54 `--locks` cases and all 34 other `./scripts/check-apps` cases passed. Dolphin opened two folders in windows of their own.
+- Remaining — Only Dolphin was tried. Nobody has used it in the trial yet.
+- Resume — Merge after the hosted checks. Install trial release 25 while signed out, then follow the steps in [STATUS](../../STATUS.md). L41 is next.
