@@ -58,7 +58,10 @@ fn open(keyboard: bool, answer: Answer) -> (AppMenu, mpsc::Receiver<Request>) {
         keyboard,
         requests,
     };
-    (AppMenu::new(pending, "Messages", None, answer, 720), receiver)
+    (
+        AppMenu::new(pending, "Messages", None, answer, 720),
+        receiver,
+    )
 }
 
 #[test]

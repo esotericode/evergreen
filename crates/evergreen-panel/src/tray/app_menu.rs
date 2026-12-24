@@ -160,7 +160,11 @@ impl AppMenu {
         if self.path.is_empty()
             && let Some(tucked) = self.tucked
         {
-            let name = if tucked { "Show on taskbar" } else { "Hide icon" };
+            let name = if tucked {
+                "Show on taskbar"
+            } else {
+                "Hide icon"
+            };
             lines.push(Line::Divider);
             lines.push(Line::Row(Row::Tuck, name, true, false, Mark::None));
         }

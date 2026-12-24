@@ -315,10 +315,7 @@ mod tests {
         assert_eq!(tray.tucked(2, false), Some(true));
         let groups = Groups::new(&tray.items, false);
         assert_eq!(groups.hidden, [2]);
-        assert_eq!(
-            groups.bar,
-            [Target::More, Target::Item(1), Target::Item(3)]
-        );
+        assert_eq!(groups.bar, [Target::More, Target::Item(1), Target::Item(3)]);
         // It is still hidden after its application starts again.
         let mut items = std::mem::take(&mut tray.items);
         items[1].0 = 9;

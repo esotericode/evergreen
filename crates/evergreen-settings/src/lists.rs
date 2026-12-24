@@ -139,7 +139,9 @@ mod tests {
         fs::write(&path, text).unwrap();
         assert_eq!(FAVORITES.save(&path, None, &ids(&["b"])), Err(CONFLICT));
         assert_eq!(fs::read_to_string(&path).unwrap(), text);
-        FAVORITES.save(&path, Some(&ids(&["a"])), &ids(&["a", "b"])).unwrap();
+        FAVORITES
+            .save(&path, Some(&ids(&["a"])), &ids(&["a", "b"]))
+            .unwrap();
         assert_eq!(
             fs::read_to_string(&path).unwrap(),
             text.replace("['a.desktop']", "[\"a.desktop\", \"b.desktop\"]")
@@ -162,10 +164,15 @@ mod tests {
         ] {
             fs::write(&path, text).unwrap();
             assert!(FAVORITES.load(&path).is_err(), "{text}");
-            assert!(FAVORITES.save(&path, None, &ids(&["kate"])).is_err(), "{text}");
+            assert!(
+                FAVORITES.save(&path, None, &ids(&["kate"])).is_err(),
+                "{text}"
+            );
             assert_eq!(fs::read_to_string(&path).unwrap(), text);
         }
-        let many: Vec<_> = (0..=FAVORITES.most).map(|i| format!("{i}.desktop")).collect();
+        let many: Vec<_> = (0..=FAVORITES.most)
+            .map(|i| format!("{i}.desktop"))
+            .collect();
         fs::remove_file(&path).unwrap();
         assert!(FAVORITES.save(&path, None, &many).is_err());
         assert!(!path.exists());

@@ -61,7 +61,11 @@ impl Favorites {
     }
 
     fn restore(&mut self, catalog: &Catalog) {
-        let ids = self.kept.stored().cloned().unwrap_or_else(|| suggestions(catalog));
+        let ids = self
+            .kept
+            .stored()
+            .cloned()
+            .unwrap_or_else(|| suggestions(catalog));
         if self.ids != ids {
             self.places.clone_from(&ids);
             self.ids = ids;

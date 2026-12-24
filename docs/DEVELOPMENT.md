@@ -492,6 +492,22 @@ For [L55 Bluetooth](research/2026-12-24-bluetooth.md) use the same prerequisites
 
 Expect `PASS bluetooth`. The [test](../scripts/tests/bluetooth.py) runs a [stand-in](../crates/evergreen-panel/examples/fake-bluetooth.rs) for BlueZ on a private bus. It connects, pairs, refuses and forgets devices by pointer and keyboard, switches Bluetooth off and on, unplugs the adapter and stops the service. It never reaches the computer’s own adapter.
 
+For the [L59 battery symbol](research/2026-12-24-tray-menus.md) use the same prerequisites.
+
+```sh
+./scripts/check-apps battery
+```
+
+Expect `PASS battery`. The [test](../scripts/tests/battery.py) has its own stand-in for UPower. It charges, drains, warns, removes the battery and stops the service.
+
+For [L60 and L61, application menus and hidden icons](research/2026-12-24-tray-menus.md), use the same prerequisites and `qml6`.
+
+```sh
+./scripts/check-apps tray-menu
+```
+
+Expect `PASS tray-menu`. The [test](../scripts/tests/tray-menu.py) opens the menu of a real Qt program by pointer and keyboard. It hides the icon, starts the program again and brings the icon back. Stand-ins cover a program that refuses clicks, one without a menu and one that never answers.
+
 For [L50 password prompts](research/2026-12-24-password-prompts.md) use the same prerequisites and `gdbus`.
 
 ```sh
