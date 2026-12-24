@@ -152,6 +152,11 @@ if [[ -n ${EVERGREEN_TEST_TOOLS:-} ]]; then
     args+=(--ro-bind "$EVERGREEN_TEST_TOOLS" /tools)
 fi
 
+# Bluetooth may be off on this computer. The panel would show that.
+if [[ -d /sys/class/rfkill ]]; then
+    args+=(--tmpfs /sys/class/rfkill)
+fi
+
 ulimit -c 0
 for test in "${cases[@]}"; do
     echo "Testing $test"

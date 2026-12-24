@@ -16,7 +16,7 @@ A Wayland log of the panel, timers inside a throwaway copy of the shell library,
 
 - The [wallpaper](../../crates/evergreen-panel/src/wallpaper.rs) already covers each output, on a thread and a connection of its own. It now takes clicks while a menu is open and tells the panel which menu to close. It ignores them the rest of the time, as before. A panel without a session has a single transparent pixel instead of a picture.
 - The size of Start follows from the width of the bar and the height of the output, which the panel knows anyway. Nothing waits for a measurement.
-- The panel uses a [local copy of iced_exwlshell](../../vendor/README.md) with one change. It remembers the size that a new surface was created with. Upstream 0.21.4 is the latest version and still configures twice.
+- The panel used a local copy of iced_exwlshell with one change. It remembered the size that a new surface was created with. Upstream 0.21.4 is the latest version and still configures twice. L57 removed the copy again, see below.
 - The [network list](../../crates/evergreen-panel/src/network/service.rs) ignores traffic counters.
 
 ## Results
@@ -51,6 +51,14 @@ With all processors busy, eight openings each were too few to tell the versions 
 - `search`, `volume`, `notification-list`, `wifi`, `tray` and `reuse` of `./scripts/check-apps` passed.
 - A new wallpaper case clicks twice without moving the pointer in between. The first click closes the menu, the second reaches the desktop.
 
-## Remaining
+## The copy of iced_exwlshell is gone (L57)
 
-- The change to iced_exwlshell should go upstream.
+The maintainer found a copy to look after too much for a few milliseconds. L57 went back to the published version, together with 17 newer libraries. Same laptop and GPU, 1920×1200 at 125%, three runs of 14 openings for each version, alternating:
+
+| From press to menu | Release 33, with the copy | L57, without it |
+| --- | --- | --- |
+| Median of each run | 10.3, 12.0 and 12.2 ms | 15.4, 14.8 and 16.5 ms |
+| Slowest | 16.4 ms | 22.7 ms |
+| First opening | 17.0 to 17.6 ms | 19.3 to 21.3 ms |
+
+Somebody was signed in on the laptop during the runs. Release 30 took about 32 ms. The wallpaper still takes the clicks beside a menu, which needs no copy.
