@@ -25,7 +25,9 @@ The test laptop has **Evergreen (Trial) 0.1.0-26** from `49279d5`. It adds the [
 
 **L45 · Start button without words.** Merged. A green tree in three slices replaces the stripes and the word, also on the About page. See the [design check and results](docs/research/2026-12-23-start-button.md).
 
-**Next: L41 · Join a Wi-Fi network.** The [network reading](docs/research/2026-12-21-trial-status.md) beside the clock is text only, so joining a network still takes another desktop or a terminal. Start with the design check in [AGENTS.md](AGENTS.md).
+**L46 · A removed favorite leaves at once.** Asked for after trying release 26. The star on the card now takes the row away and the next one moves up. It will be in trial release 27. See the [rules](docs/research/2026-12-23-start-menu.md).
+
+**Next: L41 · Join a Wi-Fi network.** The maintainer approved the design on 2026-12-23. The [network reading](docs/research/2026-12-21-trial-status.md) beside the clock is text only, so joining a network still takes another desktop or a terminal. Start with the design check in [AGENTS.md](AGENTS.md).
 
 - Open a list of networks from the taskbar like the [volume popup](docs/INTERACTIONS.md), by pointer and with Super+B. Show the current one, join a known or new one with its password, and disconnect.
 - Use NetworkManager, which already supplies the reading. Leave the storage of passwords to it. A password must not reach a log, a trace or a command line. Check what it asks polkit for, since there is no [password prompt for admin tasks](docs/LIMITS.md) yet.
@@ -54,6 +56,6 @@ Earlier checks cover [speaker playback](docs/research/2026-12-22-trial-audio.md)
 
 [Development guide](docs/DEVELOPMENT.md) · [GitHub workflow](.github/workflows/session.yml) · [Decision register](docs/decisions/README.md)
 
-- `./scripts/check-session --gtk`, `./scripts/check-f04` and `./scripts/check-f01` cover 246 unit tests, two private provider tests, 103 live session cases (76 without GTK), 37 live panel cases and one permission case. Twenty-seven panel cases overlap. Add `--sandbox` to F01 where supported.
+- `./scripts/check-session --gtk`, `./scripts/check-f04` and `./scripts/check-f01` cover 248 unit tests, two private provider tests, 104 live session cases (77 without GTK), 37 live panel cases and one permission case. Twenty-seven panel cases overlap. Add `--sandbox` to F01 where supported.
 - `./scripts/check-apps --locks` covers 54 isolated lock, idle, display, sleep, power and login-switch cases. `./scripts/check-apps recovery-window` checks two manager replacements and three panel restarts over a minute. These checks use isolated sessions. The [L02 input check](docs/research/2026-12-21-locked-recovery.md) now waits for KWrite to observe Super release before measuring locked input.
 - [Browser and editor checks](scripts/check-m3) cover 22 cases, or 28 with `--full` on a prepared KVM host. Report first-attempt failures separately from successful recovery.

@@ -406,7 +406,7 @@ fn text_keeps_the_horizontal_arrows_and_tab_walks_the_results() {
 }
 
 #[test]
-fn a_star_adds_at_the_end_and_a_second_click_undoes_a_removal() {
+fn a_star_adds_at_the_end_and_a_removed_favorite_leaves_at_once() {
     let mut menu = menu();
     let find = |menu: &Launcher, id: &str| {
         let id = format!("{id}.desktop");
@@ -422,23 +422,57 @@ fn a_star_adds_at_the_end_and_a_second_click_undoes_a_removal() {
     let _ = menu.star(&ark);
     assert_eq!(names(&menu.starred()).join(","), format!("{before},Ark"));
     let _ = menu.star(&gwenview);
-    assert!(!menu.favorites.has(&gwenview.id));
-    // Its row stays in place, so the next click is on the same star.
-    assert_eq!(names(&menu.starred())[1], "Gwenview");
+    let without = ["Kate", "Haruna", "KCalc", "System Monitor", "Ark"];
+    assert_eq!(names(&menu.starred()), without);
+    // Its star in the list brings it back to its old place.
     let _ = menu.star(&gwenview);
     assert_eq!(names(&menu.starred())[1], "Gwenview");
     let _ = menu.star(&gwenview);
     menu.close();
-    assert_eq!(
-        names(&menu.starred()),
-        ["Kate", "Haruna", "KCalc", "System Monitor", "Ark"]
-    );
+    assert_eq!(names(&menu.starred()), without);
+    // After closing it is new again.
+    let _ = menu.star(&gwenview);
+    assert_eq!(names(&menu.starred())[5], "Gwenview");
     // It is still in the list, once.
-    let _ = menu.navigate(Named::ArrowDown);
-    let _ = menu.star_selected();
-    menu.close();
-    assert_eq!(names(&menu.starred())[0], "Haruna");
     assert_eq!(menu.entries.len(), menu.catalog.apps.len());
+}
+
+#[test]
+fn removing_favorites_with_the_keyboard_goes_on_with_the_next_one() {
+    let mut menu = menu();
+    let _ = press(&mut menu, &[Named::ArrowDown, Named::ArrowDown]);
+    for next in ["Haruna", "KCalc", "System Monitor", "Kate"] {
+        let _ = menu.star_selected();
+        assert_eq!(chosen(&menu).as_deref(), Some(next));
+        assert!(matches!(menu.choice(), Some(Entry::Favorite(_))));
+    }
+    let _ = menu.star_selected();
+    assert!(menu.starred().is_empty() && menu.choice().is_none());
+}
+
+#[test]
+fn a_double_click_on_a_star_removes_one_favorite() {
+    let mut menu = menu();
+    let [first, second] = [0, 1].map(|i| menu.starred()[i].clone());
+    let star = |entry: &Entry| Entry::Star(entry.app().unwrap().clone(), true);
+    menu.point(first.clone(), true);
+    menu.point(star(&first), true);
+    let _ = menu.star(&first.app().unwrap().clone());
+    assert_eq!((&menu.hover, &menu.star), (&None, &None));
+    // The next row is under the pointer now, with a star of its own.
+    for item in [star(&second), second.clone()] {
+        menu.point(item.clone(), true);
+        menu.press(item.clone());
+        assert!(!menu.release(&item));
+    }
+    menu.removed = Instant::now().checked_sub(DOUBLE_CLICK);
+    menu.press(star(&second));
+    assert!(menu.release(&star(&second)));
+    // The list beside the card does not move, so its stars work right away.
+    let _ = menu.star(&second.app().unwrap().clone());
+    let listed = Entry::Star(second.app().unwrap().clone(), false);
+    menu.press(listed.clone());
+    assert!(menu.release(&listed));
 }
 
 #[test]
@@ -464,7 +498,7 @@ fn saving_a_star_moves_nothing_under_the_pointer() {
         apps: old.apps.clone(),
         terminal: old.terminal.clone(),
         quick_launch: old.quick_launch.clone(),
-        favorites: Some(menu.favorites.shown().to_vec()),
+        favorites: Some(menu.favorites.ids().to_vec()),
         ..Catalog::default()
     };
     let _ = menu.refresh(Arc::new(catalog));
