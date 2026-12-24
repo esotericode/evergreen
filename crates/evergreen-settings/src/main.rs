@@ -961,7 +961,7 @@ impl Preferences {
 
     fn about(&self, fit: Fit) -> Element<'_, Message> {
         let name = row![
-            container(chrome::brand(if fit.compact { 1 } else { 2 }))
+            container(image(config::theme::TREE.clone()).width(if fit.compact { 26 } else { 44 }))
                 .center(if fit.compact { 36 } else { 60 })
                 .style(|_| {
                     container::Style::default()

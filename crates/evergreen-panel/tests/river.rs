@@ -41,7 +41,7 @@ fn point_at_launcher(
     conn.roundtrip().unwrap();
     session.expect(client, "wl_pointer] enter:");
 
-    pointer.motion_absolute(1, 62, height - 22, width, height);
+    pointer.motion_absolute(1, 36, height - 22, width, height);
     pointer.frame();
     conn.roundtrip().unwrap();
     session.expect("panel", "pointer entered");
@@ -438,7 +438,7 @@ fn panel_recovery_on_display_removal() {
         session.expect("client", "utf8: 'z'");
 
         let start = session.read("panel").len();
-        pointer.motion_absolute(4, 62, 746, 1024, 768);
+        pointer.motion_absolute(4, 36, 746, 1024, 768);
         pointer.frame();
         conn.roundtrip().unwrap();
         session.expect_after("panel", start, "pointer entered");
@@ -498,7 +498,7 @@ fn outside_click_dismisses_menu_and_focuses_clicked_window() {
         assert_eq!(second.matches("wl_pointer] button:").count(), 2);
         assert!(!second.contains("utf8: 'e'"));
         // Reopening with one click also checks that the old menu really closed.
-        pointer.motion_absolute(7, 62, 698, 1280, 720);
+        pointer.motion_absolute(7, 36, 698, 1280, 720);
         pointer.frame();
         conn.roundtrip().unwrap();
         let start = session.read("wm").len();
@@ -524,7 +524,7 @@ fn outside_click_on_desktop_or_bar_preserves_previous_focus() {
         session.expect("original", "activated");
         let _panel = start_panel(session);
         let (conn, pointer) = launcher_pointer(session, "original", 1280, 720);
-        for (time, x, y, key) in [(2, 1100, 180, "z"), (8, 800, 698, "q"), (14, 62, 698, "b")] {
+        for (time, x, y, key) in [(2, 1100, 180, "z"), (8, 800, 698, "q"), (14, 36, 698, "b")] {
             let start = session.read("wm").len();
             let panel = session.read("panel").len();
             open_menu(session, &conn, &pointer, time);
@@ -538,7 +538,7 @@ fn outside_click_on_desktop_or_bar_preserves_previous_focus() {
             session.expect_after("wm", start, "layer-focus None");
             press(session, key);
             session.expect("original", &format!("utf8: '{key}'"));
-            pointer.motion_absolute(time + 5, 62, 698, 1280, 720);
+            pointer.motion_absolute(time + 5, 36, 698, 1280, 720);
             pointer.frame();
             conn.roundtrip().unwrap();
         }

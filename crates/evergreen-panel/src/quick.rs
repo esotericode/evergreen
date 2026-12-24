@@ -144,7 +144,7 @@ impl Shortcuts {
             size: LayerSize::px(self.hint_width(index), 34),
             layer: Layer::Top,
             anchor: dir.anchor(),
-            margin: Some(dir.margin((if compact { 52 } else { 130 }) + index as i32 * 36)),
+            margin: Some(dir.margin(6 + crate::start_width(compact) as i32 + index as i32 * 36)),
             exclusive_zone: Some(0),
             keyboard_interactivity: KeyboardInteractivity::None,
             events_transparent: true,

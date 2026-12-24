@@ -8,7 +8,7 @@ The existing display manager owns authentication and virtual terminal (VT) selec
 
 ## Build and inspect
 
-**Updated 2026-12-23 · Trial release 25.** The original L07 observations below used release 1. Check [current status](../../STATUS.md) before an upgrade.
+**Updated 2026-12-23 · Trial release 26.** The original L07 observations below used release 1. Check [current status](../../STATUS.md) before an upgrade.
 
 Use a reviewed checkout on an Arch x86-64 test system. Follow the [toolchain guide](../DEVELOPMENT.md) and install `base-devel`, `desktop-file-utils`, `librsvg` and the runtime dependencies listed in the package. The graphics driver must support Vulkan. Build as an ordinary user on the test machine. The package uses the current checkout, including local edits and the vendored dependency. Record the commit as well as the package release. Different local builds can have the same package version.
 

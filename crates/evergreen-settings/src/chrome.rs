@@ -486,16 +486,3 @@ pub fn label<'a>(
     }
     label.into()
 }
-
-/// The three stripes from the Evergreen button.
-pub fn brand(unit: u32) -> Element<'static, Message> {
-    let stripe = |width: u32| {
-        container(space::horizontal())
-            .width(width * unit)
-            .height(3 * unit)
-            .style(|_| container::Style::default().background(Color::WHITE))
-    };
-    column![stripe(16), stripe(12), stripe(8)]
-        .spacing(3 * unit)
-        .into()
-}

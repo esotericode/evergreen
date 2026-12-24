@@ -71,7 +71,7 @@ fn menu_first_buffer_tracks_the_bar() {
             let before = session.read("wire").len();
             let wm = session.read("wm").len();
             let panel = session.read("panel").len();
-            mouse.move_to(64, 698);
+            mouse.move_to(36, 698);
             mouse.button(0x110, true);
             mouse.button(0x110, false);
             session.expect_after("wm", wm, "layer-focus OnDemand");
