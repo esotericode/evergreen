@@ -75,6 +75,7 @@ fn symbol(item: &Entry) -> Symbol {
         Entry::Desktop(false) => Symbol::Desktop,
         Entry::Desktop(true) => Symbol::Restore,
         Entry::Workspaces(_) => Symbol::Workspaces,
+        Entry::Screenshot => Symbol::Screenshot,
         Entry::Power | Entry::Session(SessionAction::ShutDown) => Symbol::Power,
         Entry::Session(SessionAction::Sleep) => Symbol::Sleep,
         Entry::Session(SessionAction::Restart) => Symbol::Restart,
@@ -126,6 +127,7 @@ impl Launcher {
             Entry::Desktop(_) => Some("Super+D"),
             Entry::Workspaces(evergreen_state::Workspace::One) => Some("Super+PgDn"),
             Entry::Workspaces(evergreen_state::Workspace::Two) => Some("Super+PgUp"),
+            Entry::Screenshot => Some("Print"),
             _ => None,
         };
         hint.map(str::to_owned)

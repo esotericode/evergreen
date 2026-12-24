@@ -819,7 +819,7 @@ impl Dispatch<Seat, ()> for State {
                 if state.brightness_keys {
                     state.report("brightness-stop-v1");
                 }
-                state.press_sound(None);
+                state.press_special(None);
                 input.shortcuts.destroy();
                 input.layer.destroy();
                 state.reset_shortcuts();

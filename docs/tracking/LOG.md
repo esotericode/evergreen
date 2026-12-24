@@ -1317,7 +1317,14 @@ Use a second entry for additional work on the same ID. Evidence should let anoth
 
 ### 2026-12-24 · L53 · Super, media and microphone keys
 
-- State — Complete on `feat/l53-keys`. A tap on Super opens or closes Start, and so does Alt+F1. The microphone key mutes the default microphone and says so. Play, pause, stop, next and previous go to [one player](../../crates/evergreen-panel/src/media.rs) over MPRIS. Updated the README and the architecture, security, limits, interaction and development guides.
+- State — [PR #65](https://github.com/esotericode/evergreen/pull/65) merged as `22b26ad`. A tap on Super opens or closes Start, and so does Alt+F1. The microphone key mutes the default microphone and says so. Play, pause, stop, next and previous go to [one player](../../crates/evergreen-panel/src/media.rs) over MPRIS. Updated the README and the architecture, security, limits, interaction and development guides.
 - Evidence — [Design check and results](../research/2026-12-24-keys.md). 278 unit tests, 37 panel cases and 79 session cases on both renderers passed. So did 72 of the 74 optional app cases, after correcting three outdated checks. The other two need a package that the test laptop does not have.
 - Remaining — Nobody has pressed the physical keys yet. A guest in a virtual machine no longer sees Super.
-- Resume — Merge after the hosted checks.
+- Resume — Press the physical keys on both laptops.
+
+### 2026-12-24 · L54 · Screenshots with the Print key
+
+- State — Complete on `feat/l54-screenshots`. Print freezes the displays. A drag takes an area, a click the whole display. The picture is saved and ready to paste, and a card opens the folder. Start’s search offers it as well. Updated the README and the architecture, security, limits, interaction and development guides.
+- Evidence — [Design check and results](../research/2026-12-24-screenshots.md). 283 unit tests, 37 panel cases and 108 session cases on the GPU passed. With software rendering one other case failed in the full run and passed 9 of 9 alone. Corrected the power settings case, which waited for the wrong message.
+- Remaining — Nobody has pressed the physical key yet. An area cannot span two displays.
+- Resume — Merge after the hosted checks. Then build release 32 from `main`.

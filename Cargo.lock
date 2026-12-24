@@ -699,6 +699,7 @@ dependencies = [
  "evergreen-state",
  "evergreen-test-support",
  "futures-util",
+ "image",
  "rustix 1.1.6",
  "tempfile",
  "tokio",

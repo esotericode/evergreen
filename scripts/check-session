@@ -11,7 +11,7 @@ elif (( $# )); then
     echo 'Usage: ./scripts/check-session [--gtk]' >&2
     exit 2
 fi
-for tool in cargo dbus-daemon dbus-send grim river sh sleep stdbuf wev wlr-randr wtype; do
+for tool in cargo dbus-daemon dbus-send grim river sh sleep stdbuf wev wl-paste wlr-randr wtype; do
     command -v "$tool" >/dev/null || { printf 'Missing executable: %s\n' "$tool" >&2; exit 1; }
 done
 

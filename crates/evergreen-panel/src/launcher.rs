@@ -85,6 +85,7 @@ pub enum Entry {
     Lock,
     Desktop(bool),
     Workspaces(Workspace),
+    Screenshot,
     Exit,
 }
 
@@ -104,6 +105,7 @@ impl Entry {
             Self::Desktop(true) => "Restore windows",
             Self::Workspaces(Workspace::One) => "Switch to workspace 2",
             Self::Workspaces(Workspace::Two) => "Switch to workspace 1",
+            Self::Screenshot => "Take a screenshot",
             Self::Settings(_) => "Settings",
             Self::Power => "Power",
             Self::Session(action) => match action {
@@ -123,6 +125,7 @@ impl Entry {
             Self::Lock => &["lock"],
             Self::Desktop(_) => &["desktop"],
             Self::Workspaces(_) => &["workspace", "workspaces"],
+            Self::Screenshot => &["screenshot", "print screen", "snipping tool"],
             Self::Session(SessionAction::Sleep) => &["suspend"],
             Self::Session(SessionAction::SignOut) => &["log out", "logout", "log off"],
             Self::Session(SessionAction::Restart) => &["reboot"],
@@ -385,6 +388,7 @@ impl Launcher {
             .into_iter()
             .chain(self.desktop.map(Entry::Desktop))
             .chain(self.workspace.map(Entry::Workspaces))
+            .chain((!self.standalone).then_some(Entry::Screenshot))
             .chain((!self.standalone).then_some(Entry::Power))
             .chain(self.session())
             .chain(self.standalone.then_some(Entry::Exit));

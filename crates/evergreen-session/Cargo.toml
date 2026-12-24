@@ -21,3 +21,4 @@ tokio = { version = "1", features = ["io-util", "macros", "net", "process", "rt"
 
 [dev-dependencies]
 evergreen-test-support = { path = "../evergreen-test-support" }
+image = { version = "0.25", default-features = false, features = ["png"] }

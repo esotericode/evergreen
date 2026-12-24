@@ -16,7 +16,7 @@ jobs:
     steps:
       - name: Install Arch build and test tools
         run: |
-          pacman -Syu --noconfirm --needed base-devel git rustup dbus river grim wlr-randr wev wtype wayland libxkbcommon fontconfig ttf-dejavu libpulse gtk4 python-gobject fcitx5 fcitx5-hangul
+          pacman -Syu --noconfirm --needed base-devel git rustup dbus river grim wlr-randr wev wl-clipboard wtype wayland libxkbcommon fontconfig ttf-dejavu libpulse gtk4 python-gobject fcitx5 fcitx5-hangul
           useradd --create-home builder
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:

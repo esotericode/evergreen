@@ -83,7 +83,7 @@ See the [shortcut tests and limits](research/2026-12-18-shortcuts.md) before try
 
 ### Check the launcher
 
-Install `wev`, `wtype`, `grim`, `wlr-randr`, `dbus-send`, coreutils and a POSIX shell. Run the [session script](../scripts/check-session) from the checkout.
+Install `wev`, `wtype`, `grim`, `wlr-randr`, `wl-clipboard`, `dbus-send`, coreutils and a POSIX shell. Run the [session script](../scripts/check-session) from the checkout.
 
 ```sh
 EVERGREEN_TEST_RENDER_NODE=/dev/dri/renderD128 ./scripts/check-session

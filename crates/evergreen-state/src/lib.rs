@@ -31,7 +31,7 @@ pub fn trace_line(message: std::fmt::Arguments<'_>) {
     let _ = io::stderr().write_all(format!("{message}\n").as_bytes());
 }
 
-const HEADER: &[u8; 8] = b"EVGW\0\0\0\x11";
+const HEADER: &[u8; 8] = b"EVGW\0\0\0\x12";
 const MAX_BYTES: usize = 4 * 1024 * 1024;
 pub const MAX_WINDOWS: usize = 1024;
 
@@ -323,8 +323,9 @@ impl TaskRequest {
     }
 }
 
+/// A key with one meaning everywhere, also over a menu or a full screen.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub enum SoundKey {
+pub enum SpecialKey {
     Down,
     Up,
     Mute,
@@ -335,9 +336,10 @@ pub enum SoundKey {
     Stop,
     Next,
     Previous,
+    Screenshot,
 }
 
-impl SoundKey {
+impl SpecialKey {
     /// It is for a media player, not for an audio device.
     pub fn media(self) -> bool {
         matches!(
@@ -347,16 +349,16 @@ impl SoundKey {
     }
 }
 
-/// A key about sound went down, or up when `key` is empty. It never moves focus,
+/// One of them went down, or up when `key` is empty. It never moves focus,
 /// so an open menu or a newer window list does not make it stale.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct SoundPress {
-    pub key: Option<SoundKey>,
+pub struct SpecialPress {
+    pub key: Option<SpecialKey>,
     at: Duration,
 }
 
-impl SoundPress {
-    pub fn new(key: Option<SoundKey>) -> Self {
+impl SpecialPress {
+    pub fn new(key: Option<SpecialKey>) -> Self {
         Self {
             key,
             at: boottime(),
@@ -379,7 +381,7 @@ impl SoundPress {
 #[derive(Serialize, Deserialize)]
 pub enum Event {
     PanelShortcut(PanelShortcut),
-    Sound(SoundPress),
+    Special(SpecialPress),
     Snapshot { generation: u64, state: Arc<State> },
     Update { base: u64, state: Arc<State> },
     Result { handle: u64, accepted: bool },
@@ -551,8 +553,8 @@ mod tests {
 
     #[test]
     fn a_late_volume_press_expires_but_its_release_does_not() {
-        let press = SoundPress::new(Some(SoundKey::Up));
-        let release = SoundPress { key: None, ..press };
+        let press = SpecialPress::new(Some(SpecialKey::Up));
+        let release = SpecialPress { key: None, ..press };
         let later = |ms| press.at + Duration::from_millis(ms);
         assert!(press.current_at(later(0)) && press.current_at(later(349)));
         assert!(!press.current_at(later(350)));

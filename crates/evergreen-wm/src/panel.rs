@@ -29,7 +29,7 @@ pub struct Panel {
     views: watch::Sender<Arc<wire::State>>,
     actions: mpsc::Receiver<Request>,
     shortcuts: mpsc::Sender<wire::PanelShortcut>,
-    sound: mpsc::Sender<(u64, wire::SoundPress)>,
+    special: mpsc::Sender<(u64, wire::SpecialPress)>,
     exits: mpsc::Receiver<SessionAction>,
     wakes: watch::Sender<Option<std::time::Instant>>,
     generation: Arc<AtomicU64>,
@@ -37,7 +37,7 @@ pub struct Panel {
 
 struct Presses {
     shortcuts: mpsc::Receiver<wire::PanelShortcut>,
-    sound: mpsc::Receiver<(u64, wire::SoundPress)>,
+    special: mpsc::Receiver<(u64, wire::SpecialPress)>,
 }
 
 impl Panel {
@@ -61,10 +61,10 @@ impl Panel {
         let (views, rx) = watch::channel(Arc::new(wire::State::default()));
         let (tx, actions) = mpsc::channel(4);
         let (shortcuts, pending) = mpsc::channel(1);
-        let (sound, keys) = mpsc::channel(8);
+        let (special, keys) = mpsc::channel(8);
         let mut presses = Presses {
             shortcuts: pending,
-            sound: keys,
+            special: keys,
         };
         let (approved, exits) = mpsc::channel(1);
         let (wakes, mut deadlines) = watch::channel(None::<std::time::Instant>);
@@ -147,7 +147,7 @@ impl Panel {
             views,
             actions,
             shortcuts,
-            sound,
+            special,
             exits,
             wakes,
             generation,
@@ -217,12 +217,12 @@ async fn serve(
                     Event::change(generation,Some(previous),state)
                 }
                 reply=replies.recv()=>reply.ok_or(io::ErrorKind::BrokenPipe)?,
-                press=presses.sound.recv()=>{
+                press=presses.special.recv()=>{
                     let (target,press)=press.ok_or(io::ErrorKind::BrokenPipe)?;
                     if target != generation {
                         continue;
                     }
-                    Event::Sound(press)
+                    Event::Special(press)
                 }
                 press=presses.shortcuts.recv()=>{
                     let press=press.ok_or(io::ErrorKind::BrokenPipe)?;
@@ -260,12 +260,12 @@ impl State {
     }
 
     /// The panel owns the audio connection. Losing the panel also ends a held key.
-    pub fn press_sound(&self, key: Option<wire::SoundKey>) {
+    pub fn press_special(&self, key: Option<wire::SpecialKey>) {
         if let Some(panel) = &self.panel {
             let generation = panel.generation.load(Ordering::Acquire);
             let _ = panel
-                .sound
-                .try_send((generation, wire::SoundPress::new(key)));
+                .special
+                .try_send((generation, wire::SpecialPress::new(key)));
         }
     }
 

@@ -2,7 +2,7 @@
 //! Send media keys to the player that played last, through MPRIS. Browsers and
 //! music players offer it on the session bus. Titles are never read.
 use crate::Message;
-use evergreen_state::SoundKey;
+use evergreen_state::SpecialKey;
 use iced::{
     Task,
     futures::{
@@ -27,13 +27,13 @@ const PATIENCE: Duration = Duration::from_millis(400);
 
 #[derive(Clone, Debug)]
 pub enum Event {
-    Ready(Sender<SoundKey>),
+    Ready(Sender<SpecialKey>),
     NoPlayer,
 }
 
 /// The way to the players, once there is one.
 #[derive(Default)]
-pub struct Media(Option<Sender<SoundKey>>);
+pub struct Media(Option<Sender<SpecialKey>>);
 
 impl Media {
     /// Returns whether a notice should say that there is no player.
@@ -46,7 +46,7 @@ impl Media {
     }
 
     /// Drop the key when the players are still busy with earlier ones.
-    pub fn press(&mut self, key: SoundKey) {
+    pub fn press(&mut self, key: SpecialKey) {
         if let Some(sender) = &mut self.0 {
             let _ = sender.try_send(key);
         }
@@ -88,13 +88,13 @@ fn choose<'a>(players: &'a [Player], last: Option<&str>) -> Option<&'a Player> {
     })
 }
 
-fn method(key: SoundKey) -> Option<&'static str> {
+fn method(key: SpecialKey) -> Option<&'static str> {
     Some(match key {
-        SoundKey::Play => "PlayPause",
-        SoundKey::Pause => "Pause",
-        SoundKey::Stop => "Stop",
-        SoundKey::Next => "Next",
-        SoundKey::Previous => "Previous",
+        SpecialKey::Play => "PlayPause",
+        SpecialKey::Pause => "Pause",
+        SpecialKey::Stop => "Stop",
+        SpecialKey::Next => "Next",
+        SpecialKey::Previous => "Previous",
         _ => return None,
     })
 }
@@ -133,7 +133,7 @@ async fn players(conn: &Connection) -> zbus::Result<Vec<Player>> {
 /// Runs until the bus goes away, or the panel.
 async fn run(
     builder: Builder<'_>,
-    keys: &mut Receiver<SoundKey>,
+    keys: &mut Receiver<SpecialKey>,
     output: &mut Sender<Event>,
 ) -> zbus::Result<()> {
     let conn = builder.build().await?;

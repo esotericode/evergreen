@@ -6,7 +6,7 @@ use crate::{
 };
 use evergreen_panel::audio::{Edit, Reading, Snapshot, Target};
 use evergreen_settings::theme;
-use evergreen_state::SoundKey;
+use evergreen_state::SpecialKey;
 use iced::{
     Alignment::Center,
     Color, Element, Fill, Task,
@@ -33,23 +33,27 @@ pub struct Hold {
 impl Hold {
     /// Any key ends the previous hold. No key means the last one was released.
     /// The keys for media players are not for the output.
-    pub fn press(&mut self, key: Option<SoundKey>, audio: Option<&mut Snapshot>) -> Task<Message> {
+    pub fn press(
+        &mut self,
+        key: Option<SpecialKey>,
+        audio: Option<&mut Snapshot>,
+    ) -> Task<Message> {
         self.repeat = None;
         let (Some(key), Some(audio)) = (key, audio) else {
             return Task::none();
         };
         let (target, edit) = match key {
-            SoundKey::Down => (&audio.target, Edit::Step(-STEP)),
-            SoundKey::Up => (&audio.target, Edit::Raise(STEP)),
-            SoundKey::Mute => (&audio.target, Edit::Toggle),
-            SoundKey::Microphone => (&audio.microphone.target, Edit::Toggle),
+            SpecialKey::Down => (&audio.target, Edit::Step(-STEP)),
+            SpecialKey::Up => (&audio.target, Edit::Raise(STEP)),
+            SpecialKey::Mute => (&audio.target, Edit::Toggle),
+            SpecialKey::Microphone => (&audio.microphone.target, Edit::Toggle),
             _ => return Task::none(),
         };
         let Some(target) = target.clone() else {
             return Task::none();
         };
         if !target.request(edit) {
-            if key == SoundKey::Microphone {
+            if key == SpecialKey::Microphone {
                 audio.microphone.failed = true;
             } else {
                 audio.failed = true;

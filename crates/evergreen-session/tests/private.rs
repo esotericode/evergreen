@@ -2350,14 +2350,8 @@ fn power_settings_follow_the_charger_without_losing_edits_or_changing_lock() {
     fs::write(&file, saved().replace("seconds = 600", "seconds = 60")).unwrap();
     apply("external change", APPLY_OFF);
     fs::write(&status, "no-backlight").unwrap();
-    expect_frame(&run, "backlight unavailable", |p| {
-        (600..636).any(|y| {
-            (464..620).any(|x| {
-                let i = (y * 1280 + x) * 3;
-                p[i] > 200 && p[i].saturating_sub(p[i + 1]) > 50
-            })
-        })
-    });
+    // The message below is red before, too. Sleep is not available here.
+    expect_settings_pixel(&run, "no dimming control", 670, 235, [45; 3]);
     run.keys(&["-k", "End", "-k", "Return"]);
     apply("after removal", APPLY_OFF);
     assert!(saved().contains("dim_battery_seconds = 30"));
@@ -3241,6 +3235,286 @@ fn quick_launch_live_settings_retain_last_valid_entry_and_recover() {
         fs::read_to_string(home.join("launches")).unwrap(),
         "editor\neditor\n"
     );
+    kill_process(Pid::from_child(&run.child), Signal::INT).unwrap();
+    run.finish(true);
+}
+
+/// What the display shows, without a word about it to the session.
+fn display(run: &Run) -> image::RgbImage {
+    let shot = std::cell::RefCell::new(None);
+    expect_capture(run, "a picture of the display", |width, height, pixels| {
+        *shot.borrow_mut() =
+            image::RgbImage::from_raw(width as u32, height as u32, pixels.to_vec());
+        true
+    });
+    shot.take().unwrap()
+}
+
+#[test]
+#[ignore = "requires private River, wev, grim, wl-clipboard and wtype"]
+fn print_saves_and_copies_an_area_or_the_whole_display() {
+    const PRINT: &[&str] = &["-k", "Print"];
+    let run = application_session();
+    let home = run.root().join("home");
+    let folder = home.join("Bilder/Screenshots");
+    fs::create_dir_all(home.join(".config")).unwrap();
+    fs::write(
+        home.join(".config/user-dirs.dirs"),
+        "XDG_PICTURES_DIR=\"$HOME/Bilder\"\n",
+    )
+    .unwrap();
+    // Folders open in this application.
+    fs::write(home.join("open"), "echo \"$1\" >> opened\n").unwrap();
+    fs::create_dir_all(home.join(".local/share/applications")).unwrap();
+    fs::write(
+        home.join(".local/share/applications/cabinet.desktop"),
+        "[Desktop Entry]\nType=Application\nName=Cabinet\nCategories=FileManager;\nMimeType=inode/directory;\nExec=sh open %U\n",
+    )
+    .unwrap();
+    let saved = || {
+        let files = fs::read_dir(&folder).into_iter().flatten();
+        let mut files: Vec<_> = files.map(|file| file.unwrap().path()).collect();
+        files.sort_by_key(|file| fs::metadata(file).unwrap().modified().unwrap());
+        files
+    };
+    let next = |count: usize| {
+        // A debug build on a busy computer takes seconds for the file.
+        let until = Instant::now() + Duration::from_secs(20);
+        while saved().len() < count {
+            assert!(Instant::now() < until, "no screenshot number {count}");
+            sleep(Duration::from_millis(20));
+        }
+        assert_eq!(saved().len(), count);
+        // The name appears before the last byte does.
+        loop {
+            let png = fs::read(saved().last().unwrap()).unwrap();
+            if let Ok(picture) = image::load_from_memory(&png) {
+                return (png, picture.into_rgb8());
+            }
+            assert!(Instant::now() < until, "incomplete screenshot");
+            sleep(Duration::from_millis(20));
+        }
+    };
+    let chooser = |run: &Run, open: bool| {
+        expect_frame(run, "area chooser", |pixels| {
+            // The bar is darker, and the hint lies above it.
+            let at = |x: usize, y: usize| pixels[(y * 1280 + x) * 3];
+            (at(1270 - 100, 680) < 20) == open && (at(440, 608) == 35) == open
+        });
+    };
+    let paste = |run: &Run| {
+        let socket = run.socket();
+        let pasted = Command::new("wl-paste")
+            .env_clear()
+            .env("PATH", std::env::var_os("PATH").unwrap())
+            .env("XDG_RUNTIME_DIR", socket.parent().unwrap())
+            .env("WAYLAND_DISPLAY", &socket)
+            .args(["--no-newline", "--type", "image/png"])
+            .output()
+            .unwrap();
+        assert!(pasted.status.success(), "{:?}", pasted.stderr);
+        pasted.stdout
+    };
+    let mut mouse = Mouse::new(&run.socket());
+    mouse.move_to(300, 200);
+    run.keys(LAUNCHER_KEYS);
+    expect_launcher(&run, true);
+    let shown = |x, y, width, height| {
+        // Leave out what may change, such as the blinking text cursor.
+        still(|| image::imageops::crop_imm(&display(&run), x, y, width, height).to_image())
+    };
+    let before = shown(200, 120, 300, 300);
+
+    // The open menu stays in the picture.
+    run.keys(PRINT);
+    chooser(&run, true);
+    assert!(saved().is_empty());
+    mouse.move_to(500, 420);
+    mouse.button(0x110, true);
+    mouse.move_to(350, 300);
+    mouse.move_to(200, 120);
+    mouse.button(0x110, false);
+    let (png, area) = next(1);
+    assert_eq!(area.dimensions(), (300, 300));
+    assert_same(&area, &before);
+    chooser(&run, false);
+    expect_launcher(&run, false);
+    assert!(paste(&run) == png, "another picture on the clipboard");
+
+    // The card opens the folder.
+    let card = |run: &Run| {
+        expect_frame(run, "card", |pixels| {
+            // Clear of the text, near the upper edge.
+            let at = (590 * 1280 + 1100) * 3;
+            pixels[at..at + 3].iter().all(|v| v.abs_diff(35) <= 2)
+        });
+    };
+    card(&run);
+    sleep(Duration::from_millis(600));
+    press_at(&mut mouse, 1000, 625, 0x110);
+    let until = Instant::now() + Duration::from_secs(5);
+    let opened = || fs::read_to_string(home.join("opened")).unwrap_or_default();
+    while !opened().ends_with('\n') && Instant::now() < until {
+        sleep(Duration::from_millis(20));
+    }
+    assert_eq!(opened(), format!("{}\n", folder.display()));
+
+    // Start offers it too, and stays out of the picture.
+    run.keys(LAUNCHER_KEYS);
+    expect_launcher(&run, true);
+    run.keys(&["screenshot", "-k", "Return"]);
+    chooser(&run, true);
+    expect_launcher(&run, false);
+    run.keys(&["-k", "Escape"]);
+
+    // Escape leaves everything as it was.
+    mouse.move_to(640, 300);
+    run.keys(PRINT);
+    chooser(&run, true);
+    run.keys(&["-k", "Escape"]);
+    chooser(&run, false);
+    run.keys(SUPER);
+    expect_launcher(&run, true);
+    run.keys(SUPER);
+    expect_launcher(&run, false);
+    // A second press takes the whole display, and so does a click.
+    // The card from before is on the right and can leave in the meantime.
+    let before = shown(0, 0, 900, 720);
+    run.keys(PRINT);
+    chooser(&run, true);
+    run.keys(PRINT);
+    let (_, whole) = next(2);
+    assert_eq!(whole.dimensions(), (1280, 720));
+    let left = image::imageops::crop_imm(&whole, 0, 0, 900, 720).to_image();
+    assert_same(&left, &before);
+    chooser(&run, false);
+    card(&run);
+    run.keys(PRINT);
+    chooser(&run, true);
+    press_at(&mut mouse, 640, 300, 0x110);
+    let (png, whole) = next(3);
+    assert_eq!(whole.dimensions(), (1280, 720));
+    assert!(paste(&run) == png);
+    kill_process(Pid::from_child(&run.child), Signal::INT).unwrap();
+    run.finish(true);
+}
+
+/// Icons and hover colors can arrive after the menu itself.
+fn still(look: impl Fn() -> image::RgbImage) -> image::RgbImage {
+    let until = Instant::now() + Duration::from_secs(8);
+    let (mut last, mut since) = (look(), Instant::now());
+    while since.elapsed() < Duration::from_secs(1) {
+        assert!(Instant::now() < until, "the display keeps changing");
+        sleep(Duration::from_millis(150));
+        let next = look();
+        if next != last {
+            (last, since) = (next, Instant::now());
+        }
+    }
+    last
+}
+
+/// The GPU can round a color differently in the next frame.
+#[track_caller]
+fn assert_same(picture: &image::RgbImage, expected: &image::RgbImage) {
+    assert_eq!(picture.dimensions(), expected.dimensions());
+    let mut colors = picture.enumerate_pixels().zip(expected.pixels());
+    let other = colors.find(|((.., a), b)| (0..3).any(|i| a.0[i].abs_diff(b.0[i]) > 1));
+    assert_eq!(other, None, "other pixels than on the display");
+}
+
+#[test]
+#[ignore = "requires private River, wev, grim, wtype and wlr-randr"]
+fn a_screenshot_of_a_turned_and_scaled_display_is_upright() {
+    let run = two_displays(&[]);
+    run.display_command(
+        "wlr-randr",
+        &[],
+        &[
+            "--output",
+            "HEADLESS-1",
+            "--transform",
+            "90",
+            "--output",
+            "HEADLESS-2",
+            "--pos",
+            "576,0",
+        ],
+    );
+    // 720×1280 pixels beside 1280×720 at another scale.
+    expect_capture(&run, "one display on its side", |width, height, _| {
+        (width, height) == (2320, 1280)
+    });
+    let folder = run.root().join("home/Pictures/Screenshots");
+    let socket = run.socket();
+    let before = || {
+        let shot = Command::new("grim")
+            .env_clear()
+            .env("PATH", std::env::var_os("PATH").unwrap())
+            .env("XDG_RUNTIME_DIR", socket.parent().unwrap())
+            .env("WAYLAND_DISPLAY", &socket)
+            .args(["-o", "HEADLESS-1", "-t", "png", "-"])
+            .output()
+            .unwrap();
+        image::load_from_memory(&shot.stdout).unwrap().into_rgb8()
+    };
+    // The turn takes the wallpaper away for a moment.
+    let before = loop {
+        let steady = still(before);
+        if steady.get_pixel(100, 60).0[2] > 195 {
+            break steady;
+        }
+    };
+    assert_eq!(before.dimensions(), (720, 1280));
+    // The virtual pointer spreads 1280×720 steps over all displays.
+    let mut mouse = Mouse::new(&run.socket());
+    // The second drag ends on the other display.
+    for (count, end, width) in [(1, 240, 399), (2, 640, 684)] {
+        mouse.move_to(100, 300);
+        run.keys(&["-k", "Print"]);
+        expect_capture(&run, "both displays darker", |width, _, pixels| {
+            // Open sky on one, the bar on the other.
+            let at = |x: usize, y: usize| pixels[(y * width + x) * 3 + 2];
+            at(100, 60) < 150 && at(width - 200, 890) < 20
+        });
+        mouse.move_to(20, 45);
+        mouse.button(0x110, true);
+        mouse.move_to(60, 100);
+        mouse.move_to(end, 450);
+        expect_capture(&run, "the area as it was", |all, _, pixels| {
+            // Leave out the line around it.
+            (90..790).step_by(7).all(|y| {
+                (46..width as usize + 26).step_by(7).all(|x| {
+                    let at = (y * all + x) * 3;
+                    let was = before.get_pixel(x as u32, y as u32).0;
+                    (0..3).all(|i| pixels[at + i].abs_diff(was[i]) <= 1)
+                })
+            })
+        });
+        mouse.button(0x110, false);
+        let until = Instant::now() + Duration::from_secs(20);
+        let picture = loop {
+            let files: Vec<_> = fs::read_dir(&folder)
+                .into_iter()
+                .flatten()
+                .map(|file| file.unwrap().path())
+                .collect();
+            let newest = files
+                .iter()
+                .max_by_key(|file| fs::metadata(file).unwrap().modified().unwrap());
+            if files.len() == count
+                && let Ok(picture) = image::load_from_memory(&fs::read(newest.unwrap()).unwrap())
+            {
+                break picture.into_rgb8();
+            }
+            assert!(Instant::now() < until, "no screenshot number {count}");
+            sleep(Duration::from_millis(20));
+        };
+        assert_eq!(picture.dimensions(), (width, 720));
+        let expected = image::imageops::crop_imm(&before, 36, 80, width, 720).to_image();
+        assert_same(&picture, &expected);
+        sleep(Duration::from_millis(300));
+    }
     kill_process(Pid::from_child(&run.child), Signal::INT).unwrap();
     run.finish(true);
 }
