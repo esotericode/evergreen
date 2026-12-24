@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! Resolve installed applications off the input path. Activation never takes
-//! search text, file arguments or a command supplied by the menu.
+//! search text or a command supplied by the menu. The only file argument is
+//! one of the folders in `folders`.
 use freedesktop_desktop_entry::{default_paths, get_languages_from_env};
 use rustix::fs::{Access, access};
 use std::{collections::HashSet, env, path::PathBuf, process::Stdio, sync::Arc, time::Duration};
@@ -9,7 +10,9 @@ use tokio::process::Command;
 use evergreen_settings::{
     TERMINAL as PREFERENCE,
     desktop::{self, Installed},
+    folders::Folder,
 };
+mod folders;
 /// The Settings app, and two of its pages that Start finds by name.
 pub const SETTINGS: &str = "evergreen-settings.desktop";
 pub const SHORTCUTS: &str = "evergreen-settings-shortcuts.desktop";
@@ -80,6 +83,18 @@ pub struct Application {
     program: PathBuf,
     args: Vec<String>,
     directory: Option<PathBuf>,
+    opens: Opens,
+    /// The folder to open, and the ID of the application that opens it.
+    folder: Option<(Folder, String)>,
+}
+
+/// What an application can be asked to open. Its MIME types do not say if it
+/// is a file manager.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+enum Opens {
+    Nothing,
+    Files,
+    Folders,
 }
 
 impl Application {
@@ -101,6 +116,15 @@ impl Application {
             entry.name::<&str>(&[]).map(|s| s.into_owned()),
             entry.generic_name::<&str>(&[]).map(|s| s.into_owned()),
         ];
+        let takes_files = entry.exec().is_some_and(|exec| {
+            exec.split_ascii_whitespace()
+                .any(|arg| matches!(arg, "%f" | "%F" | "%u" | "%U"))
+        });
+        let opens = match takes_files {
+            false => Opens::Nothing,
+            true if categories.contains(&"FileManager") => Opens::Folders,
+            true => Opens::Files,
+        };
         let monitor = untranslated.iter().flatten().any(|s| s == "System Monitor");
         Self {
             id,
@@ -135,6 +159,8 @@ impl Application {
             program,
             args,
             directory,
+            opens,
+            folder: None,
             file: Some(entry.path),
         }
     }
@@ -188,6 +214,8 @@ impl Application {
             program: program.clone(),
             args: args.iter().map(|&s| s.into()).collect(),
             directory: None,
+            opens: Opens::Nothing,
+            folder: None,
         };
         Some(vec![
             page(
@@ -244,12 +272,15 @@ impl Application {
     fn prepare(&self, paths: impl Iterator<Item = PathBuf>, deadline: Duration) -> Option<Command> {
         // Check exactly the previously displayed entry. Never retry a
         // failed activation against a different application.
-        if Self::entries(paths, Some(&self.id))
-            .find(|app| app.id == self.id)
-            .as_ref()
-            != Some(self)
-            || now() >= deadline
-        {
+        let current = match &self.folder {
+            Some((folder, by)) => folder
+                .path
+                .is_dir()
+                .then(|| Self::folders(paths, by, vec![folder.clone()]).pop())
+                .flatten(),
+            None => Self::entries(paths, Some(&self.id)).find(|app| app.id == self.id),
+        };
+        if current.as_ref() != Some(self) || now() >= deadline {
             return None;
         }
         let runtime = env::args_os()
@@ -333,7 +364,7 @@ impl Application {
 #[derive(Debug, Default, PartialEq, Eq)]
 pub struct Catalog {
     pub apps: Vec<Arc<Application>>,
-    /// Pages of Settings. Only a search shows them.
+    /// Pages of Settings, then folders. Only a search shows them.
     pub pages: Vec<Arc<Application>>,
     pub terminal: Option<Arc<Application>>,
     pub duplicates: HashSet<String>,

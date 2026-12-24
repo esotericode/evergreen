@@ -24,6 +24,7 @@ impl Cache {
                 .flatten()
                 .chain(catalog.terminal.iter())
                 .chain(catalog.apps.iter())
+                .chain(catalog.pages.iter().filter(|page| !page.builtin()))
                 .filter_map(|app| app.icon.as_ref()),
         );
         // Match native Wayland app IDs to desktop files. A client-supplied
