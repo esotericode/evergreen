@@ -116,9 +116,10 @@ def exercise(case, mouse, pointer, wait, screenshot, run, enters):
             width, height = 1280 / scale, 720 / scale
             wait("rescaled taskbar", lambda: screenshot(scale)(width - 200, 42, 26))
             before = enters(log)
-            pointer(mouse, width - 90, height - 22, scale)
+            speaker = width - (90 if scale == 1.25 else 76)
+            pointer(mouse, speaker, height - 22, scale)
             wait("rescaled popup", lambda: visible(scale))
-            pointer(mouse, width - 90, height - 22, scale)
+            pointer(mouse, speaker, height - 22, scale)
             focus(before)
 
     def hardware(desk):

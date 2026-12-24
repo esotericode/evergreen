@@ -4,6 +4,7 @@ mod clock;
 mod direction;
 mod feedback;
 mod launcher;
+mod network;
 mod notifications;
 mod pointer;
 mod quick;
@@ -70,6 +71,7 @@ fn main() -> Result<(), iced_exwlshell::Error> {
                     tray::start(endpoint.is_some()),
                     notifications::start(endpoint.is_some()),
                     status::start(system),
+                    network::start(system),
                 ]),
             )
         },
@@ -135,6 +137,7 @@ enum Message {
     NoticeDone(u64),
     Notifications(notifications::Change),
     NotificationList,
+    Network(network::Event),
     VolumeOpen,
     VolumeEdit(window::Id, evergreen_panel::audio::Edit),
     VolumeKey(evergreen_state::VolumePress),
@@ -161,6 +164,7 @@ struct Menu {
     task: Option<tasks::Menu>,
     tray: Option<tray::Menu>,
     volume: bool,
+    network: bool,
     notifications: bool,
     desktop: Option<evergreen_state::View>,
 }
@@ -172,7 +176,7 @@ impl Menu {
 
     /// A popup of the controls beside the clock.
     fn status(&self) -> bool {
-        self.tray.is_some() || self.volume || self.notifications
+        self.tray.is_some() || self.volume || self.network || self.notifications
     }
 }
 
@@ -199,6 +203,7 @@ struct Panel {
     menu: Menu,
     clock: String,
     status: Option<status::Status>,
+    network: network::Wifi,
     trace: bool,
     tasks: tasks::Tasks,
     tray: tray::Tray,
@@ -229,6 +234,7 @@ impl Panel {
             menu: Menu::default(),
             clock: clock::display(),
             status: system.then(status::Status::default),
+            network: network::Wifi::default(),
             tasks: tasks::Tasks::default(),
             tray: tray::Tray::new(!standalone, system),
             launcher: Launcher::new(!standalone && std::env::args().any(|arg| arg == "--power")),
@@ -300,6 +306,10 @@ impl Panel {
                         F10 if !repeat && modifiers == keyboard::Modifiers::SHIFT => {
                             Some(Message::MenuKey(id, ContextMenu))
                         }
+                        // A text field keeps Tab if it has its own use for it.
+                        Tab if status == event::Status::Ignored => {
+                            Some(Message::MenuTab(id, modifiers.shift()))
+                        }
                         Space if !repeat => Some(Message::MenuKey(id, Space)),
                         ContextMenu | Enter | Delete if !repeat => Some(Message::MenuKey(id, key)),
                         // The search field and the volume slider act on their
@@ -364,6 +374,7 @@ impl Panel {
         self.launcher.close();
         let old = std::mem::take(&mut self.menu);
         self.notifications.leave();
+        self.network.leave();
         Task::batch(
             old.popup
                 .filter(|_| old.show.is_none())
@@ -411,6 +422,62 @@ impl Panel {
         Task::batch([Task::done(resize), scroll])
     }
 
+    fn open_network(&mut self) -> Task<Message> {
+        if self.outputs.is_empty() {
+            return Task::none();
+        }
+        self.menu.network = true;
+        self.network.open(false, self.output_height());
+        self.open_menu(None, 12)
+    }
+
+    fn output_height(&self) -> u32 {
+        let height = self.outputs.first().and_then(|id| self.heights.get(id));
+        height.copied().unwrap_or_default()
+    }
+
+    fn fit_network(&mut self) -> Task<Message> {
+        let Some(id) = self.menu.popup.filter(|_| self.menu.network) else {
+            return Task::none();
+        };
+        let (size, task) = self.network.fit(id);
+        let Some(size) = size else {
+            return task;
+        };
+        // The surface may still be waiting for the background.
+        if let Some(settings) = &mut self.menu.show {
+            settings.size = size;
+            return task;
+        }
+        let resize = Message::LayoutChange {
+            id,
+            anchor: self.direction.opposite().anchor(),
+            size,
+        };
+        Task::batch([Task::done(resize), task])
+    }
+
+    fn network(&mut self, event: network::Event) -> Task<Message> {
+        use network::Event;
+        let popup = self.menu.popup.filter(|_| self.menu.network);
+        match event {
+            Event::Update(update) => self.network.update(update),
+            Event::Open => {
+                let available = self.tasks.access() == Some(evergreen_state::TaskAccess::Available);
+                if self.menu.popup.is_none() && self.status.is_some() && available {
+                    return self.open_network();
+                }
+                return Task::none();
+            }
+            Event::Press(id, part) if popup == Some(id) => self.network.press(part, Instant::now()),
+            Event::Touch(id) if popup == Some(id) => self.network.touch(),
+            Event::Edit(id) if popup == Some(id) => self.network.edit(),
+            Event::Password(id, password) if popup == Some(id) => self.network.password(password),
+            _ => return Task::none(),
+        }
+        self.fit_network()
+    }
+
     fn tray_action(&mut self, action: tray::Action) -> Task<Message> {
         match action {
             tray::Action::Notifications => {
@@ -425,6 +492,20 @@ impl Panel {
                     anchor: self.direction.opposite().anchor(),
                     size: self.notifications.size(),
                 })
+            }
+            tray::Action::Network => {
+                let Some(id) = self.menu.popup else {
+                    return Task::none();
+                };
+                self.menu.tray = None;
+                self.menu.network = true;
+                self.network.open(true, self.output_height());
+                let resize = Message::LayoutChange {
+                    id,
+                    anchor: self.direction.opposite().anchor(),
+                    size: self.network.size(),
+                };
+                Task::done(resize).chain(self.fit_network())
             }
             tray::Action::Volume => {
                 let Some(id) = self.menu.popup else {
@@ -470,6 +551,8 @@ impl Panel {
         let hide_hint = self.quick.cancel();
         let (size, inset, namespace) = if self.menu.volume {
             (volume::SIZE, 12, "evergreen-volume")
+        } else if self.menu.network {
+            (self.network.size(), 12, "evergreen-network")
         } else if self.menu.notifications {
             (self.notifications.size(), 12, "evergreen-notification-list")
         } else if let Some(tray) = &self.menu.tray {
@@ -597,12 +680,8 @@ impl Panel {
         );
         let task = self.handle(message);
         // Many paths open or close a menu, so compare the outcome instead.
-        let height = self.outputs.first().and_then(|id| self.heights.get(id));
-        let mode = self.notification_mode();
-        let task = if self
-            .notifications
-            .place(mode, height.copied().unwrap_or_default())
-        {
+        let (mode, height) = (self.notification_mode(), self.output_height());
+        let task = if self.notifications.place(mode, height) {
             Task::batch([task, self.show_notifications(Instant::now())])
         } else {
             task
@@ -623,6 +702,7 @@ impl Panel {
                 return self.show_notice(feedback::Notice::Session(message));
             }
             Message::NoticeDone(token) => return self.overlay.done(token),
+            Message::Network(event) => return self.network(event),
             Message::Notifications(change) => {
                 use notifications::Change::{Choose, Clear};
                 let now = Instant::now();
@@ -649,7 +729,8 @@ impl Panel {
             Message::OutputHeight(id, height) => {
                 let changed = self.heights.insert(id, height) != Some(height);
                 // Rows under a pressed pointer must not move.
-                if changed && self.menu.notifications && self.outputs.first() == Some(&id) {
+                let fitted = self.menu.notifications || self.menu.network;
+                if changed && fitted && self.outputs.first() == Some(&id) {
                     return self.dismiss();
                 }
             }
@@ -749,6 +830,8 @@ impl Panel {
             Message::Scroll(id, list, y) if self.menu.popup == Some(id) => {
                 if self.menu.notifications {
                     self.notifications.scrolled(&list, y);
+                } else if self.menu.network {
+                    self.network.scrolled(&list, y);
                 } else {
                     self.launcher.scrolled(list, y);
                 }
@@ -896,6 +979,10 @@ impl Panel {
                     }
                     return Task::none();
                 }
+                if self.menu.network {
+                    self.network.key(self.direction.navigation(key));
+                    return self.fit_network();
+                }
                 if self.menu.notifications {
                     let key = self.direction.navigation(key);
                     return match self.notifications.key(key) {
@@ -920,6 +1007,10 @@ impl Panel {
                     return self.task_key(id, self.direction.navigation(key));
                 }
                 return self.launcher.navigate(self.direction.navigation(key));
+            }
+            Message::MenuTab(id, back) if self.menu.popup == Some(id) && self.menu.network => {
+                self.network.tab(back);
+                return self.fit_network();
             }
             Message::MenuTab(id, back) if self.menu.popup == Some(id) && self.menu.launcher() => {
                 return self.launcher.tab(back);
@@ -1034,6 +1125,13 @@ impl Panel {
                 }
             }
             Message::Escape(id) if self.menu.popup != Some(id) => {}
+            Message::Escape(_) if self.menu.network => {
+                return if self.network.escape() {
+                    self.dismiss()
+                } else {
+                    self.fit_network()
+                };
+            }
             Message::Escape(_) if self.menu.volume || self.menu.notifications => {
                 return self.dismiss();
             }
@@ -1184,6 +1282,9 @@ impl Panel {
             if self.menu.volume {
                 return volume::popup(id, self.status.as_ref().and_then(|s| s.audio.as_ref()), dir);
             }
+            if self.menu.network {
+                return self.network.popup(id, dir);
+            }
             if self.menu.notifications {
                 return self.notifications.list(id, &self.launcher.icons, dir);
             }
@@ -1248,16 +1349,22 @@ impl Panel {
                     .flatten(),
                 self.tray
                     .view(compact, enabled, self.menu.tray.as_ref(), dir),
-                self.status.as_ref().map(|s| s.view(width < 1000., dir)),
+                self.status.as_ref().and_then(|s| s.view(width < 1000.)),
                 (!self.standalone).then(|| self.notifications.bell(
                     enabled,
                     self.menu.notifications || focused(tray::Menu::bell_selected),
                     compact,
                 )),
+                self.status.is_some().then(|| self.network.button(
+                    enabled,
+                    self.menu.network || focused(tray::Menu::network_selected),
+                    compact,
+                )),
                 self.status.as_ref().map(|s| volume::speaker(
                     s.audio.as_ref(),
                     enabled,
-                    self.menu.volume || focused(tray::Menu::volume_selected)
+                    self.menu.volume || focused(tray::Menu::volume_selected),
+                    compact,
                 )),
                 container(text(&self.clock).size(14)).padding([0, if compact { 7 } else { 10 }]),
                 self.tasks.desktop(dir)

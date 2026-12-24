@@ -115,11 +115,13 @@ pub fn speaker(
     snapshot: Option<&Snapshot>,
     enabled: bool,
     selected: bool,
+    compact: bool,
 ) -> Element<'static, Message> {
     let icon = image(glyph(snapshot.map(|s| &s.reading)))
         .width(20)
         .height(20);
-    button(container(icon).center_x(34).center_y(32))
+    let width = if compact { 28 } else { 34 };
+    button(container(icon).center_x(width).center_y(32))
         .padding(0)
         .on_press_maybe(enabled.then_some(Message::VolumeOpen))
         .style(move |_, state| surface(state, selected, false))

@@ -4,6 +4,8 @@
 
 The [trial launcher](../../crates/evergreen-session/src/main.rs) enables read-only indicators next to the clock. The [panel](../../crates/evergreen-panel/src/status.rs) watches the two services independently. The test console and private sessions leave this path off.
 
+**Since 2026-12-23**, a [symbol with a list of networks](2026-12-23-wifi.md) stands in place of the network label. The power reading works as described here.
+
 - Read [NetworkManager](https://networkmanager.dev/docs/api/latest/gdbus-org.freedesktop.NetworkManager.html) properties `State` and `Connectivity`. Show **Online** only for a global connection with a full connectivity result. A global connection without a known result shows **Connected**. See the [state and connectivity values](https://networkmanager.dev/docs/api/latest/nm-dbus-types.html). The panel does not initiate a connectivity check, inspect network names or change connections.
 - Use [UPower](https://upower.freedesktop.org/docs/UPower.html) `OnBattery` for the source and its aggregate [display device](https://upower.freedesktop.org/docs/Device.html) for visibility and percentage. A full battery can still be discharging. AC means external power, which does not guarantee charging. Hide the percentage if UPower reports no display device to present.
 - A dash means the reading is unavailable. Subscribe before the first read. On property or owner changes, read the service again. Bound the read to two seconds. Retry a failed read after 30 seconds or earlier on a signal. Reconnect to a lost bus after five seconds. Keep service calls off the UI thread.
@@ -14,7 +16,7 @@ Run `./scripts/check-session --gtk` or run the [provider fixture](../../crates/e
 
 ```sh
 cargo +stable test --locked -p evergreen-panel --bin evergreen-panel \
-    -- --ignored --nocapture trial_services_recover_independently
+    -- --ignored --nocapture on_a_private_bus
 ```
 
 The fixture starts an independent bus and provides both service names there. Start with neither name owned. Check the initial unavailable readings, service appearance, loss, replacement and a disconnected network. Hold NetworkManager’s property read past the timeout and verify power still updates. Release it and send a change notification. Check that the network label recovers. Change the power source and percentage separately. Remove the display battery and check the charge disappears. Each check waits for the actual panel data stream. Never stop the machine’s network service to run this test.

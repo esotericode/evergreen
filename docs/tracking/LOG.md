@@ -1251,3 +1251,17 @@ Use a second entry for additional work on the same ID. Evidence should let anoth
 - Evidence — A second click within 0.4 seconds does nothing, or a double click would take two favorites. The new [session case](../../crates/evergreen-session/tests/private.rs) double-clicks a star without moving the pointer and passed 16 of 16 times on both renderers. 248 unit tests passed. All 104 session cases and 37 panel cases passed in software and on the GPU.
 - Remaining — Not in a trial release yet.
 - Resume — Continue with L41. The maintainer approved its design.
+
+### 2026-12-23 · L46 follow-up · Merged
+
+- State — [PR #57](https://github.com/esotericode/evergreen/pull/57) merged as `c3906ff`.
+- Evidence — Both hosted jobs passed.
+- Remaining — Not in a trial release yet.
+- Resume — Release 27 will carry it together with L41.
+
+### 2026-12-23 · L41 · Join a Wi-Fi network from the taskbar
+
+- State — Complete on virtual outputs on `feat/l41-wifi`. A [symbol](../../crates/evergreen-panel/src/network/view.rs) beside the speaker replaces the word **Online** and opens the [networks nearby](../../crates/evergreen-panel/src/network.rs). A saved or open one joins with a click, a new one asks for its password in the row. NetworkManager stores the password. New networks belong to the account, see a made-up hardware address and do not get the computer’s name. The package is numbered 0.1.0-27. Updated the README and the interaction, security, limits, quality, architecture and development guides.
+- Evidence — [Design check, privacy choices and results](../research/2026-12-23-wifi.md). 256 unit tests passed. All 104 session cases and 37 panel cases passed in software, on the GPU and with DejaVu. All 54 `--locks` cases and all 35 other `./scripts/check-apps` cases passed, with `wifi` new among them. The worker also joined simulated WPA2, WPA3 and open networks through the real NetworkManager in a virtual machine.
+- Remaining — Nobody has joined a real network with it yet. Hidden networks, networks that ask for a user name and forgetting a network are open.
+- Resume — Merge after the hosted checks. Install trial release 27 while signed out and follow the steps in [STATUS](../../STATUS.md). Password prompts for admin tasks are next.

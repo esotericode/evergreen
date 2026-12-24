@@ -3104,6 +3104,9 @@ def exercise(case, gpu):
     if case in ("volume", "volume-keys"):
         verify_gpu(gpu)
         runpy.run_path("/check/volume.py")["exercise"](case, mouse, pointer, wait, screenshot, run, enters)
+    elif case == "wifi":
+        verify_gpu(gpu)
+        runpy.run_path("/check/wifi.py")["exercise"](mouse, pointer, wait, screenshot, run, enters)
     elif case in ("notifications", "notification-list"):
         verify_gpu(gpu)
         test = "exercise" if case == "notifications" else "unanswered"
@@ -3370,6 +3373,7 @@ def main(case):
     apps["browser-portal"] = apps["browser-no-provider"] = apps["browser-defaults"] + (
         "flatpak", "dbus-update-activation-environment", "dbus-monitor", "stdbuf")
     apps["volume"] = ("wev", "pipewire", "wireplumber", "pipewire-pulse", "wpctl", "pactl")
+    apps["wifi"] = ("wev", "stdbuf")
     apps["volume-keys"] = (*apps["volume"], "swaylock")
     apps["notifications"] = ("wev", "stdbuf", "swaylock", "notify-send", "gdbus")
     apps["notification-list"] = apps["notifications"]

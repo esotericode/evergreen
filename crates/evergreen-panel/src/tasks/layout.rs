@@ -78,8 +78,7 @@ pub fn measure(value: &str, size: f32, font: iced::Font) -> f32 {
 
 // The column estimate can shorten an entire filename that fits. Shape one
 // bounded candidate for close calls, using the same font as the visible row.
-pub fn title(value: &str, width: f32, size: f32, font: iced::Font) -> iced::widget::Text<'_> {
-    use iced::advanced::text;
+pub fn fitted(value: &str, width: f32, size: f32, font: iced::Font) -> Cow<'_, str> {
     let columns = value.width();
     let budget = (width / COLUMN) as usize;
     let short = columns <= budget;
@@ -88,12 +87,16 @@ pub fn title(value: &str, width: f32, size: f32, font: iced::Font) -> iced::widg
     } else {
         short
     };
-    let shown = if fits {
+    if fits {
         readable(Cow::Borrowed(value))
     } else {
         compact(value, width)
-    };
-    iced::widget::text(shown)
+    }
+}
+
+pub fn title(value: &str, width: f32, size: f32, font: iced::Font) -> iced::widget::Text<'_> {
+    use iced::advanced::text;
+    iced::widget::text(fitted(value, width, size, font))
         .size(size)
         .font(font)
         .shaping(text::Shaping::Advanced)
