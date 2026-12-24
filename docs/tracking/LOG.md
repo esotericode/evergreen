@@ -1223,3 +1223,10 @@ Use a second entry for additional work on the same ID. Evidence should let anoth
 - Evidence — [Rules and results](../research/2026-12-23-folders.md). On the Iris Xe laptop with L43: 246 unit tests, 103 session cases and 37 panel cases passed on the GPU, in software and with DejaVu. All 54 `--locks` cases and all 34 other `./scripts/check-apps` cases passed. Dolphin opened two folders in windows of their own.
 - Remaining — Only Dolphin was tried. Nobody has used it in the trial yet.
 - Resume — Merge after the hosted checks. Install trial release 25 while signed out, then follow the steps in [STATUS](../../STATUS.md). L41 is next.
+
+### 2026-12-23 · L42–L44 follow-up · Merged, trial release 25 installed
+
+- State — [PR #53](https://github.com/esotericode/evergreen/pull/53), [PR #54](https://github.com/esotericode/evergreen/pull/54) and [PR #55](https://github.com/esotericode/evergreen/pull/55) merged. `main` is at `7961a53` and has the same files as the packaged commit `9344424`. The laptop has release 25, installed while the trial account was signed out.
+- Evidence — Both hosted jobs passed on each request. The packaged programs opened Start, the Power menu, folders and the Keyboard Shortcuts page in a private session. Pacman verified all 23 files, the session entry validates and the other entries kept their checksums.
+- Remaining — Nobody has signed in to release 25 yet.
+- Resume — Follow the steps in [STATUS](../../STATUS.md), then start L41 with its design check.
