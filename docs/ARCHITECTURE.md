@@ -83,7 +83,7 @@ These are responsibilities for integration and tests. Reuse existing services wh
 
 | Area | Responsible component and handoff |
 |---|---|
-| Login | The [trial entry](research/2026-12-21-trial-entry.md) uses the existing Wayland login manager and a dedicated account. Saved files and preferences live in its [real home](research/2026-12-21-trial-home.md). Each session still owns its private runtime, bus and compositor socket. |
+| Login | The [trial entry](research/2026-12-21-trial-entry.md) uses the existing Wayland login manager and a dedicated account or [a prepared one](OWN-ACCOUNT.md). Saved files and preferences live in its [real home](research/2026-12-21-trial-home.md). Each session still owns its private runtime, bus and compositor socket. |
 | Idle and lock | The launcher tracks [idle](research/2026-12-21-idle-lock.md) across panel and manager restarts. Super+L and idle request the [same locker](research/2026-12-21-lock-supervision.md). With [automatic locking](research/2026-12-22-screen-lock.md) enabled, the launcher waits for the locker and River before sleep. A separate [emergency lock](research/2026-12-21-trial-home.md) can preserve work if the locker stalls. Swaylock handles authentication. |
 | Administrative prompts and secrets | The [trial launcher](research/2026-12-21-trial-entry.md) completes KDE’s optional wallet handoff on graphical login. A polkit agent for administrative prompts remains planned. Applications communicate directly with the keyring. Keep passwords out of the panel and TOML. |
 | App appearance | The [trial provider](research/2026-12-22-app-colors.md) publishes the saved color preference through the XDG Settings portal. The login bus activates it on demand. Other GTK settings pass through when available. |

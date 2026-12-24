@@ -2,8 +2,8 @@
 # Local trial only. Build from packaging/arch in a reviewed Evergreen checkout.
 pkgname=evergreen-trial
 pkgver=0.1.0
-pkgrel=27
-pkgdesc='Evergreen Wayland session for the dedicated evergreen-trial account'
+pkgrel=28
+pkgdesc='Evergreen Wayland session for a dedicated or prepared account'
 arch=('x86_64')
 url='https://github.com/esotericode/evergreen'
 license=('GPL-3.0-or-later')

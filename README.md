@@ -24,7 +24,7 @@ Bluetooth controls, password prompts for admin tasks, desktop icons and X11 apps
 
 You need Arch Linux, River 0.5.2 and the latest stable Rust.
 
-- **As a login session.** [Build the trial package](docs/research/2026-12-21-trial-entry.md). It adds **Evergreen (Trial)** to your login screen, for a separate `evergreen-trial` account. Your current desktop stays installed.
+- **As a login session.** [Build the trial package](docs/research/2026-12-21-trial-entry.md). It adds **Evergreen (Trial)** to your login screen, for a separate `evergreen-trial` account or for [your own](docs/OWN-ACCOUNT.md) once you have prepared it. Your current desktop stays installed.
 - **For development.** [Build and test](docs/DEVELOPMENT.md) in a private session that doesn't touch your own.
 
 | Keys | Action |

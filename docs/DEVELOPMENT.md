@@ -444,7 +444,7 @@ Both checks simulate wake, disable the external output while locked and re-enabl
 
 #### Persistent trial, audio and applications
 
-For [persistent files](research/2026-12-21-trial-home.md) use only the dedicated `evergreen-trial` account. From the top-level shell on its own active text console, run `exec /usr/lib/evergreen-trial/evergreen-session --trial` after building and installing the [local Arch package](research/2026-12-21-trial-entry.md). The launcher must replace the login shell so that even a failed session cannot drop back to that prompt. The package also provides a separate Wayland session entry. Never point the login menu at `scripts/test-console` or `--private`. Check the package removal steps before installation.
+For [persistent files](research/2026-12-21-trial-home.md) use the dedicated `evergreen-trial` account. From the top-level shell on its own active text console, run `exec /usr/lib/evergreen-trial/evergreen-session --trial` after building and installing the [local Arch package](research/2026-12-21-trial-entry.md). The launcher must replace the login shell so that even a failed session cannot drop back to that prompt. The package also provides a separate Wayland session entry. Never point the login menu at `scripts/test-console` or `--private`. Check the package removal steps before installation.
 
 For the [L13 personal trial](research/2026-12-21-hdmi-resume.md), keep the dedicated login and its home across sessions. Sign in through the existing greeter. Use an isolated session or a different machine for automated testing. Before updating the package, arrange a normal logout from Evergreen so that a restarted component cannot load a different build mid-session.
 
