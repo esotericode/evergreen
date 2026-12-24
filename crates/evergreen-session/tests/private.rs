@@ -27,6 +27,91 @@ fn binaries() -> &'static [PathBuf; 4] {
     })
 }
 
+/// Without a display, a bus or a login session, so nothing can start.
+#[test]
+fn every_program_explains_itself_without_starting() {
+    let own = [
+        env!("CARGO_BIN_EXE_evergreen-agent"),
+        env!("CARGO_BIN_EXE_evergreen-appearance"),
+    ];
+    for program in binaries().iter().cloned().chain(own.map(PathBuf::from)) {
+        let result = Command::new(&program)
+            .env_clear()
+            .arg("--help")
+            .output()
+            .unwrap();
+        let name = program.display();
+        assert!(result.status.success(), "{name}: {result:?}");
+        assert!(!result.stdout.is_empty(), "{name} says nothing");
+        assert!(result.stderr.is_empty(), "{name}: {result:?}");
+    }
+}
+
+/// Ends with the test, also with one that fails.
+struct Helper(Child);
+
+impl Drop for Helper {
+    fn drop(&mut self) {
+        let _ = self.0.kill();
+        let _ = self.0.wait();
+    }
+}
+
+#[test]
+#[ignore = "requires dbus-daemon and dbus-send"]
+fn a_second_appearance_service_leaves_the_first_alone() {
+    let dir = tempfile::tempdir().unwrap();
+    let socket = dir.path().join("bus");
+    let address = format!("unix:path={}", socket.display());
+    let bus = Command::new("dbus-daemon")
+        .args(["--session", "--nofork", "--nopidfile"])
+        .arg(format!("--address={address}"))
+        .spawn();
+    let _bus = Helper(bus.unwrap());
+    let until = Instant::now() + Duration::from_secs(10);
+    let pause = |waiting_for: &str| {
+        assert!(Instant::now() < until, "waited for {waiting_for}");
+        sleep(Duration::from_millis(20));
+    };
+    while !socket.exists() {
+        pause("the bus");
+    }
+    let service = || {
+        let service = Command::new(env!("CARGO_BIN_EXE_evergreen-appearance"))
+            .env_clear()
+            .env("HOME", dir.path())
+            .env("DBUS_SESSION_BUS_ADDRESS", &address)
+            .spawn();
+        Helper(service.unwrap())
+    };
+    let owner = || {
+        let reply = Command::new("dbus-send")
+            .arg(format!("--bus={address}"))
+            .args(["--print-reply=literal", "--dest=org.freedesktop.DBus", "/"])
+            .arg("org.freedesktop.DBus.GetNameOwner")
+            .arg("string:org.freedesktop.impl.portal.desktop.evergreen")
+            .output()
+            .unwrap();
+        reply.status.success().then_some(reply.stdout)
+    };
+    let _first = service();
+    let before = loop {
+        if let Some(owner) = owner() {
+            break owner;
+        }
+        pause("the first service");
+    };
+    let mut second = service();
+    let status = loop {
+        if let Some(status) = second.0.try_wait().unwrap() {
+            break status;
+        }
+        pause("the second service to end");
+    };
+    assert!(!status.success());
+    assert_eq!(owner(), Some(before));
+}
+
 struct Run {
     dir: tempfile::TempDir,
     child: Child,

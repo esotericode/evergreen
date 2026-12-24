@@ -62,6 +62,7 @@ fn start_width(compact: bool) -> u32 {
 const QUERY: &str = "menu-search";
 
 fn main() -> Result<(), iced_exwlshell::Error> {
+    evergreen_state::explain("Shows the taskbar and Start. Started by evergreen-session.");
     // The same program, so that both look alike. A process of its own, so
     // that no administrator's password ever passes through the taskbar.
     if std::env::args().nth(1).as_deref() == Some("--ask-password") {

@@ -81,6 +81,9 @@ impl Appearance {
 
 #[tokio::main(flavor = "current_thread")]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
+    evergreen_state::explain(
+        "Tells applications to be light or dark. Started when one of them asks.",
+    );
     let path = evergreen_settings::path().ok_or("Missing settings directory")?;
     let mut colors = Watch::observe(path, "app colors", Settings::app_colors).await?;
     let bus = zbus::connection::Builder::session()
@@ -105,8 +108,13 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             },
         )
         .await?;
-    bus.request_name("org.freedesktop.impl.portal.desktop.evergreen")
-        .await?;
+    // By default a second copy would take the name, and applications would miss
+    // the next change once that copy ends.
+    bus.request_name_with_flags(
+        "org.freedesktop.impl.portal.desktop.evergreen",
+        fdo::RequestNameFlags::DO_NOT_QUEUE,
+    )
+    .await?;
     loop {
         tokio::select! {
             _ = bus.closed() => return Ok(()),

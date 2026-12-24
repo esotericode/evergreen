@@ -1324,14 +1324,22 @@ Use a second entry for additional work on the same ID. Evidence should let anoth
 
 ### 2026-12-24 · L54 · Screenshots with the Print key
 
-- State — Complete on `feat/l54-screenshots`. Print freezes the displays. A drag takes an area, a click the whole display. The picture is saved and ready to paste, and a card opens the folder. Start’s search offers it as well. Updated the README and the architecture, security, limits, interaction and development guides.
+- State — [PR #66](https://github.com/esotericode/evergreen/pull/66) merged as `f2eebba`. Print freezes the displays. A drag takes an area, a click the whole display. The picture is saved and ready to paste, and a card opens the folder. Start’s search offers it as well. Updated the README and the architecture, security, limits, interaction and development guides.
 - Evidence — [Design check and results](../research/2026-12-24-screenshots.md). 283 unit tests, 37 panel cases and 108 session cases on the GPU passed. With software rendering one other case failed in the full run and passed 9 of 9 alone. Corrected the power settings case, which waited for the wrong message.
 - Remaining — Nobody has pressed the physical key yet. An area cannot span two displays.
 - Resume — Merge after the hosted checks. Then build release 32 from `main`.
 
 ### 2026-12-24 · L55 · Bluetooth from the taskbar
 
-- State — Complete on `feat/l55-bluetooth`, above [PR #66](https://github.com/esotericode/evergreen/pull/66). A [list](../../crates/evergreen-panel/src/bluetooth.rs) connects, pairs and forgets devices and switches the radio. Changes to the panel’s windows now [go out one at a time](../../crates/evergreen-panel/src/order.rs), because an older height could arrive last. Rows that turn from a form into a button no longer stop the panel. Updated the README and the architecture, security, limits, interaction, quality and development guides.
+- State — [PR #67](https://github.com/esotericode/evergreen/pull/67) merged as `b7466ab`. A [list](../../crates/evergreen-panel/src/bluetooth.rs) connects, pairs and forgets devices and switches the radio. Changes to the panel’s windows now [go out one at a time](../../crates/evergreen-panel/src/order.rs), because an older height could arrive last. Rows that turn from a form into a button no longer stop the panel. Updated the README and the architecture, security, limits, interaction, quality and development guides.
 - Evidence — [Design check and results](../research/2026-12-24-bluetooth.md).
 - Remaining — Nobody has used it with a real device yet. Devices with a fixed PIN, or with one to type on the computer, cannot be paired.
-- Resume — Merge after the hosted checks. Build release 32 from `main`, then try headphones, a mouse and a phone.
+- Resume — Install the next release, then try headphones, a mouse, a keyboard and a phone.
+
+### 2026-12-24 · L56 · Held keys and `--help`
+
+- State — Complete on `fix/l56-help`. Two faults in the [vendored adapter](../../vendor/README.md) are fixed. The timer of a held key ran before the Wayland events that were read with it, so a short press counted twice when the panel was busy at its release. Repeats also looked like new presses, so the panel’s checks for them did nothing. A held Escape cleared the search and closed Start. The same checks guard Enter, Space and Delete, which were not tried separately.
+- State — A check of the package ran every program with `--help` on a computer where Evergreen was in use. Only the launcher knew that option. The others started: the [App colors service](../../crates/evergreen-session/src/bin/evergreen-appearance.rs) took the bus name of the running one and dropped it at its end, so applications would have missed the next change. All six now [answer first](../../crates/evergreen-state/src/lib.rs) and end, and the running service keeps its name.
+- Evidence — `gtk_task_overflow_with_tray_and_mixed_titles` failed in 7 of 64 runs under load on the code before L55, and in 3 of 48 with a log of the adapter. All 3 had a repeat right before the release, the other 45 had none. With the fix, 48 of 48 pass. A new [panel test](../../crates/evergreen-panel/tests/river.rs) stops the panel while a key goes up. It fails without either half of the fix. Two new [session tests](../../crates/evergreen-session/tests/private.rs) cover `--help` and the second service. Panel suite 38 of 38, session suite 109 of 109.
+- Remaining — `panel_state_recovers_current_windows_and_clicks_by_handle` loses its first click in 5 of 48 runs under load, also before L55. The test clicks right after it plugs in a mouse. Releases up to 32 still start on `--help`. Run their programs only in a private session.
+- Resume — Merge after the hosted checks. Build release 33 from `main`.

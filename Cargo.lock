@@ -714,6 +714,7 @@ name = "evergreen-settings"
 version = "0.1.0"
 dependencies = [
  "bitflags 2.13.2",
+ "evergreen-state",
  "freedesktop-desktop-entry",
  "freedesktop-icons",
  "iced",
