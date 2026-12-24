@@ -1346,9 +1346,16 @@ Use a second entry for additional work on the same ID. Evidence should let anoth
 
 ### 2026-12-24 · L57 · Newer libraries, one copy less
 
-- State — Complete on `chore/l57-libraries`. 17 libraries moved to their versions of 2026-12-24, among them zbus 6.8.0, tokio 1.55.0 and rustix 1.1.7. The local copy of iced_exwlshell is gone at the maintainer’s wish. [exwlshellev](../../vendor/README.md) stays, because its changes fix faults.
+- State — [PR #69](https://github.com/esotericode/evergreen/pull/69) merged as `b0b57af`. 17 libraries moved to their versions of 2026-12-24, among them zbus 6.8.0, tokio 1.55.0 and rustix 1.1.7. The local copy of iced_exwlshell is gone at the maintainer’s wish. [exwlshellev](../../vendor/README.md) stays, because its changes fix faults.
 - Evidence — 295 unit tests, 38 panel cases and 109 session cases passed, also with four cores and only DejaVu. So did nine application checks. Start opens in about 15 ms instead of 12, see the [measurements](../research/2026-12-24-panel-work.md).
 - Evidence — `check-apps bluetooth` failed at first, with the old libraries too. Bluetooth was off on the test laptop, and the check could see that real switch. It is [hidden](../../scripts/check-apps) now, and 8 of 8 runs passed with the switch still off. The check has a `/dev` of its own and could never change it.
 - Evidence — The OSV database lists 4 of the 449 libraries. chrono, paste and ttf-parser are no longer maintained. lru 0.16.4 can use freed memory after a panic at one place ([RUSTSEC-2026-0253](https://rustsec.org/advisories/RUSTSEC-2026-0253.html)). It comes with Iced, and nobody checked yet whether Evergreen can get there.
-- Remaining — chrono is a direct dependency and needs a replacement.
-- Resume — Merge after the hosted checks. Take the first release of exwlshellev and iced_exwlshell after 0.21.4.
+- Remaining — chrono is a direct dependency and needs a replacement. L58 did that.
+- Resume — Take the first release of exwlshellev and iced_exwlshell after 0.21.4.
+
+### 2026-12-24 · L58 · Dates with jiff
+
+- State — Complete on `chore/l58-dates`. chrono is [no longer maintained](https://rustsec.org/advisories/RUSTSEC-2026-0543.html), and the advisory names jiff and time instead. jiff 1.1.1 finds the zone of the system and its daylight saving rules by itself. time only knows the offset of this moment, and refuses to read it in some programs with several threads. jiff keeps the zone of the system for five minutes, so the [clock](../../crates/evergreen-panel/src/clock.rs) makes it forget the zone when `/etc/localtime` changes.
+- Evidence — Both libraries gave the same text and the same number of days in 59 million comparisons: 312 zones, 1990 to 2037, every format that Evergreen uses. In a sandbox with its own `/etc`, the clock followed a new zone in about 2 ms. Without the reset it still showed the old time after 8 seconds. chrono needed a second. 295 unit tests, 38 panel cases, 109 session cases and four application checks passed.
+- Remaining — The other two unmaintained libraries, paste and ttf-parser, come with others.
+- Resume — Merge after the hosted checks. The number of the next release is 35.

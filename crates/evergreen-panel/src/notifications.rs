@@ -7,7 +7,6 @@ mod list;
 mod service;
 mod view;
 use crate::{Direction, Message, order::Order};
-use chrono::{DateTime, Utc};
 use iced::{Task, futures::SinkExt, widget::image::Handle, window};
 use iced_exwlshell::reexport::{
     KeyboardInteractivity, Layer, LayerSize, NewLayerShellSettings, OutputOption,
@@ -68,7 +67,7 @@ pub struct Card {
     stay: Option<Duration>,
     seen: Duration,
     shown: Option<Instant>,
-    arrived: DateTime<Utc>,
+    arrived: jiff::Timestamp,
     /// Only the list still shows it.
     kept: bool,
     unread: bool,
