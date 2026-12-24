@@ -3464,6 +3464,59 @@ fn mirrored_launcher_stays_at_the_start_edge_and_keeps_shortcut_ids() {
 }
 
 #[test]
+#[ignore = "requires private River, wev, grim and wtype"]
+fn a_folder_opens_by_name_in_the_chosen_file_manager() {
+    let mut run = application_session();
+    let home = run.root().join("home");
+    let folder = home.join("Papers of 2026");
+    fs::create_dir(&folder).unwrap();
+    fs::write(folder.join("secretplan.txt"), "").unwrap();
+    fs::write(
+        home.join("open"),
+        "set -eu\ntest \"$#\" = 1\necho \"$1\" >> opened\nexec stdbuf -oL wev >folder\n",
+    )
+    .unwrap();
+    let config = home.join(".config");
+    fs::create_dir_all(&config).unwrap();
+    fs::write(
+        config.join("user-dirs.dirs"),
+        "XDG_DOCUMENTS_DIR=\"$HOME/Papers of 2026\"\nXDG_MUSIC_DIR=\"$HOME/Phonogram\"\n",
+    )
+    .unwrap();
+    fs::write(
+        config.join("mimeapps.list"),
+        "[Default Applications]\ninode/directory=cabinet.desktop;\n",
+    )
+    .unwrap();
+    let apps = home.join(".local/share/applications");
+    fs::create_dir_all(&apps).unwrap();
+    fs::write(
+        apps.join("cabinet.desktop"),
+        "[Desktop Entry]\nType=Application\nName=Cabinet\nExec=sh open %U\n",
+    )
+    .unwrap();
+    run.keys(LAUNCHER_KEYS);
+    expect_launcher(&run, true);
+    run.keys(&["papers"]);
+    expect_frame(&run, "the renamed folder", result_label);
+    // Neither a folder that does not exist nor anything inside one.
+    for absent in ["phonogram", "secretplan"] {
+        run.keys(&["-k", "Escape", absent]);
+        expect_no_matches(&run);
+    }
+    run.keys(&["-k", "Escape", "documents"]);
+    expect_app_selection(&run, 0, 1);
+    run.keys(&["-k", "Return"]);
+    run.expect("events", "count=1 focus=1");
+    assert_eq!(
+        fs::read_to_string(home.join("opened")).unwrap(),
+        format!("{}\n", folder.display())
+    );
+    kill_process(Pid::from_child(&run.child), Signal::INT).unwrap();
+    run.finish(true);
+}
+
+#[test]
 #[ignore = "requires private River, GTK 4, PyGObject, wev, grim and wtype"]
 fn gtk_launcher_search_excludes_open_documents_recent_items_and_urls() {
     let mut run = Run::start(

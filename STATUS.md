@@ -1,26 +1,29 @@
 # Current status and handoff
 
-**2026-12-23 · [M4](ROADMAP.md) in progress · L36–L40 merged · new Start menu (L42) and workspace switcher (L43) complete on virtual displays · release 25 after L44**
+**2026-12-23 · [M4](ROADMAP.md) in progress · L36–L40 merged · new Start menu (L42), workspace switcher (L43) and folders in search (L44) complete on virtual displays · release 25 numbered**
 
 The test laptop has **Evergreen (Trial) 0.1.0-24** from `7677f98`, which adds the [list of missed notifications](docs/research/2026-12-23-missed-notifications.md) to release 23. All 23 installed files passed verification. Release 23 (`2f713bb`) is available for [rollback](docs/research/2026-12-21-trial-entry.md). L31–L35 merged in [PR #43](https://github.com/esotericode/evergreen/pull/43), L37 in [PR #46](https://github.com/esotericode/evergreen/pull/46), L38 in [PR #47](https://github.com/esotericode/evergreen/pull/47), L36 in [PR #48](https://github.com/esotericode/evergreen/pull/48) and L39 in [PR #49](https://github.com/esotericode/evergreen/pull/49), with a [first-search fix](docs/tracking/LOG.md) in [PR #50](https://github.com/esotericode/evergreen/pull/50). [L40](docs/research/2026-12-23-missed-notifications.md), the list of missed notifications, is in [PR #51](https://github.com/esotericode/evergreen/pull/51). [PR #52](https://github.com/esotericode/evergreen/pull/52) fixed a fault that release 24 still has: after typing `restart` in Start, Backspace left Restart selected. The [progress log](docs/tracking/LOG.md) records the work and dated test reports.
 
 ## Resume here
 
-**Try the merged work on the laptop.** Trial release 24 has the [new look](docs/research/2026-12-23-ui-consistency.md), the Power page, the volume keys and notifications:
+**Try the merged work on the laptop.** Trial release 25 adds the new Start menu, the workspace switcher and folders in search to the [new look](docs/research/2026-12-23-ui-consistency.md), the volume keys and notifications of release 24:
 
-1. Leave an unsaved KWrite document open and choose **Start → Power → Restart**. Expect its save prompt and a notice that the [restart was cancelled](docs/research/2026-12-23-session-actions.md).
-2. Choose **Sleep**, wake the laptop and unlock. Expect the same windows.
-3. Tap each [volume key](docs/research/2026-12-23-volume-keys.md) once at a comfortable level. Expect one 5% step or one mute change for each tap.
-4. Send yourself a message from a browser or chat app. Expect a [card](docs/research/2026-12-23-notifications.md) above the clock that opens the message when clicked.
-5. Let a message time out. Expect a blue dot on the [bell](docs/research/2026-12-23-missed-notifications.md). Press **Super+N**, then Enter to open it. Turn **Do Not Disturb** on, send another one and expect it only in the list.
-6. Close everything, then try **Sign out**, **Restart** and **Shut down** once each.
+1. Open **Start**. Point at an application and click its [star](docs/research/2026-12-23-start-menu.md). Expect it on the card at the left, also after signing out and in.
+2. Type `documents` and press Enter. Expect the [folder](docs/research/2026-12-23-folders.md) in the file manager.
+3. Click **2** on the [taskbar](docs/research/2026-12-23-workspace-switcher.md), open something there and click **1**. Expect your earlier windows.
+4. Leave an unsaved KWrite document open and choose **Start → Power → Restart**. Expect its save prompt and a notice that the [restart was cancelled](docs/research/2026-12-23-session-actions.md).
+5. Choose **Sleep**, wake the laptop and unlock. Expect the same windows.
+6. Tap each [volume key](docs/research/2026-12-23-volume-keys.md) once at a comfortable level. Expect one 5% step or one mute change for each tap.
+7. Send yourself a message from a browser or chat app. Expect a [card](docs/research/2026-12-23-notifications.md) above the clock that opens the message when clicked.
+8. Let a message time out. Expect a blue dot on the [bell](docs/research/2026-12-23-missed-notifications.md). Press **Super+N**, then Enter to open it. Turn **Do Not Disturb** on, send another one and expect it only in the list.
+9. Close everything, then try **Sign out**, **Restart** and **Shut down** once each.
 
-**L42 · Start with favorites beside every application.** The maintainer [chose this design](docs/decisions/0008-start-favorites.md) on 2026-12-23. The [report](docs/research/2026-12-23-start-menu.md) has the rules and the results. It is in [PR #53](https://github.com/esotericode/evergreen/pull/53). Two small parts belong to it before the next trial package:
+**L42 · Start with favorites beside every application.** The maintainer [chose this design](docs/decisions/0008-start-favorites.md) on 2026-12-23. The [report](docs/research/2026-12-23-start-menu.md) has the rules and the results. It is in [PR #53](https://github.com/esotericode/evergreen/pull/53). Two small parts belong to it:
 
 - **L43 · Workspace switcher on the taskbar.** Done on virtual displays. **1** and **2** stand before the tray icons, and one click switches. See the [design check and results](docs/research/2026-12-23-workspace-switcher.md).
-- **L44 · Folders in search.** Find Home, Documents, Downloads, Music, Pictures and Videos by name and open them in the file manager. Take the file manager from the explicit default for `inode/directory`, then from the category `FileManager`. Otherwise offer no folders. Never open one with a program that merely accepts it. Check for the folder in the worker, never on the input path.
+- **L44 · Folders in search.** Done on virtual displays. Home, Documents, Downloads, Music, Pictures and Videos are found by name and open in the file manager. See the [rules and results](docs/research/2026-12-23-folders.md).
 
-Then build trial release 25, which also carries the fix from PR #52. Install it while signed out.
+**Next: install trial release 25** while signed out. It also carries the fix from PR #52.
 
 **L41 · Join a Wi-Fi network** comes after that. The [network reading](docs/research/2026-12-21-trial-status.md) beside the clock is text only, so joining a network still takes another desktop or a terminal. Start with the design check in [AGENTS.md](AGENTS.md).
 
@@ -51,6 +54,6 @@ Earlier checks cover [speaker playback](docs/research/2026-12-22-trial-audio.md)
 
 [Development guide](docs/DEVELOPMENT.md) · [GitHub workflow](.github/workflows/session.yml) · [Decision register](docs/decisions/README.md)
 
-- `./scripts/check-session --gtk`, `./scripts/check-f04` and `./scripts/check-f01` cover 243 unit tests, two private provider tests, 102 live session cases (75 without GTK), 37 live panel cases and one permission case. Twenty-seven panel cases overlap. Add `--sandbox` to F01 where supported.
+- `./scripts/check-session --gtk`, `./scripts/check-f04` and `./scripts/check-f01` cover 246 unit tests, two private provider tests, 103 live session cases (76 without GTK), 37 live panel cases and one permission case. Twenty-seven panel cases overlap. Add `--sandbox` to F01 where supported.
 - `./scripts/check-apps --locks` covers 54 isolated lock, idle, display, sleep, power and login-switch cases. `./scripts/check-apps recovery-window` checks two manager replacements and three panel restarts over a minute. These checks use isolated sessions. The [L02 input check](docs/research/2026-12-21-locked-recovery.md) now waits for KWrite to observe Super release before measuring locked input.
 - [Browser and editor checks](scripts/check-m3) cover 22 cases, or 28 with `--full` on a prepared KVM host. Report first-attempt failures separately from successful recovery.

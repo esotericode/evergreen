@@ -25,6 +25,7 @@ pub fn catalogs() -> impl Stream<Item = Arc<Catalog>> {
                 let path = settings::path();
                 let start = settings::favorites::path();
                 let files = path.clone().into_iter().chain(start.clone());
+                let files = files.chain(settings::folders::watch_paths());
                 let watch = Watch::with_files(files, default_paths()).ok();
                 let mut error = current.reload(path.as_deref(), &fallback).err();
                 // Like the other settings, keep the last good list on an error.
@@ -38,6 +39,11 @@ pub fn catalogs() -> impl Stream<Item = Arc<Catalog>> {
                 };
                 let mut catalog = Catalog::read(default_paths(), current.terminal());
                 catalog.quick_launch = current.shortcuts().unwrap_or_default().into();
+                catalog.add_folders(
+                    settings::folders::existing(),
+                    settings::folders::defaults(default_paths()),
+                    default_paths(),
+                );
                 catalog.wallpaper = current.picture();
                 catalog.settings_error = error;
                 catalog.favorites = favorites;

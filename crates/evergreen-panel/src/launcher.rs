@@ -689,7 +689,13 @@ impl Launcher {
     }
 }
 
-/// Settings and its pages have a place of their own.
+#[cfg(test)]
+pub fn finds(app: &Application, query: &str) -> bool {
+    rank::application(app, query, false).is_some()
+}
+
+/// Settings and its pages have a place of their own, and folders are not
+/// applications.
 fn can_star(app: &Application) -> bool {
     !app.builtin()
         && app.id != crate::applications::SETTINGS

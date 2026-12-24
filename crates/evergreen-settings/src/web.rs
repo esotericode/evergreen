@@ -11,7 +11,7 @@ use std::{
 
 type Result<T> = std::result::Result<T, &'static str>;
 const TYPES: [&str; 2] = ["x-scheme-handler/http", "x-scheme-handler/https"];
-const DEFAULTS: &str = "[Default Applications]";
+pub(crate) const DEFAULTS: &str = "[Default Applications]";
 const INVALID: &str = "Check mimeapps.list";
 const OVERRIDE: &str = "Desktop overrides web links";
 const UNAVAILABLE: &str = "Browser unavailable. Choose another.";
@@ -186,7 +186,7 @@ impl<'a> File<'a> {
 
 // Higher-priority desktop-specific assignments cannot be changed by editing
 // the shared file. Never write through them, even for just one scheme.
-fn override_paths(dir: &Path, desktops: &str) -> Result<Vec<PathBuf>> {
+pub(crate) fn override_paths(dir: &Path, desktops: &str) -> Result<Vec<PathBuf>> {
     let mut paths = Vec::new();
     for name in desktops.split(':').filter(|s| !s.is_empty()) {
         if name.contains('/') || name.contains(char::is_control) {

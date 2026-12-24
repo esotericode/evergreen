@@ -65,6 +65,5 @@ Pictures of the menu at 100%, 200% and 640×360, from right to left and with Dej
 ## Remaining
 
 - **Touch** cannot add a favorite, because the star appears under a pointer. It can only scroll the list by its bar.
-- **Folders** such as Documents are not found by search yet. Opening one needs a safe way to pick the file manager.
 - **Later ideas:** Super alone to open Start, reordering favorites, a menu on right-click and letters that jump through the list.
 - Nobody has used it in the trial yet.
