@@ -1328,3 +1328,10 @@ Use a second entry for additional work on the same ID. Evidence should let anoth
 - Evidence — [Design check and results](../research/2026-12-24-screenshots.md). 283 unit tests, 37 panel cases and 108 session cases on the GPU passed. With software rendering one other case failed in the full run and passed 9 of 9 alone. Corrected the power settings case, which waited for the wrong message.
 - Remaining — Nobody has pressed the physical key yet. An area cannot span two displays.
 - Resume — Merge after the hosted checks. Then build release 32 from `main`.
+
+### 2026-12-24 · L55 · Bluetooth from the taskbar
+
+- State — Complete on `feat/l55-bluetooth`, above [PR #66](https://github.com/esotericode/evergreen/pull/66). A [list](../../crates/evergreen-panel/src/bluetooth.rs) connects, pairs and forgets devices and switches the radio. Changes to the panel’s windows now [go out one at a time](../../crates/evergreen-panel/src/order.rs), because an older height could arrive last. Rows that turn from a form into a button no longer stop the panel. Updated the README and the architecture, security, limits, interaction, quality and development guides.
+- Evidence — [Design check and results](../research/2026-12-24-bluetooth.md).
+- Remaining — Nobody has used it with a real device yet. Devices with a fixed PIN, or with one to type on the computer, cannot be paired.
+- Resume — Merge after the hosted checks. Build release 32 from `main`, then try headphones, a mouse and a phone.

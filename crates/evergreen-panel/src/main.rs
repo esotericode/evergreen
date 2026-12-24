@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 mod applications;
+mod bluetooth;
 mod clock;
 mod controls;
 mod direction;
@@ -9,6 +10,8 @@ mod launcher;
 mod media;
 mod network;
 mod notifications;
+mod objects;
+mod order;
 mod pointer;
 mod prompt;
 mod quick;
@@ -82,6 +85,7 @@ fn main() -> Result<(), iced_exwlshell::Error> {
                     notifications::start(endpoint.is_some()),
                     status::start(system),
                     network::start(system),
+                    bluetooth::start(system),
                     media::start(endpoint.is_some()),
                 ]),
             )
@@ -149,6 +153,7 @@ enum Message {
     Notifications(notifications::Change),
     NotificationList,
     Network(network::Event),
+    Bluetooth(bluetooth::Event),
     VolumeOpen,
     VolumeEdit(window::Id, evergreen_panel::audio::Edit),
     SpecialKey(evergreen_state::SpecialPress),
@@ -166,6 +171,8 @@ enum Message {
     Choose(window::Id, TaskAction),
     MenuKey(window::Id, keyboard::key::Named),
     MenuTab(window::Id, bool),
+    /// The last change to a window is on its way.
+    Sent,
 }
 
 #[derive(Default)]
@@ -176,6 +183,7 @@ struct Menu {
     tray: Option<tray::Menu>,
     volume: bool,
     network: bool,
+    bluetooth: bool,
     notifications: bool,
     desktop: Option<evergreen_state::View>,
 }
@@ -187,7 +195,12 @@ impl Menu {
 
     /// A popup of the controls beside the clock.
     fn status(&self) -> bool {
-        self.tray.is_some() || self.volume || self.network || self.notifications
+        self.tray.is_some() || self.volume || self.fitted()
+    }
+
+    /// A list that is as tall as its rows.
+    fn fitted(&self) -> bool {
+        self.network || self.bluetooth || self.notifications
     }
 }
 
@@ -214,9 +227,11 @@ struct Panel {
     bar_width: i32,
     direction: Direction,
     menu: Menu,
+    order: order::Order,
     clock: String,
     status: Option<status::Status>,
     network: network::Wifi,
+    bluetooth: bluetooth::Bluetooth,
     trace: bool,
     tasks: tasks::Tasks,
     tray: tray::Tray,
@@ -247,9 +262,11 @@ impl Panel {
                 Direction::Ltr
             },
             menu: Menu::default(),
+            order: order::Order::default(),
             clock: clock::display(),
             status: system.then(status::Status::default),
             network: network::Wifi::default(),
+            bluetooth: bluetooth::Bluetooth::default(),
             tasks: tasks::Tasks::default(),
             tray: tray::Tray::new(!standalone, system),
             launcher: Launcher::new(!standalone && std::env::args().any(|arg| arg == "--power")),
@@ -369,6 +386,7 @@ impl Panel {
         let old = std::mem::take(&mut self.menu);
         self.notifications.leave();
         self.network.leave();
+        self.bluetooth.leave();
         self.catch_clicks();
         old.popup.map_or_else(Task::none, window::close)
     }
@@ -417,15 +435,17 @@ impl Panel {
 
     fn fit_notifications(&mut self, reveal: bool) -> Task<Message> {
         let (size, scroll) = self.notifications.fit(reveal);
+        Task::batch([self.resize(size), scroll])
+    }
+
+    /// Give the open popup another size.
+    fn resize(&mut self, size: Option<LayerSize>) -> Task<Message> {
         let (Some(id), Some(size)) = (self.menu.popup, size) else {
-            return scroll;
+            return Task::none();
         };
-        let resize = Message::LayoutChange {
-            id,
-            anchor: self.direction.opposite().anchor(),
-            size,
-        };
-        Task::batch([Task::done(resize), scroll])
+        let anchor = self.direction.opposite().anchor();
+        let change = Message::LayoutChange { id, anchor, size };
+        self.order.send(id, change)
     }
 
     fn open_network(&mut self) -> Task<Message> {
@@ -447,15 +467,47 @@ impl Panel {
             return Task::none();
         };
         let (size, task) = self.network.fit(id);
-        let Some(size) = size else {
-            return task;
+        Task::batch([self.resize(size), task])
+    }
+
+    fn fit_bluetooth(&mut self) -> Task<Message> {
+        let Some(id) = self.menu.popup.filter(|_| self.menu.bluetooth) else {
+            return Task::none();
         };
-        let resize = Message::LayoutChange {
-            id,
-            anchor: self.direction.opposite().anchor(),
-            size,
-        };
-        Task::batch([Task::done(resize), task])
+        let (size, task) = self.bluetooth.fit(id);
+        Task::batch([self.resize(size), task])
+    }
+
+    fn bluetooth(&mut self, event: bluetooth::Event) -> Task<Message> {
+        use bluetooth::Event;
+        let popup = self.menu.popup.filter(|_| self.menu.bluetooth);
+        match event {
+            Event::Update(update) => {
+                self.bluetooth.update(update);
+                let present = self.bluetooth.present();
+                if std::mem::replace(&mut self.tray.bluetooth, present) != present {
+                    let compact = self.compact();
+                    if let Some(menu) = &mut self.menu.tray {
+                        let action = menu.refresh(&self.tray, compact);
+                        return self.tray_action(action);
+                    }
+                }
+            }
+            Event::Open => {
+                let available = self.tasks.access() == Some(evergreen_state::TaskAccess::Available);
+                if self.menu.popup.is_some() || !available || self.outputs.is_empty() {
+                    return Task::none();
+                }
+                self.menu.bluetooth = true;
+                self.bluetooth.open(false, self.output_height());
+                return self.open_menu(None, 12);
+            }
+            Event::Press(id, part) if popup == Some(id) => {
+                self.bluetooth.press(part, Instant::now());
+            }
+            Event::Press(..) => return Task::none(),
+        }
+        self.fit_bluetooth()
     }
 
     fn network(&mut self, event: network::Event) -> Task<Message> {
@@ -482,43 +534,29 @@ impl Panel {
     fn tray_action(&mut self, action: tray::Action) -> Task<Message> {
         match action {
             tray::Action::Notifications => {
-                let Some(id) = self.menu.popup else {
-                    return Task::none();
-                };
                 self.menu.tray = None;
                 self.menu.notifications = true;
                 self.notifications.open(true);
-                Task::done(Message::LayoutChange {
-                    id,
-                    anchor: self.direction.opposite().anchor(),
-                    size: self.notifications.size(),
-                })
+                self.resize(Some(self.notifications.size()))
             }
             tray::Action::Network => {
-                let Some(id) = self.menu.popup else {
-                    return Task::none();
-                };
                 self.menu.tray = None;
                 self.menu.network = true;
                 self.network.open(true, self.output_height());
-                let resize = Message::LayoutChange {
-                    id,
-                    anchor: self.direction.opposite().anchor(),
-                    size: self.network.size(),
-                };
-                Task::done(resize).chain(self.fit_network())
+                self.resize(Some(self.network.size()))
+                    .chain(self.fit_network())
+            }
+            tray::Action::Bluetooth => {
+                self.menu.tray = None;
+                self.menu.bluetooth = true;
+                self.bluetooth.open(true, self.output_height());
+                self.resize(Some(self.bluetooth.size()))
+                    .chain(self.fit_bluetooth())
             }
             tray::Action::Volume => {
-                let Some(id) = self.menu.popup else {
-                    return Task::none();
-                };
                 self.menu.tray = None;
                 self.menu.volume = true;
-                Task::done(Message::LayoutChange {
-                    id,
-                    anchor: self.direction.opposite().anchor(),
-                    size: volume::SIZE,
-                })
+                self.resize(Some(volume::SIZE))
             }
             tray::Action::Stay => Task::none(),
             tray::Action::Close => self.dismiss(),
@@ -528,14 +566,7 @@ impl Panel {
             }
             tray::Action::Resize => {
                 self.tray.cancel();
-                let (Some(id), Some(menu)) = (self.menu.popup, &self.menu.tray) else {
-                    return Task::none();
-                };
-                Task::done(Message::LayoutChange {
-                    id,
-                    anchor: self.direction.opposite().anchor(),
-                    size: menu.size(),
-                })
+                self.resize(self.menu.tray.as_ref().map(tray::Menu::size))
             }
         }
     }
@@ -554,6 +585,8 @@ impl Panel {
             (volume::SIZE, 12, "evergreen-volume")
         } else if self.menu.network {
             (self.network.size(), 12, "evergreen-network")
+        } else if self.menu.bluetooth {
+            (self.bluetooth.size(), 12, "evergreen-bluetooth")
         } else if self.menu.notifications {
             (self.notifications.size(), 12, "evergreen-notification-list")
         } else if let Some(tray) = &self.menu.tray {
@@ -600,7 +633,7 @@ impl Panel {
         self.menu.popup = Some(id);
         self.menu.task = menu;
         self.catch_clicks();
-        let show = Task::done(Message::NewLayerShell { settings, id });
+        let show = self.order.send(id, Message::NewLayerShell { settings, id });
         Task::batch([hide_hint, show])
     }
 
@@ -623,11 +656,12 @@ impl Panel {
         } else if key == ContextMenu {
             // Keep the same focused layer and window identity throughout.
             menu.show_commands();
-            return Task::done(Message::LayoutChange {
+            let change = Message::LayoutChange {
                 id,
                 anchor: self.direction.anchor(),
                 size: LayerSize::px(menu.width(), menu.height()),
-            });
+            };
+            return self.order.send(id, change);
         } else {
             let previous = menu.position();
             menu.step(key);
@@ -636,10 +670,8 @@ impl Panel {
                 return Task::none();
             }
             let inset = x.clamp(6, (self.bar_width - menu.width() as i32 - 6).max(6));
-            return Task::done(Message::MarginChange {
-                id,
-                margin: self.direction.margin(inset),
-            });
+            let margin = self.direction.margin(inset);
+            return self.order.send(id, Message::MarginChange { id, margin });
         }
         Task::none()
     }
@@ -714,6 +746,7 @@ impl Panel {
             }
             Message::NoticeDone(token) => return self.overlay.done(token),
             Message::Network(event) => return self.network(event),
+            Message::Bluetooth(event) => return self.bluetooth(event),
             Message::Notifications(change) => {
                 use notifications::Change::{Choose, Clear};
                 let now = Instant::now();
@@ -744,7 +777,7 @@ impl Panel {
             Message::OutputHeight(id, height) => {
                 let changed = self.heights.insert(id, height) != Some(height);
                 // Rows under a pressed pointer must not move.
-                let fitted = self.menu.notifications || self.menu.network || self.outgrown();
+                let fitted = self.menu.fitted() || self.outgrown();
                 if changed && fitted && self.outputs.first() == Some(&id) {
                     return self.dismiss();
                 }
@@ -773,6 +806,7 @@ impl Panel {
                 };
                 return Task::batch([next, notice]);
             }
+            Message::Sent => return self.order.sent(),
             Message::Screenshot(event) => {
                 let screens = self.screenshot.update(event, &self.outputs);
                 if self.screenshot.choosing() && self.menu.popup.is_some() {
@@ -885,6 +919,8 @@ impl Panel {
                     self.notifications.scrolled(&list, y);
                 } else if self.menu.network {
                     self.network.scrolled(&list, y);
+                } else if self.menu.bluetooth {
+                    self.bluetooth.scrolled(&list, y);
                 } else {
                     self.launcher.scrolled(list, y);
                 }
@@ -1045,6 +1081,11 @@ impl Panel {
                     self.network.key(self.direction.navigation(key));
                     return self.fit_network();
                 }
+                if self.menu.bluetooth {
+                    let key = self.direction.navigation(key);
+                    self.bluetooth.key(key, Instant::now());
+                    return self.fit_bluetooth();
+                }
                 if self.menu.notifications {
                     let key = self.direction.navigation(key);
                     return match self.notifications.key(key) {
@@ -1073,6 +1114,10 @@ impl Panel {
             Message::MenuTab(id, back) if self.menu.popup == Some(id) && self.menu.network => {
                 self.network.tab(back);
                 return self.fit_network();
+            }
+            Message::MenuTab(id, back) if self.menu.popup == Some(id) && self.menu.bluetooth => {
+                self.bluetooth.tab(back);
+                return self.fit_bluetooth();
             }
             Message::MenuTab(id, back) if self.menu.popup == Some(id) && self.menu.launcher() => {
                 return self.launcher.tab(back);
@@ -1197,6 +1242,13 @@ impl Panel {
                     self.fit_network()
                 };
             }
+            Message::Escape(_) if self.menu.bluetooth => {
+                return if self.bluetooth.escape() {
+                    self.dismiss()
+                } else {
+                    self.fit_bluetooth()
+                };
+            }
             Message::Escape(_) if self.menu.volume || self.menu.notifications => {
                 return self.dismiss();
             }
@@ -1276,7 +1328,8 @@ impl Panel {
 
     fn show_notifications(&mut self, now: Instant) -> Task<Message> {
         let output = self.outputs.first().copied();
-        self.notifications.sync(now, output, self.direction)
+        self.notifications
+            .sync(now, output, self.direction, &mut self.order)
     }
 
     // Tray popups and the cards share a corner, so an open one goes first.
@@ -1333,6 +1386,9 @@ impl Panel {
             }
             if self.menu.network {
                 return self.network.popup(id, dir);
+            }
+            if self.menu.bluetooth {
+                return self.bluetooth.popup(id, dir);
             }
             if self.menu.notifications {
                 return self.notifications.list(id, &self.launcher.icons, dir);
@@ -1402,6 +1458,11 @@ impl Panel {
                 (!self.standalone).then(|| self.notifications.bell(
                     enabled,
                     self.menu.notifications || focused(tray::Menu::bell_selected),
+                    compact,
+                )),
+                self.bluetooth.present().then(|| self.bluetooth.button(
+                    enabled,
+                    self.menu.bluetooth || focused(tray::Menu::bluetooth_selected),
                     compact,
                 )),
                 self.status.is_some().then(|| self.network.button(

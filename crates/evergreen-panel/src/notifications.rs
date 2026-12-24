@@ -6,7 +6,7 @@ mod content;
 mod list;
 mod service;
 mod view;
-use crate::{Direction, Message};
+use crate::{Direction, Message, order::Order};
 use chrono::{DateTime, Utc};
 use iced::{Task, futures::SinkExt, widget::image::Handle, window};
 use iced_exwlshell::reexport::{
@@ -405,7 +405,13 @@ impl Stack {
             .min()
     }
 
-    pub fn sync(&mut self, now: Instant, output: Option<u32>, dir: Direction) -> Task<Message> {
+    pub fn sync(
+        &mut self,
+        now: Instant,
+        output: Option<u32>,
+        dir: Direction,
+        order: &mut Order,
+    ) -> Task<Message> {
         self.arrange(now);
         let height = view::height(self.shown());
         self.token += 1;
@@ -436,13 +442,13 @@ impl Stack {
         let last = std::mem::replace(&mut self.height, height);
         let draw = match self.surface {
             Some(_) if last == height => Task::none(),
-            Some(id) => Task::done(Message::LayoutChange {
-                id,
-                anchor: edge.anchor(),
-                size,
-            }),
+            Some(id) => {
+                let anchor = edge.anchor();
+                order.send(id, Message::LayoutChange { id, anchor, size })
+            }
             None => {
-                let (id, open) = Message::layershell_open(NewLayerShellSettings {
+                let id = window::Id::unique();
+                let settings = NewLayerShellSettings {
                     size,
                     anchor: edge.anchor(),
                     margin: Some(edge.margin(12)),
@@ -452,9 +458,9 @@ impl Stack {
                     output_option: OutputOption::GlobalName(output),
                     namespace: Some("evergreen-notifications".into()),
                     ..Default::default()
-                });
+                };
                 self.surface = Some(id);
-                open
+                order.send(id, Message::NewLayerShell { settings, id })
             }
         };
         Task::batch([draw, timer])

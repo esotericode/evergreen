@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! What NetworkManager reports, reduced to what the taskbar shows.
+use crate::objects::{Objects, Properties, get, line};
 use std::collections::HashMap;
-use zbus::{ObjectPath, OwnedObjectPath, OwnedVariant, Variant};
+use zbus::{ObjectPath, OwnedObjectPath, OwnedVariant};
 
 pub const NM: &str = "org.freedesktop.NetworkManager";
 pub const MANAGER: &str = "/org/freedesktop/NetworkManager";
@@ -10,9 +11,6 @@ const WIRELESS: &str = "org.freedesktop.NetworkManager.Device.Wireless";
 const POINT: &str = "org.freedesktop.NetworkManager.AccessPoint";
 const ACTIVE: &str = "org.freedesktop.NetworkManager.Connection.Active";
 pub const PROFILE: &str = "org.freedesktop.NetworkManager.Settings.Connection";
-
-type Properties = HashMap<String, OwnedVariant>;
-pub type Objects = HashMap<OwnedObjectPath, HashMap<String, Properties>>;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Access {
@@ -100,12 +98,6 @@ pub struct Profile {
 }
 pub type Profiles = HashMap<OwnedObjectPath, Profile>;
 
-fn get<'a, T: TryFrom<&'a Variant<'a>>>(properties: &'a Properties, key: &str) -> Option<T> {
-    properties
-        .get(key)
-        .and_then(|value| T::try_from(value).ok())
-}
-
 fn list<T>(properties: &Properties, key: &str) -> Vec<T>
 where
     Vec<T>: TryFrom<OwnedVariant>,
@@ -123,14 +115,9 @@ fn path(properties: &Properties, key: &str) -> Option<OwnedObjectPath> {
     (path.as_str() != "/").then_some(path)
 }
 
-/// A network can call itself anything. Keep it on one line and in its row.
+/// A network can call itself anything.
 pub fn printable(ssid: &[u8]) -> String {
-    let name: String = String::from_utf8_lossy(ssid)
-        .chars()
-        .filter(|c| {
-            !c.is_control() && !matches!(c, '\u{2028}'..='\u{202e}' | '\u{2066}'..='\u{2069}')
-        })
-        .collect();
+    let name = line(&String::from_utf8_lossy(ssid));
     if name.trim().is_empty() {
         "Network without a name".into()
     } else {

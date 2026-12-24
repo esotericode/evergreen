@@ -2,7 +2,7 @@
 # Local trial only. Build from packaging/arch in a reviewed Evergreen checkout.
 pkgname=evergreen-trial
 pkgver=0.1.0
-pkgrel=31
+pkgrel=32
 pkgdesc='Evergreen Wayland session for a dedicated or prepared account'
 arch=('x86_64')
 url='https://github.com/esotericode/evergreen'
@@ -13,6 +13,7 @@ depends=('river>=0.5.2' 'swaylock>=1.8.6' 'dbus' 'systemd' 'glibc' 'gcc-libs'
 optdepends=('xdg-desktop-portal-gtk: GTK settings and file chooser for compatible applications'
             'upower: Detect the power source for display and sleep timers'
             'networkmanager: Join Wi-Fi networks from the taskbar'
+            'bluez: Connect Bluetooth devices from the taskbar'
             'polkit>=127: Password prompts for administrator tasks'
             'gsettings-desktop-schemas: Desktop button layout for compatible applications'
             'kdialog: Browse for a custom wallpaper in Evergreen Settings'

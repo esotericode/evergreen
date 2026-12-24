@@ -268,7 +268,7 @@ impl Fake {
     /// Tell everyone that something is different. The panel reads all of it.
     pub async fn changed(&self) {
         let none = HashMap::<&str, Variant<'_>>::new();
-        let body = (NM, none, [""; 0]);
+        let body = (NM, none, Vec::<&str>::new());
         self.conn
             .emit_signal(None::<&str>, ROOT, PROPERTIES, "PropertiesChanged", &body)
             .await

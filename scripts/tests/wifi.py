@@ -7,8 +7,9 @@ import subprocess as sp
 
 BUS = Path("/run/evergreen-bus")
 # The heights of the popup: closed service or switched off, the four other
-# networks, and the same with a password field or with its error.
-NOTE, LIST, FORM, WRONG = 100, 306, 392, 368
+# networks, and the same with a password field. Without a connection, five
+# networks with the error of a password field, and without it.
+NOTE, LIST, FORM, WRONG, UNUSED = 100, 306, 392, 368, 258
 SELECTED, ERROR = (45, 58, 72), (255, 164, 148)
 
 
@@ -80,9 +81,35 @@ def exercise(mouse, pointer, wait, screenshot, run, enters):
         wait("Z reached original window",
              lambda: re.search(rb"sym:\s*z\b", keys.read_bytes()[offset:]))
 
+    def reopened():
+        # The attempt goes on without the list, which asks again next time.
+        before = enters(log)
+        click(1156, 698)
+        wait("networks nearby", lambda: shown(LIST))
+        click(1000, 603)
+        wait("password field", lambda: shown(FORM))
+        run("wtype", "wrong horse")
+        key("Return")
+        click(600, 360)
+        focus(before)
+        wait("given up", lambda: count("disconnect") == 1)
+        before = enters(log)
+        click(1156, 698)
+        wait("field from before", lambda: shown(WRONG))
+        key("Escape")
+        wait("only rows", lambda: shown(UNUSED))
+        # The card is a button now.
+        click(1000, 603)
+        wait("field again", lambda: shown(UNUSED + FORM - LIST))
+        key("Escape", "Escape")
+        focus(before)
+        tell("home")
+        wait("connected at home", lambda: symbol() == "fan")
+
     def popup():
         before = enters(log)
         typed = received()
+        tries = count("add Harbor-5G")
         click(1156, 698)
         wait("networks nearby", lambda: shown(LIST))
         # A new network asks for its password in the list.
@@ -90,12 +117,12 @@ def exercise(mouse, pointer, wait, screenshot, run, enters):
         wait("password field", lambda: shown(FORM))
         run("wtype", "wrong horse")
         key("Return")
-        wait("first attempt", lambda: count("add Harbor-5G lock=sae for=user:tester:") == 1)
+        wait("first attempt", lambda: count("add Harbor-5G lock=sae for=user:tester:") == tries + 1)
         wait("wrong password", lambda: shown(WRONG) and screenshot(1)(1100, 720 - 472, ERROR))
         # The field has the keyboard again, and still holds the password.
         run("wtype", "-M", "ctrl", "-k", "a", "-m", "ctrl", "correct horse")
         click(1205, 554)
-        wait("second attempt", lambda: count("add Harbor-5G") == 2)
+        wait("second attempt", lambda: count("add Harbor-5G") == tries + 2)
         wait("saved after it connected", lambda: count("keep 1") == 1)
         wait("connected", lambda: shown(LIST) and symbol() == "fan")
         assert received() == typed, "the password reached another window"
@@ -128,7 +155,7 @@ def exercise(mouse, pointer, wait, screenshot, run, enters):
         gone = count("disconnect")
         click(1202, 444)
         wait("disconnected", lambda: count("disconnect") > gone)
-        wait("list without a connection", lambda: shown(52 + 5 * 40 - 2 + 8))
+        wait("list without a connection", lambda: shown(UNUSED))
         wait("not connected", lambda: symbol() == "slash")
         click(1227, 670 - 258 + 26)
         wait("switched off", lambda: count("set WirelessEnabled false") == 1)
@@ -177,6 +204,7 @@ def exercise(mouse, pointer, wait, screenshot, run, enters):
         try:
             wait("focused test window", lambda: enters(log))
             wait("connected symbol", lambda: symbol() == "fan")
+            reopened()
             popup()
             keyboard()
             states()

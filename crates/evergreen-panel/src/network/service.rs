@@ -4,7 +4,8 @@
 //! It stores the passwords and decides who may change what. A new network is
 //! temporary until it has connected once, so a wrong password leaves nothing
 //! behind.
-use super::state::{Key, MANAGER, NM, Objects, PROFILE, Profiles, Snapshot, View, profile};
+use super::state::{Key, MANAGER, NM, PROFILE, Profiles, Snapshot, View, profile};
+use crate::objects::Objects;
 use iced::futures::{SinkExt, StreamExt, channel::mpsc::Sender};
 use std::{
     collections::HashMap,
