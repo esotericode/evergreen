@@ -45,6 +45,10 @@ A disposable virtual machine ran systemd-logind, River and the built-in lock scr
 
 Formatting, Clippy and 258 unit tests passed. The [sound test](2026-12-22-trial-audio.md) passed with the changed account code.
 
+## A package for another computer
+
+The first package of release 28 did not run on the second laptop. The test laptop’s `makepkg.conf` tunes Rust programs to its own processor, and `evergreen-session` stopped with an illegal instruction on a newer one without AVX-512. The [package](../../packaging/arch/PKGBUILD) now always builds for any x86-64 processor.
+
 ## Remaining
 
 - Nobody has signed in to a real everyday account yet.
