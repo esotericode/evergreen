@@ -56,7 +56,7 @@ jobs:
           COPY --chown=builder vendor/ vendor/
           USER builder
           ENV HOME=/home/builder USER=builder LANG=C.UTF-8 CARGO_PROFILE_DEV_DEBUG=0
-          RUN rustup toolchain install stable --profile minimal && cargo +stable build --locked --workspace --bins --example app-pointer --example app-switch --example lock-cycle --example audio-monitor --example fake-network
+          RUN rustup toolchain install stable --profile minimal && cargo +stable build --locked --workspace --bins --example app-pointer --example app-switch --example lock-cycle --example audio-monitor --example fake-network --example fake-bluetooth
           RUN cargo +stable test --locked -p evergreen-session --bin evergreen-session --no-run
           EOF
       - name: Exercise isolated audio, lock, idle and sleep recovery
@@ -72,6 +72,7 @@ jobs:
               ./scripts/check-apps volume
               ./scripts/check-apps volume-keys
               ./scripts/check-apps wifi
+              ./scripts/check-apps bluetooth
               ./scripts/check-apps password
               ./scripts/check-apps notifications
               ./scripts/check-apps notification-list

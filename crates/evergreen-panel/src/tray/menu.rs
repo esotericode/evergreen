@@ -12,6 +12,7 @@ pub const WIDTH: u32 = 224;
 pub enum Target {
     Volume,
     Network,
+    Bluetooth,
     Notifications,
     More,
     Item(u64),
@@ -58,6 +59,7 @@ pub struct Menu {
 pub enum Action {
     Volume,
     Network,
+    Bluetooth,
     Notifications,
     Stay,
     Resize,
@@ -71,6 +73,9 @@ impl Menu {
         if tray.bell {
             groups.bar.push(Target::Notifications);
         }
+        if tray.bluetooth {
+            groups.bar.push(Target::Bluetooth);
+        }
         if tray.system {
             groups.bar.extend([Target::Network, Target::Volume]);
         }
@@ -83,6 +88,10 @@ impl Menu {
 
     pub fn network_selected(&self) -> bool {
         self.selected == Target::Network
+    }
+
+    pub fn bluetooth_selected(&self) -> bool {
+        self.selected == Target::Bluetooth
     }
 
     pub fn bell_selected(&self) -> bool {
@@ -153,6 +162,9 @@ impl Menu {
         }
         if key == Enter && self.network_selected() {
             return Action::Network;
+        }
+        if key == Enter && self.bluetooth_selected() {
+            return Action::Bluetooth;
         }
         if key == Enter && self.bell_selected() {
             return Action::Notifications;
@@ -231,6 +243,16 @@ mod tests {
         assert!(menu.network_selected());
         menu.key(ArrowLeft);
         assert!(menu.bell_selected());
+        // An adapter can be plugged in, and out again.
+        menu.key(ArrowRight);
+        tray.bluetooth = true;
+        assert_eq!(menu.refresh(&tray, true), Action::Stay);
+        assert!(menu.network_selected());
+        menu.key(ArrowLeft);
+        assert_eq!(menu.key(Enter), Action::Bluetooth);
+        tray.bluetooth = false;
+        assert_eq!(menu.refresh(&tray, true), Action::Close);
+        menu.selected = Target::Notifications;
         menu.key(ArrowLeft);
         assert_eq!(menu.key(Enter), Action::Activate(1));
         tray.items.clear();

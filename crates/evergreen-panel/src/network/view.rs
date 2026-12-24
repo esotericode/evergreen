@@ -6,16 +6,16 @@ use super::{
 };
 use crate::{
     Message, SEMIBOLD, controls,
+    controls::{card, glyph, small, title},
     direction::{Direction, flow},
-    field, pointer, tasks, volume,
+    field, pointer, volume,
 };
 use evergreen_settings::theme;
 use iced::{
     Alignment::Center,
-    Border, Color, Element, Fill,
+    Color, Element, Fill,
     widget::{
-        button, column, container, image, keyed_column, mouse_area, scrollable, space, stack, text,
-        text_input,
+        button, column, container, image, mouse_area, scrollable, space, stack, text, text_input,
     },
     window,
 };
@@ -106,10 +106,7 @@ impl Glyph {
             Self::Show => line(eye, "#bbc5d1"),
             Self::Hide => line(eye, "#bbc5d1") + &line("M4.5 4.5l15 15", BRIGHT),
         };
-        let svg = format!(
-            r#"<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" fill="none" stroke-width="1.9" stroke-linejoin="round" stroke-linecap="round">{body}</svg>"#
-        );
-        evergreen_settings::icons::svg(svg.as_bytes()).expect("built-in icon")
+        glyph(&body)
     }
 
     fn image(self, size: u32) -> image::Image {
@@ -162,13 +159,6 @@ fn hash(key: &Key) -> u64 {
     hasher.finish()
 }
 
-fn small<'a>(value: impl text::IntoFragment<'a>, color: Color) -> text::Text<'a> {
-    text(value)
-        .size(13)
-        .color(color)
-        .wrapping(text::Wrapping::None)
-}
-
 fn action(
     id: window::Id,
     label: &'static str,
@@ -177,48 +167,6 @@ fn action(
     look: (bool, bool),
 ) -> Element<'static, Message> {
     controls::action(label, width, part.map(|part| press(id, part)), look)
-}
-
-fn switch(id: window::Id, on: bool, selected: bool, dir: Direction) -> Element<'static, Message> {
-    let knob = container(space()).width(14).height(14).style(|_| {
-        container::Style {
-            border: Border::default().rounded(7),
-            ..Default::default()
-        }
-        .background(Color::WHITE)
-    });
-    let track = container(knob)
-        .width(38)
-        .height(20)
-        .padding(3)
-        .align_x(if on { dir.opposite() } else { dir }.start())
-        .style(move |_| {
-            container::Style {
-                border: Border::default().rounded(10),
-                ..Default::default()
-            }
-            .background(if on {
-                Color::from_rgb8(77, 134, 184)
-            } else {
-                theme::TRACK
-            })
-        });
-    button(track)
-        .padding(4)
-        .on_press(press(id, Part::Switch))
-        .style(move |_, status| {
-            button::Style {
-                border: theme::ring(selected),
-                ..Default::default()
-            }
-            .with_background(theme::fill(
-                theme::SURFACE,
-                false,
-                status == button::Status::Hovered,
-                status == button::Status::Pressed,
-            ))
-        })
-        .into()
 }
 
 impl List {
@@ -561,8 +509,10 @@ impl Wifi {
             (_, Radio::Missing) => text("Network"),
             _ => text("Wi-Fi"),
         };
-        let switched = matches!(self.snapshot.radio, Radio::On | Radio::Off)
-            .then(|| switch(id, self.on(), self.selected(&Part::Switch), dir));
+        let switched = matches!(self.snapshot.radio, Radio::On | Radio::Off).then(|| {
+            let selected = self.selected(&Part::Switch);
+            controls::switch(self.on(), selected, dir, press(id, Part::Switch))
+        });
         let head = container(
             flow![
                 dir,
@@ -603,7 +553,7 @@ impl Wifi {
             }
             // Follow the network, not the position. Otherwise a press on one
             // row could finish on another.
-            let rows = keyed_column(list.rows.iter().map(|network| {
+            let rows = controls::keyed(list.rows.iter().map(|network| {
                 let row = match list.form.as_ref().filter(|form| form.key == network.key) {
                     Some(form) => self.form(id, network, form, dir),
                     None => self.row(id, network, dir),
@@ -634,25 +584,4 @@ impl Wifi {
                 .into(),
         )
     }
-}
-
-fn title(name: &str, width: f32, strong: bool) -> text::Text<'static> {
-    let font = if strong {
-        SEMIBOLD
-    } else {
-        iced::Font::DEFAULT
-    };
-    text(tasks::layout::fitted(name, width, 14., font).into_owned())
-        .size(14)
-        .font(font)
-        .shaping(text::Shaping::Advanced)
-        .wrapping(text::Wrapping::None)
-}
-
-fn card(_: &iced::Theme) -> container::Style {
-    container::Style {
-        border: Border::default().rounded(theme::RADIUS),
-        ..Default::default()
-    }
-    .background(theme::CARD)
 }

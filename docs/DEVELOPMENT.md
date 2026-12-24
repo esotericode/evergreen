@@ -484,6 +484,14 @@ For [L41 Wi-Fi](research/2026-12-23-wifi.md) use the prerequisites of the volume
 
 Expect `PASS wifi`. The [test](../scripts/tests/wifi.py) runs a [stand-in](../crates/evergreen-panel/examples/fake-network.rs) for NetworkManager on a private bus. It joins networks by pointer and keyboard with right and wrong passwords, disconnects, switches to a cable and stops the service. It never reaches the computer’s own NetworkManager.
 
+For [L55 Bluetooth](research/2026-12-24-bluetooth.md) use the same prerequisites.
+
+```sh
+./scripts/check-apps bluetooth
+```
+
+Expect `PASS bluetooth`. The [test](../scripts/tests/bluetooth.py) runs a [stand-in](../crates/evergreen-panel/examples/fake-bluetooth.rs) for BlueZ on a private bus. It connects, pairs, refuses and forgets devices by pointer and keyboard, switches Bluetooth off and on, unplugs the adapter and stops the service. It never reaches the computer’s own adapter.
+
 For [L50 password prompts](research/2026-12-24-password-prompts.md) use the same prerequisites and `gdbus`.
 
 ```sh

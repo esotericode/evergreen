@@ -258,6 +258,8 @@ impl Run {
         };
         let log = self.read("events");
         assert_eq!(status.success(), success, "{status}: {log}");
+        // The session replaces a lost panel, which would hide its crash.
+        assert!(!log.contains("panicked at"), "{log}");
         assert!(!self.root().exists(), "session directory survived: {log}");
         for line in log.lines().filter(|l| l.starts_with("started ")) {
             let id: u32 = line.split_whitespace().last().unwrap().parse().unwrap();
