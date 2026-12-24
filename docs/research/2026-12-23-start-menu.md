@@ -32,7 +32,7 @@ The maintainer asked for a Start menu that makes more sense and looks better. Th
 
 The design was reviewed three times before it was finished: for its appearance, in everyday tasks and by trying to break its rules. No one outside the project took part. They led to these changes:
 
-- Outer margins of 8 pixels everywhere, and the same outline on Power and Lock as on the Evergreen button.
+- Outer margins of 8 pixels everywhere, and the same outline on Power and Lock as on the Start button.
 - No wrapping, and no effect for a press on a session action within 400 ms of opening the Power menu. A slipped double click cannot reach Sleep.
 - After saving a star, the reload cleared the row under the pointer. A second click would have opened the application.
 - After a wheel step, the wrong row could stay marked, because Iced remembers the pointer by position in the list. The drawn part of the list now moves in steps of eight rows.

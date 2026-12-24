@@ -284,7 +284,7 @@ def reorder_tasks(mouse, logs, scale):
     run("wtype", "-M", "logo", "-k", "t", "-m", "logo")
     wait("selection follows task", lambda: screenshot(scale)(320, 37, (136, 202, 255)))
     run("wtype", "-k", "Menu")
-    wait("move menu", lambda: screenshot(scale)(425, 75, 35))
+    wait("move menu", lambda: screenshot(scale)(361, 75, 35))
     run("wtype", "-k", "Up", "-k", "Up", "-k", "Return")
     wait("same application regains focus", lambda: enters(logs[1]) > previous[1])
     assert enters(logs[0]) == previous[0]
@@ -1692,7 +1692,7 @@ def matching_windows(case, mouse, gpu, tray_log=None):
         pointer(mouse, 500, 698, 1, button="right")
         wait("title changed under menu",
              lambda: "Draft paused" in (attribute(logs[1], "title") or "")
-             and screenshot(1)(605, 75, 35))
+             and screenshot(1)(541, 75, 35))
         run("wtype", "-k", "Escape")
         wait("return to renamed browser", lambda: enters(logs[1]) > previous)
         run("wtype", "-k", "r")
@@ -1727,7 +1727,7 @@ def matching_windows(case, mouse, gpu, tray_log=None):
     previous = enters(logs[1])
     wait("first task active", lambda: buttons(1.25, 0, True))
     pointer(mouse, 320, 576 - 22, 1.25, button="right")
-    wait("first task menu", lambda: screenshot(1.25)(425, 75, 35))
+    wait("first task menu", lambda: screenshot(1.25)(361, 75, 35))
     pointer(mouse, 320, 576 - 74, 1.25)
     assert first.wait(timeout=10) == 0
     assert re.search(rb"xdg_toplevel#\d+\.close\(", logs[0].read_bytes())
@@ -1874,7 +1874,7 @@ def launch_application(case, mouse, gpu):
         elif count == 2:
             run("wtype", "-M", "logo", "-k", str(slot), "-m", "logo")
         else:
-            pointer(mouse, 150 + 36 * (slot - 1), 576 - 22, scale)
+            pointer(mouse, 86 + 36 * (slot - 1), 576 - 22, scale)
         wait(f"focused {app_id} window {count}",
              lambda: f"count={count} focus={count}" in events() and set(windows()) == {app_id}, 22)
         wait(f"{count} visible tasks", lambda: buttons(scale, count - 1, count=count))

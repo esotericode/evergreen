@@ -19,7 +19,7 @@ use evergreen_state::{SessionAction, TaskAction, TaskRequest};
 use iced::{
     Alignment, Border, Color, Element, Event, Fill, Font, Subscription, Task, Theme, event,
     keyboard,
-    widget::{button, column, container, operation, rule, space, text},
+    widget::{button, container, image, operation, rule, text},
     window,
 };
 use iced_exwlshell::reexport::core::input_method;
@@ -45,6 +45,11 @@ const SEMIBOLD: Font = Font {
 const HEIGHT: u32 = 44;
 /// Bars narrower than this leave out what the window buttons need more.
 const COMPACT: f32 = 840.;
+
+/// The Start button. The hints of the quick launch buttons line up behind it.
+fn start_width(compact: bool) -> u32 {
+    if compact { 46 } else { 60 }
+}
 const QUERY: &str = "menu-search";
 
 fn main() -> Result<(), iced_exwlshell::Error> {
@@ -1212,19 +1217,9 @@ impl Panel {
         let enabled = self.menu.popup.is_none()
             && self.tasks.access() == Some(evergreen_state::TaskAccess::Available);
         let focused = |test: fn(&tray::Menu) -> bool| self.menu.tray.as_ref().is_some_and(test);
-        let brand = flow![
-            dir,
-            brand_mark(),
-            (!compact).then(|| text("Evergreen")
-                .size(15)
-                .wrapping(text::Wrapping::None)
-                .font(SEMIBOLD))
-        ]
-        .align_y(Alignment::Center)
-        .spacing(10);
         let launcher = button(
-            container(brand)
-                .center_x(if compact { 46 } else { 124 })
+            container(image(theme::TREE.clone()).width(26).height(26))
+                .center_x(start_width(compact))
                 .center_y(34),
         )
         .padding(0)
@@ -1305,7 +1300,7 @@ fn logical_height(size: Option<(i32, i32)>) -> u32 {
     size.map_or(0, |(_, height)| height.max(0) as u32)
 }
 
-// The Evergreen button and the count of hidden windows. Both open a menu and
+// The Start button and the count of hidden windows. Both open a menu and
 // keep the selection color while it is up.
 fn raised(status: button::Status, open: bool) -> button::Style {
     button::Style {
@@ -1356,18 +1351,6 @@ fn key_cap(key: &'static str) -> iced::widget::Container<'static, Message> {
         border: Border::default().rounded(theme::MARK_RADIUS),
         ..Default::default()
     })
-}
-
-fn brand_mark() -> Element<'static, Message> {
-    column![stripe(16), stripe(12), stripe(8)].spacing(3).into()
-}
-
-fn stripe(width: u32) -> Element<'static, Message> {
-    container(space::horizontal())
-        .width(width)
-        .height(3)
-        .style(|_| container::Style::default().background(Color::WHITE))
-        .into()
 }
 
 #[cfg(test)]

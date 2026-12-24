@@ -521,7 +521,7 @@ fn confirmed_exit_closes_the_window_under_the_menu_and_reaps_helpers() {
     pointer.frame();
     conn.roundtrip().unwrap();
     run.expect("client", "wl_pointer] enter:");
-    pointer.motion_absolute(1, 62, 698, 1280, 720);
+    pointer.motion_absolute(1, 36, 698, 1280, 720);
     pointer.frame();
     conn.roundtrip().unwrap();
     run.expect("client", "wl_pointer] leave:");
@@ -2563,7 +2563,7 @@ fn terminal_settings_restore_automatic_after_a_missing_quick_launch_target() {
     });
     press_at(&mut mouse, 976, 618, 0x110);
     apply(false);
-    mouse.move_to(150, 698);
+    mouse.move_to(86, 698);
     assert_eq!(
         fs::read_to_string(&file).unwrap(),
         format!("{original}terminal = \"000-b.desktop\"\n")
@@ -2571,14 +2571,14 @@ fn terminal_settings_restore_automatic_after_a_missing_quick_launch_target() {
     // Remove the chosen app. Another eligible terminal is still installed,
     // but neither the slot nor Settings may silently select it.
     fs::remove_file(home.join(".local/share/applications/000-b.desktop")).unwrap();
-    expect_quick(&run, 150, 1, 26);
+    expect_quick(&run, 86, 1, 26);
     run.keys(QUICK_ONE);
     run.keys(&["-k", "Home"]);
     apply(true);
     run.keys(&["-k", "Return"]);
     apply(false);
     assert_eq!(fs::read_to_string(&file).unwrap(), original);
-    expect_quick(&run, 150, 1, 57);
+    expect_quick(&run, 86, 1, 57);
     run.keys(QUICK_ONE);
     run.expect("events", "count=2 focus=");
     assert_eq!(
@@ -2887,8 +2887,8 @@ fn wallpaper_change_preserves_search_selection_and_neutral_controls() {
     let dir = run.root().join("home/.config/evergreen");
     fs::create_dir_all(&dir).unwrap();
     let mut mouse = Mouse::new(&run.socket());
-    mouse.move_to(150, 698);
-    expect_quick(&run, 150, 1, 57);
+    mouse.move_to(86, 698);
+    expect_quick(&run, 86, 1, 57);
     mouse.move_to(1000, 500);
     run.keys(LAUNCHER_KEYS);
     expect_launcher(&run, true);
@@ -3084,8 +3084,8 @@ fn quick_settings_keyboard_preserves_gaps_and_follows_a_changed_terminal() {
     run.keys(&["-M", "ctrl", "-k", "Return", "-m", "ctrl"]);
     // Apply is disabled during the write too. Wait for panel confirmation.
     let mut mouse = Mouse::new(&run.socket());
-    mouse.move_to(150, 698);
-    expect_quick(&run, 150, 1, 57);
+    mouse.move_to(86, 698);
+    expect_quick(&run, 86, 1, 57);
     expect_settings_pixel(&run, "saved shortcuts", 940, 618, APPLY_OFF);
     let saved = fs::read_to_string(&file).unwrap();
     assert_eq!(
@@ -3097,12 +3097,12 @@ fn quick_settings_keyboard_preserves_gaps_and_follows_a_changed_terminal() {
     run.keys(QUICK_TWO);
     // An enabled slot before pointer enter has the same tone as a disabled
     // one. Observe the old hover first so neither wait can use stale frames.
-    mouse.move_to(222, 698);
-    expect_quick(&run, 222, 1, 57);
+    mouse.move_to(158, 698);
+    expect_quick(&run, 158, 1, 57);
     fs::write(&file, saved.replace("fir.desktop", "absent.desktop")).unwrap();
-    expect_quick(&run, 222, 1, 26);
+    expect_quick(&run, 158, 1, 26);
     fs::write(&file, saved.replace("fir.desktop", "pine.desktop")).unwrap();
-    expect_quick(&run, 222, 1, 57);
+    expect_quick(&run, 158, 1, 57);
     run.keys(&["-M", "logo", "-k", "3", "-m", "logo"]);
     run.expect("events", "count=3 focus=3");
     assert_eq!(
@@ -3192,17 +3192,17 @@ fn quick_launch_live_settings_retain_last_valid_entry_and_recover() {
     let dir = home.join(".config/evergreen");
     let file = dir.join("settings.toml");
     let mut mouse = Mouse::new(&run.socket());
-    mouse.move_to(150, 698);
-    expect_quick(&run, 150, 1, 57);
+    mouse.move_to(86, 698);
+    expect_quick(&run, 86, 1, 57);
     fs::create_dir_all(&dir).unwrap();
     fs::write(
         &file,
         "terminal = 'editor.desktop'\nquick_launch = ['', '@terminal']",
     )
     .unwrap();
-    expect_quick(&run, 150, 1, 26);
-    mouse.move_to(186, 698);
-    expect_quick(&run, 186, 1, 57);
+    expect_quick(&run, 86, 1, 26);
+    mouse.move_to(122, 698);
+    expect_quick(&run, 122, 1, 57);
     let error = |run: &Run, present| {
         expect_frame(run, "settings validation", |pixels| {
             let count = pixels[676 * 1280 * 3..]
@@ -3226,11 +3226,11 @@ fn quick_launch_live_settings_retain_last_valid_entry_and_recover() {
     fs::write(dir.join("new"), "quick_launch = ['editor.desktop']").unwrap();
     fs::rename(dir.join("new"), &file).unwrap();
     error(&run, false);
-    expect_quick(&run, 186, 1, 26);
+    expect_quick(&run, 122, 1, 26);
     run.stop_component("Panel");
     run.expect("events", "panel=44 restart=1");
-    mouse.move_to(150, 698);
-    expect_quick(&run, 150, 1, 57);
+    mouse.move_to(86, 698);
+    expect_quick(&run, 86, 1, 57);
     run.keys(QUICK_ONE);
     run.expect("events", "count=2 focus=");
     assert_eq!(
@@ -3247,8 +3247,8 @@ fn quick_launch_twice_keeps_one_shortcut_and_two_independent_tasks() {
     let mut run = application_session();
     install_app(&run, "quick", "Quick test");
     let mut mouse = Mouse::new(&run.socket());
-    mouse.move_to(150, 698);
-    expect_quick(&run, 150, 1, 57);
+    mouse.move_to(86, 698);
+    expect_quick(&run, 86, 1, 57);
     mouse.button(0x110, true);
     mouse.button(0x110, false);
     run.expect("events", "count=1 focus=1");
@@ -3256,11 +3256,11 @@ fn quick_launch_twice_keeps_one_shortcut_and_two_independent_tasks() {
     // A delayed hint belongs above the bar. It must neither obscure the
     // first task nor take focus from the application.
     mouse.move_to(800, 698);
-    expect_quick(&run, 150, 1, 26);
-    mouse.move_to(150, 698);
-    expect_quick(&run, 150, 1, 57);
+    expect_quick(&run, 86, 1, 26);
+    mouse.move_to(86, 698);
+    expect_quick(&run, 86, 1, 57);
     expect_frame(&run, "shortcut hint above the taskbar", |pixels| {
-        let at = (640 * 1280 + 142) * 3;
+        let at = (640 * 1280 + 78) * 3;
         pixels[at..at + 3] == [35; 3]
     });
     expect_buttons(&run, 0, 1);
@@ -3286,20 +3286,20 @@ fn quick_launch_replacement_during_a_press_requires_a_new_click() {
     let first = install_app(&run, "quick", "Original");
     install_app(&run, "second", "Second");
     let mut mouse = Mouse::new(&run.socket());
-    mouse.move_to(150, 698);
-    expect_quick(&run, 150, 1, 57);
+    mouse.move_to(86, 698);
+    expect_quick(&run, 86, 1, 57);
     mouse.button(0x110, true);
-    expect_settings_pixel(&run, "held quick launch", 150, 686, HELD);
+    expect_settings_pixel(&run, "held quick launch", 86, 686, HELD);
     fs::write(
         &first,
         "[Desktop Entry]\nType=Application\nName=Original\nExec=sh record replacement\n",
     )
     .unwrap();
-    expect_quick(&run, 150, 1, 57);
+    expect_quick(&run, 86, 1, 57);
     mouse.button(0x110, false);
     // Removing the first shortcut must leave the second in its own slot.
     fs::remove_file(first).unwrap();
-    expect_quick(&run, 150, 1, 26);
+    expect_quick(&run, 86, 1, 26);
     mouse.button(0x110, true);
     mouse.button(0x110, false);
     run.keys(QUICK_ONE);
@@ -3314,12 +3314,12 @@ fn quick_launch_respects_menu_focus_and_expired_key_presses() {
     install_app(&run, "quick", "Original");
     install_app(&run, "second", "Second");
     let mut mouse = Mouse::new(&run.socket());
-    mouse.move_to(150, 698);
-    expect_quick(&run, 150, 1, 57);
+    mouse.move_to(86, 698);
+    expect_quick(&run, 86, 1, 57);
     run.keys(LAUNCHER_KEYS);
     expect_launcher(&run, true);
     run.keys(QUICK_ONE);
-    press_at(&mut mouse, 150, 698, 0x110);
+    press_at(&mut mouse, 86, 698, 0x110);
     expect_launcher(&run, false);
     run.signal_component("Panel", Signal::STOP);
     run.keys(QUICK_ONE);
@@ -3402,10 +3402,10 @@ fn mirrored_launcher_stays_at_the_start_edge_and_keeps_shortcut_ids() {
     install_app(&run, "quick", "Garden B13");
     install_app(&run, "second", "تقرير المشروع للربع الأخير من العام — B13");
     let mut mouse = Mouse::new(&run.socket());
-    mouse.move_to(1130, 698);
-    expect_quick(&run, 1130, 1, 57);
+    mouse.move_to(1194, 698);
+    expect_quick(&run, 1194, 1, 57);
     expect_frame(&run, "hint over rightmost shortcut", |pixels| {
-        let at = (640 * 1280 + 1138) * 3;
+        let at = (640 * 1280 + 1202) * 3;
         pixels[at..at + 3] == [35; 3]
     });
     for (scale, name) in [(1., "1"), (1.25, "1.25"), (2., "2")] {
@@ -3818,9 +3818,15 @@ exec wev >/dev/null
 
 fn expect_launcher_hover(run: &Run) {
     expect_frame(run, "launcher hover", |pixels| {
-        // Above the label, which a wider font can extend to either edge.
-        let at = (684 * 1280 + 40) * 3;
-        pixels[at..at + 3].iter().all(|v| v.abs_diff(72) <= 2)
+        // Beside the tree, and the middle slice of the tree itself.
+        let near = |x: usize, y: usize, color: [u8; 3]| {
+            let at = (y * 1280 + x) * 3;
+            pixels[at..at + 3]
+                .iter()
+                .zip(color)
+                .all(|(v, c)| v.abs_diff(c) <= 6)
+        };
+        near(14, 698, [72; 3]) && near(36, 697, [127, 207, 159])
     });
 }
 
@@ -4332,7 +4338,7 @@ fn expect_task_menu(run: &Run, x: usize, open: bool) {
                     .iter()
                     .all(|v| v.abs_diff(35) <= 2)
             };
-            (gray(x + 105, 652_usize) && gray(x + 105, 620)) == open
+            (gray(x + 41, 652_usize) && gray(x + 41, 620)) == open
         },
     );
 }
@@ -5191,8 +5197,8 @@ fi
     )
     .unwrap();
     let mut mouse = Mouse::new(&run.socket());
-    mouse.move_to(150, 698);
-    expect_quick(&run, 150, 1, 57);
+    mouse.move_to(86, 698);
+    expect_quick(&run, 86, 1, 57);
     run.keys(QUICK_ONE);
     expect_buttons(&run, 0, 1);
     run.keys(QUICK_ONE);
@@ -5396,7 +5402,7 @@ fn panel_state_task_order_survives_panel_and_manager_replacement() {
         expect_frame(run, "left insertion mark and held second task", |pixels| {
             let row = pixels[687 * 3840..688 * 3840].as_chunks::<3>().0;
             row[500] == HELD
-                && row[230..320]
+                && row[166..320]
                     .windows(3)
                     .any(|w| w.iter().all(|px| *px == [136, 202, 255]))
         });

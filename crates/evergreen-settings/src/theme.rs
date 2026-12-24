@@ -91,6 +91,22 @@ fn shape(path: &str, color: &str, fill: &str) -> Handle {
     crate::icons::svg(svg.as_bytes()).expect("built-in icon")
 }
 
+/// The Evergreen tree, cut into slices. It is the whole label of the Start
+/// button, so it has to read at 26 pixels.
+pub static TREE: LazyLock<Handle> = LazyLock::new(|| {
+    let slices = [
+        ("M12 1.6L15.4 6.6H8.6Z", "#a9e6c1"),
+        ("M10 9H14L18 13.2H6Z", "#7fcf9f"),
+        ("M8.6 15.6H15.4L20.6 20H3.4Z", "#5fb387"),
+    ]
+    .map(|(path, color)| format!(r#"<path d="{path}" fill="{color}" stroke="{color}"/>"#))
+    .concat();
+    let svg = format!(
+        r##"<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24"><g stroke-width="1.4" stroke-linejoin="round">{slices}</g><rect x="10.7" y="21.4" width="2.6" height="2.4" rx=".8" fill="#4f9f76"/></svg>"##
+    );
+    crate::icons::svg(svg.as_bytes()).expect("built-in icon")
+});
+
 pub static CHECK: LazyLock<Handle> = LazyLock::new(|| drawing("M5 12.5l5 5 9.5-11", "#88caff"));
 
 /// The box of an on or off choice. The row around it takes the press.
