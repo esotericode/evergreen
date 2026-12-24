@@ -1,6 +1,6 @@
 # 0004 · Grove, Daybreak and menu-only search
 
-**Accepted** · 2026-12-17 · Maintainer decision · D03 · [Register](README.md) · [References](../design/README.md)
+**Accepted** · 2026-12-17 · Maintainer decision · D03 · Column contents changed by [0008](0008-start-favorites.md) · [Register](README.md) · [References](../design/README.md)
 
 ## Decision
 

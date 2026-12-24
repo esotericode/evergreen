@@ -81,9 +81,7 @@ Keep the active task visible when the list closes. Shorten long names in the mid
 
 **[Two workspaces](research/2026-12-20-workspaces.md).** Press Super+Page Up or Super+Page Down to switch. Both directions wrap. The taskbar, Super+T, Alt+Tab and Show Desktop follow the active workspace. Returning restores its last eligible focus. Minimized tasks stay on that workspace’s bar. An empty workspace has no application focus.
 
-Open **Evergreen** and find **Workspace** in the Desktop column. The first number is the active workspace. Click the lit arrow to switch directly and dismiss the menu. The dim arrow and count do nothing. Dragging off the button cancels the press.
-
-Use Up or Down to select the row, then press the enabled direction or Enter. In a mirrored layout, follow the displayed arrow. You can also search for `workspaces` and press Enter on the selected result. Left and Right still move the text cursor while searching. Both workspace shortcuts appear under **Keyboard shortcuts**.
+Type `workspace` in Start to switch without the shortcut. The result names the other workspace. A switcher on the taskbar is planned.
 
 Press Super+Shift+Page Up or Super+Shift+Page Down to send the focused window to the other workspace. Or right-click a task and choose **Move to workspace 1** or **Move to workspace 2**. The owner and its linked dialogs move together. You stay on the source workspace. A minimized task stays minimized. A task sent while hidden by Show Desktop arrives minimized so you can restore it separately.
 
@@ -93,43 +91,43 @@ For M4, support icons on the desktop surface. Home and Trash in [Grove](design/R
 
 ## Grove menu
 
-**Current private session.** Click Evergreen or press [Alt+F1](research/2026-12-19-terminal.md). The [home page](research/2026-12-19-first-polish.md) puts the configured Terminal first when available, then fills up to three slots in total from quick launch, skipping missing entries and repeats. The [roomier layout](research/2026-12-21-trial-polish.md) pairs each app name with its role when available. For short displays, use compact shortcuts and keep the configured app name beside Terminal. [All applications](research/2026-12-19-applications.md) stays at the foot of the column and shows the installed entry count.
+**[Current private session](research/2026-12-23-start-menu.md).** Click Evergreen or press [Alt+F1](research/2026-12-19-terminal.md). The card at the left holds the favorites, with Settings and Power below them. A session with a supervised locker also shows [Lock](research/2026-12-21-menu-lock.md) beside Power. The standalone test panel shows Exit panel instead. Every installed application is listed from A to Z at the right. A short display shows fewer rows of the same menu.
 
-The Desktop column offers Show desktop or Restore windows when available, the Workspace control, Keyboard shortcuts and Settings. **Power** sits at the foot of the column. Settings opens [Evergreen Settings](#evergreen-settings), which has its own About page. Search for `about` to read it in the menu. If Settings is not installed, About Evergreen takes its place. A session with a supervised locker also places [Lock](research/2026-12-21-menu-lock.md) in the Desktop heading. The standalone test panel keeps Exit panel. Type on any page to search the menu. Matching names appear in a scrollable list. Duplicate names in the list show their desktop IDs. Typing `term` selects the configured terminal when available.
+**Favorites.** Point at an application and click its star, or select it and press Ctrl+D. It joins the end of the favorites. A second click takes it out again. The row stays until the menu closes, so a mistake can be undone with the same click. Until the list is changed for the first time, Start suggests one application for each everyday task that the taskbar does not cover. The list is kept in `start.toml` beside `settings.toml`.
 
-**Keyboard shortcuts** lists window commands on the left and desktop commands on the right, including Lock where a locker is running and the sign-out keys. Add new global shortcuts to this page.
+**Search.** Type at any time. Matches replace the list, and the best one is selected. Favorites, quick launch entries and the configured terminal come before other names. Everyday words such as `file`, `photo` or `term` find the application for that task. Show desktop, Restore windows, the other workspace, Keyboard shortcuts and About Evergreen are found by name. Duplicate names show their desktop IDs. In a supervised session, `lock` and `lock screen` select the built-in Lock screen command first.
 
-Up and Down cycle through entries. Page Up and Page Down move by one page, six results in the regular layout and five in the compact layout. In the unfiltered application list, Home and End jump to the first and last rows. Press Enter on the highlighted row or click it. Typing a unique match selects it. In a supervised session, the exact queries `lock` and `lock screen` select the built-in Lock screen command first. Use the arrows to select a similarly named application. If the selected app disappears or its launch command changes, select again before pressing Enter. A launch failure appears on the bar for five seconds.
+**Keys.** With an empty field, Down starts at the first favorite and Up at Power. Left, Right and Tab move to the same height in the other column. While there is text, Left and Right belong to the search field and Tab and Shift+Tab move through the matches. Page Up and Page Down move by one page of the list. Home and End jump to its ends. No list wraps. Press Enter on the highlighted row or click it. If the selected app disappears or its launch command changes, select again before pressing Enter. A launch failure appears on the bar for five seconds. Escape closes the Power menu, clears the search and closes Start, in that order.
 
-**Power.** This page offers [Sleep, Sign out, Restart and Shut down](research/2026-12-23-session-actions.md). Opening it selects nothing. The row that opened it leaves an empty area under the pointer, so a double click cannot reach an action. Without a login service only Sign out appears.
+**Keyboard shortcuts** are listed in [Evergreen Settings](#evergreen-settings). Add new global shortcuts to that [page](../crates/evergreen-settings/src/shortcuts.rs).
+
+**Power** opens a small menu above its button with [Sleep, Sign out, Restart and Shut down](research/2026-12-23-session-actions.md). Opening it selects nothing. A double click on Power opens and closes it, and a click that slips onto an action within 400 milliseconds does nothing. Without a login service only Sign out appears.
 
 - Sleep keeps every window open and locks first. Choosing it closes the menu.
 - Sign out, Restart and Shut down ask every window to close. Any window that stays open or shows a save prompt cancels the action. A short notice above the taskbar says so. Nothing is retried later.
 - Before Restart or Shut down closes a window, check that the login service allows it and that no other application is blocking it. A refusal leaves every window alone.
-- Search also accepts common names such as `suspend`, `log out`, `reboot` and `power off`. A partial match never selects one of these actions, even as the only result. Type a full name or use the arrows, then press Enter.
+- Search also accepts common names such as `suspend`, `log out`, `reboot` and `power off`. Part of a name lists these actions after every application and never selects one, even as the only result. Type a full name or use the arrows, then press Enter.
 
-A single trailing chevron marks each entry that opens another page. The [page header](research/2026-12-20-shell-polish.md) keeps Back at the start, the title centered and any count at the far end. Click the arrow or the word **Back** to return directly to the two columns and type again. Search stays in place. A display change that switches between regular and compact layouts closes the menu to prevent an accidental selection.
+A click outside dismisses Start and leaves the clicked window or button alone. Closing it restores focus to the previous window.
 
-Escape clears a filter first. With an empty field it returns from All applications, Keyboard shortcuts, Power or About to the home page. On the home page it closes the menu. A click outside dismisses the menu from any page. The next click on Evergreen reopens it, even when both clicks arrive together.
+**Still to come.** Folders such as Documents and Downloads, found by name. The layout is mirrored for right-to-left text. A change of display size closes the menu to prevent an accidental selection.
 
-**Full menu target.** Open a compact menu directly above the Evergreen button. Keep the account and lock control at the top. In left-to-right layouts, show Favorites and All applications on the left, Places and System on the right. Align **Search menu** and the power controls along the bottom. Mirror the layout for right-to-left text.
-
-Typing filters only entries available through this menu, including applications beyond Favorites, place shortcuts, the Settings app and session actions. Search labels in memory first. On an application name miss, also match cached generic names and keywords from those same entries. Keep selection stable as icons arrive. Clearing the query restores the normal menu. A miss shows an empty state and Enter does nothing.
+Typing filters only entries available through this menu: applications, the pages of Settings above and commands. Names, roles, keywords and everyday words come from the cached desktop entries. Keep selection stable as icons arrive. Clearing the query restores the full list. A miss says so and Enter does nothing.
 
 | Example | Expected result |
 |---|---|
 | Type `term` with Terminal installed | Offer Terminal. Arrow keys change the selection. Enter activates the selected entry. |
 | Type `wallpaper` | If no application name matches, cached keywords can offer Evergreen Settings. Activating it closes Start and opens the app. No pictures are listed or read by search. |
-| Type `Documents` | Offer the Documents shortcut if present. Open it in the file manager only on activation. |
+| Type `Documents` | Later, offer the Documents folder and open it in the file manager only on activation. Today there is no match unless an application has that name. |
 | Type a name unique to an open file or recent document | No match. Neither file contents nor task titles contribute results. |
 | Paste an unmatched URL or query | No match. Never open a browser, submit a query, run a command or call a search provider. |
 | Compose text with an input method | Show the unfinished text. Filter when it is committed. Cancelling composition leaves the query unchanged. |
 | Press Escape while filtering, then type again | Clear the filter and keep focus in search. The new query works without a click. |
-| Press Escape with the filter empty | Return from All applications to the two columns. From there, close the menu and restore focus to the previous window. |
+| Press Escape with the filter empty | Close the menu and restore focus to the previous window. |
 
 ## Evergreen Settings
 
-Open **Settings** from the Desktop column in Start, from All applications or by name. Start launches the app and closes. Keep preference controls inside the Settings window. The taskbar, Alt+Tab and Alt+F4 work as they do for other windows. Categories are listed down the side, or along the top of a narrow window. In the smallest windows, hover over a category icon to see its name. Click one or press Ctrl+Tab to advance and Ctrl+Shift+Tab to go back. Apply saves just the current page. **Undo** appears beside it while a page has unsaved changes and does the same as Escape.
+Open **Settings** below the favorites in Start or by name. Start launches the app and closes. Keep preference controls inside the Settings window. The taskbar, Alt+Tab and Alt+F4 work as they do for other windows. Categories are listed down the side, or along the top of a narrow window. In the smallest windows, hover over a category icon to see its name. Click one or press Ctrl+Tab to advance and Ctrl+Shift+Tab to go back. Apply saves just the current page. **Undo** appears beside it while a page has unsaved changes and does the same as Escape.
 
 [Every page](research/2026-12-23-ui-consistency.md) carries the name of its category. A page with two parts, Customization or Applications, has the switch beside that name. The line at the bottom says **Not applied** for a draft, names a problem in red, and stays empty when the page is saved. Choose a delay from a list on both Screen Lock and Power.
 
@@ -248,7 +246,7 @@ If a display disappears, its windows move to a surviving display. The bar moves 
 | Volume Down / Up / Mute | Adjust or mute the current audio output while the session is unlocked. |
 | Alt + F4 | Request normal close of the focused application window. Leave windows behind an active menu alone. An application may ask to save or decline the request. |
 
-In the [trial login](research/2026-12-21-trial-entry.md) and [private development session](DEVELOPMENT.md), hold Ctrl + Super and tap Escape twice within three seconds to request sign-out. A newly opened prompt cancels the request. When a focused prompt closes with no other focus history or selection, return to its still-visible parent. The first press alone closes nothing. Start → Keyboard shortcuts lists the combination. The [S02 checks](research/2026-12-18-shortcuts.md) cover the development shortcut. Start → Power offers the same sign-out by pointer or keyboard. See [Power in the menu](#grove-menu).
+In the [trial login](research/2026-12-21-trial-entry.md) and [private development session](DEVELOPMENT.md), hold Ctrl + Super and tap Escape twice within three seconds to request sign-out. A newly opened prompt cancels the request. When a focused prompt closes with no other focus history or selection, return to its still-visible parent. The first press alone closes nothing. **Evergreen Settings → Keyboard Shortcuts** lists the combination. The [S02 checks](research/2026-12-18-shortcuts.md) cover the development shortcut. Start → Power offers the same sign-out by pointer or keyboard. See [Power in the menu](#grove-menu).
 
 In the Remote Viewer checks over [VNC](research/2026-12-20-viewer-shortcuts.md) and [SPICE](research/2026-12-20-m3-review.md), Alt+Tab switches host applications, Alt+F4 asks the viewer to close and Super+Page Down switches host workspaces. Super+Down exits fullscreen without changing focus. Use the viewer’s own send-key controls or mappings for guest shortcuts. If F11 leaves the viewer windowed after switching away and back, press it again.
 
