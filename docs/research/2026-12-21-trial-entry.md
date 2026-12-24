@@ -2,13 +2,13 @@
 
 **2026-12-21 · [M4](../../ROADMAP.md) · Scripted seat, local login and reboot verified on the built-in screen**
 
-The local Arch [package](../../packaging/arch/PKGBUILD) installs a [session entry](../../packaging/arch/evergreen-trial.desktop) alongside Plasma and River. The entry is visible system-wide. Choose **Evergreen (Trial)** only for the unprivileged `evergreen-trial` account. Selecting it as another user should fail startup and may change the greeter’s remembered session. Keep a working Plasma login and an independent administration path.
+The local Arch [package](../../packaging/arch/PKGBUILD) installs a [session entry](../../packaging/arch/evergreen-trial.desktop) alongside Plasma and River. The entry is visible system-wide. Choose **Evergreen (Trial)** for the unprivileged `evergreen-trial` account or for [an account that was prepared](../OWN-ACCOUNT.md). Selecting it as another user fails and may change the greeter’s remembered session. Keep a working Plasma login and an independent administration path.
 
 The existing display manager owns authentication and virtual terminal (VT) selection. The [entry](https://specifications.freedesktop.org/desktop-entry-spec/latest/recognized-keys.html) starts `/usr/lib/evergreen-trial/evergreen-session --trial-login` directly. The launcher checks [logind’s session properties](../../crates/evergreen-session/src/console.rs) against the actual UID and active VT. It requires an active, local Wayland user on seat0. A greeter may provide no terminal on standard input. The text mode continues to require the active terminal there. Both paths require the [same trial home](2026-12-21-trial-home.md).
 
 ## Build and inspect
 
-**Updated 2026-12-23 · Trial release 27.** The original L07 observations below used release 1. Check [current status](../../STATUS.md) before an upgrade.
+**Updated 2026-12-23 · Trial release 28.** The original L07 observations below used release 1. Check [current status](../../STATUS.md) before an upgrade.
 
 Use a reviewed checkout on an Arch x86-64 test system. Follow the [toolchain guide](../DEVELOPMENT.md) and install `base-devel`, `desktop-file-utils`, `librsvg` and the runtime dependencies listed in the package. The graphics driver must support Vulkan. Build as an ordinary user on the test machine. The package uses the current checkout, including local edits and the vendored dependency. Record the commit as well as the package release. Different local builds can have the same package version.
 

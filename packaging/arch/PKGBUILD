@@ -2,8 +2,8 @@
 # Local trial only. Build from packaging/arch in a reviewed Evergreen checkout.
 pkgname=evergreen-trial
 pkgver=0.1.0
-pkgrel=27
-pkgdesc='Evergreen Wayland session for the dedicated evergreen-trial account'
+pkgrel=28
+pkgdesc='Evergreen Wayland session for a dedicated or prepared account'
 arch=('x86_64')
 url='https://github.com/esotericode/evergreen'
 license=('GPL-3.0-or-later')
@@ -24,6 +24,11 @@ options=('!strip' '!debug')
 build() {
     rsvg-convert "$startdir/lock-prompt.svg" -o "$srcdir/lock-prompt.png"
     cd "$startdir/../.."
+    # The package may be copied to another computer. Some distributions tune
+    # builds to the processor at hand, which crashes on others.
+    export CFLAGS="${CFLAGS//-march=native/-march=x86-64}"
+    export CXXFLAGS="${CXXFLAGS//-march=native/-march=x86-64}"
+    export RUSTFLAGS="${RUSTFLAGS//target-cpu=native/target-cpu=x86-64}"
     cargo +stable build --workspace --release --locked --target-dir target
 }
 

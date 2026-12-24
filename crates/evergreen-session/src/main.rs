@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! Direct launcher for private, disposable console and dedicated trial sessions.
+//! Direct launcher for private, disposable console and login sessions.
 mod automatic_sleep;
 mod backlight;
 mod brightness;
@@ -139,7 +139,9 @@ impl Session {
                     )?;
                 }
                 console::check(*login)?;
-                Some(trial::Account::open()?)
+                let account = trial::Account::open()?;
+                console::require_only_desktop()?;
+                Some(account)
             }
             Mode::Console => {
                 console::check(console::Login::Text)?;

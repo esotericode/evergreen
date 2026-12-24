@@ -10,12 +10,17 @@ use std::{
 };
 
 pub struct Account {
+    name: String,
     home: PathBuf,
     shell: String,
     _lease: fs::File,
 }
 
+/// This account exists for Evergreen alone.
 const NAME: &str = "evergreen-trial";
+/// Any other account has to be prepared first. Choosing Evergreen by mistake
+/// could make a browser discard the logins it saved under another desktop.
+const ALLOWED: &str = ".config/evergreen/allow-login";
 
 impl Account {
     pub fn open() -> io::Result<Self> {
@@ -24,7 +29,7 @@ impl Account {
             .args(["passwd", &uid.to_string()])
             .output()?;
         if !record.status.success() {
-            return Err(io::Error::other("cannot identify trial account"));
+            return Err(io::Error::other("cannot identify this account"));
         }
         let home = env::var_os("HOME").ok_or_else(|| io::Error::other("missing HOME"))?;
         Self::validate(
@@ -37,7 +42,7 @@ impl Account {
     fn validate(uid: u32, record: &str, home: &Path) -> io::Result<Self> {
         let fields = record.trim_end().split(':').collect::<Vec<_>>();
         if fields.len() != 7
-            || fields[0] != NAME
+            || fields[0].is_empty()
             || uid == 0
             || fields[2].parse::<u32>().ok() != Some(uid)
             || !home.is_absolute()
@@ -47,18 +52,28 @@ impl Account {
             || !Path::new(fields[6]).is_absolute()
         {
             return Err(io::Error::other(
-                "requires the dedicated evergreen-trial account and its own home",
+                "requires an ordinary account and its own home",
             ));
+        }
+        let allowed = |path: &Path| {
+            path.symlink_metadata()
+                .is_ok_and(|file| file.is_file() && file.uid() == uid)
+        };
+        if fields[0] != NAME && !allowed(&home.join(ALLOWED)) {
+            return Err(io::Error::other(format!(
+                "this account is not prepared for Evergreen, see docs/OWN-ACCOUNT.md (missing ~/{ALLOWED})"
+            )));
         }
         let lease = fs::File::open(home)?;
         let meta = lease.metadata()?;
         if !meta.is_dir() || meta.uid() != uid || meta.mode() & 0o022 != 0 {
-            return Err(io::Error::other("unsafe trial home owner or permissions"));
+            return Err(io::Error::other("unsafe home owner or permissions"));
         }
-        lease
-            .try_lock()
-            .map_err(|_| io::Error::other("trial home already in use or cannot be locked"))?;
+        lease.try_lock().map_err(|_| {
+            io::Error::other("home already in use by Evergreen or cannot be locked")
+        })?;
         Ok(Self {
+            name: fields[0].to_owned(),
             home: home.to_owned(),
             shell: fields[6].to_owned(),
             _lease: lease,
@@ -80,8 +95,8 @@ impl Account {
             .current_dir(&self.home)
             .env("PATH", "/usr/local/bin:/usr/bin")
             .env("HOME", &self.home)
-            .env("USER", NAME)
-            .env("LOGNAME", NAME)
+            .env("USER", &self.name)
+            .env("LOGNAME", &self.name)
             .env("SHELL", &self.shell)
             .env("XDG_CURRENT_DESKTOP", "Evergreen")
             .env("XDG_SESSION_DESKTOP", "evergreen-trial");
@@ -271,13 +286,37 @@ mod tests {
     }
 
     #[test]
+    fn another_account_has_to_be_prepared() {
+        let temp = tempfile::tempdir().unwrap();
+        let home = temp.path().canonicalize().unwrap();
+        let uid = rustix::process::getuid().as_raw();
+        let record = format!("ann:x:{uid}:101::{}:/bin/bash", home.display());
+        let open = || Account::validate(uid, &record, &home);
+        assert!(open().is_err());
+        let path = home.join(ALLOWED);
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        symlink("/dev/null", &path).unwrap();
+        assert!(open().is_err());
+        fs::remove_file(&path).unwrap();
+        fs::write(&path, "").unwrap();
+        let account = open().unwrap();
+        let mut app = Command::new("/usr/bin/true");
+        account.apply(&mut app);
+        for name in ["USER", "LOGNAME"] {
+            assert!(
+                app.get_envs()
+                    .any(|var| var == (name.as_ref(), Some("ann".as_ref())))
+            );
+        }
+    }
+
+    #[test]
     fn reject_wrong_login_redirected_or_shared_home() {
         let temp = tempfile::tempdir().unwrap();
         let home = temp.path();
         let uid = rustix::process::getuid().as_raw();
         let record = format!("{NAME}:x:{uid}:101::{}:/bin/bash", home.display());
         assert!(Account::validate(0, &record, home).is_err());
-        assert!(Account::validate(uid, &record.replace(NAME, "other"), home).is_err());
         assert!(Account::validate(uid, &record, &home.join("child")).is_err());
         assert!(Account::validate(uid + 1, &record, home).is_err());
         symlink(home, home.join("alias")).unwrap();

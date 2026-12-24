@@ -43,6 +43,35 @@ fn validate(tty: Option<&Path>, active: &str, properties: &str, uid: u32) -> io:
     Ok(())
 }
 
+/// Two desktops would write to the same wallet and browser profiles.
+pub fn require_only_desktop() -> io::Result<()> {
+    let loginctl = |args: &[&str]| {
+        let reply = Command::new("/usr/bin/loginctl").args(args).output()?;
+        if !reply.status.success() {
+            return Err(io::Error::other("cannot list the logins of this account"));
+        }
+        Ok(String::from_utf8_lossy(&reply.stdout).into_owned())
+    };
+    let uid = rustix::process::getuid().as_raw().to_string();
+    let own = loginctl(&["show-session", "self", "-p", "Id", "--value"])?;
+    let all = loginctl(&["show-user", &uid, "-p", "Sessions", "--value"])?;
+    for id in all.split_whitespace().filter(|id| *id != own.trim()) {
+        // It may have ended since.
+        if loginctl(&["show-session", id]).is_ok_and(|properties| desktop(&properties)) {
+            return Err(io::Error::other(
+                "this account is still signed in to another desktop, sign out there first",
+            ));
+        }
+    }
+    Ok(())
+}
+
+/// A login that is on its way out no longer counts.
+fn desktop(properties: &str) -> bool {
+    let has = |line: &str| properties.lines().any(|other| other == line);
+    (has("Type=wayland") || has("Type=x11")) && has("Class=user") && !has("State=closing")
+}
+
 pub fn require_login_shell(pid: rustix::process::Pid, sid: rustix::process::Pid) -> io::Result<()> {
     if pid != sid {
         return Err(io::Error::other(
@@ -110,6 +139,17 @@ mod tests {
         let pid = rustix::process::Pid::from_raw(42).unwrap();
         assert!(require_login_shell(pid, pid).is_ok());
         assert!(require_login_shell(pid, rustix::process::Pid::INIT).is_err());
+    }
+
+    #[test]
+    fn only_another_open_desktop_is_in_the_way() {
+        let plasma = "Id=2\nType=wayland\nClass=user\nActive=no\nState=online\n";
+        assert!(desktop(plasma));
+        assert!(desktop(&plasma.replace("wayland", "x11")));
+        assert!(!desktop(&plasma.replace("online", "closing")));
+        assert!(!desktop(&plasma.replace("wayland", "tty")));
+        assert!(!desktop(&plasma.replace("Class=user", "Class=manager")));
+        assert!(!desktop(""));
     }
 
     #[test]
