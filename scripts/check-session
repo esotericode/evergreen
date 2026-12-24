@@ -19,6 +19,6 @@ cargo +stable fmt --all --check
 cargo +stable clippy --locked --workspace --all-targets -- -D warnings
 cargo +stable build --locked --workspace
 cargo +stable test --locked --workspace
-cargo +stable test --locked -p evergreen-panel --bin evergreen-panel -- --ignored --nocapture trial_services_recover_independently senders_get_ids
+cargo +stable test --locked -p evergreen-panel --bin evergreen-panel -- --ignored --nocapture power_recovers networks_are_joined senders_get_ids
 cargo +stable test --locked -p evergreen-session --test private -- --ignored --nocapture "${args[@]}"
 cargo +stable test --locked -p evergreen-panel --test river -- --ignored --nocapture alt_f4 floating_ frames:: state::

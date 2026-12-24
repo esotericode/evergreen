@@ -1,12 +1,12 @@
 # Current status and handoff
 
-**2026-12-23 · [M4](ROADMAP.md) in progress · L36–L40 merged · new Start menu (L42), workspace switcher (L43), folders in search (L44) and the new Start button (L45) merged · trial release 26 installed · L41 next**
+**2026-12-23 · [M4](ROADMAP.md) in progress · L36–L40 merged · new Start menu (L42), workspace switcher (L43), folders in search (L44), the new Start button (L45) and the favorites fix (L46) merged · Wi-Fi (L41) complete on virtual displays · trial release 27 installed**
 
-The test laptop has **Evergreen (Trial) 0.1.0-26** from `49279d5`. It adds the [tree on the Start button](docs/research/2026-12-23-start-button.md) to release 25, which brought the [new Start menu](docs/research/2026-12-23-start-menu.md), the [workspace switcher](docs/research/2026-12-23-workspace-switcher.md) and [folders in search](docs/research/2026-12-23-folders.md). All 23 installed files passed verification. Release 25 (`9344424`) is available for [rollback](docs/research/2026-12-21-trial-entry.md). L31–L35 merged in [PR #43](https://github.com/esotericode/evergreen/pull/43), L37 in [PR #46](https://github.com/esotericode/evergreen/pull/46), L38 in [PR #47](https://github.com/esotericode/evergreen/pull/47), L36 in [PR #48](https://github.com/esotericode/evergreen/pull/48) and L39 in [PR #49](https://github.com/esotericode/evergreen/pull/49), with a [first-search fix](docs/tracking/LOG.md) in [PR #50](https://github.com/esotericode/evergreen/pull/50). [L40](docs/research/2026-12-23-missed-notifications.md), the list of missed notifications, is in [PR #51](https://github.com/esotericode/evergreen/pull/51). [PR #52](https://github.com/esotericode/evergreen/pull/52) fixed a fault of release 24: after typing `restart` in Start, Backspace left Restart selected. The new Start menu is in [PR #53](https://github.com/esotericode/evergreen/pull/53), the switcher in [PR #54](https://github.com/esotericode/evergreen/pull/54) folders in [PR #55](https://github.com/esotericode/evergreen/pull/55) and the new Start button in [PR #56](https://github.com/esotericode/evergreen/pull/56). The [progress log](docs/tracking/LOG.md) records the work and dated test reports.
+The test laptop has **Evergreen (Trial) 0.1.0-27** from `e820f41`. It adds [Wi-Fi](docs/research/2026-12-23-wifi.md) and the [favorites fix](docs/research/2026-12-23-start-menu.md) to release 26, which brought the [tree on the Start button](docs/research/2026-12-23-start-button.md). All 23 installed files passed verification. Release 26 (`49279d5`) is available for [rollback](docs/research/2026-12-21-trial-entry.md). L31–L35 merged in [PR #43](https://github.com/esotericode/evergreen/pull/43), L37 in [PR #46](https://github.com/esotericode/evergreen/pull/46), L38 in [PR #47](https://github.com/esotericode/evergreen/pull/47), L36 in [PR #48](https://github.com/esotericode/evergreen/pull/48) and L39 in [PR #49](https://github.com/esotericode/evergreen/pull/49), with a [first-search fix](docs/tracking/LOG.md) in [PR #50](https://github.com/esotericode/evergreen/pull/50). [L40](docs/research/2026-12-23-missed-notifications.md), the list of missed notifications, is in [PR #51](https://github.com/esotericode/evergreen/pull/51). [PR #52](https://github.com/esotericode/evergreen/pull/52) fixed a fault of release 24: after typing `restart` in Start, Backspace left Restart selected. The new Start menu is in [PR #53](https://github.com/esotericode/evergreen/pull/53), the switcher in [PR #54](https://github.com/esotericode/evergreen/pull/54), folders in [PR #55](https://github.com/esotericode/evergreen/pull/55), the new Start button in [PR #56](https://github.com/esotericode/evergreen/pull/56) and the favorites fix in [PR #57](https://github.com/esotericode/evergreen/pull/57). The [progress log](docs/tracking/LOG.md) records the work and dated test reports.
 
 ## Resume here
 
-**Try the merged work on the laptop.** Trial release 26 adds the new Start menu and its button, the workspace switcher and folders in search to the [new look](docs/research/2026-12-23-ui-consistency.md), the volume keys and notifications of release 24:
+**Try the merged work on the laptop.** Trial release 27 has Wi-Fi, the new Start menu and its button, the workspace switcher and folders in search beside the [new look](docs/research/2026-12-23-ui-consistency.md), the volume keys and notifications of release 24:
 
 1. Open **Start**. Point at an application and click its [star](docs/research/2026-12-23-start-menu.md). Expect it on the card at the left, also after signing out and in.
 2. Type `documents` and press Enter. Expect the [folder](docs/research/2026-12-23-folders.md) in the file manager.
@@ -16,7 +16,8 @@ The test laptop has **Evergreen (Trial) 0.1.0-26** from `49279d5`. It adds the [
 6. Tap each [volume key](docs/research/2026-12-23-volume-keys.md) once at a comfortable level. Expect one 5% step or one mute change for each tap.
 7. Send yourself a message from a browser or chat app. Expect a [card](docs/research/2026-12-23-notifications.md) above the clock that opens the message when clicked.
 8. Let a message time out. Expect a blue dot on the [bell](docs/research/2026-12-23-missed-notifications.md). Press **Super+N**, then Enter to open it. Turn **Do Not Disturb** on, send another one and expect it only in the list.
-9. Close everything, then try **Sign out**, **Restart** and **Shut down** once each.
+9. Click the [network symbol](docs/research/2026-12-23-wifi.md) beside the speaker. Join a phone hotspot with a wrong and then the right password. Expect the password to stay for correction, then **Connected**. Disconnect and return to your usual network.
+10. Close everything, then try **Sign out**, **Restart** and **Shut down** once each.
 
 **L42 · Start with favorites beside every application.** The maintainer [chose this design](docs/decisions/0008-start-favorites.md) on 2026-12-23. The [report](docs/research/2026-12-23-start-menu.md) has the rules and the results. It is in [PR #53](https://github.com/esotericode/evergreen/pull/53). Two small parts belong to it:
 
@@ -25,14 +26,16 @@ The test laptop has **Evergreen (Trial) 0.1.0-26** from `49279d5`. It adds the [
 
 **L45 · Start button without words.** Merged. A green tree in three slices replaces the stripes and the word, also on the About page. See the [design check and results](docs/research/2026-12-23-start-button.md).
 
-**L46 · A removed favorite leaves at once.** Asked for after trying release 26. The star on the card now takes the row away and the next one moves up. It will be in trial release 27. See the [rules](docs/research/2026-12-23-start-menu.md).
+**L46 · A removed favorite leaves at once.** Asked for after trying release 26. The star on the card now takes the row away and the next one moves up. Merged and in trial release 27. See the [rules](docs/research/2026-12-23-start-menu.md).
 
-**Next: L41 · Join a Wi-Fi network.** The maintainer approved the design on 2026-12-23. The [network reading](docs/research/2026-12-21-trial-status.md) beside the clock is text only, so joining a network still takes another desktop or a terminal. Start with the design check in [AGENTS.md](AGENTS.md).
+**L41 · Join a Wi-Fi network.** Done on virtual displays and with the real NetworkManager in a virtual machine. A symbol beside the speaker opens the networks nearby. The password goes into the row itself, and only NetworkManager stores it. See the [design check, privacy choices and results](docs/research/2026-12-23-wifi.md). It is in trial release 27.
 
-- Open a list of networks from the taskbar like the [volume popup](docs/INTERACTIONS.md), by pointer and with Super+B. Show the current one, join a known or new one with its password, and disconnect.
-- Use NetworkManager, which already supplies the reading. Leave the storage of passwords to it. A password must not reach a log, a trace or a command line. Check what it asks polkit for, since there is no [password prompt for admin tasks](docs/LIMITS.md) yet.
-- Test against a private bus and a simulated NetworkManager. Never change the laptop’s own connection from a test, since that is also how it is reached.
-- Prefer the test laptop’s GPU. Use disposable sessions and synthetic data. Keep the dedicated trial home intact, sign out before upgrading, retain the previous package and keep Plasma available.
+**Next: password prompts for admin tasks.** Without a polkit agent, a program that needs an administrator is refused without a word. The [architecture](docs/ARCHITECTURE.md) plans one. Start with the design check in [AGENTS.md](AGENTS.md).
+
+- Find out first whether an existing agent fits, such as the one from LXQt or KDE, before writing one.
+- Say which program asks and for what. The password goes to the system’s own helper and must not reach a log, a trace or a command line.
+- Test with a private bus and a made-up action. Never type a real password in a scripted test.
+- Prefer the test laptop’s GPU. Use disposable sessions and synthetic data. Never change the laptop’s own connection from a test, since that is also how it is reached. Keep the dedicated trial home intact, sign out before upgrading, retain the previous package and keep Plasma available.
 
 ## What works in the current trial
 
@@ -50,12 +53,12 @@ Earlier checks cover [speaker playback](docs/research/2026-12-22-trial-audio.md)
 - **Trial safety.** Use non-sensitive copies and save frequently. [Screen Lock](docs/research/2026-12-22-screen-lock.md) defaults to five minutes. Dark displays provide no privacy guarantee. Lock explicitly and wait for cover before switching users. [Rapid return](docs/research/2026-12-21-session-switch.md) can precede confirmation. A failed lock or fatal session error can cost unsaved work. See [security](docs/SECURITY.md) and [known limits](docs/LIMITS.md).
 - **Hardware.** Batch physical HDMI checks in the [second-display session](docs/tracking/SECOND-DISPLAY.md). A multi-device dock is still untested. Continue built-in and virtual output checks. Multiple touchpads and physical touchpad hotplug remain open.
 - **Compatibility.** [M3 was accepted with exceptions](docs/research/2026-12-21-m3-compatibility.md). Recheck Chrome tab reattachment and Firefox Alt+Tab cancellation after relevant changes. Track [intermittent composition failures](docs/research/2026-12-18-floating.md) and sustained [frame delays](docs/research/2026-12-19-firefox-startup.md). Prefer 100% or 125% on Meteor Lake pending [uncommon-scale retests](docs/research/2026-12-22-settings-review.md).
-- **M4 exit.** [Q8–Q10](docs/QUALITY.md) remain open. Further work includes Wi-Fi, Bluetooth, authentication prompts, desktop files and [portal consent and revocation in both browsers](docs/COMPATIBILITY.md). Keep [F05](LICENSE.md) open before external distribution.
+- **M4 exit.** [Q8–Q10](docs/QUALITY.md) remain open. Further work includes Bluetooth, authentication prompts, desktop files and [portal consent and revocation in both browsers](docs/COMPATIBILITY.md). Keep [F05](LICENSE.md) open before external distribution.
 
 ## Regression checks
 
 [Development guide](docs/DEVELOPMENT.md) · [GitHub workflow](.github/workflows/session.yml) · [Decision register](docs/decisions/README.md)
 
-- `./scripts/check-session --gtk`, `./scripts/check-f04` and `./scripts/check-f01` cover 248 unit tests, two private provider tests, 104 live session cases (77 without GTK), 37 live panel cases and one permission case. Twenty-seven panel cases overlap. Add `--sandbox` to F01 where supported.
+- `./scripts/check-session --gtk`, `./scripts/check-f04` and `./scripts/check-f01` cover 256 unit tests, three private service tests, 104 live session cases (77 without GTK), 37 live panel cases and one permission case. Twenty-seven panel cases overlap. Add `--sandbox` to F01 where supported.
 - `./scripts/check-apps --locks` covers 54 isolated lock, idle, display, sleep, power and login-switch cases. `./scripts/check-apps recovery-window` checks two manager replacements and three panel restarts over a minute. These checks use isolated sessions. The [L02 input check](docs/research/2026-12-21-locked-recovery.md) now waits for KWrite to observe Super release before measuring locked input.
 - [Browser and editor checks](scripts/check-m3) cover 22 cases, or 28 with `--full` on a prepared KVM host. Report first-attempt failures separately from successful recovery.

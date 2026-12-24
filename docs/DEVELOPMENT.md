@@ -463,7 +463,7 @@ For [L28 tray volume](research/2026-12-22-tray-volume.md), use the same prerequi
 ./scripts/check-apps volume-keys
 ```
 
-Expect `PASS volume` and `PASS volume-keys`. The [test](../scripts/tests/volume.py) starts virtual speakers and headphones. A [test-only wrapper](../scripts/tests/volume-panel) connects the panel to the disposable Pulse socket. The test checks pointer and keyboard adjustments, mute, focus return, changing the output during a drag, device removal and the popup at 100%, 125% and 200%. The second case covers the [volume and mute keys](research/2026-12-23-volume-keys.md), including held keys, output changes, an amplified output, a service restart and the lock screen. It needs swaylock. The host audio service and devices stay outside the sandbox. Set `EVERGREEN_TEST_RENDER_NODE` as above to repeat on a GPU.
+Expect `PASS volume` and `PASS volume-keys`. The [test](../scripts/tests/volume.py) starts virtual speakers and headphones. A [test-only wrapper](../scripts/tests/system-panel) connects the panel to the disposable Pulse socket and the private system bus. The test checks pointer and keyboard adjustments, mute, focus return, changing the output during a drag, device removal and the popup at 100%, 125% and 200%. The second case covers the [volume and mute keys](research/2026-12-23-volume-keys.md), including held keys, output changes, an amplified output, a service restart and the lock screen. It needs swaylock. The host audio service and devices stay outside the sandbox. Set `EVERGREEN_TEST_RENDER_NODE` as above to repeat on a GPU.
 
 For [L39 notifications](research/2026-12-23-notifications.md) and the [L40 list](research/2026-12-23-missed-notifications.md) add `notify-send` from libnotify, `gdbus`, `wev` and swaylock. The browser cases need Firefox and Google Chrome.
 
@@ -476,7 +476,15 @@ For [L39 notifications](research/2026-12-23-notifications.md) and the [L40 list]
 
 Expect `PASS` for each. The [test](../scripts/tests/notifications.py) sends on a private bus and never reaches the desktop you are using.
 
-For [L09](research/2026-12-21-trial-status.md) the trial login reads NetworkManager and UPower. To test service transitions without touching either daemon, run `./scripts/check-session --gtk`. In addition to the River cases this exercises both providers on a temporary D-Bus. Expect independent readings to recover when a service returns.
+For [L41 Wi-Fi](research/2026-12-23-wifi.md) use the prerequisites of the volume cases.
+
+```sh
+./scripts/check-apps wifi
+```
+
+Expect `PASS wifi`. The [test](../scripts/tests/wifi.py) runs a [stand-in](../crates/evergreen-panel/examples/fake-network.rs) for NetworkManager on a private bus. It joins networks by pointer and keyboard with right and wrong passwords, disconnects, switches to a cable and stops the service. It never reaches the computer’s own NetworkManager.
+
+For [L09](research/2026-12-21-trial-status.md) and L41 the trial login uses NetworkManager and UPower. To test service transitions without touching either daemon, run `./scripts/check-session --gtk`. In addition to the River cases this exercises both providers on a temporary D-Bus. Expect each to recover when its service returns.
 
 For [L08](research/2026-12-21-browser-form.md) add GTK 4 with PyGObject, KWrite, both browsers, `dbus-monitor`, `dbus-send`, `stdbuf`, `xdg-desktop-portal` and `xdg-desktop-portal-gtk`. The second pair also needs `xdg-desktop-portal-lxqt`. Use the disposable session only. Its synthetic clipboard, private bus and lock fixture must stay separate from real logins.
 

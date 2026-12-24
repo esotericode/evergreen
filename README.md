@@ -8,7 +8,7 @@ A Wayland desktop with a classic taskbar. Every open window gets its own labeled
 
 ## What works
 
-- **Taskbar.** One button per window, drag to reorder, three quick launch slots, system tray, volume, clock, and notifications with a list of missed ones and Do Not Disturb.
+- **Taskbar.** One button per window, drag to reorder, three quick launch slots, system tray, Wi-Fi, volume, clock, and notifications with a list of missed ones and Do Not Disturb.
 - **Start menu.** Your favorites beside every installed app, filtered as you type. Search also finds folders such as Documents by name. It never looks inside them or at the web.
 - **Windows.** Move, resize, snap to half the screen, maximize, fullscreen, Alt+Tab and two workspaces.
 - **Session.** Sleep, sign out, restart and shut down from Start, screen lock, idle dimming, screen off, automatic sleep and the laptop’s brightness and volume keys.
@@ -18,7 +18,7 @@ Wayland apps built with GTK and Qt work. Firefox and Google Chrome are the brows
 
 ## What's missing
 
-Wi-Fi and Bluetooth controls, password prompts for admin tasks, desktop icons and X11 apps. Screen sharing is untested in real use. [Known limits](docs/LIMITS.md) has the details.
+Bluetooth controls, password prompts for admin tasks, desktop icons and X11 apps. Screen sharing is untested in real use. [Known limits](docs/LIMITS.md) has the details.
 
 ## Try it
 

@@ -11,6 +11,7 @@ pub const WIDTH: u32 = 224;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Target {
     Volume,
+    Network,
     Notifications,
     More,
     Item(u64),
@@ -56,6 +57,7 @@ pub struct Menu {
 #[derive(Debug, PartialEq, Eq)]
 pub enum Action {
     Volume,
+    Network,
     Notifications,
     Stay,
     Resize,
@@ -69,14 +71,18 @@ impl Menu {
         if tray.bell {
             groups.bar.push(Target::Notifications);
         }
-        if tray.volume {
-            groups.bar.push(Target::Volume);
+        if tray.system {
+            groups.bar.extend([Target::Network, Target::Volume]);
         }
         groups
     }
 
     pub fn volume_selected(&self) -> bool {
         self.selected == Target::Volume
+    }
+
+    pub fn network_selected(&self) -> bool {
+        self.selected == Target::Network
     }
 
     pub fn bell_selected(&self) -> bool {
@@ -145,6 +151,9 @@ impl Menu {
         if key == Enter && self.volume_selected() {
             return Action::Volume;
         }
+        if key == Enter && self.network_selected() {
+            return Action::Network;
+        }
         if key == Enter && self.bell_selected() {
             return Action::Notifications;
         }
@@ -203,10 +212,12 @@ mod tests {
     }
 
     #[test]
-    fn bell_and_volume_stay_last_as_status_items_change() {
+    fn system_controls_stay_last_as_status_items_change() {
         let mut tray = Tray::new(true, true);
         let mut menu = Menu::open(&tray, false, true).unwrap();
         assert_eq!(menu.key(Enter), Action::Notifications);
+        menu.key(ArrowRight);
+        assert_eq!(menu.key(Enter), Action::Network);
         menu.key(ArrowRight);
         assert!(menu.volume_selected());
         tray.items = sample(4).items;
@@ -216,6 +227,8 @@ mod tests {
         assert_eq!(menu.selected, Target::More);
         menu.key(End);
         assert!(menu.volume_selected());
+        menu.key(ArrowLeft);
+        assert!(menu.network_selected());
         menu.key(ArrowLeft);
         assert!(menu.bell_selected());
         menu.key(ArrowLeft);
