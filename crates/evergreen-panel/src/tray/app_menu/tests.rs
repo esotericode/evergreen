@@ -58,7 +58,7 @@ fn open(keyboard: bool, answer: Answer) -> (AppMenu, mpsc::Receiver<Request>) {
         keyboard,
         requests,
     };
-    (AppMenu::new(pending, "Messages", answer, 720), receiver)
+    (AppMenu::new(pending, "Messages", None, answer, 720), receiver)
 }
 
 #[test]
@@ -145,4 +145,19 @@ fn a_long_menu_stays_on_the_screen_and_follows_the_selection() {
     menu.key(Named::Home);
     let _ = menu.fit(id);
     assert_eq!(menu.offset, ROW as f32);
+}
+
+#[test]
+fn hiding_an_icon_belongs_to_the_menu_itself() {
+    let (mut menu, _requests) = open(true, root());
+    assert!(!menu.rows().contains(&Row::Tuck));
+    menu.tucked = Some(false);
+    menu.key(Named::End);
+    assert_eq!(menu.key(Named::Enter), Action::Tuck(9));
+    menu.choose(Row::Entry(3));
+    menu.answer(below());
+    assert!(!menu.rows().contains(&Row::Tuck));
+    // An application that hangs can still be put away.
+    menu.answer(Answer::Silent);
+    assert_eq!(menu.rows(), [Row::Tuck]);
 }

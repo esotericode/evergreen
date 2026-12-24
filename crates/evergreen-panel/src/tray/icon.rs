@@ -19,6 +19,10 @@ pub struct Icon {
     pub unavailable: bool,
     /// A click opens its menu. There is nothing else to activate.
     pub menu_only: bool,
+    /// The same after a restart of the application.
+    pub identity: Option<String>,
+    /// The user keeps it behind the arrow.
+    pub tucked: bool,
 }
 
 fn pixmap(frames: Vec<Pixmap>) -> Option<Handle> {
@@ -123,6 +127,7 @@ pub async fn read(conn: &Connection, item: &Item) -> Icon {
         menu_only: menu_only.unwrap_or_default(),
         unavailable: image.is_none(),
         image,
+        ..Icon::default()
     }
 }
 

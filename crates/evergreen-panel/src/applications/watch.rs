@@ -1,7 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! Install watches before scanning so changes during a scan schedule another.
 use super::{Catalog, default_paths};
-use evergreen_settings::{self as settings, Watch};
+use evergreen_settings::{
+    self as settings, Watch,
+    lists::{FAVORITES, HIDDEN_ICONS, List},
+};
 use iced::futures::{SinkExt, Stream};
 use std::{sync::Arc, time::Duration};
 
@@ -16,27 +19,30 @@ pub fn catalogs() -> impl Stream<Item = Arc<Catalog>> {
         }
         let mut last = None;
         let defaults = settings::Settings::initial();
-        let mut favorites = None;
+        let mut lists = [None, None];
         let mut current = defaults.clone();
         loop {
             let fallback = defaults.clone();
-            let kept: Option<Vec<String>> = favorites.clone();
+            let kept: [Option<Vec<String>>; 2] = lists.clone();
             let Ok((watch, catalog, next)) = tokio::task::spawn_blocking(move || {
                 let path = settings::path();
-                let start = settings::favorites::path();
-                let files = path.clone().into_iter().chain(start.clone());
+                let [start, tray] = [&FAVORITES, &HIDDEN_ICONS].map(List::path);
+                let files = path.clone().into_iter().chain(start).chain(tray);
                 let files = files.chain(settings::folders::watch_paths());
                 let watch = Watch::with_files(files, default_paths()).ok();
                 let mut error = current.reload(path.as_deref(), &fallback).err();
                 // Like the other settings, keep the last good list on an error.
-                let favorites = match start.map(|path| settings::favorites::load(&path)) {
-                    Some(Ok(list)) => list,
+                let mut read = |list: &List, kept| match list.path().map(|path| list.load(&path)) {
+                    Some(Ok(names)) => names,
                     Some(Err(e)) => {
                         error = error.or(Some(e));
                         kept
                     }
                     None => kept,
                 };
+                let [favorites, hidden] = kept;
+                let favorites = read(&FAVORITES, favorites);
+                let hidden = read(&HIDDEN_ICONS, hidden);
                 let mut catalog = Catalog::read(default_paths(), current.terminal());
                 catalog.quick_launch = current.shortcuts().unwrap_or_default().into();
                 catalog.add_folders(
@@ -47,6 +53,7 @@ pub fn catalogs() -> impl Stream<Item = Arc<Catalog>> {
                 catalog.wallpaper = current.picture();
                 catalog.settings_error = error;
                 catalog.favorites = favorites;
+                catalog.hidden_icons = hidden;
                 (watch, Arc::new(catalog), current)
             })
             .await
@@ -54,7 +61,7 @@ pub fn catalogs() -> impl Stream<Item = Arc<Catalog>> {
                 return;
             };
             current = next;
-            favorites.clone_from(&catalog.favorites);
+            lists = [catalog.favorites.clone(), catalog.hidden_icons.clone()];
             tapping.send_if_modified(|last| {
                 let enabled = current.tapping();
                 if *last == enabled {

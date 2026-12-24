@@ -7,6 +7,7 @@ mod controls;
 mod direction;
 mod feedback;
 mod field;
+mod kept;
 mod launcher;
 mod media;
 mod network;
@@ -153,6 +154,7 @@ enum Message {
     TrayMenu(u64),
     TrayMenuAt(u64, i32),
     AppMenu(window::Id, tray::app_menu::Row),
+    TraySaved(Result<(), &'static str>),
     Feedback(evergreen_state::feedback::Feedback),
     NoticeDone(u64),
     Notifications(notifications::Change),
@@ -578,7 +580,8 @@ impl Panel {
             return Task::none();
         };
         let inset = pending.inset;
-        let app = tray::app_menu::AppMenu::new(pending, title, answer, height);
+        let tucked = self.tray.tucked(pending.item, self.compact());
+        let app = tray::app_menu::AppMenu::new(pending, title, tucked, answer, height);
         if self.menu.tray.take().is_some() {
             // The list of icons turns into the menu of one of them.
             let size = app.size();
@@ -601,6 +604,10 @@ impl Panel {
             Action::Activate(item) => {
                 self.tray.activate(item);
                 self.dismiss()
+            }
+            Action::Tuck(item) => {
+                let save = self.tray.tuck(item);
+                Task::batch([self.dismiss(), save])
             }
         }
     }
@@ -944,7 +951,10 @@ impl Panel {
                     }
                 }
                 self.quick.refresh(&catalog);
-                return Task::batch([outside, self.launcher.refresh(catalog)]);
+                self.tray
+                    .read(&self.launcher.catalog, &catalog, self.launcher.loaded);
+                let selection = self.refresh_tray();
+                return Task::batch([outside, selection, self.launcher.refresh(catalog)]);
             }
             Message::VolumeOpen
                 if self.menu.popup.is_none()
@@ -996,6 +1006,13 @@ impl Panel {
                     let action = app.choose(row);
                     return self.app_action(action);
                 }
+            }
+            Message::TraySaved(result) => {
+                let next = self.tray.saved(result.is_ok(), &self.launcher.catalog);
+                if result.is_err() {
+                    return self.show_notice(feedback::Notice::IconsNotSaved);
+                }
+                return next;
             }
             Message::Tray(tray::Change::Menu(token, answer)) => {
                 return self.app_menu(token, answer);

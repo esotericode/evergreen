@@ -4,12 +4,13 @@ pub mod app_menu;
 mod dbusmenu;
 mod host;
 mod icon;
+mod identity;
 mod menu;
 mod watcher;
-use crate::{Message, direction::Direction};
+use crate::{Message, applications::Catalog, direction::Direction, kept::Kept};
 use app_menu::Pending;
 pub use dbusmenu::Answer;
-use evergreen_settings::theme;
+use evergreen_settings::{lists::HIDDEN_ICONS, theme};
 use iced::{
     Alignment::Center,
     Border, Color, Element, Fill, Task,
@@ -55,7 +56,6 @@ pub enum Click {
     Menu(u64),
 }
 
-#[derive(Default)]
 pub struct Tray {
     bell: bool,
     /// The network and volume buttons.
@@ -65,6 +65,9 @@ pub struct Tray {
     /// Only there if the computer has one.
     pub battery: bool,
     items: Vec<(u64, Icon)>,
+    /// The icons behind the arrow by the user's wish, oldest first.
+    hidden: Vec<String>,
+    kept: Kept,
     commands: Option<mpsc::Sender<Command>>,
     pending: Option<Pending>,
     /// This menu opens as soon as the taskbar takes clicks again.
@@ -73,6 +76,27 @@ pub struct Tray {
     failed: bool,
     hover: Option<u64>,
     pressed: Option<u64>,
+}
+
+impl Default for Tray {
+    fn default() -> Self {
+        Self {
+            bell: false,
+            system: false,
+            bluetooth: false,
+            battery: false,
+            items: Vec::new(),
+            hidden: Vec::new(),
+            kept: Kept::new(&HIDDEN_ICONS),
+            commands: None,
+            pending: None,
+            late: None,
+            token: 0,
+            failed: false,
+            hover: None,
+            pressed: None,
+        }
+    }
 }
 
 impl Tray {
@@ -84,20 +108,75 @@ impl Tray {
         }
     }
 
+    fn sort(&mut self) {
+        for (_, icon) in &mut self.items {
+            let name = icon.identity.as_ref();
+            icon.tucked = name.is_some_and(|name| self.hidden.contains(name));
+        }
+    }
+
+    pub fn read(&mut self, old: &Catalog, new: &Catalog, loaded: bool) {
+        self.kept
+            .read(old.hidden_icons.as_ref(), new.hidden_icons.as_ref(), loaded);
+        if !self.kept.saving() {
+            self.restore();
+        }
+    }
+
+    fn restore(&mut self) {
+        self.hidden = self.kept.stored().cloned().unwrap_or_default();
+        self.sort();
+    }
+
+    /// Whether the user keeps an icon behind the arrow. No answer if the
+    /// choice would change nothing or could not be kept.
+    pub fn tucked(&self, id: u64, compact: bool) -> Option<bool> {
+        let icon = self.icon(id)?;
+        icon.identity.as_ref()?;
+        let shown = || {
+            let groups = Groups::new(&self.items, compact);
+            groups.bar.contains(&Target::Item(id))
+        };
+        (icon.tucked || shown()).then_some(icon.tucked)
+    }
+
+    /// Move an icon behind the arrow or back to the taskbar.
+    pub fn tuck(&mut self, id: u64) -> Task<Message> {
+        let Some(name) = self.icon(id).and_then(|icon| icon.identity.clone()) else {
+            return Task::none();
+        };
+        if let Some(at) = self.hidden.iter().position(|other| *other == name) {
+            self.hidden.remove(at);
+        } else {
+            // Applications that are long gone make room first.
+            let extra = (self.hidden.len() + 1).saturating_sub(self.kept.most());
+            self.hidden.drain(..extra);
+            self.hidden.push(name);
+        }
+        self.sort();
+        self.kept.save(&self.hidden, Message::TraySaved)
+    }
+
+    pub fn saved(&mut self, worked: bool, catalog: &Catalog) -> Task<Message> {
+        self.kept.saved(worked, catalog.hidden_icons.as_ref());
+        if !worked {
+            self.restore();
+            return Task::none();
+        }
+        self.kept.save(&self.hidden, Message::TraySaved)
+    }
+
     pub fn update(&mut self, change: Change) -> Click {
         match change {
             Change::Connected(sender) => self.commands = Some(sender),
             Change::Icons(items) => {
+                let old = std::mem::replace(&mut self.items, items);
+                self.sort();
                 // Cancel a held press when registration changes move its target.
-                if !self
-                    .items
-                    .iter()
-                    .map(|(id, icon)| (id, icon.passive))
-                    .eq(items.iter().map(|(id, icon)| (id, icon.passive)))
-                {
+                let place = |(id, icon): &(u64, Icon)| (*id, icon.passive, icon.tucked);
+                if !old.iter().map(place).eq(self.items.iter().map(place)) {
                     self.cancel();
                 }
-                self.items = items;
             }
             Change::Unavailable => {
                 self.items.clear();

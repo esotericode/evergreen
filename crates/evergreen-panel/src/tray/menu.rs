@@ -32,10 +32,11 @@ impl Groups {
         // Keep one complete window button beside the bell on a narrow bar.
         // The chevron takes as much room as the only icon it would hide.
         let slots = if compact { 1 } else { 5 };
-        let passive = items.iter().any(|(_, icon)| icon.passive);
-        let capacity = slots + usize::from(!passive && items.len() == slots + 1);
+        let quiet = |icon: &Icon| icon.passive || icon.tucked;
+        let arrow = items.iter().any(|(_, icon)| quiet(icon));
+        let capacity = slots + usize::from(!arrow && items.len() == slots + 1);
         for (id, icon) in items {
-            if !icon.passive && groups.bar.len() < capacity {
+            if !quiet(icon) && groups.bar.len() < capacity {
                 groups.bar.push(Target::Item(*id));
             } else {
                 groups.hidden.push(*id);
@@ -301,6 +302,36 @@ mod tests {
         let mut tray = sample(2);
         tray.items[0].1.passive = true;
         assert_eq!(Groups::new(&tray.items, true).hidden, [1]);
+    }
+
+    #[test]
+    fn a_single_hidden_icon_brings_the_arrow() {
+        let mut tray = sample(3);
+        for (id, icon) in &mut tray.items {
+            icon.identity = Some(format!("app/{id}"));
+        }
+        assert_eq!(tray.tucked(2, false), Some(false));
+        let _ = tray.tuck(2);
+        assert_eq!(tray.tucked(2, false), Some(true));
+        let groups = Groups::new(&tray.items, false);
+        assert_eq!(groups.hidden, [2]);
+        assert_eq!(
+            groups.bar,
+            [Target::More, Target::Item(1), Target::Item(3)]
+        );
+        // It is still hidden after its application starts again.
+        let mut items = std::mem::take(&mut tray.items);
+        items[1].0 = 9;
+        items[1].1.tucked = false;
+        tray.update(super::super::Change::Icons(items));
+        assert_eq!(Groups::new(&tray.items, false).hidden, [9]);
+        let _ = tray.tuck(9);
+        assert!(Groups::new(&tray.items, false).hidden.is_empty());
+        // Icons that are hidden for another reason have nothing to choose.
+        tray.items[0].1.passive = true;
+        assert_eq!(tray.tucked(1, false), None);
+        tray.items[2].1.identity = None;
+        assert_eq!(tray.tucked(3, false), None);
     }
 
     #[test]

@@ -140,6 +140,24 @@ def exercise(mouse, pointer, wait, run, enters):
             return box if box and abs(box[3] + 1 - box[1] - height) <= 1 else None
         return wait(f"menu with {count} entries", shown)
 
+    def arrow(x):
+        # Bright, and wider at the bottom than at the top.
+        pixels = frame()
+        lit = [sum(min(pixels[3 * (y * 1280 + i):][:3]) > 150 for i in range(x - 12, x + 13))
+               for y in range(690, 707)]
+        return 8 <= sum(lit) <= 60 and sum(lit[:4]) == 0
+
+    def toolkit_icon():
+        with toolkit.open("ab") as output:
+            return sp.Popen(["qml6", "--apptype", "gui", "/check/tray-menu.qml"],
+                            stdout=output, stderr=sp.STDOUT,
+                            env=dict(os.environ, QT_QPA_PLATFORM="wayland",
+                                     QT_FORCE_STDERR_LOGGING="1"))
+
+    def stop(process):
+        process.kill()
+        process.wait(timeout=4)
+
     def key(*names):
         run("wtype", "-s", "150", *(arg for name in names for arg in ("-k", name)))
 
@@ -157,8 +175,9 @@ def exercise(mouse, pointer, wait, run, enters):
         at = wait("toolkit icon", lambda: icon(TOOLKIT))
         before = enters(log)
         pointer(mouse, at, 698, 1, button="right")
-        # Below the title: a name, a command, a check mark, a submenu and Quit.
-        box = rows(5, 2)
+        # Below the title: a name, a command, a check mark, a submenu, Quit and
+        # Evergreen's own entry.
+        box = rows(6, 3)
         assert "about to show" in toolkit.read_text()
         assert abs(box[2] - (at + 13)) <= 3, (box, at)
         # The first entry is disabled. A click there does nothing.
@@ -168,7 +187,7 @@ def exercise(mouse, pointer, wait, run, enters):
         focus(before)
         for state in ("true", "false"):
             pointer(mouse, at, 698, 1, button="right")
-            box = rows(5, 2)
+            box = rows(6, 3)
             marked = sum(close(frame()[3 * ((box[1] + 129) * 1280 + x):][:3], ACCENT)
                          for x in range(box[0], box[0] + 50))
             assert (marked > 0) == (state == "false"), (state, marked)
@@ -176,11 +195,11 @@ def exercise(mouse, pointer, wait, run, enters):
             wait("check mark", said(toolkit, "chose mute " + state))
         # A submenu opens in the same place, and closes the menu with a choice.
         pointer(mouse, at, 698, 1, button="right")
-        box = rows(5, 2)
+        box = rows(6, 3)
         pointer(mouse, at - 60, box[1] + 8 + 32 * 4 + 9 + 16, 1)
         box = rows(3, 1, title=False)
         pointer(mouse, at - 60, box[1] + 8 + 16, 1)
-        box = rows(5, 2)
+        box = rows(6, 3)
         pointer(mouse, at - 60, box[1] + 8 + 32 * 4 + 9 + 16, 1)
         box = rows(3, 1, title=False)
         pointer(mouse, at - 60, box[1] + 8 + 32 + 9 + 32 + 16, 1)
@@ -188,7 +207,7 @@ def exercise(mouse, pointer, wait, run, enters):
         # A click elsewhere closes the menu without a choice.
         wait("closed", lambda: popup() is None)
         pointer(mouse, at, 698, 1, button="right")
-        rows(5, 2)
+        rows(6, 3)
         before = enters(log)
         pointer(mouse, 500, 300, 1)
         wait("closed by a click", lambda: popup() is None)
@@ -202,16 +221,47 @@ def exercise(mouse, pointer, wait, run, enters):
         run("wtype", "-M", "logo", "-k", "b", "-m", "logo")
         wait("tray selection", lambda: popup() is not None)
         key("Menu")
-        rows(5, 2)
+        rows(6, 3)
         # Open, Mute, Status, and into it. Then back out with Escape.
         key("Down", "Down", "Right")
         rows(3, 1, title=False)
         key("Escape")
-        rows(5, 2)
+        rows(6, 3)
         key("Return")
         rows(3, 1, title=False)
         key("Return")
         wait("choice by keyboard", said(toolkit, "chose online"))
+        focus(before)
+
+    def overflow():
+        chosen = Path(".config/evergreen/tray.toml")
+        at = icon(TOOLKIT)
+        before = enters(log)
+        pointer(mouse, at, 698, 1, button="right")
+        box = rows(6, 3)
+        pointer(mouse, at - 60, box[3] - 8 - 16, 1)
+        # The arrow takes its place on the taskbar.
+        wait("hidden icon", lambda: icon(TOOLKIT) is None and arrow(at))
+        wait("saved choice", lambda: chosen.exists() and "/Qml Runtime" in chosen.read_text())
+        focus(before)
+        # It stays there when the application starts again.
+        stop(processes.pop())
+        wait("no arrow", lambda: not arrow(at))
+        processes.append(toolkit_icon())
+        wait("arrow again", lambda: arrow(at))
+        assert icon(TOOLKIT) is None
+        before = enters(log)
+        pointer(mouse, at, 698, 1)
+        inside = 1280 - 12 - 224 + 12 + 18, 669 - 10 - 18
+        def shown():
+            pixels = frame()
+            return close(pixels[3 * (inside[1] * 1280 + inside[0]):][:3], TOOLKIT)
+        wait("icon in the list", shown)
+        pointer(mouse, *inside, 1, button="right")
+        box = rows(6, 3)
+        pointer(mouse, 1200, box[3] - 8 - 16, 1)
+        wait("icon back on the taskbar", lambda: icon(TOOLKIT) == at)
+        wait("saved return", lambda: "Qml Runtime" not in chosen.read_text())
         focus(before)
 
     def less():
@@ -259,21 +309,17 @@ def exercise(mouse, pointer, wait, run, enters):
             processes.append(sp.Popen(["stdbuf", "-oL", "wev"], stdout=output, stderr=trace,
                                       env=dict(os.environ, WAYLAND_DEBUG="client")))
         wait("focused test window", lambda: enters(log))
-        with toolkit.open("wb") as output:
-            processes.append(sp.Popen(["qml6", "--apptype", "gui", "/check/tray-menu.qml"],
-                                      stdout=output, stderr=sp.STDOUT,
-                                      env=dict(os.environ, QT_QPA_PLATFORM="wayland",
-                                               QT_FORCE_STDERR_LOGGING="1")))
+        processes.append(toolkit_icon())
         real()
         keyboard()
+        overflow()
         with others.open("wb") as output:
             processes.append(sp.Popen([sys.executable, "-I", "-u", __file__], stdout=output))
         wait("other icons", said(others, "registered"))
         less()
     finally:
         for process in reversed(processes):
-            process.kill()
-            process.wait(timeout=4)
+            stop(process)
 
 
 if __name__ == "__main__":

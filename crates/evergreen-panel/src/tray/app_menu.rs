@@ -36,14 +36,17 @@ pub enum Row {
     Entry(i32),
     /// Activates the icon, for an application without a menu.
     Open,
+    /// Moves the icon behind the arrow or back.
+    Tuck,
 }
 
 #[derive(Debug, PartialEq, Eq)]
 pub enum Action {
     Stay,
     Close,
-    /// The choice belongs to this icon.
+    /// These belong to one icon.
     Activate(u64),
+    Tuck(u64),
 }
 
 /// Waiting for the first answer. Nothing is on screen yet.
@@ -60,6 +63,8 @@ pub struct AppMenu {
     pub item: u64,
     pub token: u64,
     title: String,
+    /// Whether the icon is behind the arrow, if that can change.
+    tucked: Option<bool>,
     requests: mpsc::Sender<Request>,
     /// The submenus on the way to these entries.
     path: Vec<(i32, String)>,
@@ -95,11 +100,18 @@ fn level(path: &[(i32, String)]) -> i32 {
 }
 
 impl AppMenu {
-    pub fn new(pending: Pending, title: &str, content: Answer, output: u32) -> Self {
+    pub fn new(
+        pending: Pending,
+        title: &str,
+        tucked: Option<bool>,
+        content: Answer,
+        output: u32,
+    ) -> Self {
         let mut menu = Self {
             item: pending.item,
             token: pending.token,
             title: title.into(),
+            tucked,
             requests: pending.requests,
             path: Vec::new(),
             wanted: Vec::new(),
@@ -144,6 +156,13 @@ impl AppMenu {
             }
             Answer::Silent | Answer::Gone => lines.push(Line::Note("The app does not answer")),
             Answer::NoMenu => lines.push(Line::Row(Row::Open, "Open", true, false, Mark::None)),
+        }
+        if self.path.is_empty()
+            && let Some(tucked) = self.tucked
+        {
+            let name = if tucked { "Show on taskbar" } else { "Hide icon" };
+            lines.push(Line::Divider);
+            lines.push(Line::Row(Row::Tuck, name, true, false, Mark::None));
         }
         lines
     }
@@ -284,6 +303,7 @@ impl AppMenu {
         }
         match row {
             Row::Open => return Action::Activate(self.item),
+            Row::Tuck => return Action::Tuck(self.item),
             Row::Back => {
                 self.back();
             }
@@ -343,7 +363,8 @@ impl AppMenu {
                 Line::Row(Row::Entry(id), ..) => u64::from(id.cast_unsigned()),
                 Line::Row(Row::Back, ..) => 1 << 32,
                 Line::Row(Row::Open, ..) => 2 << 32,
-                _ => (3 << 32) + at as u64,
+                Line::Row(Row::Tuck, ..) => 3 << 32,
+                _ => (4 << 32) + at as u64,
             };
             (key, self.line(id, line, marked, dir))
         });

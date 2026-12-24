@@ -3,6 +3,7 @@
 use super::{
     Change, Command, ITEM, dbusmenu,
     icon::{self, Icon},
+    identity,
     watcher::{self, Item, Watcher},
 };
 use iced::futures::{SinkExt, StreamExt, channel::mpsc::Sender};
@@ -190,14 +191,23 @@ pub async fn run(output: &mut Sender<Change>) -> zbus::Result<()> {
                 slot.loading = true;
                 let item = slot.item.clone();
                 let conn = conn.clone();
+                let known = slot.icon.identity.clone();
                 loads.spawn(async move {
                     tokio::time::sleep(Duration::from_millis(50)).await;
-                    let icon = timeout(DEADLINE, icon::read(&conn, &item))
-                        .await
-                        .unwrap_or_else(|_| Icon {
-                            unavailable: true,
-                            ..Icon::default()
-                        });
+                    let name = async {
+                        if known.is_some() {
+                            return known;
+                        }
+                        let name = timeout(DEADLINE, identity::read(&conn, &item));
+                        name.await.ok().flatten()
+                    };
+                    let read = timeout(DEADLINE, icon::read(&conn, &item));
+                    let (icon, name) = tokio::join!(read, name);
+                    let mut icon = icon.unwrap_or_else(|_| Icon {
+                        unavailable: true,
+                        ..Icon::default()
+                    });
+                    icon.identity = name;
                     (item.id, icon)
                 });
             }

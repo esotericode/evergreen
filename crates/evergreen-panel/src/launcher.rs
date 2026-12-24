@@ -201,7 +201,7 @@ pub struct Launcher {
     pub icons: crate::quick::icons::Cache,
     pub catalog: Arc<Catalog>,
     /// The first application list has arrived.
-    loaded: bool,
+    pub loaded: bool,
     shown: bool,
     pub query: String,
     /// The list beside the card: every application, or the search results.

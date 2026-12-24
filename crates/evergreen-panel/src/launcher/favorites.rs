@@ -1,19 +1,27 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! The favorites on screen, ahead of the file that keeps them.
-use crate::{Message, applications::Catalog};
-use evergreen_settings::favorites as file;
+//! The favorites on screen, and suggestions until the user chooses some.
+use crate::{Message, applications::Catalog, kept::Kept};
+use evergreen_settings::lists::FAVORITES;
 use iced::Task;
 
-#[derive(Default)]
 pub struct Favorites {
     ids: Vec<String>,
     /// Every favorite since the menu opened, in order. One that was removed by
     /// mistake returns to its place when it gets its star back.
     places: Vec<String>,
-    /// What the file holds. `None` until the user changes something.
-    stored: Option<Vec<String>>,
-    saving: Option<Vec<String>>,
+    kept: Kept,
     pub error: Option<&'static str>,
+}
+
+impl Default for Favorites {
+    fn default() -> Self {
+        Self {
+            ids: Vec::new(),
+            places: Vec::new(),
+            kept: Kept::new(&FAVORITES),
+            error: None,
+        }
+    }
 }
 
 /// One application for each everyday task that the taskbar does not cover.
@@ -41,21 +49,19 @@ impl Favorites {
         &self.ids
     }
 
-    /// Take the list from a new catalog, unless it only repeats what the last
-    /// one said. A scan can start before a save and arrive after it.
+    /// Take the list from a new catalog.
     pub fn read(&mut self, old: &Catalog, new: &Catalog, loaded: bool, shown: bool) {
-        if !loaded || (self.saving.is_none() && old.favorites != new.favorites) {
-            self.stored.clone_from(&new.favorites);
-        }
+        self.kept
+            .read(old.favorites.as_ref(), new.favorites.as_ref(), loaded);
         // A new application can change the suggestions. Not under the pointer.
-        let wait = shown && loaded && self.stored.is_none();
-        if self.saving.is_none() && !wait {
+        let wait = shown && loaded && self.kept.stored().is_none();
+        if !self.kept.saving() && !wait {
             self.restore(new);
         }
     }
 
     fn restore(&mut self, catalog: &Catalog) {
-        let ids = self.stored.clone().unwrap_or_else(|| suggestions(catalog));
+        let ids = self.kept.stored().cloned().unwrap_or_else(|| suggestions(catalog));
         if self.ids != ids {
             self.places.clone_from(&ids);
             self.ids = ids;
@@ -64,7 +70,7 @@ impl Favorites {
 
     /// The menu closed.
     pub fn settle(&mut self, catalog: &Catalog) {
-        if self.saving.is_none() {
+        if !self.kept.saving() {
             self.restore(catalog);
         }
         self.places.clone_from(&self.ids);
@@ -76,7 +82,7 @@ impl Favorites {
             self.ids.remove(at);
             return;
         }
-        if self.ids.len() >= file::MOST {
+        if self.ids.len() >= self.kept.most() {
             self.error = Some("Too many favorites");
             return;
         }
@@ -92,41 +98,18 @@ impl Favorites {
             .collect();
     }
 
-    /// Write one change at a time, off the input path.
     pub fn save(&mut self) -> Task<Message> {
-        if self.saving.is_some() || self.stored.as_ref() == Some(&self.ids) {
-            return Task::none();
-        }
-        let (old, next) = (self.stored.clone(), self.ids.clone());
-        self.saving = Some(next.clone());
-        let write = move || {
-            let path = file::path().ok_or("Missing config directory")?;
-            file::save(&path, old.as_deref(), &next)
-        };
-        Task::perform(
-            async move {
-                tokio::task::spawn_blocking(write)
-                    .await
-                    .unwrap_or(Err("Could not save favorites"))
-            },
-            Message::FavoritesSaved,
-        )
+        self.kept.save(&self.ids, Message::FavoritesSaved)
     }
 
     pub fn saved(&mut self, result: Result<(), &'static str>, catalog: &Catalog) -> Task<Message> {
-        let written = self.saving.take();
-        match result {
-            Ok(()) => {
-                self.stored = written;
-                self.save()
-            }
-            Err(error) => {
-                // Show what is really kept, and why the change is gone.
-                self.stored.clone_from(&catalog.favorites);
-                self.restore(catalog);
-                self.error = Some(error);
-                Task::none()
-            }
+        self.kept.saved(result.is_ok(), catalog.favorites.as_ref());
+        if let Err(error) = result {
+            // Show what is really kept, and why the change is gone.
+            self.restore(catalog);
+            self.error = Some(error);
+            return Task::none();
         }
+        self.save()
     }
 }
