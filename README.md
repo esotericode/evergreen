@@ -9,7 +9,7 @@ A Wayland desktop with a classic taskbar. Every open window gets its own labeled
 ## What works
 
 - **Taskbar.** One button per window, drag to reorder, three quick launch slots, system tray, volume, clock, and notifications with a list of missed ones and Do Not Disturb.
-- **Start menu.** Installed apps and desktop actions, filtered as you type. It never searches your files or the web.
+- **Start menu.** Your favorites beside every installed app, filtered as you type. It never searches your files or the web.
 - **Windows.** Move, resize, snap to half the screen, maximize, fullscreen, Alt+Tab and two workspaces.
 - **Session.** Sleep, sign out, restart and shut down from Start, screen lock, idle dimming, screen off, automatic sleep and the laptop’s brightness and volume keys.
 - **Settings.** Wallpaper, light or dark apps, default terminal and browser, quick launch, tap to click, lock and power timers.

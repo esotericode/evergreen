@@ -8,6 +8,7 @@ mod chrome;
 mod power;
 mod quick;
 mod screen_lock;
+mod shortcuts;
 mod tapping;
 mod terminal;
 use chrome::{Actions, Fit, Symbol, symbol};
@@ -22,7 +23,12 @@ use iced::{
 use std::{path::PathBuf, sync::Arc, time::Duration};
 
 fn main() -> iced::Result {
-    iced::application(Preferences::default, Preferences::update, Preferences::view)
+    let page = Page::requested(std::env::args().skip(1));
+    let open = move || Preferences {
+        page,
+        ..Preferences::default()
+    };
+    iced::application(open, Preferences::update, Preferences::view)
         .title("Evergreen Settings")
         .theme(Theme::Dark)
         .window(window::Settings {
@@ -102,7 +108,41 @@ enum Page {
     Input,
     Lock,
     Power,
+    Shortcuts,
     About,
+}
+
+impl Page {
+    /// In the order the window lists them.
+    const ALL: [Self; 8] = [
+        Self::Customization,
+        Self::Applications,
+        Self::Taskbar,
+        Self::Input,
+        Self::Lock,
+        Self::Power,
+        Self::Shortcuts,
+        Self::About,
+    ];
+
+    /// Start opens some pages directly with `--page`. Anything else gets the
+    /// first page, so a newer Start never keeps Settings from opening.
+    fn requested(mut args: impl Iterator<Item = String>) -> Self {
+        match args
+            .find(|arg| arg == "--page")
+            .and_then(|_| args.next())
+            .as_deref()
+        {
+            Some("shortcuts") => Self::Shortcuts,
+            Some("about") => Self::About,
+            _ => Self::default(),
+        }
+    }
+
+    fn beside(self, back: bool) -> Self {
+        let step = if back { Self::ALL.len() - 1 } else { 1 };
+        Self::ALL[(self as usize + step) % Self::ALL.len()]
+    }
 }
 
 #[derive(Debug, Clone)]
@@ -540,17 +580,7 @@ impl Preferences {
                 return icons;
             }
             Message::Cycle(reverse) => {
-                use Page::*;
-                let page = match (self.page, reverse) {
-                    (Customization, false) | (Taskbar, true) => Applications,
-                    (Applications, false) | (Input, true) => Taskbar,
-                    (Taskbar, false) | (Lock, true) => Input,
-                    (Input, false) | (Power, true) => Lock,
-                    (Lock, false) | (About, true) => Power,
-                    (Power, false) | (Customization, true) => About,
-                    (About, false) | (Applications, true) => Customization,
-                };
-                return self.update(Message::Page(page));
+                return self.update(Message::Page(self.page.beside(reverse)));
             }
             Message::TestClick(click) => {
                 let now = std::time::Instant::now();
@@ -615,6 +645,7 @@ impl Preferences {
                     return save;
                 }
             }
+            Message::Key(key) if self.page == Page::Shortcuts => return shortcuts::key(key),
             Message::Key(key) if self.page == Page::Input => {
                 if key == Named::Enter {
                     return self.update(Message::Apply);
@@ -750,9 +781,12 @@ impl Preferences {
                 self.quick.load_icons(first)
             }
             Page::Taskbar => self.quick.load_icons(std::iter::empty()),
-            Page::Customization | Page::Input | Page::Lock | Page::Power | Page::About => {
-                Task::none()
-            }
+            Page::Customization
+            | Page::Input
+            | Page::Lock
+            | Page::Power
+            | Page::Shortcuts
+            | Page::About => Task::none(),
         }
     }
 
@@ -880,6 +914,8 @@ impl Preferences {
             item("Mouse & Touchpad", Symbol::Touchpad, Page::Input),
             item("Screen Lock", Symbol::Lock, Page::Lock),
             item("Power", Symbol::Power, Page::Power),
+            // The full title wraps here in a wider font.
+            item("Shortcuts", Symbol::Keys, Page::Shortcuts),
             item("About", Symbol::About, Page::About),
         ];
         let bar = if tabs.is_some() {
@@ -908,11 +944,13 @@ impl Preferences {
                     Page::Input => self.touchpad(fit),
                     Page::Lock => self.screen_lock(fit),
                     Page::Power => self.power(fit),
+                    Page::Shortcuts => shortcuts::view(fit),
                     Page::About => self.about(fit),
                 }
             });
-            if window.width < 660. || window.height < 290. {
-                column![self.navigation(Some(window.width < 650.)), page].into()
+            // The names need more room than the list of pages beside a window.
+            if window.width < 660. || window.height < 328. {
+                column![self.navigation(Some(window.width < 800.)), page].into()
             } else {
                 row![self.navigation(None), page].into()
             }
@@ -1088,5 +1126,30 @@ impl Preferences {
             .width(Fill)
             .align_x(Center)
             .into()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Page;
+
+    #[test]
+    fn pages_cycle_in_the_order_they_are_listed() {
+        for (i, &page) in Page::ALL.iter().enumerate() {
+            assert_eq!(page as usize, i);
+            assert_eq!(page.beside(false).beside(true), page);
+        }
+        assert_eq!(Page::Customization.beside(true), Page::About);
+        assert_eq!(Page::About.beside(false), Page::Customization);
+    }
+
+    #[test]
+    fn an_unknown_page_still_opens_settings() {
+        let open = |args: &[&str]| Page::requested(args.iter().map(|&arg| arg.into()));
+        assert_eq!(open(&["--page", "shortcuts"]), Page::Shortcuts);
+        assert_eq!(open(&["--page", "about"]), Page::About);
+        for args in [&[][..], &["--page"], &["--page", "later"], &["about"]] {
+            assert_eq!(open(args), Page::Customization);
+        }
     }
 }

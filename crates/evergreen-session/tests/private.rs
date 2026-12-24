@@ -563,8 +563,8 @@ fn expired_exit_needs_fresh_confirmation_even_with_a_frozen_panel() {
     assert!(log.contains("Private session exit confirmed."), "{log}");
 }
 
-// Up selects Power, the last row on the home page. The extra Return arrives
-// with the new page, where nothing is selected yet.
+// Up selects Power, the last control on the card. The extra Return arrives
+// with its menu, where nothing is selected yet.
 const POWER_KEYS: &[&str] = &["-k", "Up", "-k", "Return", "-k", "Return"];
 
 fn expect_notice(run: &Run, shown: bool) {
@@ -584,7 +584,7 @@ fn gtk_power_menu_sign_out_yields_to_a_save_prompt() {
     run.keys(POWER_KEYS);
     // Without a login service, Sign out is the only action.
     run.keys(&["-k", "Down"]);
-    expect_launcher_row(&run, 390);
+    expect_card_row(&run, start::LAST_ACTION);
     assert!(!run.read("client").contains("close request"));
     run.keys(&["-k", "Return"]);
     run.expect("client", "dialog focused 1");
@@ -624,21 +624,35 @@ fn power_menu_signs_out_by_pointer_after_every_window_closed() {
     mouse.move_to(640, 100);
     run.keys(LAUNCHER_KEYS);
     expect_launcher(&run, true);
-    // A double click on Power opens the page and must not reach an action.
-    press_at(&mut mouse, 380, 582, 0x110);
-    press_at(&mut mouse, 380, 582, 0x110);
-    mouse.move_to(380, 390);
+    // A double click on Power opens and closes its menu.
+    let (x, y) = start::POWER;
+    let action = start::LAST_ACTION as u32;
+    let menu = |open: bool| {
+        expect_frame(&run, "menu above Power", |pixels| {
+            // Below the last action. The card has another color here.
+            let p = (614 * 1280 + start::CARD) * 3;
+            let tone = if open { [35; 3] } else { [45; 3] };
+            pixels[p..p + 3] == tone
+        });
+    };
+    press_at(&mut mouse, x, y, 0x110);
+    press_at(&mut mouse, x, y, 0x110);
+    menu(false);
+    press_at(&mut mouse, x, y, 0x110);
+    menu(true);
+    mouse.move_to(x, action);
     expect_frame(&run, "hovered Sign out", |pixels| {
-        let p = (390 * 1280 + 21) * 3;
+        let p = (start::LAST_ACTION * 1280 + start::CARD) * 3;
         pixels[p..p + 3].iter().all(|v| v.abs_diff(57) <= 2)
     });
+    sleep(Duration::from_millis(500));
     // Releasing outside the row cancels the press.
     mouse.button(0x110, true);
-    mouse.move_to(380, 582);
+    mouse.move_to(380, action);
     mouse.button(0x110, false);
     sleep(Duration::from_millis(200));
     assert!(!run.read("client").contains("xdg_toplevel] close"));
-    press_at(&mut mouse, 380, 390, 0x110);
+    press_at(&mut mouse, x, action, 0x110);
     run.expect_count("client", "xdg_toplevel] close", 2);
     let log = run.finish(true);
     assert!(log.contains("Private session exit confirmed."), "{log}");
@@ -652,7 +666,7 @@ fn exit_gives_up_on_a_silent_window_and_never_ends_later() {
     expect_launcher(&run, true);
     run.signal_clients("wev", Signal::STOP);
     run.keys(&["sign out"]);
-    expect_launcher_row(&run, RESULT_Y);
+    expect_app_selection(&run, 0, 1);
     run.keys(&["-k", "Return"]);
     // Neither window reports anything. The manager needs its own deadline.
     run.expect("events", "Private session exit cancelled.");
@@ -1501,10 +1515,12 @@ fn gtk_floating_client_requests_move_and_resize() {
 
 // Receipt of a state packet can precede the first Iced paint. Wait for the
 // displayed focus treatment before clicking, including after replacement.
+#[track_caller]
 fn expect_buttons(run: &Run, active: usize, count: usize) {
     expect_tasks(run, Some(active), count, &[]);
 }
 
+#[track_caller]
 fn expect_frame(run: &Run, description: &str, matches: impl Fn(&[u8]) -> bool) {
     expect_capture(run, description, |width, height, pixels| {
         assert_eq!((width, height), (1280, 720));
@@ -1512,6 +1528,7 @@ fn expect_frame(run: &Run, description: &str, matches: impl Fn(&[u8]) -> bool) {
     });
 }
 
+#[track_caller]
 fn expect_capture(run: &Run, description: &str, matches: impl Fn(usize, usize, &[u8]) -> bool) {
     let socket = run.socket();
     let end = Instant::now() + Duration::from_secs(8);
@@ -1549,6 +1566,7 @@ fn expect_capture(run: &Run, description: &str, matches: impl Fn(usize, usize, &
     }
 }
 
+#[track_caller]
 fn expect_tasks(run: &Run, active: Option<usize>, count: usize, minimized: &[usize]) {
     let description = format!(
         "{count} tasks, active {active:?}, minimized {minimized:?}, numbers only for duplicates"
@@ -1704,98 +1722,13 @@ fn workspace_move_keeps_desktop_groups_separate_across_recovery() {
 }
 
 #[test]
-#[ignore = "requires private River, grim, wtype and wlr-randr"]
-fn workspace_arrows_switch_directly_and_cancel_outside_the_button() {
-    for (scale, rtl) in [(1_f32, false), (1.25, false), (2., true)] {
-        let mut run = application_session_with_layout(rtl);
-        let mut mouse = Mouse::new(&run.socket());
-        run.display_command(
-            "wlr-randr",
-            &["--output", "HEADLESS-1"],
-            &["--scale", &scale.to_string()],
-        );
-        let x = |logical: f32| {
-            let x = (logical * scale).round() as u32;
-            if rtl { 1280 - x } else { x }
-        };
-        let y = 720 - ((if scale == 2. { 225. } else { 286.5 }) * scale).round() as u32;
-        let (prev, count, next) = (x(411.), x(442.), x(473.));
-        let check = |run: &Run, enabled: u32, disabled: u32, tone: u8| {
-            expect_frame(
-                run,
-                &format!("inline workspace at {scale}x, arrow {enabled} tone {tone}"),
-                |pixels| {
-                    let cell = |x: u32| {
-                        let offset = ((y - (8. * scale) as u32) * 1280 + x) as usize * 3;
-                        &pixels[offset..offset + 3]
-                    };
-                    cell(enabled) == [tone; 3] && cell(disabled) == [35; 3]
-                },
-            );
-        };
-        mouse.move_to(640, 360);
-        run.keys(LAUNCHER_KEYS);
-        check(&run, next, prev, 50);
-        // Race the click with a move onto the enabled arrow. The adapter
-        // can batch these events together and supply only the final cursor.
-        press_at(&mut mouse, prev, y, 0x110);
-        press_at(&mut mouse, count, y, 0x110);
-        mouse.move_to(next, y);
-        check(&run, next, prev, 72);
-        mouse.button(0x110, true);
-        mouse.move_to(count, y);
-        check(&run, next, prev, 50);
-        mouse.button(0x110, false);
-        check(&run, next, prev, 50);
-        run.expect_new_event("workspace=Two", |_| press_at(&mut mouse, next, y, 0x110));
-        mouse.move_to(640, 360);
-        run.keys(LAUNCHER_KEYS);
-        check(&run, prev, next, 50);
-        run.expect_new_event("workspace=One", |_| press_at(&mut mouse, prev, y, 0x110));
-        kill_process(Pid::from_child(&run.child), Signal::INT).unwrap();
-        run.finish(true);
-    }
-}
-
-#[test]
-#[ignore = "requires private River, grim and wtype"]
-fn workspace_arrows_use_the_selected_home_row_and_leave_search_editable() {
-    let mut run = application_session();
-    for (disabled, enabled, event) in [
-        ("Left", "Right", "workspace=Two"),
-        ("Right", "Left", "workspace=One"),
-    ] {
-        run.keys(LAUNCHER_KEYS);
-        expect_launcher(&run, true);
-        // Count from Power to stay independent of application shortcuts.
-        run.keys(&[
-            "-k", "Up", "-k", "Up", "-k", "Up", "-k", "Up", "-k", disabled,
-        ]);
-        expect_frame(&run, "workspace row selected", |pixels| {
-            let p = (433 * 1280 + 270) * 3;
-            pixels[p..p + 3] == [45, 58, 72]
-        });
-        run.expect_new_event(event, |run| run.keys(&["-k", enabled]));
-        expect_launcher(&run, false);
-    }
-    run.keys(LAUNCHER_KEYS);
-    expect_launcher(&run, true);
-    run.keys(&["workspaces", "-k", "Left", "-k", "Right"]);
-    expect_launcher_row(&run, RESULT_Y);
-    run.keys(&["-k", "Escape", "-k", "Escape"]);
-    expect_launcher(&run, false);
-    kill_process(Pid::from_child(&run.child), Signal::INT).unwrap();
-    run.finish(true);
-}
-
-#[test]
 #[ignore = "requires private River, wev, grim and wtype"]
 fn workspace_menus_can_send_a_minimized_task_and_return_from_an_empty_desktop() {
     let choose_workspace = |run: &Run| {
         run.keys(LAUNCHER_KEYS);
         expect_launcher(run, true);
         run.keys(&["workspaces"]);
-        expect_launcher_row(run, RESULT_Y);
+        expect_app_selection(run, 0, 1);
         run.keys(&["-k", "Return"]);
     };
     let mut run = two_clients(false);
@@ -2122,20 +2055,32 @@ fn install_app(run: &Run, id: &str, label: &str) -> PathBuf {
     path
 }
 
-// Centers in the 1280×720 fixture. At 200% the 640×360 logical output
-// uses the compact menu with five shorter result rows.
-const RESULT_Y: usize = 386;
-const RESULT_STEP: usize = 40;
-const HOME_APP_Y: usize = 396;
+/// Where Start puts things on the 1280×720 fixture, in output pixels. Keep it
+/// in step with `Layout` in the panel and `start_row` in applications.py.
+mod start {
+    /// Inside the left edge of a row, before its icon.
+    pub const CARD: usize = 21;
+    pub const LIST: usize = 258;
+    pub const NAME: usize = 298;
+    /// Power at the foot of the card.
+    pub const POWER: (u32, u32) = (100, 644);
+    /// The last session action. Without a login service it is Sign out.
+    pub const LAST_ACTION: usize = 600;
 
+    pub fn rows(scale: usize) -> usize {
+        ((720 / scale - 152) / 36).clamp(4, 10)
+    }
+
+    /// The center of a row. The card and the list share their heights.
+    pub fn row(index: usize, scale: usize) -> usize {
+        (720 / scale - 88 + 36 * index - 36 * rows(scale)) * scale
+    }
+}
+
+#[track_caller]
 fn expect_app_selection(run: &Run, row: usize, scale: usize) {
     expect_frame(run, "highlighted application", |pixels| {
-        let y = match scale {
-            1 => RESULT_Y + row * RESULT_STEP,
-            2 => 720 - (254 - row * 32) * 2,
-            _ => unreachable!(),
-        };
-        let at = (y * 1280 + 21 * scale) * 3;
+        let at = (start::row(row, scale) * 1280 + start::LIST * scale) * 3;
         // The list can scroll this row under a pointer that has not moved.
         pixels[at..at + 3] == CHOSEN || pixels[at..at + 3] == CHOSEN_POINTED
     });
@@ -2144,6 +2089,7 @@ fn expect_app_selection(run: &Run, row: usize, scale: usize) {
 const QUICK_ONE: &[&str] = &["-M", "logo", "-k", "1", "-m", "logo"];
 const QUICK_TWO: &[&str] = &["-M", "logo", "-k", "2", "-m", "logo"];
 
+#[track_caller]
 fn expect_quick(run: &Run, x: usize, scale: usize, tone: u8) {
     expect_frame(
         run,
@@ -2249,7 +2195,7 @@ fn open_settings(run: &Run) {
     run.keys(LAUNCHER_KEYS);
     expect_launcher(run, true);
     run.keys(&["evergreen settings"]);
-    expect_launcher_row(run, RESULT_Y);
+    expect_app_selection(run, 0, 1);
     run.keys(&["-k", "Return"]);
     expect_settings(run);
 }
@@ -2506,7 +2452,9 @@ fn touchpad_settings_without_a_device_leave_preferences_and_other_drafts_alone()
     run.keys(&["-M", "ctrl", "-k", "Tab", "-m", "ctrl"]);
     expect_settings_pixel(&run, "Power follows Screen Lock", 247, 282, CHOSEN);
     run.keys(&["-M", "ctrl", "-k", "Tab", "-m", "ctrl"]);
-    expect_settings_pixel(&run, "About remains reachable", 247, 320, CHOSEN);
+    expect_settings_pixel(&run, "Keyboard Shortcuts follow Power", 247, 320, CHOSEN);
+    run.keys(&["-M", "ctrl", "-k", "Tab", "-m", "ctrl"]);
+    expect_settings_pixel(&run, "About remains reachable", 247, 358, CHOSEN);
     assert_eq!(fs::read_to_string(&file).unwrap(), original);
     run.keys(&["-M", "ctrl", "-k", "Tab", "-m", "ctrl"]);
     expect_settings_pixel(&run, "wallpaper draft retained", 940, 618, APPLY_ON);
@@ -2792,12 +2740,26 @@ fn wallpaper_settings_is_a_separate_application_and_previews_before_apply() {
     run.stop_component("Panel");
     run.expect("events", "panel=44 restart=1");
     summit(&run);
-    // The row in the Desktop column opens the same application.
+    // The last row of the card opens the same application.
     run.keys(LAUNCHER_KEYS);
     expect_launcher(&run, true);
-    press_at(&mut mouse, 340, 523, 0x110);
+    press_at(
+        &mut mouse,
+        100,
+        start::row(start::rows(1) - 1, 1) as u32,
+        0x110,
+    );
     expect_settings(&run);
     selected(&run, 4);
+    run.keys(&["-M", "alt", "-k", "F4", "-m", "alt"]);
+    summit(&run);
+    // One of its pages can also open directly.
+    run.keys(LAUNCHER_KEYS);
+    expect_launcher(&run, true);
+    run.keys(&["keyboard shortcuts"]);
+    expect_app_selection(&run, 0, 1);
+    run.keys(&["-k", "Return"]);
+    expect_settings_pixel(&run, "Keyboard Shortcuts page", 247, 320, CHOSEN);
     kill_process(Pid::from_child(&run.child), Signal::INT).unwrap();
     run.finish(true);
 }
@@ -2898,8 +2860,8 @@ fn wallpaper_change_preserves_search_selection_and_neutral_controls() {
                 };
                 background
                     && at(900, 687) == [26; 3]
-                    && at(16, 600) == [35; 3]
-                    && at(21, RESULT_Y) == [45, 58, 72]
+                    && at(10, 440) == [35; 3]
+                    && at(start::LIST, start::row(0, 1)) == CHOSEN
             },
         );
     };
@@ -3021,6 +2983,7 @@ fn web_settings_reject_conflicts_lost_apps_and_reset_at_double_scale() {
     run.finish(true);
 }
 
+#[track_caller]
 fn expect_settings_pixel(run: &Run, what: &str, x: usize, y: usize, color: [u8; 3]) {
     expect_frame(run, what, |pixels| {
         let at = (y * 1280 + x) * 3;
@@ -3359,9 +3322,9 @@ fn quick_launch_narrow_recovers_without_moving_the_second_slot() {
 
 fn hover_app(run: &Run, mouse: &mut Mouse, y: usize, scale: usize) {
     // Wait for the new pointer to enter the surface before pressing.
-    mouse.move_to(72 * scale as u32, y as u32);
+    mouse.move_to(400 * scale as u32, y as u32);
     expect_frame(run, "application row hover", |pixels| {
-        let at = (y * 1280 + 21 * scale) * 3;
+        let at = (y * 1280 + start::LIST * scale) * 3;
         pixels[at..at + 3] == POINTED || pixels[at..at + 3] == CHOSEN_POINTED
     });
 }
@@ -3415,21 +3378,18 @@ fn mirrored_launcher_stays_at_the_start_edge_and_keeps_shortcut_ids() {
                     let y = h - (above * scale).round() as usize;
                     &pixels[(y * w + x) * 3..(y * w + x + 1) * 3]
                 };
+                // The first row, away from its letter and the scrollbar.
+                let row = if scale == 2. { 268. } else { 448. };
                 if !open {
-                    let sky = at(16., if scale == 2. { 304. } else { 396. });
+                    let sky = at(500., row);
                     return at(14., 33.) == [72; 3] && sky[2] > 200 && sky[0] < sky[1];
                 }
-                // The same top edge and search well on both pages.
-                at(16., if scale == 2. { 304. } else { 396. }) == [35; 3]
+                // The margin, the card and the search field stay in place.
+                at(10., 200.) == [35; 3]
+                    && at(230., 200.) == [35; 3]
+                    && at(200., 200.) == [45; 3]
                     && at(460., 80.) == [25; 3]
-                    && if selected {
-                        at(22., if scale == 2. { 254. } else { 334. }) == [45, 58, 72]
-                    } else {
-                        // A one-pixel divider can fall between rounded logical coordinates.
-                        let mid = (254. * scale).round() as usize;
-                        let y = h - (200. * scale).round() as usize;
-                        (mid - 2..=mid + 2).any(|x| pixels[(y * w + w - x) * 3] > 48)
-                    }
+                    && at(500., row) == if selected { CHOSEN } else { [35; 3] }
             });
         };
         check("mirrored launcher hover", false, false);
@@ -3510,7 +3470,7 @@ fn gtk_launcher_search_excludes_open_documents_recent_items_and_urls() {
     install_app(&run, "pond", "B12 Pond");
     // A new entry under the cursor must wait for a deliberate choice.
     expect_frame(&run, "new unselected result", |pixels| {
-        let at = (RESULT_Y * 1280 + 21) * 3;
+        let at = (start::row(0, 1) * 1280 + start::LIST) * 3;
         pixels[at..at + 3] == [35; 3] && result_label(pixels)
     });
     run.keys(&["-k", "Return", "-k", "Down"]);
@@ -3525,64 +3485,80 @@ fn gtk_launcher_search_excludes_open_documents_recent_items_and_urls() {
     assert!(!log.contains("b12orchid") && !log.contains("b12.invalid"));
 }
 
-fn result_label(pixels: &[u8]) -> bool {
-    (RESULT_Y - 8..RESULT_Y + 8).any(|y| {
-        pixels[(y * 1280 + 54) * 3..(y * 1280 + 180) * 3]
-            .iter()
-            .any(|&v| v > 150)
+fn bright(pixels: &[u8], x: std::ops::Range<usize>, y: std::ops::Range<usize>) -> usize {
+    y.flat_map(|y| {
+        pixels[(y * 1280 + x.start) * 3..(y * 1280 + x.end) * 3]
+            .as_chunks::<3>()
+            .0
     })
+    .filter(|p| p[0] > 150)
+    .count()
 }
 
+/// A miss has a second line of text between the first two rows, where a list
+/// has nothing.
+fn second_line(pixels: &[u8]) -> bool {
+    let y = start::row(0, 1);
+    bright(pixels, 262..400, y + 13..y + 23) > 0
+}
+
+/// Exactly one result.
+fn result_label(pixels: &[u8]) -> bool {
+    let row = |i| {
+        let y = start::row(i, 1);
+        bright(pixels, start::NAME..start::NAME + 120, y - 8..y + 8)
+    };
+    row(0) > 20 && row(1) == 0 && !second_line(pixels)
+}
+
+#[track_caller]
 fn expect_no_matches(run: &Run) {
-    // Magnifier and message in the middle of the empty result area.
     expect_frame(run, "no matches", |pixels| {
-        let bright = |rows: std::ops::Range<usize>, x: std::ops::Range<usize>| {
-            rows.flat_map(|y| {
-                pixels[(y * 1280 + x.start) * 3..(y * 1280 + x.end) * 3]
-                    .as_chunks::<3>()
-                    .0
-            })
-            .filter(|p| p[0] > 150)
-            .count()
-        };
-        bright(441..472, 240..268) > 12
-            && bright(472..508, 220..288) > 20
-            && bright(366..606, 20..85) == 0
+        let y = start::row(0, 1);
+        second_line(pixels) && bright(pixels, 262..510, y + 30..y + 320) == 0
     });
 }
 
 #[test]
 #[ignore = "requires private River, wev, grim and wtype"]
-fn launcher_back_returns_home_and_keeps_search_ready() {
+fn a_star_is_undone_by_the_same_click_and_typing_goes_on() {
     let run = application_session();
-    install_app(&run, "inspect", "Inspect W14");
+    install_app(&run, "early", "000 Early");
+    install_app(&run, "later", "000 Later");
+    let file = run.root().join("home/.config/evergreen/start.toml");
     let mut mouse = Mouse::new(&run.socket());
     run.keys(LAUNCHER_KEYS);
     expect_launcher(&run, true);
-    for x in [30, 70] {
-        run.keys(&["inspect w14"]);
-        expect_app_selection(&run, 0, 1);
-        // Both the arrow and the label return directly to the two columns.
-        mouse.move_to(x, 342);
-        expect_frame(&run, "Back hover", |pixels| {
-            let at = (342 * 1280 + 22) * 3;
-            pixels[at..at + 3] == [57; 3]
+    run.keys(&["000"]);
+    expect_frame(&run, "both results", |pixels| {
+        let row = |i| {
+            let y = start::row(i, 1);
+            bright(pixels, start::NAME..start::NAME + 80, y - 8..y + 8) > 20
+        };
+        row(0) && row(1) && !row(2)
+    });
+    // A favorite ranks before the application above it. The row under the
+    // pointer has to stay while Start is open, also after the file changed.
+    let y = start::row(1, 1) as u32;
+    hover_app(&run, &mut mouse, y as usize, 1);
+    mouse.move_to(506, y);
+    let saved = |kept: bool| {
+        expect_frame(&run, &format!("saved favorite {kept}"), |_| {
+            fs::read_to_string(&file).is_ok_and(|text| text.contains("\"later.desktop\"") == kept)
         });
+    };
+    for kept in [true, false, true] {
         mouse.button(0x110, true);
         mouse.button(0x110, false);
-        expect_frame(&run, "home column divider", |pixels| {
-            (252..=256).any(|x| {
-                let at = (520 * 1280 + x) * 3;
-                pixels[at..at + 3] == [65; 3]
-            })
-        });
-        mouse.move_to(640, 360);
+        saved(kept);
+        // Long enough for the panel to read the file again.
+        sleep(Duration::from_millis(500));
     }
-    run.keys(&["-k", "Escape"]);
-    expect_launcher(&run, false);
+    expect_launcher(&run, true);
     assert!(!run.root().join("home/launches").exists());
-    kill_process(Pid::from_child(&run.child), Signal::INT).unwrap();
-    run.finish(true);
+    // No click is needed before typing. Now the favorite is the best match.
+    run.keys(&["-k", "BackSpace", "0", "-k", "Return"]);
+    expect_app(run, "later");
 }
 
 #[test]
@@ -3593,7 +3569,7 @@ fn launcher_applications_keep_selected_duplicate_on_insert() {
     install_app(&run, "test-b", "Zebra B06");
     run.keys(LAUNCHER_KEYS);
     expect_launcher(&run, true);
-    run.keys(&["zebra", "-k", "Down", "-k", "Down"]);
+    run.keys(&["zebra", "-k", "Down"]);
     expect_app_selection(&run, 1, 1);
     install_app(&run, "test-first", "Zebra A");
     expect_app_selection(&run, 2, 1);
@@ -3609,19 +3585,22 @@ fn launcher_applications_reorder_cancels_a_held_click() {
     install_app(&run, "b", "Zebra C");
     run.keys(LAUNCHER_KEYS);
     expect_launcher(&run, true);
-    run.keys(&["zebra", "-k", "Up"]);
+    run.keys(&["zebra", "-k", "Down"]);
     expect_app_selection(&run, 1, 1);
     let mut mouse = Mouse::new(&run.socket());
-    hover_app(&run, &mut mouse, RESULT_Y + RESULT_STEP, 1);
+    hover_app(&run, &mut mouse, start::row(1, 1), 1);
     mouse.button(0x110, true);
     expect_frame(&run, "pressed application", |pixels| {
-        let at = ((RESULT_Y + RESULT_STEP) * 1280 + 21) * 3;
+        let at = (start::row(1, 1) * 1280 + start::LIST) * 3;
         pixels[at..at + 3] == [64, 75, 86]
     });
     install_app(&run, "first", "Zebra A");
     expect_app_selection(&run, 2, 1);
     mouse.button(0x110, false);
+    // The ends hold. Going down from the last result stays there.
     run.keys(&["-k", "Down"]);
+    expect_app_selection(&run, 2, 1);
+    run.keys(&["-k", "Up", "-k", "Up"]);
     expect_app_selection(&run, 0, 1);
     run.keys(&["-k", "Return"]);
     expect_app(run, "first");
@@ -3635,19 +3614,17 @@ fn launcher_applications_removing_selection_never_arms_survivor() {
     let path = install_app(&run, "removed", "Zebra B");
     run.keys(LAUNCHER_KEYS);
     expect_launcher(&run, true);
-    run.keys(&["zebra", "-k", "Up"]);
+    run.keys(&["zebra", "-k", "Down"]);
     expect_app_selection(&run, 1, 1);
     fs::remove_file(path).unwrap();
     expect_frame(
         &run,
         "removed selection and no automatic replacement",
         |pixels| {
-            [RESULT_Y, RESULT_Y + RESULT_STEP]
-                .into_iter()
-                .all(|y: usize| {
-                    let at = (y * 1280 + 21) * 3;
-                    pixels[at..at + 3] == [35; 3]
-                })
+            [0, 1].into_iter().all(|i| {
+                let at = (start::row(i, 1) * 1280 + start::LIST) * 3;
+                pixels[at..at + 3] == [35; 3]
+            })
         },
     );
     run.keys(&["-k", "Return"]);
@@ -3666,31 +3643,21 @@ fn launcher_applications_narrow_scroll_back_and_open() {
     }
     run.display_command("wlr-randr", &["--output", "HEADLESS-1"], &["--scale", "2"]);
     run.keys(LAUNCHER_KEYS);
-    expect_launcher(&run, true);
+    expect_start(&run, true, 2);
     let mut mouse = Mouse::new(&run.socket());
-    // Open the list by pointer, then travel past the first two pages.
-    click_app(&run, &mut mouse, 460);
+    // Travel past the first page of the whole list, then of the results.
     run.keys(&["-k", "Home", "-k", "Page_Down", "-k", "Page_Down"]);
     expect_app_selection(&run, 4, 2);
-    run.keys(&["-k", "Escape", "-k", "Escape"]);
-    expect_launcher(&run, false);
+    run.keys(&["-k", "Escape"]);
+    expect_start(&run, false, 2);
     assert!(!run.root().join("home/launches").exists());
 
     run.keys(LAUNCHER_KEYS);
-    expect_launcher(&run, true);
-    click_app(&run, &mut mouse, 460);
-    run.keys(&[
-        "000 b06",
-        "-k",
-        "Down",
-        "-k",
-        "Page_Down",
-        "-k",
-        "Page_Down",
-    ]);
+    expect_start(&run, true, 2);
+    run.keys(&["000 b06", "-k", "Page_Down", "-k", "Page_Down"]);
     expect_app_selection(&run, 4, 2);
-    click_app(&run, &mut mouse, 468);
-    expect_app(run, "entry-10");
+    click_app(&run, &mut mouse, start::row(4, 2));
+    expect_app(run, "entry-8");
 }
 
 fn terminal_session() -> Run {
@@ -3735,6 +3702,13 @@ exec wev >/dev/null
         "[Desktop Entry]\nType=Application\nName=TestConsoleB05\nCategories=System;TerminalEmulator;\nExec={} \"one argument\" %U\n",
         program.display()
     )).unwrap();
+    let settings = home.join(".config/evergreen");
+    fs::create_dir_all(&settings).unwrap();
+    fs::write(
+        settings.join("start.toml"),
+        "favorites = ['evergreen-test-terminal.desktop']\n",
+    )
+    .unwrap();
     // Discover this session's new entry in a fresh panel.
     run.stop_component("Panel");
     run.expect("events", "panel=44 restart=1");
@@ -3749,25 +3723,38 @@ fn expect_launcher_hover(run: &Run) {
     });
 }
 
+#[track_caller]
 fn expect_launcher(run: &Run, open: bool) {
+    expect_start(run, open, 1);
+}
+
+#[track_caller]
+fn expect_start(run: &Run, open: bool, scale: usize) {
     expect_frame(run, "launcher visibility", |pixels| {
-        let at = (600 * 1280 + 16) * 3;
+        // The margin beside the card.
+        let at = (440 * 1280 + 10 * scale) * 3;
         pixels[at..at + 3].iter().all(|v| v.abs_diff(35) <= 2) == open
     });
 }
 
+#[track_caller]
 fn expect_terminal_selection(run: &Run, filtered: bool) {
-    expect_launcher_row(run, if filtered { RESULT_Y } else { HOME_APP_Y });
+    if filtered {
+        expect_app_selection(run, 0, 1);
+    } else {
+        expect_card_row(run, start::row(0, 1));
+    }
 }
 
-fn expect_launcher_row(run: &Run, y: usize) {
+#[track_caller]
+fn expect_card_row(run: &Run, y: usize) {
     expect_frame(
         run,
-        &format!("highlighted launcher entry at y={y}"),
+        &format!("highlighted row beside the list at y={y}"),
         |pixels| {
             // Sample the gutter so glyphs in a translated name cannot mask the fill.
-            let at = (y * 1280 + 21) * 3;
-            pixels[at..at + 3] == [45, 58, 72]
+            let at = (y * 1280 + start::CARD) * 3;
+            pixels[at..at + 3] == CHOSEN
         },
     );
 }
@@ -3901,9 +3888,9 @@ fn launcher_terminal_by_keyboard_and_pointer() {
     mouse.button(0x110, true);
     mouse.button(0x110, false);
     expect_launcher(&run, true);
-    mouse.move_to(75, HOME_APP_Y as u32);
+    mouse.move_to(75, start::row(0, 1) as u32);
     expect_frame(&run, "terminal row hover", |pixels| {
-        let at = (HOME_APP_Y * 1280 + 21) * 3;
+        let at = (start::row(0, 1) * 1280 + start::CARD) * 3;
         pixels[at..at + 3].iter().all(|v| v.abs_diff(57) <= 2)
     });
     mouse.button(0x110, true);
@@ -3920,6 +3907,7 @@ fn launcher_terminal_by_keyboard_and_pointer() {
     }
 }
 
+#[track_caller]
 fn expect_selection(run: &Run, x: Option<usize>) {
     expect_frame(run, &format!("keyboard selection at {x:?}"), |pixels| {
         let ring = |column| {
@@ -5003,8 +4991,6 @@ fn launcher_desktop_actions_restore_the_previous_task() {
     run.keys(LAUNCHER_KEYS);
     expect_launcher(&run, true);
     run.keys(&["exit panel", "-k", "Return"]);
-    expect_launcher(&run, true);
-    run.keys(&["-k", "Escape", "keyboard shortcuts", "-k", "Return"]);
     expect_launcher(&run, true);
     run.keys(&["-k", "Escape", "show desktop", "-k", "Return"]);
     expect_launcher(&run, false);

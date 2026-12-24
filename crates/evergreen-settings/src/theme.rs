@@ -73,8 +73,17 @@ pub fn field(theme: &Theme, status: text_input::Status) -> text_input::Style {
 
 /// Rasterize an original 24-unit line drawing in one color.
 pub fn drawing(path: &str, color: &str) -> Handle {
+    shape(path, color, "none")
+}
+
+/// The same outline with its inside painted too.
+pub fn filled(path: &str, color: &str) -> Handle {
+    shape(path, color, color)
+}
+
+fn shape(path: &str, color: &str, fill: &str) -> Handle {
     let svg = format!(
-        r##"<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24"><path d="{path}" fill="none" stroke="{color}" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"/></svg>"##
+        r##"<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24"><path d="{path}" fill="{fill}" stroke="{color}" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"/></svg>"##
     );
     crate::icons::svg(svg.as_bytes()).expect("built-in icon")
 }

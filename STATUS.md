@@ -1,8 +1,8 @@
 # Current status and handoff
 
-**2026-12-23 · [M4](ROADMAP.md) in progress · L36–L40 merged · Start redesign (L42) in design · L41 after it**
+**2026-12-23 · [M4](ROADMAP.md) in progress · L36–L40 merged · new Start menu (L42) complete on virtual displays · release 25 after L43 and L44**
 
-The test laptop has **Evergreen (Trial) 0.1.0-24** from `7677f98`, which adds the [list of missed notifications](docs/research/2026-12-23-missed-notifications.md) to release 23. All 23 installed files passed verification. Release 23 (`2f713bb`) is available for [rollback](docs/research/2026-12-21-trial-entry.md). L31–L35 merged in [PR #43](https://github.com/esotericode/evergreen/pull/43), L37 in [PR #46](https://github.com/esotericode/evergreen/pull/46), L38 in [PR #47](https://github.com/esotericode/evergreen/pull/47), L36 in [PR #48](https://github.com/esotericode/evergreen/pull/48) and L39 in [PR #49](https://github.com/esotericode/evergreen/pull/49), with a [first-search fix](docs/tracking/LOG.md) in [PR #50](https://github.com/esotericode/evergreen/pull/50). [L40](docs/research/2026-12-23-missed-notifications.md), the list of missed notifications, is in [PR #51](https://github.com/esotericode/evergreen/pull/51). The [progress log](docs/tracking/LOG.md) records the work and dated test reports.
+The test laptop has **Evergreen (Trial) 0.1.0-24** from `7677f98`, which adds the [list of missed notifications](docs/research/2026-12-23-missed-notifications.md) to release 23. All 23 installed files passed verification. Release 23 (`2f713bb`) is available for [rollback](docs/research/2026-12-21-trial-entry.md). L31–L35 merged in [PR #43](https://github.com/esotericode/evergreen/pull/43), L37 in [PR #46](https://github.com/esotericode/evergreen/pull/46), L38 in [PR #47](https://github.com/esotericode/evergreen/pull/47), L36 in [PR #48](https://github.com/esotericode/evergreen/pull/48) and L39 in [PR #49](https://github.com/esotericode/evergreen/pull/49), with a [first-search fix](docs/tracking/LOG.md) in [PR #50](https://github.com/esotericode/evergreen/pull/50). [L40](docs/research/2026-12-23-missed-notifications.md), the list of missed notifications, is in [PR #51](https://github.com/esotericode/evergreen/pull/51). [PR #52](https://github.com/esotericode/evergreen/pull/52) fixed a fault that release 24 still has: after typing `restart` in Start, Backspace left Restart selected. The [progress log](docs/tracking/LOG.md) records the work and dated test reports.
 
 ## Resume here
 
@@ -15,7 +15,14 @@ The test laptop has **Evergreen (Trial) 0.1.0-24** from `7677f98`, which adds th
 5. Let a message time out. Expect a blue dot on the [bell](docs/research/2026-12-23-missed-notifications.md). Press **Super+N**, then Enter to open it. Turn **Do Not Disturb** on, send another one and expect it only in the list.
 6. Close everything, then try **Sign out**, **Restart** and **Shut down** once each.
 
-**L41 · Join a Wi-Fi network.** The [network reading](docs/research/2026-12-21-trial-status.md) beside the clock is text only, so joining a network still takes another desktop or a terminal. Start with the design check in [AGENTS.md](AGENTS.md).
+**L42 · Start with favorites beside every application.** The maintainer [chose this design](docs/decisions/0008-start-favorites.md) on 2026-12-23. The [report](docs/research/2026-12-23-start-menu.md) has the rules and the results. Two small parts follow before the next trial package:
+
+- **L43 · Workspace switcher on the taskbar.** The arrows left Start, so a pointer has no direct control now. Show both workspaces, mark the active one and switch with one click. Use the request that Show desktop uses. Keep room for two complete window buttons at 640 logical pixels.
+- **L44 · Folders in search.** Find Home, Documents, Downloads, Music, Pictures and Videos by name and open them in the file manager. Take the file manager from the explicit default for `inode/directory`, then from the category `FileManager`. Otherwise offer no folders. Never open one with a program that merely accepts it. Check for the folder in the worker, never on the input path.
+
+Then build trial release 25, which also carries the fix from PR #52. Install it while signed out.
+
+**L41 · Join a Wi-Fi network** comes after that. The [network reading](docs/research/2026-12-21-trial-status.md) beside the clock is text only, so joining a network still takes another desktop or a terminal. Start with the design check in [AGENTS.md](AGENTS.md).
 
 - Open a list of networks from the taskbar like the [volume popup](docs/INTERACTIONS.md), by pointer and with Super+B. Show the current one, join a known or new one with its password, and disconnect.
 - Use NetworkManager, which already supplies the reading. Leave the storage of passwords to it. A password must not reach a log, a trace or a command line. Check what it asks polkit for, since there is no [password prompt for admin tasks](docs/LIMITS.md) yet.
@@ -44,6 +51,6 @@ Earlier checks cover [speaker playback](docs/research/2026-12-22-trial-audio.md)
 
 [Development guide](docs/DEVELOPMENT.md) · [GitHub workflow](.github/workflows/session.yml) · [Decision register](docs/decisions/README.md)
 
-- `./scripts/check-session --gtk`, `./scripts/check-f04` and `./scripts/check-f01` cover 228 unit tests, two private provider tests, 103 live session cases (76 without GTK), 37 live panel cases and one permission case. Twenty-seven panel cases overlap. Add `--sandbox` to F01 where supported.
+- `./scripts/check-session --gtk`, `./scripts/check-f04` and `./scripts/check-f01` cover 243 unit tests, two private provider tests, 101 live session cases (74 without GTK), 37 live panel cases and one permission case. Twenty-seven panel cases overlap. Add `--sandbox` to F01 where supported.
 - `./scripts/check-apps --locks` covers 54 isolated lock, idle, display, sleep, power and login-switch cases. `./scripts/check-apps recovery-window` checks two manager replacements and three panel restarts over a minute. These checks use isolated sessions. The [L02 input check](docs/research/2026-12-21-locked-recovery.md) now waits for KWrite to observe Super release before measuring locked input.
 - [Browser and editor checks](scripts/check-m3) cover 22 cases, or 28 with `--full` on a prepared KVM host. Report first-attempt failures separately from successful recovery.

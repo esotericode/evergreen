@@ -107,9 +107,12 @@ enum Message {
     QuickHint(window::Id),
     Icons(Vec<(String, Option<iced::widget::image::Handle>)>),
     QuickPointer(window::Id, usize, quick::Pointer),
-    Home(window::Id),
     Scroll(window::Id, iced::widget::Id, f32),
     Hover(window::Id, Entry, bool),
+    PowerClosed(window::Id),
+    /// Add or remove the selected application on the favorites card.
+    Star(window::Id),
+    FavoritesSaved(Result<(), &'static str>),
     Press(window::Id, Entry),
     Release(window::Id, Entry),
     Launched(window::Id, bool),
@@ -139,6 +142,7 @@ enum Message {
     HoverEntry(window::Id),
     Choose(window::Id, TaskAction),
     MenuKey(window::Id, keyboard::key::Named),
+    MenuTab(window::Id, bool),
 }
 
 #[derive(Default)]
@@ -350,7 +354,7 @@ impl Panel {
 
     fn dismiss(&mut self) -> Task<Message> {
         self.tray.cancel();
-        self.launcher.home();
+        self.launcher.close();
         let old = std::mem::take(&mut self.menu);
         self.notifications.leave();
         Task::batch(
@@ -743,29 +747,26 @@ impl Panel {
                 }
             }
             Message::Hover(id, entry, over) if self.menu.popup == Some(id) => {
-                if over {
-                    self.launcher.hover = Some(entry);
-                } else {
-                    if self.launcher.hover.as_ref() == Some(&entry) {
-                        self.launcher.hover = None;
-                    }
-                    if self.launcher.pressed.as_ref() == Some(&entry) {
-                        self.launcher.pressed = None;
-                    }
-                }
+                self.launcher.point(entry, over);
             }
             Message::Press(id, entry) if self.menu.popup == Some(id) => {
-                self.launcher.pressed = Some(entry);
+                self.launcher.press(entry);
             }
             Message::Release(id, entry) if self.menu.popup == Some(id) => {
-                if self.launcher.pressed.take().as_ref() == Some(&entry) {
+                if self.launcher.release(&entry) {
                     return self.update(Message::Activate(id, entry));
                 }
             }
-            Message::Home(id) if self.menu.popup == Some(id) => {
-                self.launcher.home();
-                return self.focus_search();
+            Message::PowerClosed(id) if self.menu.popup == Some(id) => {
+                if self.launcher.power_open {
+                    self.launcher.toggle_power();
+                }
             }
+            Message::Star(id) if self.menu.popup == Some(id) && self.menu.launcher() => {
+                return self.launcher.star_selected();
+            }
+            // Also after the menu closed, or a second change would be lost.
+            Message::FavoritesSaved(result) => return self.launcher.favorites_saved(result),
             Message::Launched(id, success) => {
                 if success {
                     self.launch = Launch::Idle;
@@ -911,10 +912,10 @@ impl Panel {
                 if self.menu.task.is_some() {
                     return self.task_key(id, self.direction.navigation(key));
                 }
-                if let Some(step) = self.launcher.workspace_step(self.direction.navigation(key)) {
-                    return self.update(Message::Activate(id, step));
-                }
-                return self.launcher.navigate(key);
+                return self.launcher.navigate(self.direction.navigation(key));
+            }
+            Message::MenuTab(id, back) if self.menu.popup == Some(id) && self.menu.launcher() => {
+                return self.launcher.tab(back);
             }
             Message::HoverEntry(id) if self.menu.popup == Some(id) => {
                 if let Some(menu) = &mut self.menu.task {
@@ -973,7 +974,7 @@ impl Panel {
             Message::Activate(id, entry)
                 if self.menu.popup == Some(id)
                     && self.menu.launcher()
-                    && self.launcher.entries.contains(&entry) =>
+                    && self.launcher.offers(&entry) =>
             {
                 match entry {
                     Entry::Exit => return iced::exit(),
@@ -987,11 +988,14 @@ impl Panel {
                             return self.dismiss();
                         }
                     }
-                    Entry::All => {
-                        self.launcher.show_all();
+                    Entry::Power => {
+                        // The search text and this menu would both want Escape.
+                        let _ = self.launcher.edit(String::new());
+                        self.launcher.toggle_power();
                         return self.focus_search();
                     }
-                    Entry::App(app) | Entry::Settings(app) => {
+                    Entry::Star(app, _) => return self.launcher.star(&app),
+                    Entry::App(app) | Entry::Favorite(app) | Entry::Settings(app) => {
                         if self.launch == Launch::Running {
                             return Task::none();
                         }
@@ -1020,10 +1024,6 @@ impl Panel {
                         }
                         return self.dismiss();
                     }
-                    Entry::Shortcuts | Entry::About | Entry::Power => {
-                        self.launcher.show_info(entry);
-                        return self.focus_search();
-                    }
                 }
             }
             Message::Escape(id) if self.menu.popup != Some(id) => {}
@@ -1033,6 +1033,7 @@ impl Panel {
             Message::Escape(id) if self.menu.tray.is_some() => {
                 return self.update(Message::MenuKey(id, keyboard::key::Named::Escape));
             }
+            Message::Escape(_) if self.launcher.power_open => self.launcher.toggle_power(),
             Message::Escape(_) if !self.launcher.query.is_empty() => {
                 let scroll = self.launcher.edit(String::new());
                 if self.trace {
@@ -1040,21 +1041,19 @@ impl Panel {
                 }
                 return scroll;
             }
-            Message::Escape(_) if self.launcher.in_subpage() => {
-                self.launcher.home();
-                return self.focus_search();
-            }
             Message::Escape(_) => return self.dismiss(),
             Message::Trace(event) if self.trace => println!("{event}"),
-            Message::SurfaceSize(bg, _, height) if self.menu.backgrounds.first() == Some(&bg) => {
+            Message::SurfaceSize(bg, width, height)
+                if self.menu.backgrounds.first() == Some(&bg) =>
+            {
                 let Some(id) = self.menu.popup else {
                     return Task::none();
                 };
-                let layout = launcher::Layout::for_height(height);
+                let layout = launcher::Layout::new(width.max(0) as u32, height);
                 if let Some(mut settings) = self.menu.show.take() {
                     if self.menu.launcher() {
                         self.launcher.layout = layout;
-                        settings.size = LayerSize::px(launcher::Layout::WIDTH, layout.height());
+                        settings.size = LayerSize::px(layout.width, layout.height());
                     }
                     return Task::done(Message::NewLayerShell { settings, id });
                 }
@@ -1135,7 +1134,9 @@ impl Panel {
     // Something private should not appear over a presentation either.
     fn notification_mode(&self) -> notifications::Mode {
         use notifications::Mode;
-        let menu = self.menu.popup.is_some() && (!self.menu.launcher() || self.compact());
+        // Start and a card fit beside each other from this width.
+        let narrow = self.bar_width > 0 && self.bar_width < 912;
+        let menu = self.menu.popup.is_some() && (!self.menu.launcher() || narrow);
         if self.outputs.is_empty() || menu || !self.tasks.unlocked() {
             Mode::Hidden
         } else if self.tasks.fullscreen() {
@@ -1362,7 +1363,7 @@ mod tests {
 
     #[test]
     fn launcher_fits_the_bar_output_and_cancels_before_a_layout_change() {
-        let mut panel = Panel::new(shell::channel().1, true, false);
+        let mut panel = Panel::new(shell::channel().1, false, false);
         let _ = panel.update(Message::OutputAdded(7, 720));
         let _ = panel.update(Message::OutputAdded(9, 720));
         let _ = panel.update(Message::Toggle);
@@ -1372,19 +1373,19 @@ mod tests {
         assert!(panel.menu.show.is_some());
         let _ = panel.update(Message::SurfaceSize(primary, 640, 316));
         assert!(panel.menu.show.is_none());
-        assert_eq!(panel.launcher.layout.height(), 268);
+        assert_eq!(panel.launcher.layout.height(), 276);
         let popup = panel.menu.popup.unwrap();
-        let _ = panel.update(Message::Press(popup, Entry::All));
+        let _ = panel.update(Message::Press(popup, Entry::Power));
         let _ = panel.update(Message::SurfaceSize(primary, 640, 320));
         assert_eq!(panel.menu.popup, Some(popup));
         let _ = panel.update(Message::SurfaceSize(primary, 1280, 676));
-        assert!(panel.menu.popup.is_none() && panel.launcher.pressed.is_none());
+        assert!(panel.menu.popup.is_none() && !panel.launcher.release(&Entry::Power));
         let _ = panel.update(Message::Toggle);
         let new = panel.menu.backgrounds[0];
         let _ = panel.update(Message::SurfaceSize(new, 1280, 676));
-        assert_eq!(panel.launcher.layout.height(), 360);
-        let _ = panel.update(Message::Release(popup, Entry::All));
-        assert!(!panel.launcher.all);
+        assert_eq!(panel.launcher.layout.height(), 456);
+        let _ = panel.update(Message::Release(popup, Entry::Power));
+        assert!(!panel.launcher.power_open);
     }
 
     #[test]

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! Validate the whole snapshot on both external reload and graphical edits.
 pub mod desktop;
+pub mod favorites;
 pub mod icons;
 pub mod theme;
 pub mod touchpad;
@@ -192,7 +193,8 @@ pub fn path() -> Option<PathBuf> {
     config_home(redirect).map(|root| root.join("evergreen/settings.toml"))
 }
 
-fn desktop_id(s: &str) -> bool {
+/// Whether a desktop ID can be stored in a preference.
+pub fn desktop_id(s: &str) -> bool {
     s.len() > ".desktop".len()
         && s.ends_with(".desktop")
         && !s.contains(['/', ':'])
@@ -492,8 +494,15 @@ fn lock_directory(dir: &Path) -> Result<fs::File, &'static str> {
     // The file itself changes inode on every save. Serialize cooperating
     // writers on the directory, including first creation.
     let directory = fs::File::open(dir).map_err(|_| WRITE_FAILED)?;
-    flock(&directory, FlockOperation::NonBlockingLockExclusive).map_err(|_| CONFLICT)?;
-    Ok(directory)
+    // Start and Settings can save at the same moment, into different files.
+    // Neither holds the lock for long.
+    for _ in 0..20 {
+        if flock(&directory, FlockOperation::NonBlockingLockExclusive).is_ok() {
+            return Ok(directory);
+        }
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    }
+    Err(CONFLICT)
 }
 
 fn edit_at(path: &Path, change: Change<'_>) -> Result<(), &'static str> {

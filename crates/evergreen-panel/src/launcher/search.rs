@@ -18,33 +18,47 @@ pub fn field<'a>(
     id: window::Id,
     query: &str,
     dir: Direction,
+    ring: bool,
     lost_focus: &'a std::cell::Cell<bool>,
 ) -> Element<'a, Message> {
     let field = Element::new(Search {
         lost_focus,
         id,
         dir,
-        input: input(id, query, dir),
+        ring,
+        input: input(id, query, dir, ring),
     });
     stack![
         field,
         container(icon(Symbol::Search, 18))
             .width(Length::Fill)
             .align_x(dir.start())
-            .center_y(38)
+            .center_y(super::ROW)
+            // Center it under the icons of the list and start the text where
+            // their names start.
             .padding([0, 11])
     ]
     .into()
 }
 
-fn input(id: window::Id, query: &str, dir: Direction) -> TextInput<'static, Message> {
+fn input(id: window::Id, query: &str, dir: Direction, ring: bool) -> TextInput<'static, Message> {
     text_input("Search menu", query)
         .id(QUERY)
-        .size(15)
-        // Start the text where the names in the list start.
-        .padding(dir.padding(9., 42.))
+        .size(14)
+        .line_height(iced::Pixels(20.))
+        .padding(dir.padding(8., 44.))
         .align_x(dir.start())
-        .style(theme::field)
+        // One ring in the menu shows where Enter goes. The field has it only
+        // while no row does.
+        .style(move |theme, status| {
+            let mut style = theme::field(theme, status);
+            style.border = if ring {
+                style.border.width(1.5)
+            } else {
+                style.border.color(theme::EDGE)
+            };
+            style
+        })
         .on_input(move |query| Message::Search(id, query))
         .on_submit(Message::Submit(id))
 }
@@ -52,6 +66,7 @@ fn input(id: window::Id, query: &str, dir: Direction) -> TextInput<'static, Mess
 struct Search<'a> {
     lost_focus: &'a std::cell::Cell<bool>,
     dir: Direction,
+    ring: bool,
     id: window::Id,
     input: TextInput<'static, Message>,
 }
@@ -82,7 +97,7 @@ impl Widget<Message, Theme, Renderer> for Search<'_> {
             // before the panel processes any messages or rebuilds the view.
             // Reset the widget's local value now, preserving the input tree.
             if !repeat {
-                self.input = input(self.id, "", self.dir);
+                self.input = input(self.id, "", self.dir, self.ring);
                 tree.state
                     .downcast_mut::<text_input::State<<Renderer as text::Renderer>::Paragraph>>()
                     .focus();
@@ -92,16 +107,39 @@ impl Widget<Message, Theme, Renderer> for Search<'_> {
             shell.capture_event();
             return;
         }
+        let focused = tree
+            .state
+            .downcast_ref::<text_input::State<<Renderer as text::Renderer>::Paragraph>>()
+            .is_focused();
         if let Event::Keyboard(keyboard::Event::KeyPressed {
-            key: keyboard::Key::Named(key),
+            key,
+            physical_key,
+            modifiers,
+            repeat: false,
             ..
         }) = event
-            && tree
-                .state
-                .downcast_ref::<text_input::State<<Renderer as text::Renderer>::Paragraph>>()
-                .is_focused()
+            && focused
+            && *modifiers == keyboard::Modifiers::CTRL
+            // By position on keyboards without Latin letters.
+            && key.to_latin(*physical_key) == Some('d')
+        {
+            shell.publish(Message::Star(self.id));
+            shell.capture_event();
+            return;
+        }
+        if let Event::Keyboard(keyboard::Event::KeyPressed {
+            key: keyboard::Key::Named(key),
+            modifiers,
+            ..
+        }) = event
+            && focused
         {
             use keyboard::key::Named::*;
+            if *key == Tab {
+                shell.publish(Message::MenuTab(self.id, modifiers.shift()));
+                shell.capture_event();
+                return;
+            }
             // Return reaches the panel through this field. An arrow sent any
             // other way can fall behind it and leave the wrong row selected.
             let vertical = matches!(key, ArrowUp | ArrowDown | PageUp | PageDown);
@@ -112,6 +150,16 @@ impl Widget<Message, Theme, Renderer> for Search<'_> {
             if vertical {
                 return;
             }
+        }
+        // A press on a row would take the focus, and with it any key that
+        // arrives before the panel can give it back.
+        let press = matches!(
+            event,
+            Event::Mouse(mouse::Event::ButtonPressed(_))
+                | Event::Touch(iced::touch::Event::FingerPressed { .. })
+        );
+        if press && !cursor.is_over(layout.bounds()) {
+            return;
         }
         self.input.update(
             tree, event, layout, cursor, renderer, clipboard, shell, viewport,

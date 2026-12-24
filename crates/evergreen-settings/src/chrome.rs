@@ -34,10 +34,11 @@ pub enum Symbol {
     Lock,
     Power,
     Plug,
+    Keys,
     Check,
 }
 
-const PATHS: [&str; 13] = [
+const PATHS: [&str; 14] = [
     "M5 4h14q2 0 2 2v12q0 2-2 2H5q-2 0-2-2V6q0-2 2-2z M3 16l5-5 5 5 3-3 5 5 M15.5 8.5h.1",
     "M4 4h6v6H4z M14 4h6v6h-6z M4 14h6v6H4z M14 14h6v6h-6z",
     "M5 4h14q2 0 2 2v12q0 2-2 2H5q-2 0-2-2V6q0-2 2-2z M3 15h18 M6.5 17.5h3",
@@ -51,6 +52,7 @@ const PATHS: [&str; 13] = [
     "M6 10h12q2 0 2 2v7q0 2-2 2H6q-2 0-2-2v-7q0-2 2-2z M7 10V7a5 5 0 0 1 10 0v3 M12 14v3",
     "M4 6h13q2 0 2 2v8q0 2-2 2H4q-2 0-2-2V8q0-2 2-2z M22 10v4 M6 10v4 M10 10v4",
     "M8 3v5 M16 3v5 M5 8h14v3a7 7 0 0 1-14 0z M12 18v4",
+    "M4 5h16q2 0 2 2v10q0 2-2 2H4q-2 0-2-2V7q0-2 2-2z M6 9h.1M10 9h.1M14 9h.1M18 9h.1 M6 12h.1M10 12h.1M14 12h.1M18 12h.1 M8 15h8",
 ];
 
 pub fn symbol(symbol: Symbol, size: u32) -> image::Image {
@@ -415,13 +417,19 @@ pub fn card<'a>(content: impl Into<Element<'a, Message>>) -> Element<'a, Message
 
 /// A card that is only as tall as its rows and scrolls once they don't fit.
 pub fn list<'a>(id: &'static str, rows: impl Into<Element<'a, Message>>) -> Element<'a, Message> {
-    card(
-        scrollable(rows)
-            .id(id)
-            .width(Fill)
-            .direction(theme::scrollbar(4))
-            .style(theme::scroller),
-    )
+    card(scrolling(id, rows))
+}
+
+pub fn scrolling<'a>(
+    id: &'static str,
+    rows: impl Into<Element<'a, Message>>,
+) -> Element<'a, Message> {
+    scrollable(rows)
+        .id(id)
+        .width(Fill)
+        .direction(theme::scrollbar(4))
+        .style(theme::scroller)
+        .into()
 }
 
 pub struct Choice<'a> {

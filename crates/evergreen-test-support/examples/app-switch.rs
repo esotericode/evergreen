@@ -36,6 +36,7 @@ fn main() {
             "send-right" => keys.chord(64 | 1, 106),
             "menu" => keys.chord(8, 59), // Alt+F1
             "previous-entry" => keys.chord(0, 103),
+            "next-column" => keys.chord(0, 106),
             "lock-query" => {
                 for code in [38, 24, 46, 37] {
                     keys.chord(0, code);

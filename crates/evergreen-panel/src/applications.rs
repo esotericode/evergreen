@@ -10,6 +10,10 @@ use evergreen_settings::{
     TERMINAL as PREFERENCE,
     desktop::{self, Installed},
 };
+/// The Settings app, and two of its pages that Start finds by name.
+pub const SETTINGS: &str = "evergreen-settings.desktop";
+pub const SHORTCUTS: &str = "evergreen-settings-shortcuts.desktop";
+pub const ABOUT: &str = "evergreen-settings-about.desktop";
 pub const LAUNCH_TIMEOUT: Duration = Duration::from_secs(1);
 
 // Use the boot clock so suspend also ages a queued menu activation.
@@ -18,11 +22,55 @@ pub fn now() -> Duration {
     clock_gettime(ClockId::Boottime).try_into().unwrap()
 }
 
+// People search for "photo", not for Gwenview or an image viewer. The desktop
+// file's categories say what an application is without a list of their names.
+// The kinds before the gap are also suggested as favorites, in this order.
+type Kind = (&'static [&'static str], &'static [&'static str]);
+const KINDS: [Kind; 6] = [
+    (&["Email"], &["email", "mail"]),
+    (&["WordProcessor"], &["word processor"]),
+    (&["TextEditor"], &["notes", "notepad"]),
+    (
+        &["Graphics", "Viewer"],
+        &["photo", "photos", "picture", "pictures", "image", "images"],
+    ),
+    (
+        &["Player", "Video"],
+        &["video", "videos", "movie", "movies"],
+    ),
+    (&["Calculator"], &["calculator"]),
+];
+const MORE_KINDS: [Kind; 5] = [
+    (&["FileManager"], &["files", "folders"]),
+    (&["WebBrowser"], &["browser", "web", "internet"]),
+    (
+        &["TerminalEmulator"],
+        &["terminal", "console", "command line"],
+    ),
+    (&["Player", "Audio"], &["music", "audio player"]),
+    (&["Mixer"], &["sound", "audio", "volume"]),
+];
+
+fn kinds(categories: &[&str]) -> (impl Iterator<Item = &'static str>, Option<usize>) {
+    let is = |kind: &Kind| kind.0.iter().all(|c| categories.contains(c));
+    let words: Vec<_> = KINDS
+        .iter()
+        .chain(&MORE_KINDS)
+        .filter(|kind| is(kind))
+        .flat_map(|kind| kind.1.iter().copied())
+        .collect();
+    (words.into_iter(), KINDS.iter().position(is))
+}
+
 #[derive(Debug, PartialEq, Eq)]
 pub struct Application {
     pub id: String,
     pub lowercase: String,
-    pub aliases: Vec<String>,
+    /// What it is, in the words of its author and in everyday ones.
+    pub roles: Vec<String>,
+    pub keywords: Vec<String>,
+    /// Its place among the first favorites of a new profile.
+    pub suggested: Option<usize>,
     pub generic_name: Option<String>,
     pub icon: Option<String>,
     terminal: bool,
@@ -46,15 +94,30 @@ impl Application {
             directory,
         } = app;
         let generic_name = entry.generic_name(languages);
+        let categories = entry.categories().unwrap_or_default();
+        let (words, suggested) = kinds(&categories);
+        // No category tells a system monitor from the tools around it.
+        let untranslated: [Option<_>; 2] = [
+            entry.name::<&str>(&[]).map(|s| s.into_owned()),
+            entry.generic_name::<&str>(&[]).map(|s| s.into_owned()),
+        ];
+        let monitor = untranslated.iter().flatten().any(|s| s == "System Monitor");
         Self {
             id,
             lowercase: name.to_lowercase(),
-            aliases: generic_name
-                .clone()
-                .into_iter()
-                .chain(entry.keywords(languages).unwrap_or_default())
+            roles: generic_name
+                .iter()
+                .map(|role| role.to_lowercase())
+                .chain(words.map(str::to_owned))
+                .chain(monitor.then(|| "task manager".to_owned()))
+                .collect(),
+            keywords: entry
+                .keywords(languages)
+                .unwrap_or_default()
+                .iter()
                 .map(|s| s.to_lowercase())
                 .collect(),
+            suggested: suggested.or(monitor.then_some(KINDS.len())),
             generic_name: generic_name
                 .map(|role| role.trim().to_owned())
                 .filter(|role| {
@@ -76,6 +139,11 @@ impl Application {
         }
     }
 
+    /// Settings, or one of its pages. The shell draws their icons.
+    pub fn builtin(&self) -> bool {
+        self.file.is_none()
+    }
+
     // Only shorten a title when a separate icon or caption identifies the app.
     pub fn document_title<'a>(&self, title: &'a str) -> &'a str {
         for separator in [" — ", " – ", " - "] {
@@ -91,7 +159,11 @@ impl Application {
 
     // The trial installs all Evergreen executables side by side, outside
     // PATH. Offer Settings through the normal app list only in this session.
-    fn settings() -> Option<Self> {
+    fn settings() -> Vec<Self> {
+        Self::built_in().unwrap_or_default()
+    }
+
+    fn built_in() -> Option<Vec<Self>> {
         if !env::args_os().any(|arg| arg == "--panel-state") {
             return None;
         }
@@ -101,25 +173,58 @@ impl Application {
         if !program.is_file() || access(&program, Access::EXEC_OK).is_err() {
             return None;
         }
-        Some(Self {
-            id: "evergreen-settings.desktop".into(),
-            name: "Evergreen Settings".into(),
-            lowercase: "evergreen settings".into(),
-            aliases: vec![
-                "wallpaper".into(),
-                "background".into(),
-                "touchpad".into(),
-                "tap to click".into(),
-            ],
+        let page = |id: &str, name: &str, roles: &[&str], keywords: &[&str], args: &[&str]| Self {
+            id: id.into(),
+            name: name.into(),
+            lowercase: name.to_lowercase(),
+            roles: roles.iter().map(|&s| s.into()).collect(),
+            keywords: keywords.iter().map(|&s| s.into()).collect(),
+            suggested: None,
             generic_name: None,
             icon: Some("preferences-system".into()),
-            full_name: None,
+            full_name: Some("Evergreen Settings".into()),
             file: None,
             terminal: false,
-            program,
-            args: vec![],
+            program: program.clone(),
+            args: args.iter().map(|&s| s.into()).collect(),
             directory: None,
-        })
+        };
+        Some(vec![
+            page(
+                SETTINGS,
+                "Settings",
+                &["evergreen settings"],
+                &[
+                    "wallpaper",
+                    "background",
+                    "dark",
+                    "light",
+                    "theme",
+                    "taskbar",
+                    "touchpad",
+                    "tap to click",
+                    "mouse",
+                    "battery",
+                    "screen lock",
+                    "default applications",
+                ],
+                &[],
+            ),
+            page(
+                SHORTCUTS,
+                "Keyboard shortcuts",
+                &[],
+                &["keys", "hotkeys"],
+                &["--page", "shortcuts"],
+            ),
+            page(
+                ABOUT,
+                "About Evergreen",
+                &[],
+                &["version"],
+                &["--page", "about"],
+            ),
+        ])
     }
 
     fn entries(
@@ -128,7 +233,7 @@ impl Application {
     ) -> impl Iterator<Item = Self> {
         let languages = get_languages_from_env();
         let settings = Self::settings();
-        let installed = desktop::installed(paths, target, settings.is_some())
+        let installed = desktop::installed(paths, target, !settings.is_empty())
             .map(move |app| Self::from_entry(app, &languages));
         settings
             .into_iter()
@@ -228,16 +333,22 @@ impl Application {
 #[derive(Debug, Default, PartialEq, Eq)]
 pub struct Catalog {
     pub apps: Vec<Arc<Application>>,
+    /// Pages of Settings. Only a search shows them.
+    pub pages: Vec<Arc<Application>>,
     pub terminal: Option<Arc<Application>>,
     pub duplicates: HashSet<String>,
     pub quick_launch: Vec<String>,
+    /// Chosen by the user. Until then Start suggests some.
+    pub favorites: Option<Vec<String>>,
     pub wallpaper: crate::wallpaper::Wallpaper,
     pub settings_error: Option<&'static str>,
 }
 
 impl Catalog {
     pub fn read(paths: impl Iterator<Item = PathBuf>, preferred: Option<&str>) -> Self {
-        let mut apps: Vec<_> = Application::entries(paths, None).map(Arc::new).collect();
+        let (pages, mut apps): (Vec<_>, Vec<_>) = Application::entries(paths, None)
+            .map(Arc::new)
+            .partition(|app| app.builtin() && app.id != SETTINGS);
         let terminal = apps
             .iter()
             .filter(|app| app.terminal && preferred.is_none_or(|id| id == app.id))
@@ -251,6 +362,7 @@ impl Catalog {
             .collect();
         Self {
             apps,
+            pages,
             terminal,
             duplicates,
             ..Self::default()
