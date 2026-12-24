@@ -1,15 +1,18 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! Trial indicators and output controls. Disposable sessions never connect to the host bus.
-use crate::Message;
+use crate::{
+    Message,
+    battery::{Battery, Meter},
+    objects::Properties,
+};
 use evergreen_panel::audio;
 use iced::{
-    Color, Element, Task,
+    Task,
     futures::{FutureExt, SinkExt, StreamExt, channel::mpsc::Sender, stream::select_all},
-    widget::{container, text},
 };
 use std::time::Duration;
 use tokio::time::{sleep, timeout};
-use zbus::{Connection, MessageStream, as_variant::Deserialize, connection::Builder};
+use zbus::{Connection, MessageStream, OwnedVariant, connection::Builder};
 
 const UP: &str = "org.freedesktop.UPower";
 const POWER: &str = "/org/freedesktop/UPower";
@@ -19,76 +22,50 @@ const DEADLINE: Duration = Duration::from_secs(2);
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum Update {
-    Power(Option<String>),
+    /// An error if the service does not answer or makes no sense.
+    Battery(Result<Option<Battery>, ()>),
     Audio(audio::Snapshot),
 }
 
 #[derive(Default)]
 pub struct Status {
-    power: Option<String>,
+    pub battery: Meter,
     pub audio: Option<audio::Snapshot>,
 }
 
 impl Status {
     pub fn update(&mut self, update: Update) {
         match update {
-            Update::Power(label) => self.power = label,
+            Update::Battery(reading) => self.battery.update(reading),
             Update::Audio(reading) => self.audio = Some(reading),
         }
     }
-
-    pub fn view(&self, narrow: bool) -> Option<Element<'_, Message>> {
-        // A fixed slot keeps a power transition from moving a task under the
-        // pointer.
-        let (size, width) = if narrow { (12, 76) } else { (13, 108) };
-        let label = text(self.power.as_deref()?)
-            .size(size)
-            .wrapping(text::Wrapping::None)
-            .color(Color::from_rgb8(230, 230, 230));
-        Some(container(label).center_x(width).into())
-    }
 }
 
-fn power(on_battery: bool, percentage: f64) -> Option<String> {
-    if !(0.0..=100.0).contains(&percentage) {
-        return None;
-    }
-    let source = if on_battery { "Battery" } else { "AC" };
-    Some(format!("{source} {:.0}%", percentage.round()))
-}
-
-async fn get<T: zbus::Type + serde::de::DeserializeOwned>(
-    conn: &Connection,
-    service: &str,
-    path: &str,
-    interface: &str,
-    key: &str,
-) -> Option<T> {
+async fn ask<B, T>(conn: &Connection, path: &str, method: &str, body: &B) -> Option<T>
+where
+    B: serde::Serialize + zbus::DynamicType + Sync,
+    T: zbus::Type + serde::de::DeserializeOwned,
+{
     let reply = conn
         .call_method(
-            Some(service),
+            Some(UP),
             path,
             Some("org.freedesktop.DBus.Properties"),
-            "Get",
-            &(interface, key),
+            method,
+            body,
         )
         .await
         .ok()?;
-    Some(reply.body().deserialize::<Deserialize<'_, T>>().ok()?.0)
+    reply.body().deserialize().ok()
 }
 
-fn unavailable() -> Update {
-    Update::Power(Some("Power —".into()))
-}
-
-async fn read(conn: &Connection) -> Option<Update> {
-    if !get::<bool>(conn, UP, DISPLAY, DEVICE, "IsPresent").await? {
-        return Some(Update::Power(None));
-    }
-    Some(Update::Power(Some(power(
-        get(conn, UP, POWER, UP, "OnBattery").await?,
-        get(conn, UP, DISPLAY, DEVICE, "Percentage").await?,
-    )?)))
+async fn read(conn: &Connection) -> Result<Option<Battery>, ()> {
+    let device: Properties = ask(conn, DISPLAY, "GetAll", &(DEVICE,)).await.ok_or(())?;
+    let source: OwnedVariant = ask(conn, POWER, "Get", &(UP, "OnBattery"))
+        .await
+        .ok_or(())?;
+    Battery::read(bool::try_from(source).map_err(|_| ())?, &device)
 }
 
 async fn watch(builder: Builder<'_>, output: &mut Sender<Update>) -> zbus::Result<()> {
@@ -108,9 +85,9 @@ async fn watch(builder: Builder<'_>, output: &mut Sender<Update>) -> zbus::Resul
     .map_err(|_| zbus::Error::Failure("Status bus timeout".into()))??;
     let mut last = None;
     loop {
-        let reading = timeout(DEADLINE, read(&conn)).await.ok().flatten();
-        let retry = reading.is_none();
-        let update = reading.unwrap_or_else(unavailable);
+        let reading = timeout(DEADLINE, read(&conn)).await.unwrap_or(Err(()));
+        let retry = reading.is_err();
+        let update = Update::Battery(reading);
         if last.as_ref() != Some(&update) {
             if output.send(update.clone()).await.is_err() {
                 return Ok(());
@@ -139,7 +116,7 @@ pub fn start(enabled: bool) -> Task<Message> {
         iced::stream::channel(1, async move |mut output| {
             loop {
                 if watch(Builder::system(), &mut output).await.is_ok()
-                    || output.send(unavailable()).await.is_err()
+                    || output.send(Update::Battery(Err(()))).await.is_err()
                 {
                     return;
                 }

@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 mod applications;
+mod battery;
 mod bluetooth;
 mod clock;
 mod controls;
@@ -156,6 +157,7 @@ enum Message {
     Network(network::Event),
     Bluetooth(bluetooth::Event),
     VolumeOpen,
+    BatteryOpen,
     VolumeEdit(window::Id, evergreen_panel::audio::Edit),
     SpecialKey(evergreen_state::SpecialPress),
     Media(media::Event),
@@ -183,6 +185,7 @@ struct Menu {
     task: Option<tasks::Menu>,
     tray: Option<tray::Menu>,
     volume: bool,
+    battery: bool,
     network: bool,
     bluetooth: bool,
     notifications: bool,
@@ -196,7 +199,7 @@ impl Menu {
 
     /// A popup of the controls beside the clock.
     fn status(&self) -> bool {
-        self.tray.is_some() || self.volume || self.fitted()
+        self.tray.is_some() || self.volume || self.battery || self.fitted()
     }
 
     /// A list that is as tall as its rows.
@@ -487,11 +490,8 @@ impl Panel {
                 self.bluetooth.update(update);
                 let present = self.bluetooth.present();
                 if std::mem::replace(&mut self.tray.bluetooth, present) != present {
-                    let compact = self.compact();
-                    if let Some(menu) = &mut self.menu.tray {
-                        let action = menu.refresh(&self.tray, compact);
-                        return self.tray_action(action);
-                    }
+                    let selection = self.refresh_tray();
+                    return Task::batch([selection, self.fit_bluetooth()]);
                 }
             }
             Event::Open => {
@@ -532,6 +532,16 @@ impl Panel {
         self.fit_network()
     }
 
+    /// The controls beside the clock changed.
+    fn refresh_tray(&mut self) -> Task<Message> {
+        let compact = self.compact();
+        let Some(menu) = &mut self.menu.tray else {
+            return Task::none();
+        };
+        let action = menu.refresh(&self.tray, compact);
+        self.tray_action(action)
+    }
+
     fn tray_action(&mut self, action: tray::Action) -> Task<Message> {
         match action {
             tray::Action::Notifications => {
@@ -559,6 +569,11 @@ impl Panel {
                 self.menu.volume = true;
                 self.resize(Some(volume::SIZE))
             }
+            tray::Action::Battery => {
+                self.menu.tray = None;
+                self.menu.battery = true;
+                self.resize(Some(battery::SIZE))
+            }
             tray::Action::Stay => Task::none(),
             tray::Action::Close => self.dismiss(),
             tray::Action::Activate(id) => {
@@ -584,6 +599,8 @@ impl Panel {
         let hide_hint = self.quick.cancel();
         let (size, inset, namespace) = if self.menu.volume {
             (volume::SIZE, 12, "evergreen-volume")
+        } else if self.menu.battery {
+            (battery::SIZE, 12, "evergreen-battery")
         } else if self.menu.network {
             (self.network.size(), 12, "evergreen-network")
         } else if self.menu.bluetooth {
@@ -856,6 +873,14 @@ impl Panel {
                 self.menu.volume = true;
                 return self.open_menu(None, 12);
             }
+            Message::BatteryOpen
+                if self.menu.popup.is_none()
+                    && self.tasks.access() == Some(evergreen_state::TaskAccess::Available)
+                    && !self.outputs.is_empty() =>
+            {
+                self.menu.battery = true;
+                return self.open_menu(None, 12);
+            }
             Message::VolumeEdit(id, edit) if self.menu.popup == Some(id) && self.menu.volume => {
                 if let Some(audio) = self.status.as_mut().and_then(|s| s.audio.as_mut())
                     && let Some(target) = &audio.target
@@ -873,15 +898,11 @@ impl Panel {
             Message::Tray(change) => {
                 let refresh = matches!(change, tray::Change::Icons(_) | tray::Change::Unavailable);
                 let activated = self.tray.update(change);
-                let compact = self.compact();
-                if let Some(menu) = &mut self.menu.tray {
-                    if activated {
-                        return self.dismiss();
-                    }
-                    if refresh {
-                        let action = menu.refresh(&self.tray, compact);
-                        return self.tray_action(action);
-                    }
+                if activated && self.menu.tray.is_some() {
+                    return self.dismiss();
+                }
+                if refresh {
+                    return self.refresh_tray();
                 }
             }
             Message::QuickHint(token) => {
@@ -1078,6 +1099,9 @@ impl Panel {
                     }
                     return Task::none();
                 }
+                if self.menu.battery {
+                    return Task::none();
+                }
                 if self.menu.network {
                     self.network.key(self.direction.navigation(key));
                     return self.fit_network();
@@ -1250,7 +1274,9 @@ impl Panel {
                     self.fit_bluetooth()
                 };
             }
-            Message::Escape(_) if self.menu.volume || self.menu.notifications => {
+            Message::Escape(_)
+                if self.menu.volume || self.menu.battery || self.menu.notifications =>
+            {
                 return self.dismiss();
             }
             Message::Escape(id) if self.menu.tray.is_some() => {
@@ -1315,6 +1341,13 @@ impl Panel {
                     // output. Destroy its surface before accepting new input.
                     if changed {
                         return self.dismiss();
+                    }
+                    let present = status.battery.present();
+                    if std::mem::replace(&mut self.tray.battery, present) != present {
+                        if self.menu.battery {
+                            return self.dismiss();
+                        }
+                        return self.refresh_tray();
                     }
                 }
             }
@@ -1384,6 +1417,11 @@ impl Panel {
         if self.menu.popup == Some(id) {
             if self.menu.volume {
                 return volume::popup(id, self.status.as_ref().and_then(|s| s.audio.as_ref()), dir);
+            }
+            if self.menu.battery
+                && let Some(status) = &self.status
+            {
+                return status.battery.popup(dir);
             }
             if self.menu.network {
                 return self.network.popup(id, dir);
@@ -1455,7 +1493,6 @@ impl Panel {
                     .flatten(),
                 self.tray
                     .view(compact, enabled, self.menu.tray.as_ref(), dir),
-                self.status.as_ref().and_then(|s| s.view(width < 1000.)),
                 (!self.standalone).then(|| self.notifications.bell(
                     enabled,
                     self.menu.notifications || focused(tray::Menu::bell_selected),
@@ -1475,6 +1512,11 @@ impl Panel {
                     s.audio.as_ref(),
                     enabled,
                     self.menu.volume || focused(tray::Menu::volume_selected),
+                    compact,
+                )),
+                self.status.as_ref().and_then(|s| s.battery.button(
+                    enabled,
+                    self.menu.battery || focused(tray::Menu::battery_selected),
                     compact,
                 )),
                 container(text(&self.clock).size(14)).padding([0, if compact { 7 } else { 10 }]),

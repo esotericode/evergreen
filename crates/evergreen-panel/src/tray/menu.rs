@@ -13,6 +13,7 @@ pub enum Target {
     Volume,
     Network,
     Bluetooth,
+    Battery,
     Notifications,
     More,
     Item(u64),
@@ -60,6 +61,7 @@ pub enum Action {
     Volume,
     Network,
     Bluetooth,
+    Battery,
     Notifications,
     Stay,
     Resize,
@@ -79,6 +81,9 @@ impl Menu {
         if tray.system {
             groups.bar.extend([Target::Network, Target::Volume]);
         }
+        if tray.battery {
+            groups.bar.push(Target::Battery);
+        }
         groups
     }
 
@@ -92,6 +97,10 @@ impl Menu {
 
     pub fn bluetooth_selected(&self) -> bool {
         self.selected == Target::Bluetooth
+    }
+
+    pub fn battery_selected(&self) -> bool {
+        self.selected == Target::Battery
     }
 
     pub fn bell_selected(&self) -> bool {
@@ -165,6 +174,9 @@ impl Menu {
         }
         if key == Enter && self.bluetooth_selected() {
             return Action::Bluetooth;
+        }
+        if key == Enter && self.battery_selected() {
+            return Action::Battery;
         }
         if key == Enter && self.bell_selected() {
             return Action::Notifications;
@@ -252,6 +264,11 @@ mod tests {
         assert_eq!(menu.key(Enter), Action::Bluetooth);
         tray.bluetooth = false;
         assert_eq!(menu.refresh(&tray, true), Action::Close);
+        menu.selected = Target::Volume;
+        tray.battery = true;
+        assert_eq!(menu.refresh(&tray, true), Action::Stay);
+        menu.key(End);
+        assert_eq!(menu.key(Enter), Action::Battery);
         menu.selected = Target::Notifications;
         menu.key(ArrowLeft);
         assert_eq!(menu.key(Enter), Action::Activate(1));

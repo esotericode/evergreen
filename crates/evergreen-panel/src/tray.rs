@@ -39,6 +39,8 @@ pub struct Tray {
     system: bool,
     /// Its button is only there if the computer has an adapter.
     pub bluetooth: bool,
+    /// Only there if the computer has one.
+    pub battery: bool,
     items: Vec<(u64, Icon)>,
     commands: Option<mpsc::Sender<u64>>,
     failed: bool,
@@ -194,7 +196,11 @@ impl Tray {
                         });
                     items.push(more.into());
                 }
-                Target::Volume | Target::Network | Target::Bluetooth | Target::Notifications => {
+                Target::Volume
+                | Target::Network
+                | Target::Bluetooth
+                | Target::Battery
+                | Target::Notifications => {
                     unreachable!("system controls are separate from app registrations")
                 }
                 Target::Item(id) => items.push(self.cell(id, focus, enabled, false)),
@@ -211,6 +217,7 @@ impl Tray {
             Target::Volume => "Volume".to_owned(),
             Target::Network => "Network".to_owned(),
             Target::Bluetooth => "Bluetooth".to_owned(),
+            Target::Battery => "Battery".to_owned(),
             Target::Notifications => "Notifications".to_owned(),
             Target::More => format!("Hidden icons ({})", hidden.len()),
             Target::Item(id) => self
