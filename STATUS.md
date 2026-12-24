@@ -1,6 +1,6 @@
 # Current status and handoff
 
-**2026-12-23 · [M4](ROADMAP.md) in progress · L36–L40 merged · new Start menu (L42), workspace switcher (L43) and folders in search (L44) merged · trial release 25 installed · L41 next**
+**2026-12-23 · [M4](ROADMAP.md) in progress · L36–L40 merged · new Start menu (L42), workspace switcher (L43) and folders in search (L44) merged · trial release 25 installed · new Start button (L45) complete on virtual displays · L41 next**
 
 The test laptop has **Evergreen (Trial) 0.1.0-25** from `9344424`, which adds the [new Start menu](docs/research/2026-12-23-start-menu.md), the [workspace switcher](docs/research/2026-12-23-workspace-switcher.md) and [folders in search](docs/research/2026-12-23-folders.md) to release 24. All 23 installed files passed verification. Release 24 (`7677f98`) is available for [rollback](docs/research/2026-12-21-trial-entry.md). L31–L35 merged in [PR #43](https://github.com/esotericode/evergreen/pull/43), L37 in [PR #46](https://github.com/esotericode/evergreen/pull/46), L38 in [PR #47](https://github.com/esotericode/evergreen/pull/47), L36 in [PR #48](https://github.com/esotericode/evergreen/pull/48) and L39 in [PR #49](https://github.com/esotericode/evergreen/pull/49), with a [first-search fix](docs/tracking/LOG.md) in [PR #50](https://github.com/esotericode/evergreen/pull/50). [L40](docs/research/2026-12-23-missed-notifications.md), the list of missed notifications, is in [PR #51](https://github.com/esotericode/evergreen/pull/51). [PR #52](https://github.com/esotericode/evergreen/pull/52) fixed a fault of release 24: after typing `restart` in Start, Backspace left Restart selected. The new Start menu is in [PR #53](https://github.com/esotericode/evergreen/pull/53), the switcher in [PR #54](https://github.com/esotericode/evergreen/pull/54) and folders in [PR #55](https://github.com/esotericode/evergreen/pull/55). The [progress log](docs/tracking/LOG.md) records the work and dated test reports.
 
@@ -22,6 +22,8 @@ The test laptop has **Evergreen (Trial) 0.1.0-25** from `9344424`, which adds th
 
 - **L43 · Workspace switcher on the taskbar.** Done on virtual displays. **1** and **2** stand before the tray icons, and one click switches. See the [design check and results](docs/research/2026-12-23-workspace-switcher.md).
 - **L44 · Folders in search.** Done on virtual displays. Home, Documents, Downloads, Music, Pictures and Videos are found by name and open in the file manager. See the [rules and results](docs/research/2026-12-23-folders.md).
+
+**L45 · Start button without words.** Done on virtual displays. A green tree in three slices replaces the stripes and the word, also on the About page. See the [design check and results](docs/research/2026-12-23-start-button.md). Trial release 26 is numbered for it. Install it while signed out.
 
 **Next: L41 · Join a Wi-Fi network.** The [network reading](docs/research/2026-12-21-trial-status.md) beside the clock is text only, so joining a network still takes another desktop or a terminal. Start with the design check in [AGENTS.md](AGENTS.md).
 

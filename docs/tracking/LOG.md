@@ -1230,3 +1230,10 @@ Use a second entry for additional work on the same ID. Evidence should let anoth
 - Evidence — Both hosted jobs passed on each request. The packaged programs opened Start, the Power menu, folders and the Keyboard Shortcuts page in a private session. Pacman verified all 23 files, the session entry validates and the other entries kept their checksums.
 - Remaining — Nobody has signed in to release 25 yet.
 - Resume — Follow the steps in [STATUS](../../STATUS.md), then start L41 with its design check.
+
+### 2026-12-23 · L45 · Start button without words
+
+- State — Complete on virtual outputs on `feat/l45-start-button`. A [tree in three slices](../../crates/evergreen-settings/src/theme.rs) replaces the stripes and the word on the taskbar and on the About page. The button is 60 pixels wide instead of 124. The package is numbered 0.1.0-26.
+- Evidence — [Design check and results](../research/2026-12-23-start-button.md). 246 unit tests, 37 panel cases, 54 `--locks` cases and 34 other `./scripts/check-apps` cases passed. All 103 session cases passed in software and on the GPU.
+- Remaining — With DejaVu two session cases failed once each. They lose the first click after a panel pause or restart, about one run in ten, on `main` as well.
+- Resume — Merge after the hosted checks. Install trial release 26 while signed out. L41 is next.
