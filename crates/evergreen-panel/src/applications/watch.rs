@@ -16,17 +16,31 @@ pub fn catalogs() -> impl Stream<Item = Arc<Catalog>> {
         }
         let mut last = None;
         let defaults = settings::Settings::initial();
+        let mut favorites = None;
         let mut current = defaults.clone();
         loop {
             let fallback = defaults.clone();
+            let kept: Option<Vec<String>> = favorites.clone();
             let Ok((watch, catalog, next)) = tokio::task::spawn_blocking(move || {
                 let path = settings::path();
-                let watch = Watch::new(path.as_deref(), default_paths()).ok();
-                let error = current.reload(path.as_deref(), &fallback).err();
+                let start = settings::favorites::path();
+                let files = path.clone().into_iter().chain(start.clone());
+                let watch = Watch::with_files(files, default_paths()).ok();
+                let mut error = current.reload(path.as_deref(), &fallback).err();
+                // Like the other settings, keep the last good list on an error.
+                let favorites = match start.map(|path| settings::favorites::load(&path)) {
+                    Some(Ok(list)) => list,
+                    Some(Err(e)) => {
+                        error = error.or(Some(e));
+                        kept
+                    }
+                    None => kept,
+                };
                 let mut catalog = Catalog::read(default_paths(), current.terminal());
                 catalog.quick_launch = current.shortcuts().unwrap_or_default().into();
                 catalog.wallpaper = current.picture();
                 catalog.settings_error = error;
+                catalog.favorites = favorites;
                 (watch, Arc::new(catalog), current)
             })
             .await
@@ -34,6 +48,7 @@ pub fn catalogs() -> impl Stream<Item = Arc<Catalog>> {
                 return;
             };
             current = next;
+            favorites.clone_from(&catalog.favorites);
             tapping.send_if_modified(|last| {
                 let enabled = current.tapping();
                 if *last == enabled {

@@ -250,10 +250,10 @@ def exercise(case, mouse, pointer, wait, screenshot, run, enters):
         focus(before)
         before = enters(log)
         run("wtype", "-M", "alt", "-k", "F1", "-m", "alt")
-        wait("launcher", lambda: screenshot(1)(13, 70, 35))
+        wait("launcher", lambda: screenshot(1)(10, 70, 35))
         press(down)
         level("Speakers", 35, False)
-        assert screenshot(1)(13, 70, 35), "the menu closed"
+        assert screenshot(1)(10, 70, 35), "the menu closed"
         press("Escape")
         focus(before)
 

@@ -569,20 +569,24 @@ def exercise_power(case, wait, events, confirm, done, screenshot):
         # The menu is visible before it has the keyboard. Wait for both.
         left = seen("wl_keyboard] leave")
         sp.run(["wtype", "-M", "alt", "-k", "F1", "-m", "alt"], check=True, timeout=5)
-        wait("launcher shown", lambda: screenshot(1)(13, 70, 35))
+        wait("launcher shown", lambda: screenshot(1)(10, 70, 35))
         wait("keyboard left the window", lambda: window.poll() is not None
              or seen("wl_keyboard] leave") > left)
 
     def choose(row):
-        # The second Return arrives with the page and must reach nothing.
+        # Sleep, Sign out, Restart, Shut down. The second Return arrives with
+        # the menu above Power and must reach nothing.
         open_menu()
         keys("Up", "Return", "Return", *["Down"] * row)
-        wait("action selected", lambda: screenshot(1)(21, 378 - 48 * row, chosen))
+        wait("action selected", lambda: screenshot(1)(21, (264, 192, 156, 120)[row - 1], chosen))
         keys("Return")
 
     def refused(text):
         wait(text, lambda: text in events())
-        wait("notice shown", lambda: screenshot(1)(430, 112, 35))
+        wait("notice shown", lambda: screenshot(1)(850, 112, 35))
+        # An earlier notice can still be up, and shortcuts are ignored until
+        # the closing menu has returned the keyboard.
+        wait("window has the keyboard", lambda: seen("wl_keyboard] enter") > seen("wl_keyboard] leave"))
         assert window.poll() is None and attempts() == 0
         assert "Private session exit" not in events()
 
@@ -617,10 +621,10 @@ def exercise_power(case, wait, events, confirm, done, screenshot):
         open_menu()
         window.send_signal(signal.SIGSTOP)
         sp.run(["wtype", "shut down"], check=True, timeout=5)
-        wait("full name selected", lambda: screenshot(1)(21, 334, chosen))
+        wait("full name selected", lambda: screenshot(1)(258, 448, chosen))
         keys("Return")
         wait("cancelled", lambda: "Private session exit cancelled." in events())
-        wait("notice shown", lambda: screenshot(1)(430, 112, 35))
+        wait("notice shown", lambda: screenshot(1)(850, 112, 35))
         assert attempts() == 0
         # It then obeys the old request. That must not revive the shutdown.
         window.send_signal(signal.SIGCONT)
