@@ -91,7 +91,7 @@ For M4, support icons on the desktop surface. Home and Trash in [Grove](design/R
 
 ## Grove menu
 
-**[Current private session](research/2026-12-23-start-menu.md).** Click the three lines at the start of the taskbar or press [Alt+F1](research/2026-12-19-terminal.md). The card at the left holds the favorites, with Settings and Power below them. A session with a supervised locker also shows [Lock](research/2026-12-21-menu-lock.md) beside Power. The standalone test panel shows Exit panel instead. Every installed application is listed from A to Z at the right. A short display shows fewer rows of the same menu.
+**[Current private session](research/2026-12-23-start-menu.md).** Click the three lines at the start of the taskbar, tap [Super](research/2026-12-24-keys.md) or press [Alt+F1](research/2026-12-19-terminal.md). The card at the left holds the favorites, with Settings and Power below them. A session with a supervised locker also shows [Lock](research/2026-12-21-menu-lock.md) beside Power. The standalone test panel shows Exit panel instead. Every installed application is listed from A to Z at the right. A short display shows fewer rows of the same menu.
 
 **Favorites.** Point at an application and click its star, or select it and press Ctrl+D. It joins the end of the favorites. A click on the star of a favorite takes it off the card at once. Star it again in the list to undo that. It returns to its old place while the menu is open. After Ctrl+D on a favorite, the next one is selected. Until the list is changed for the first time, Start suggests one application for each everyday task that the taskbar does not cover. The list is kept in `start.toml` beside `settings.toml`.
 
@@ -173,6 +173,7 @@ In the three-row view, Delete clears the selected position. Escape reverts all u
 - In the trial, click the [speaker beside the clock](research/2026-12-22-tray-volume.md) or press Super+B, End, Enter. The popup shows the current output and confirmed level. Drag the slider or use the arrows for 1% steps, Page Up and Page Down for 10%, Home for 0% or End for 100%. Mute and Unmute also work with Space or Enter. Adjusting the level leaves mute unchanged.
 - Volume changes take effect immediately. Escape, another click on the speaker or a click outside closes the popup. If the output changes during a drag, the popup closes and ignores the rest of that gesture. Reopen it to adjust the new output.
 - The [volume keys](research/2026-12-23-volume-keys.md) change the current output from anywhere, including with a menu open. Tap for a 5% step or hold to repeat. A speaker, bar and percentage above the taskbar show the confirmed level. Raising stops at 100% and turns mute off. Lowering leaves mute alone. A held key stops when the output changes. The open speaker popup shows the change itself.
+- The [microphone key](research/2026-12-24-keys.md) turns the default microphone off or on and says which. The play, pause, stop, next and previous keys go to the player that plays now, or else to the one that played last. Browsers and music players both take part. Without a player, a notice says **Nothing to play**.
 - [Notifications](research/2026-12-23-notifications.md) appear above the clock, newest at the bottom, and leave the keyboard alone. At most three show at once. Each stays 6 to 12 seconds, or until dismissed when urgent. Click a card to run the action its app offered. The cross dismisses it. One that times out moves to the list behind the bell. They wait behind the lock screen, a full screen window or an open tray popup. Urgent ones still show over full screen.
 - The [bell](research/2026-12-23-missed-notifications.md) beside the speaker and clock opens the list of notifications nobody acted on, newest first. **Super+N** opens it with the newest one selected, and so does Super+B when the bell is selected. A blue dot means something arrived since the list was last open. Up and Down move between messages. Right reaches a message’s buttons and its cross. Enter acts on the selection and Delete dismisses the message. Opening the list takes the cards off the screen, and they do not come back. The newest 50 stay until you open, dismiss or clear them, or sign out.
 - **Do Not Disturb** is the last row of that list. New messages then go straight to the list, and only urgent ones appear. A stroke through the bell shows that it is on. It ends when you turn it off or sign out.
@@ -232,8 +233,7 @@ If a display disappears, its windows move to a surviving display. The bar moves 
 
 | Keys | Intent |
 |---|---|
-| Alt + F1 | Open the applications menu in a private session. |
-| Super alone | Toggle the applications menu on release. A Super chord cancels the standalone action. |
+| Super alone, or Alt + F1 | Open or close Start. [Super](research/2026-12-24-keys.md) acts on release, and not after a combination, a drag or another key. Both also close any other open menu. |
 | Super + 1 / 2 / 3 | Launch the application at the corresponding quick launch position. |
 | Super + T | Focus the task list. Arrows, Home and End navigate. Enter activates, Menu or Shift+F10 shows commands and Escape returns. |
 | Super + B | Focus the tray, including its hidden-items control, the bell, the network symbol and the speaker. |
@@ -247,13 +247,15 @@ If a display disappears, its windows move to a surviving display. The bar moves 
 | Super + D | Toggle Show Desktop. |
 | Brightness Down / Up | Adjust the built-in display while the trial session is active and unlocked. |
 | Volume Down / Up / Mute | Adjust or mute the current audio output while the session is unlocked. |
+| Microphone mute | Turn the default microphone off or on while the session is unlocked. |
+| Play / Pause / Stop / Next / Previous | Control the player that plays, or the one that played last, while the session is unlocked. |
 | Alt + F4 | Request normal close of the focused application window. Leave windows behind an active menu alone. An application may ask to save or decline the request. |
 
 In the [trial login](research/2026-12-21-trial-entry.md) and [private development session](DEVELOPMENT.md), hold Ctrl + Super and tap Escape twice within three seconds to request sign-out. A newly opened prompt cancels the request. When a focused prompt closes with no other focus history or selection, return to its still-visible parent. The first press alone closes nothing. **Evergreen Settings → Keyboard Shortcuts** lists the combination. The [S02 checks](research/2026-12-18-shortcuts.md) cover the development shortcut. Start → Power offers the same sign-out by pointer or keyboard. See [Power in the menu](#grove-menu).
 
 In the Remote Viewer checks over [VNC](research/2026-12-20-viewer-shortcuts.md) and [SPICE](research/2026-12-20-m3-review.md), Alt+Tab switches host applications, Alt+F4 asks the viewer to close and Super+Page Down switches host workspaces. Super+Down exits fullscreen without changing focus. Use the viewer’s own send-key controls or mappings for guest shortcuts. If F11 leaves the viewer windowed after switching away and back, press it again.
 
-If a host workspace switch or restore leaves the [guest Start menu](research/2026-12-20-guest-desktop.md) open, press Escape before typing. Remote Viewer can filter left Super for that connection and use F10 to open the guest menu. This also takes away the guest’s usual left-Super combinations and the ordinary use of F10. Keep the choice local to the viewer.
+The Super key itself belongs to the host. A guest never sees it, so its own Start menu cannot open by accident and its own Super combinations do not work. Remote Viewer can [map another key](research/2026-12-20-guest-desktop.md), such as F10, to the guest’s Super.
 
 Test alternative layouts, remapping, non-Latin input and shortcut conflicts with remote viewers and virtual machines. Make keyboard focus visible. Provide menu equivalents for drag-only actions.
 

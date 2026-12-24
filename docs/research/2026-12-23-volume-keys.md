@@ -56,7 +56,7 @@ The meter was viewed at 100% with a normal, muted and amplified level and with n
 ## Remaining
 
 - **Physical keys.** No one has pressed them yet. Check that one tap gives one step and that the firmware does not add its own.
-- **Microphone mute and media keys.** The laptop’s microphone, play and pause keys still do nothing.
+- **Microphone mute and media keys.** Added in [L53](2026-12-24-keys.md).
 - **Volume at the lock screen.** See above.
 - **HDMI and Bluetooth audio.** Covered by the [second-display session](../tracking/SECOND-DISPLAY.md).
 - **Refused changes.** The message **Volume not changed** was not triggered by a real service.

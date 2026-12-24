@@ -513,7 +513,7 @@ def minimized_row(scale):
     # Three rows fit on a single page. Look for the short dash at the
     # leading edge of the first selected row, independent of the clock width.
     match = screenshot(scale)
-    start = next((x for x in range(160, 420) if match(x, 194, (55, 83, 111))), None)
+    start = next((x for x in range(160, 420) if match(x, 194, (45, 58, 72))), None)
     # The Enter key hint replaces the page buttons on a one-page list.
     if start is None or not any(match(x, 226, 62) for x in range(start + 148, start + 196)):
         return False
@@ -867,10 +867,10 @@ def reconnect_save_as(secondary, width, restored, confirmation):
     (mode,) = [m for m in output["modes"] if m["current"]]
     assert (mode["width"], mode["height"], mode["refresh"], output["scale"]) == (1920, 1080, 120, 2)
     assert output["position"] == {"x": width, "y": 0}
-    # Fourth task highlighted on the surviving bar, blank desktop at the
-    # same height above the bottom of the newly attached output.
+    # Fourth task highlighted on the surviving bar, and no bar at the same
+    # height above the bottom of the newly attached output.
     wait("one bar with overwrite selected", lambda: screen_tone(875, 687, 62)
-         and screen_tone(width + 320, 540 - 33, 0))
+         and not screen_tone(width + 320, 540 - 33, 26))
     frames = windows(True, handles=restored)
     assert frames == restored, ("reconnect displaced Save As", restored, frames)
     assert panel_state(3, 4) and active_title(frames[confirmation]), "overwrite lost focus"
@@ -2972,11 +2972,16 @@ def resume_editor(key, lock, secondary, case, mouse):
 
     def place(shortcut):
         # A new window rectangle can arrive before KWrite processes Super up.
-        # Finish each shortcut before measuring input during the lock.
+        # Finish each shortcut before measuring input during the lock. The key
+        # itself belongs to the desktop, so go by the modifiers.
         start = log.stat().st_size
         key(shortcut)
-        wait(f"editor saw Super release after {shortcut}", lambda: re.search(
-            rb"wl_keyboard#\d+\.key\(\d+, \d+, 125, 0\)", log.read_bytes()[start:]))
+
+        def released():
+            held = [int(m) for m in re.findall(
+                rb"wl_keyboard#\d+\.modifiers\(\d+, (\d+), ", log.read_bytes()[start:])]
+            return any(mods & 64 for mods in held) and held[-1] == 0
+        wait(f"editor saw Super release after {shortcut}", released)
 
     if secondary:
         place("send-right")
