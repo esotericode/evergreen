@@ -8,6 +8,7 @@ use futures_util::StreamExt;
 use std::{
     collections::HashMap,
     env, fs, io,
+    os::unix::fs::MetadataExt,
     path::{Path, PathBuf},
     process::Stdio,
     sync::{Arc, Mutex, MutexGuard, PoisonError},
@@ -148,6 +149,44 @@ fn program(pid: Option<&String>) -> String {
     fs::read_to_string(process.join("comm")).unwrap_or_default()
 }
 
+/// What pkexec was told to run. polkit names only the program, but `sh` and
+/// its script are two different questions. pkexec belongs to root by then, so
+/// whoever started it cannot change what is read here.
+fn command(pid: Option<&String>, message: &str) -> String {
+    let Some(pid) = pid.and_then(|pid| pid.parse::<u32>().ok()) else {
+        return String::new();
+    };
+    let process = Path::new("/proc").join(pid.to_string());
+    let root = fs::metadata(&process).is_ok_and(|process| process.uid() == 0);
+    let name = fs::read_to_string(process.join("comm")).unwrap_or_default();
+    if !root || name.trim_end() != "pkexec" {
+        return String::new();
+    }
+    arguments(
+        &fs::read(process.join("cmdline")).unwrap_or_default(),
+        message,
+    )
+}
+
+/// Empty if the message leaves nothing out. pkexec shortens a long command
+/// there, and some programs bring a text of their own.
+fn arguments(line: &[u8], message: &str) -> String {
+    let line = String::from_utf8_lossy(line);
+    let line = line.strip_suffix('\0').unwrap_or(&line);
+    let words: Vec<_> = line.split('\0').skip(1).collect();
+    if words.len() < 2 || message.contains(&words[1..].join(" ")) {
+        return String::new();
+    }
+    let quoted = words.into_iter().map(|word| {
+        if word.is_empty() || word.contains(char::is_whitespace) {
+            format!("'{word}'")
+        } else {
+            word.to_owned()
+        }
+    });
+    quoted.collect::<Vec<_>>().join(" ")
+}
+
 impl Agent {
     async fn ask(&self, request: &Request) -> Result<(), Error> {
         let failed = |error: io::Error| {
@@ -207,7 +246,7 @@ impl Agent {
                 own: uid == own,
                 program: program(details.get("polkit.subject-pid")),
                 message: message.to_owned(),
-                command: details.get("command_line").cloned().unwrap_or_default(),
+                command: command(details.get("polkit.caller-pid"), message),
                 cookie: cookie.to_owned(),
             })
             .await
@@ -321,6 +360,21 @@ mod tests {
             id("unix-user", "gid", 5),
         ];
         assert_eq!(users(&list), [1000]);
+    }
+
+    #[test]
+    fn commands_are_shown_with_their_arguments() {
+        assert_eq!(arguments(b"pkexec\0/usr/bin/id\0", "Run a tool"), "");
+        assert_eq!(arguments(b"pkexec\0", ""), "");
+        assert_eq!(arguments(b"", ""), "");
+        let line = b"pkexec\0sh\0-c\0echo hello\0\0";
+        let full = "sh -c 'echo hello' ''";
+        assert_eq!(arguments(line, "Run a tool"), full);
+        assert_eq!(arguments(line, "Run `/usr/bin/sh -c echo ... '"), full);
+        assert_eq!(arguments(line, "Run `/usr/bin/sh -c echo hello '"), "");
+        // Only pkexec, and only when it belongs to root.
+        assert_eq!(command(Some(&std::process::id().to_string()), ""), "");
+        assert_eq!(command(None, ""), "");
     }
 
     #[test]

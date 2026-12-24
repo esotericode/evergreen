@@ -36,9 +36,13 @@ fn asked(prompt: &mut Prompt, question: &str) {
 #[test]
 fn early_keys_belong_to_the_window_below() {
     let mut prompt = prompt();
-    prompt.since = Some(Instant::now());
-    typed(&mut prompt, "chat");
-    assert!(prompt.password.0.is_empty());
+    prompt.since = Some(Instant::now() - SETTLE / 2);
+    typed(&mut prompt, "c");
+    // All of it or nothing. The rest of the word is late enough by itself.
+    prompt.since = prompt.since.map(|since| since - SETTLE / 2);
+    typed(&mut prompt, "h");
+    prompt.submit();
+    assert!(prompt.password.0.is_empty() && prompt.phase == Phase::Open);
     later(&mut prompt);
     // Coming back to the window does not start this again.
     let _ = prompt.update(Message::Entered);

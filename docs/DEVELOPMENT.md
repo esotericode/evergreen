@@ -484,6 +484,14 @@ For [L41 Wi-Fi](research/2026-12-23-wifi.md) use the prerequisites of the volume
 
 Expect `PASS wifi`. The [test](../scripts/tests/wifi.py) runs a [stand-in](../crates/evergreen-panel/examples/fake-network.rs) for NetworkManager on a private bus. It joins networks by pointer and keyboard with right and wrong passwords, disconnects, switches to a cable and stops the service. It never reaches the computer’s own NetworkManager.
 
+For [L50 password prompts](research/2026-12-24-password-prompts.md) use the same prerequisites and `gdbus`.
+
+```sh
+./scripts/check-apps password
+```
+
+Expect `PASS password`. The [test](../scripts/tests/password.py) stands in for polkit and its root helper on a private bus. It types made-up passwords, cancels, withdraws questions, asks as a stranger and stops the agent. It never reaches the computer’s own polkit.
+
 For [L09](research/2026-12-21-trial-status.md) and L41 the trial login uses NetworkManager and UPower. To test service transitions without touching either daemon, run `./scripts/check-session --gtk`. In addition to the River cases this exercises both providers on a temporary D-Bus. Expect each to recover when its service returns.
 
 For [L08](research/2026-12-21-browser-form.md) add GTK 4 with PyGObject, KWrite, both browsers, `dbus-monitor`, `dbus-send`, `stdbuf`, `xdg-desktop-portal` and `xdg-desktop-portal-gtk`. The second pair also needs `xdg-desktop-portal-lxqt`. Use the disposable session only. Its synthetic clipboard, private bus and lock fixture must stay separate from real logins.

@@ -31,8 +31,8 @@ On CachyOS, restart the computer once after installing Evergreen, or run `sudo s
 
 ## What is different
 
+- A program that needs an administrator asks for your password in a prompt of Evergreen, not of Plasma. After three wrong passwords Arch locks the account for ten minutes, also for `sudo`.
 - Programs that Plasma starts at login, such as KDE Connect or an update notifier, do not start.
-- There are no password prompts for admin tasks yet. Use `sudo` in a terminal.
 - `systemctl --user` does not reach your services from inside the session.
 - X11 programs do not run. [Known limits](LIMITS.md) has the rest.
 

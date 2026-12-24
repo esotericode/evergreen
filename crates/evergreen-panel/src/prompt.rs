@@ -84,7 +84,7 @@ struct Prompt {
     problem: Option<String>,
     hint: Option<String>,
     focus: Part,
-    /// When the keyboard came here. Until then there is no field to focus.
+    /// When the keyboard came here, or the last key that was too early.
     since: Option<Instant>,
 }
 
@@ -254,8 +254,11 @@ impl Prompt {
                 self.since.get_or_insert_with(Instant::now);
                 return self.refocus();
             }
+            // Half a password would count as a wrong one. Whoever starts too
+            // early is ignored until the next pause.
+            Message::Typed(_) if !self.settled() => self.since = Some(Instant::now()),
             Message::Typed(password) => {
-                if self.phase == Phase::Open && self.settled() && password.0.len() <= LONGEST {
+                if self.phase == Phase::Open && password.0.len() <= LONGEST {
                     self.password = password;
                 }
             }

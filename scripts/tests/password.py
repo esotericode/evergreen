@@ -53,7 +53,7 @@ def polkit():
         users = [("unix-group", {"gid": GLib.Variant("u", 998)})]
         users += [("unix-user", {"uid": GLib.Variant("u", uid)}) for uid in order["users"]]
         cookie = order["cookie"]
-        details = {"polkit.subject-pid": str(os.getpid()), **order.get("details", {})}
+        details = {name: str(os.getpid()) for name in ("polkit.caller-pid", "polkit.subject-pid")}
 
         def answered(_bus, result):
             try:
@@ -167,6 +167,19 @@ def exercise(mouse, pointer, wait, run, enters, gpu):
     def shown():
         return covered(picture())
 
+    def fill(text):
+        """The prompt ignores typing that starts too early, but never a part of it."""
+        for _ in range(5):
+            time.sleep(0.5)
+            run("wtype", text)
+            for _ in range(20):
+                at = picture()
+                # The border of Continue turns blue. Its fill depends on the pointer.
+                if covered(at) and any(at(x, bottom(at) - 36)[2] > 180 for x in range(721, 728)):
+                    return
+                time.sleep(0.05)
+        raise AssertionError("the prompt takes no text")
+
     def closed():
         return near(picture()(700, 698), BAR)
 
@@ -178,11 +191,18 @@ def exercise(mouse, pointer, wait, run, enters, gpu):
     def settled(cookie, attempt=1, user=name):
         wait("helper has a question", lambda: count(f"helper {user} {cookie}") == attempt)
         wait("password prompt", shown)
-        # Early keys belong to the window below.
-        time.sleep(0.5)
 
     def replied(cookie, answer):
         wait(f"reply {answer}", lambda: count(f"reply {cookie} {answer}") == 1)
+
+    def enter(cookie, answer):
+        # Enter on a button counts after the same moment as typing.
+        for _ in range(5):
+            time.sleep(0.5)
+            key("Return")
+            if any(line == f"reply {cookie} {answer}" for line in said()):
+                break
+        replied(cookie, answer)
 
     def received():
         # Letting go of the last key can already count for the next window.
@@ -204,25 +224,40 @@ def exercise(mouse, pointer, wait, run, enters, gpu):
         before, typed = enters(log), received()
         cookie = ask()
         settled(cookie)
-        run("wtype", WRONG)
+        fill(WRONG)
         key("Return")
         wait("first answer", lambda: count(f"answer {cookie} {WRONG}") == 1)
         settled(cookie, 2)
-        at = picture()
-        assert any(near(at(x, y), ERROR) for x in range(462, 474) for y in range(300, 460)), \
-            "no error is shown"
-        run("wtype", RIGHT)
+        wait("error line", lambda: (at := picture()) and any(
+            near(at(x, y), ERROR) for x in range(462, 474) for y in range(300, 460)))
+        fill(RIGHT)
         # The pointer can finish it too.
         edge = bottom(picture())
         pointer(mouse, 772, edge - 36, 1)
         replied(cookie, "ok")
         back(before, typed)
 
+    def early():
+        # This was meant for the window below. It may count as a whole on a
+        # slow computer, but half of it must never be sent.
+        before, typed = enters(log), received()
+        cookie = ask()
+        settled(cookie)
+        run("wtype", "-d", "60", "meant for a chat")
+        key("Return")
+        time.sleep(0.5)
+        answers = [line for line in said() if line.startswith(f"answer {cookie}")]
+        assert all(line.endswith(" meant for a chat") for line in answers), answers
+        fill(RIGHT)
+        key("Return")
+        replied(cookie, "ok")
+        back(before, typed)
+
     def refusing():
         before, typed = enters(log), received()
-        cookie = ask(details={"command_line": "/usr/bin/env HOME=/root sh -c 'echo hello'"})
+        cookie = ask()
         settled(cookie)
-        run("wtype", "half a")
+        fill("half a")
         key("Escape")
         replied(cookie, cancelled)
         back(before, typed)
@@ -230,8 +265,8 @@ def exercise(mouse, pointer, wait, run, enters, gpu):
         before, typed = enters(log), received()
         cookie = ask(users=(0,))
         settled(cookie, user="root")
-        key("Tab", "Return")
-        replied(cookie, cancelled)
+        key("Tab")
+        enter(cookie, cancelled)
         back(before, typed)
         assert not any(line.startswith(f"answer {cookie}") for line in said())
 
@@ -243,7 +278,7 @@ def exercise(mouse, pointer, wait, run, enters, gpu):
         # polkit no longer wants to know the second one.
         order("cancel", cookie=second)
         replied(second, cancelled)
-        run("wtype", RIGHT)
+        fill(RIGHT)
         key("Return")
         replied(first, "ok")
         settled(third)
@@ -260,8 +295,7 @@ def exercise(mouse, pointer, wait, run, enters, gpu):
         # There is nothing to try again by itself.
         time.sleep(0.5)
         assert count(f"helper {name} {cookie}") == 1
-        key("Return")
-        replied(cookie, cancelled)
+        enter(cookie, cancelled)
         order("lock", on=False)
         back(before, typed)
 
@@ -317,6 +351,7 @@ def exercise(mouse, pointer, wait, run, enters, gpu):
             wait("focused test window", lambda: enters(log))
             wait("registered", lambda: count("registered unix-session 7 C.UTF-8") == 1)
             typing()
+            early()
             refusing()
             waiting()
             locked_out()
