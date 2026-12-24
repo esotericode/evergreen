@@ -1,17 +1,21 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! A private StatusNotifierWatcher with a bounded asynchronous host.
+pub mod app_menu;
+mod dbusmenu;
 mod host;
 mod icon;
 mod menu;
 mod watcher;
 use crate::{Message, direction::Direction};
+use app_menu::Pending;
+pub use dbusmenu::Answer;
 use evergreen_settings::theme;
 use iced::{
     Alignment::Center,
     Border, Color, Element, Fill, Task,
     futures::SinkExt,
     mouse,
-    widget::{button, column, container, image, mouse_area, space, text},
+    widget::{button, column, container, image, mouse_area, selector, space, text},
 };
 use icon::Icon;
 pub use icon::installed;
@@ -21,15 +25,34 @@ use tokio::sync::mpsc;
 
 const ITEM: &str = "org.kde.StatusNotifierItem";
 
+#[derive(Debug)]
+pub enum Command {
+    Activate(u64),
+    /// Read the menu of an icon until the other end of the channel is gone.
+    Menu(u64, u64, mpsc::Receiver<dbusmenu::Request>),
+}
+
 #[derive(Debug, Clone)]
 pub enum Change {
-    Connected(mpsc::Sender<u64>),
+    Connected(mpsc::Sender<Command>),
     Icons(Vec<(u64, Icon)>),
     Unavailable,
+    /// What the application says about the menu with this token.
+    Menu(u64, Answer),
+    /// The icon has nothing to activate. Its menu opens instead.
+    MenuOnly(u64),
     Enter(u64),
     Leave(u64),
     Press(u64),
     Release(u64),
+}
+
+/// What a finished click on an icon did or asks for.
+#[derive(Debug, PartialEq, Eq)]
+pub enum Click {
+    None,
+    Activated,
+    Menu(u64),
 }
 
 #[derive(Default)]
@@ -42,7 +65,11 @@ pub struct Tray {
     /// Only there if the computer has one.
     pub battery: bool,
     items: Vec<(u64, Icon)>,
-    commands: Option<mpsc::Sender<u64>>,
+    commands: Option<mpsc::Sender<Command>>,
+    pending: Option<Pending>,
+    /// This menu opens as soon as the taskbar takes clicks again.
+    pub late: Option<u64>,
+    token: u64,
     failed: bool,
     hover: Option<u64>,
     pressed: Option<u64>,
@@ -57,7 +84,7 @@ impl Tray {
         }
     }
 
-    pub fn update(&mut self, change: Change) -> bool {
+    pub fn update(&mut self, change: Change) -> Click {
         match change {
             Change::Connected(sender) => self.commands = Some(sender),
             Change::Icons(items) => {
@@ -86,15 +113,21 @@ impl Tray {
                     self.pressed = None;
                 }
             }
+            // The panel opens these.
+            Change::Menu(..) => {}
+            Change::MenuOnly(id) => return Click::Menu(id),
             Change::Press(id) => self.pressed = Some(id),
             Change::Release(id) => {
                 if self.pressed.take() == Some(id) {
+                    if self.menu_only(id) {
+                        return Click::Menu(id);
+                    }
                     self.activate(id);
-                    return true;
+                    return Click::Activated;
                 }
             }
         }
-        false
+        Click::None
     }
 
     pub fn cancel(&mut self) {
@@ -103,11 +136,50 @@ impl Tray {
     }
 
     pub fn activate(&self, id: u64) {
-        if self.items.iter().any(|(key, _)| *key == id)
+        if self.icon(id).is_some()
             && let Some(sender) = &self.commands
         {
-            let _ = sender.try_send(id);
+            let _ = sender.try_send(Command::Activate(id));
         }
+    }
+
+    pub fn menu_only(&self, id: u64) -> bool {
+        self.icon(id).is_some_and(|icon| icon.menu_only)
+    }
+
+    /// Ask for the menu of an icon. It opens with the first answer.
+    pub fn ask(&mut self, id: u64, inset: i32, keyboard: bool) {
+        let (requests, receiver) = mpsc::channel(4);
+        self.token += 1;
+        self.pending = None;
+        if self.icon(id).is_some()
+            && let Some(sender) = &self.commands
+            && sender
+                .try_send(Command::Menu(id, self.token, receiver))
+                .is_ok()
+        {
+            self.pending = Some(Pending {
+                item: id,
+                token: self.token,
+                inset,
+                keyboard,
+                requests,
+            });
+        }
+    }
+
+    /// Nothing may open late, over something else.
+    pub fn forget(&mut self) {
+        self.pending = None;
+        self.late = None;
+    }
+
+    pub fn answered(&mut self, token: u64) -> Option<Pending> {
+        self.pending.take_if(|pending| pending.token == token)
+    }
+
+    pub fn title(&self, id: u64) -> Option<&str> {
+        self.icon(id).map(|icon| icon.title.as_str())
     }
 
     fn icon(&self, id: u64) -> Option<&Icon> {
@@ -138,6 +210,7 @@ impl Tray {
         let cell = container(content)
             .center_x(if large { 36 } else { 28 })
             .center_y(32)
+            .id(cell_id(id, large))
             .style(move |_| {
                 container::Style {
                     border: outline(selected, attention),
@@ -154,6 +227,7 @@ impl Tray {
             .on_exit(Message::Tray(Change::Leave(id)))
             .on_press(Message::Tray(Change::Press(id)))
             .on_release(Message::Tray(Change::Release(id)))
+            .on_right_press(Message::TrayMenu(id))
             .into()
     }
 
@@ -261,6 +335,19 @@ impl Tray {
     }
 }
 
+fn cell_id(id: u64, large: bool) -> String {
+    format!("tray-{}{id}", if large { "hidden-" } else { "" })
+}
+
+/// Find an icon on the taskbar, as the distance from its end.
+pub fn locate(id: u64, dir: Direction, width: i32) -> Task<Message> {
+    selector::find(selector::id(cell_id(id, false))).then(move |target| {
+        let rect = target.and_then(|target| target.visible_bounds());
+        let inset = rect.map(|rect| dir.opposite().inset(width, rect).round() as i32);
+        Task::done(Message::TrayMenuAt(id, inset.unwrap_or(12)))
+    })
+}
+
 // Keep the same shallow chevron across fonts and output scales.
 fn chevron(expanded: bool) -> image::Handle {
     use resvg::tiny_skia::{LineCap, Paint, PathBuilder, Pixmap, Stroke, Transform};
@@ -339,6 +426,6 @@ mod tests {
         tray.update(Change::Press(2));
         tray.update(Change::Icons(vec![(2, Icon::default())]));
         tray.update(Change::Release(2));
-        assert_eq!(actions.try_recv().unwrap(), 2);
+        assert!(matches!(actions.try_recv().unwrap(), Command::Activate(2)));
     }
 }

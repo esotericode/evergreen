@@ -150,6 +150,9 @@ enum Message {
     Tasks(tasks::Change),
     Tray(tray::Change),
     TrayMore,
+    TrayMenu(u64),
+    TrayMenuAt(u64, i32),
+    AppMenu(window::Id, tray::app_menu::Row),
     Feedback(evergreen_state::feedback::Feedback),
     NoticeDone(u64),
     Notifications(notifications::Change),
@@ -184,6 +187,7 @@ struct Menu {
     popup: Option<window::Id>,
     task: Option<tasks::Menu>,
     tray: Option<tray::Menu>,
+    app: Option<tray::app_menu::AppMenu>,
     volume: bool,
     battery: bool,
     network: bool,
@@ -204,7 +208,7 @@ impl Menu {
 
     /// A list that is as tall as its rows.
     fn fitted(&self) -> bool {
-        self.network || self.bluetooth || self.notifications
+        self.network || self.bluetooth || self.notifications || self.app.is_some()
     }
 }
 
@@ -386,6 +390,7 @@ impl Panel {
 
     fn dismiss(&mut self) -> Task<Message> {
         self.tray.cancel();
+        self.tray.forget();
         self.launcher.close();
         let old = std::mem::take(&mut self.menu);
         self.notifications.leave();
@@ -534,12 +539,76 @@ impl Panel {
 
     /// The controls beside the clock changed.
     fn refresh_tray(&mut self) -> Task<Message> {
+        if let Some(app) = &self.menu.app
+            && self.tray.title(app.item).is_none()
+        {
+            return self.dismiss();
+        }
         let compact = self.compact();
         let Some(menu) = &mut self.menu.tray else {
             return Task::none();
         };
         let action = menu.refresh(&self.tray, compact);
         self.tray_action(action)
+    }
+
+    fn fit_app_menu(&mut self) -> Task<Message> {
+        let (Some(id), Some(app)) = (self.menu.popup, &mut self.menu.app) else {
+            return Task::none();
+        };
+        let (size, task) = app.fit(id);
+        Task::batch([self.resize(size), task])
+    }
+
+    /// The first answer opens the menu. Later ones change it.
+    fn app_menu(&mut self, token: u64, answer: tray::Answer) -> Task<Message> {
+        if let Some(app) = &mut self.menu.app {
+            if app.token == token {
+                app.answer(answer);
+                return self.fit_app_menu();
+            }
+            return Task::none();
+        }
+        let height = self.output_height();
+        let Some(pending) = self.tray.answered(token) else {
+            return Task::none();
+        };
+        // The application may have ended meanwhile.
+        let Some(title) = self.tray.title(pending.item) else {
+            return Task::none();
+        };
+        let inset = pending.inset;
+        let app = tray::app_menu::AppMenu::new(pending, title, answer, height);
+        if self.menu.tray.take().is_some() {
+            // The list of icons turns into the menu of one of them.
+            let size = app.size();
+            self.tray.cancel();
+            self.menu.app = Some(app);
+            return self.resize(Some(size));
+        }
+        if self.menu.popup.is_some() || !self.ready() {
+            return Task::none();
+        }
+        self.menu.app = Some(app);
+        self.open_menu(None, inset)
+    }
+
+    fn app_action(&mut self, action: tray::app_menu::Action) -> Task<Message> {
+        use tray::app_menu::Action;
+        match action {
+            Action::Stay => self.fit_app_menu(),
+            Action::Close => self.dismiss(),
+            Action::Activate(item) => {
+                self.tray.activate(item);
+                self.dismiss()
+            }
+        }
+    }
+
+    /// Whether a click on the taskbar may open something.
+    fn ready(&self) -> bool {
+        self.tasks.access() == Some(evergreen_state::TaskAccess::Available)
+            && !self.outputs.is_empty()
     }
 
     fn tray_action(&mut self, action: tray::Action) -> Task<Message> {
@@ -576,6 +645,14 @@ impl Panel {
             }
             tray::Action::Stay => Task::none(),
             tray::Action::Close => self.dismiss(),
+            tray::Action::Menu(id) => {
+                self.tray.ask(id, 12, true);
+                Task::none()
+            }
+            tray::Action::Activate(id) if self.tray.menu_only(id) => {
+                self.tray.ask(id, 12, true);
+                Task::none()
+            }
             tray::Action::Activate(id) => {
                 self.tray.activate(id);
                 self.dismiss()
@@ -596,6 +673,7 @@ impl Panel {
         };
         self.tasks.cancel();
         self.tray.cancel();
+        self.tray.forget();
         let hide_hint = self.quick.cancel();
         let (size, inset, namespace) = if self.menu.volume {
             (volume::SIZE, 12, "evergreen-volume")
@@ -609,6 +687,10 @@ impl Panel {
             (self.notifications.size(), 12, "evergreen-notification-list")
         } else if let Some(tray) = &self.menu.tray {
             (tray.size(), 12, "evergreen-tray")
+        } else if let Some(app) = &self.menu.app {
+            // Its outer edge lines up with the icon.
+            let max = (self.bar_width - app.width() as i32 - 6).max(6);
+            (app.size(), x.clamp(6, max), "evergreen-tray-menu")
         } else if let Some(context) = &menu {
             let max = (self.bar_width - context.width() as i32 - 6).max(6);
             (
@@ -895,11 +977,35 @@ impl Panel {
             {
                 return self.open_tray(false);
             }
+            Message::TrayMenu(id) if self.menu.tray.is_some() => self.tray.ask(id, 12, false),
+            Message::TrayMenu(id) if self.menu.popup.is_none() && self.ready() => {
+                return tray::locate(id, self.direction, self.bar_width);
+            }
+            // The list just closed, and the window does not have its focus back.
+            Message::TrayMenu(id)
+                if self.menu.popup.is_none()
+                    && self.tasks.access() == Some(evergreen_state::TaskAccess::OnDemand) =>
+            {
+                self.tray.late = Some(id);
+            }
+            Message::TrayMenuAt(id, inset) if self.menu.popup.is_none() => {
+                self.tray.ask(id, inset, false);
+            }
+            Message::AppMenu(id, row) if self.menu.popup == Some(id) => {
+                if let Some(app) = &mut self.menu.app {
+                    let action = app.choose(row);
+                    return self.app_action(action);
+                }
+            }
+            Message::Tray(tray::Change::Menu(token, answer)) => {
+                return self.app_menu(token, answer);
+            }
             Message::Tray(change) => {
                 let refresh = matches!(change, tray::Change::Icons(_) | tray::Change::Unavailable);
-                let activated = self.tray.update(change);
-                if activated && self.menu.tray.is_some() {
-                    return self.dismiss();
+                match self.tray.update(change) {
+                    tray::Click::Activated if self.menu.tray.is_some() => return self.dismiss(),
+                    tray::Click::Menu(id) => return self.handle(Message::TrayMenu(id)),
+                    _ => {}
                 }
                 if refresh {
                     return self.refresh_tray();
@@ -943,6 +1049,8 @@ impl Panel {
                     self.network.scrolled(&list, y);
                 } else if self.menu.bluetooth {
                     self.bluetooth.scrolled(&list, y);
+                } else if let Some(app) = &mut self.menu.app {
+                    app.scrolled(&list, y);
                 } else {
                     self.launcher.scrolled(list, y);
                 }
@@ -1121,6 +1229,10 @@ impl Panel {
                         }
                     };
                 }
+                if let Some(app) = &mut self.menu.app {
+                    let action = app.key(self.direction.navigation(key));
+                    return self.app_action(action);
+                }
                 if key == keyboard::key::Named::Space {
                     return Task::none();
                 }
@@ -1279,7 +1391,7 @@ impl Panel {
             {
                 return self.dismiss();
             }
-            Message::Escape(id) if self.menu.tray.is_some() => {
+            Message::Escape(id) if self.menu.tray.is_some() || self.menu.app.is_some() => {
                 return self.update(Message::MenuKey(id, keyboard::key::Named::Escape));
             }
             Message::Escape(_) if self.launcher.power_open => self.launcher.toggle_power(),
@@ -1306,6 +1418,12 @@ impl Panel {
                 let view_changed = matches!(change, tasks::Change::View(_));
                 if self.tasks.update(change, self.menu.task.as_ref()) {
                     return self.dismiss();
+                }
+                if view_changed
+                    && self.ready()
+                    && let Some(id) = self.tray.late.take()
+                {
+                    return self.handle(Message::TrayMenu(id));
                 }
                 if view_changed && let Launch::Waiting(id, deadline, ref app) = self.launch {
                     match self.tasks.access() {
@@ -1434,6 +1552,9 @@ impl Panel {
             }
             if let Some(menu) = &self.menu.tray {
                 return self.tray.popup(menu, dir);
+            }
+            if let Some(app) = &self.menu.app {
+                return app.popup(id, dir);
             }
             if let Some(menu) = &self.menu.task {
                 return self.tasks.menu(id, menu, dir);

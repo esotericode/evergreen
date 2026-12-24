@@ -67,6 +67,8 @@ pub enum Action {
     Resize,
     Close,
     Activate(u64),
+    /// Open the application's own menu.
+    Menu(u64),
 }
 
 impl Menu {
@@ -181,10 +183,12 @@ impl Menu {
         if key == Enter && self.bell_selected() {
             return Action::Notifications;
         }
-        if key == Enter
-            && let Target::Item(id) = self.selected
-        {
-            return Action::Activate(id);
+        if let Target::Item(id) = self.selected {
+            match key {
+                Enter => return Action::Activate(id),
+                ContextMenu => return Action::Menu(id),
+                _ => {}
+            }
         }
         if self.expanded {
             let hidden = &self.groups.hidden;
@@ -283,6 +287,7 @@ mod tests {
         let mut menu = Menu::open(&sample(2), true, true).unwrap();
         menu.key(ArrowLeft);
         assert_eq!(menu.key(Enter), Action::Activate(2));
+        assert_eq!(menu.key(ContextMenu), Action::Menu(2));
         assert_eq!(menu.key(Escape), Action::Close);
     }
 

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! Track ownership independently of slow property reads or activations.
 use super::{
-    Change, ITEM,
+    Change, Command, ITEM, dbusmenu,
     icon::{self, Icon},
     watcher::{self, Item, Watcher},
 };
@@ -12,7 +12,10 @@ use tokio::{
     task::JoinSet,
     time::timeout,
 };
-use zbus::{Connection, MessageStream, fdo::RequestNameFlags};
+use zbus::{
+    Connection, MessageStream,
+    fdo::{self, RequestNameFlags},
+};
 
 const DEADLINE: Duration = Duration::from_millis(900);
 
@@ -25,6 +28,7 @@ fn reconcile(slots: &mut Vec<Slot>, current: &[Item]) {
                 icon: Icon::default(),
                 loading: false,
                 dirty: true,
+                refuses: false,
             });
         }
     }
@@ -44,18 +48,28 @@ fn invalidate(slots: &mut [Slot], msg: &zbus::Message) {
     }
 }
 
-async fn activate(conn: Connection, item: Item) {
-    let _ = timeout(
-        DEADLINE,
-        conn.call_method(
-            Some(item.owner.as_str()),
-            item.path.as_str(),
-            Some(ITEM),
-            "Activate",
-            &(0i32, 0i32),
+/// Some applications only have a menu, and refuse to be activated.
+pub(super) async fn activate(conn: Connection, item: Item) -> Option<u64> {
+    let call = conn.call_method(
+        Some(item.owner.as_str()),
+        item.path.as_str(),
+        Some(ITEM),
+        "Activate",
+        &(0i32, 0i32),
+    );
+    let refused = match timeout(DEADLINE, call).await {
+        Ok(Err(zbus::Error::MethodError(..))) => true,
+        // Not a busy application, or one that just ended.
+        Ok(Err(zbus::Error::FDO(error))) => matches!(
+            *error,
+            fdo::Error::UnknownMethod(_)
+                | fdo::Error::UnknownInterface(_)
+                | fdo::Error::NotSupported(_)
+                | fdo::Error::Failed(_)
         ),
-    )
-    .await;
+        _ => false,
+    };
+    refused.then_some(item.id)
 }
 
 struct Slot {
@@ -63,6 +77,8 @@ struct Slot {
     icon: Icon,
     loading: bool,
     dirty: bool,
+    /// It did not want to be activated before.
+    refuses: bool,
 }
 
 pub async fn run(output: &mut Sender<Change>) -> zbus::Result<()> {
@@ -100,6 +116,7 @@ pub async fn run(output: &mut Sender<Change>) -> zbus::Result<()> {
     let mut slots: Vec<Slot> = Vec::new();
     let mut loads = JoinSet::new();
     let mut calls = JoinSet::new();
+    let mut menus = JoinSet::new();
     loop {
         let redraw = tokio::select! {
             signal = owners.next() => {
@@ -135,16 +152,36 @@ pub async fn run(output: &mut Sender<Change>) -> zbus::Result<()> {
                     false
                 }
             }
-            Some(id) = actions.recv() => {
+            Some(command) = actions.recv() => {
                 // A fresh registration on the same path never reuses the ID.
-                if calls.len() < 4
-                    && let Some(item) = items.borrow().iter().find(|item| item.id == id)
-                {
-                    calls.spawn(activate(conn.clone(), item.clone()));
+                let find = |id| items.borrow().iter().find(|item| item.id == id).cloned();
+                match command {
+                    Command::Activate(id) if calls.len() < 4 => {
+                        if let Some(item) = find(id) {
+                            calls.spawn(activate(conn.clone(), item));
+                        }
+                    }
+                    Command::Menu(id, token, requests) if menus.len() < 4 => {
+                        if let Some(item) = find(id) {
+                            let output = output.clone();
+                            menus.spawn(dbusmenu::serve(conn.clone(), item, token, requests, output));
+                        }
+                    }
+                    Command::Activate(_) | Command::Menu(..) => {}
                 }
                 false
             }
-            Some(_) = calls.join_next() => false,
+            Some(result) = calls.join_next() => {
+                let Ok(Some(id)) = result else { continue };
+                if let Some(slot) = slots.iter_mut().find(|slot| slot.item.id == id) {
+                    slot.refuses = true;
+                }
+                if output.send(Change::MenuOnly(id)).await.is_err() {
+                    break;
+                }
+                true
+            }
+            Some(_) = menus.join_next() => false,
         };
         // At most one read per item. Collapse signal bursts while it runs.
         for slot in &mut slots {
@@ -173,7 +210,14 @@ pub async fn run(output: &mut Sender<Change>) -> zbus::Result<()> {
                     slots.len()
                 ));
             }
-            let icons = slots.iter().map(|s| (s.item.id, s.icon.clone())).collect();
+            let icons = slots
+                .iter()
+                .map(|slot| {
+                    let mut icon = slot.icon.clone();
+                    icon.menu_only |= slot.refuses;
+                    (slot.item.id, icon)
+                })
+                .collect();
             if output.send(Change::Icons(icons)).await.is_err() {
                 break;
             }

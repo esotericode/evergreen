@@ -17,6 +17,8 @@ pub struct Icon {
     pub passive: bool,
     pub title: String,
     pub unavailable: bool,
+    /// A click opens its menu. There is nothing else to activate.
+    pub menu_only: bool,
 }
 
 fn pixmap(frames: Vec<Pixmap>) -> Option<Handle> {
@@ -41,7 +43,7 @@ pub fn installed(name: &str) -> bool {
             .all(|c| c.is_ascii_alphanumeric() || b"._-".contains(&c))
 }
 
-async fn get<T: zbus::Type + serde::de::DeserializeOwned>(
+pub(super) async fn get<T: zbus::Type + serde::de::DeserializeOwned>(
     conn: &Connection,
     item: &Item,
     key: &str,
@@ -93,19 +95,32 @@ fn title(value: &str) -> String {
         .collect()
 }
 
+type ToolTip = (String, Vec<Pixmap>, String, String);
+
+/// Chrome and apps like it leave the title empty and only name themselves in
+/// the tool tip.
+async fn name(conn: &Connection, item: &Item) -> Option<String> {
+    let label = get::<String>(conn, item, "Title", 1024).await;
+    let label = label.map(|value| title(&value));
+    if label.as_ref().is_some_and(|value| !value.is_empty()) {
+        return label;
+    }
+    let (_, _, tip, _) = get::<ToolTip>(conn, item, "ToolTip", MAX_BYTES).await?;
+    Some(title(&tip))
+}
+
 pub async fn read(conn: &Connection, item: &Item) -> Icon {
-    let (status, image, label) = tokio::join!(
+    let (status, image, menu_only, label) = tokio::join!(
         get::<String>(conn, item, "Status", 128),
         image(conn, item),
-        tokio::time::timeout(
-            std::time::Duration::from_millis(180),
-            get::<String>(conn, item, "Title", 1024)
-        )
+        get::<bool>(conn, item, "ItemIsMenu", 64),
+        tokio::time::timeout(std::time::Duration::from_millis(180), name(conn, item))
     );
     Icon {
         attention: status.as_deref() == Some("NeedsAttention"),
         passive: status.as_deref() == Some("Passive"),
-        title: label.ok().flatten().map(|s| title(&s)).unwrap_or_default(),
+        title: label.ok().flatten().unwrap_or_default(),
+        menu_only: menu_only.unwrap_or_default(),
         unavailable: image.is_none(),
         image,
     }
