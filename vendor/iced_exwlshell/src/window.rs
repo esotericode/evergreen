@@ -645,6 +645,13 @@ where
                         .expect("It should have been created"),
                     self.system_theme,
                 );
+                // Evergreen: creating the surface configured it for this size.
+                // Without this, its swapchain is created again right below.
+                let viewport = window.state.viewport();
+                self.cached_layer_dimensions.insert(
+                    iced_id,
+                    (viewport.physical_size(), viewport.scale_factor()),
+                );
                 window.state.set_toplevel_state(toplevel_state);
                 let (ready, still_pending) = mem::take(&mut self.pending_window_controls)
                     .into_iter()
