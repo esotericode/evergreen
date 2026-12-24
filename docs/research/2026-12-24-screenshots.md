@@ -46,6 +46,8 @@ Both were found by watching one color of the display while the picker opened.
 
 The hosted runs found three more things. The new case looked for the hint at a place that a narrower font leaves empty, so it failed wherever only DejaVu is installed. It now looks in the middle. Print had to arrive within 350 ms, a limit made for volume keys that repeat while held. Keys that act once now have a second, as the other shortcuts do. The password agent looked up the account before it queued a question, so a later question could come up first. It now queues at once.
 
+A third hosted run passed everything but one step of the new case: Start did not open after Escape had closed the chooser. The step pressed Super at once, and the desktop drops such a tap until the panel knows that the keyboard is free again. The case now waits for each chooser to close and pauses like a person. The failure did not come back here, also not with the panel stopped for up to 0.9 seconds, so this cause is likely but not proven. Ten copies on two cores showed something else: with software rendering, single pixels at the edge of an icon in Start get a little brighter each time the menu is painted. This is not visible to a person and comes from Iced. The comparison allows four such pixels. After that 20 of 20 copies passed.
+
 The full runs also explained an unreliable older case. The power settings case took **Sleep unavailable** for **Dimming unavailable** and went on too early. It now watches the control itself and passed 12 times out of 12 under load.
 
 ## Remaining
