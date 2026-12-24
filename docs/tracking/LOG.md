@@ -1237,3 +1237,10 @@ Use a second entry for additional work on the same ID. Evidence should let anoth
 - Evidence — [Design check and results](../research/2026-12-23-start-button.md). 246 unit tests, 37 panel cases, 54 `--locks` cases and 34 other `./scripts/check-apps` cases passed. All 103 session cases passed in software and on the GPU.
 - Remaining — With DejaVu two session cases failed once each. They lose the first click after a panel pause or restart, about one run in ten, on `main` as well.
 - Resume — Merge after the hosted checks. Install trial release 26 while signed out. L41 is next.
+
+### 2026-12-23 · L45 follow-up · Merged, trial release 26 installed
+
+- State — [PR #56](https://github.com/esotericode/evergreen/pull/56) merged. `main` is at `671514d` and has the same files as the packaged commit `49279d5`. The laptop has release 26, installed while the trial account was signed out.
+- Evidence — Both hosted jobs passed. The packaged programs showed the tree on the taskbar and the About page in a private session. Pacman verified all 23 files, the session entry validates and the other entries kept their checksums.
+- Remaining — No feedback from the trial on release 26 yet.
+- Resume — L41 starts with its design check.
