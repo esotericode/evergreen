@@ -91,7 +91,7 @@ For M4, support icons on the desktop surface. Home and Trash in [Grove](design/R
 
 ## Grove menu
 
-**[Current private session](research/2026-12-23-start-menu.md).** Click the tree at the start of the taskbar or press [Alt+F1](research/2026-12-19-terminal.md). The card at the left holds the favorites, with Settings and Power below them. A session with a supervised locker also shows [Lock](research/2026-12-21-menu-lock.md) beside Power. The standalone test panel shows Exit panel instead. Every installed application is listed from A to Z at the right. A short display shows fewer rows of the same menu.
+**[Current private session](research/2026-12-23-start-menu.md).** Click the three lines at the start of the taskbar or press [Alt+F1](research/2026-12-19-terminal.md). The card at the left holds the favorites, with Settings and Power below them. A session with a supervised locker also shows [Lock](research/2026-12-21-menu-lock.md) beside Power. The standalone test panel shows Exit panel instead. Every installed application is listed from A to Z at the right. A short display shows fewer rows of the same menu.
 
 **Favorites.** Point at an application and click its star, or select it and press Ctrl+D. It joins the end of the favorites. A click on the star of a favorite takes it off the card at once. Star it again in the list to undo that. It returns to its old place while the menu is open. After Ctrl+D on a favorite, the next one is selected. Until the list is changed for the first time, Start suggests one application for each everyday task that the taskbar does not cover. The list is kept in `start.toml` beside `settings.toml`.
 

@@ -3884,7 +3884,7 @@ exec wev >/dev/null
 
 fn expect_launcher_hover(run: &Run) {
     expect_frame(run, "launcher hover", |pixels| {
-        // Beside the tree, and the middle slice of the tree itself.
+        // Beside the symbol, and its middle line.
         let near = |x: usize, y: usize, color: [u8; 3]| {
             let at = (y * 1280 + x) * 3;
             pixels[at..at + 3]
@@ -3892,7 +3892,7 @@ fn expect_launcher_hover(run: &Run) {
                 .zip(color)
                 .all(|(v, c)| v.abs_diff(c) <= 6)
         };
-        near(14, 698, [72; 3]) && near(36, 697, [127, 207, 159])
+        near(14, 698, [72; 3]) && near(30, 697, [237, 241, 246])
     });
 }
 

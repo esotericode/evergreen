@@ -1,6 +1,6 @@
 # Current status and handoff
 
-**2026-12-24 · [M4](ROADMAP.md) in progress · L36–L40 merged · new Start menu (L42), workspace switcher (L43), folders in search (L44), the new Start button (L45), the favorites fix (L46) and Wi-Fi (L41) merged · everyday account (L47) merged and in use on a second laptop · KDE colors (L48) complete**
+**2026-12-24 · [M4](ROADMAP.md) in progress · L36–L40 merged · new Start menu (L42), workspace switcher (L43), folders in search (L44), the new Start button (L45), the favorites fix (L46) and Wi-Fi (L41) merged · everyday account (L47) merged and in use on a second laptop · KDE colors (L48) merged · three lines on the Start button (L49) complete**
 
 The test laptop has **Evergreen (Trial) 0.1.0-27** from `e820f41`. It adds [Wi-Fi](docs/research/2026-12-23-wifi.md) and the [favorites fix](docs/research/2026-12-23-start-menu.md) to release 26, which brought the [tree on the Start button](docs/research/2026-12-23-start-button.md). All 23 installed files passed verification. Release 26 (`49279d5`) is available for [rollback](docs/research/2026-12-21-trial-entry.md). L31–L35 merged in [PR #43](https://github.com/esotericode/evergreen/pull/43), L37 in [PR #46](https://github.com/esotericode/evergreen/pull/46), L38 in [PR #47](https://github.com/esotericode/evergreen/pull/47), L36 in [PR #48](https://github.com/esotericode/evergreen/pull/48) and L39 in [PR #49](https://github.com/esotericode/evergreen/pull/49), with a [first-search fix](docs/tracking/LOG.md) in [PR #50](https://github.com/esotericode/evergreen/pull/50). [L40](docs/research/2026-12-23-missed-notifications.md), the list of missed notifications, is in [PR #51](https://github.com/esotericode/evergreen/pull/51). [PR #52](https://github.com/esotericode/evergreen/pull/52) fixed a fault of release 24: after typing `restart` in Start, Backspace left Restart selected. The new Start menu is in [PR #53](https://github.com/esotericode/evergreen/pull/53), the switcher in [PR #54](https://github.com/esotericode/evergreen/pull/54), folders in [PR #55](https://github.com/esotericode/evergreen/pull/55), the new Start button in [PR #56](https://github.com/esotericode/evergreen/pull/56) the favorites fix in [PR #57](https://github.com/esotericode/evergreen/pull/57) and Wi-Fi in [PR #58](https://github.com/esotericode/evergreen/pull/58). The [progress log](docs/tracking/LOG.md) records the work and dated test reports.
 
@@ -24,7 +24,7 @@ The test laptop has **Evergreen (Trial) 0.1.0-27** from `e820f41`. It adds [Wi-F
 - **L43 · Workspace switcher on the taskbar.** Done on virtual displays. **1** and **2** stand before the tray icons, and one click switches. See the [design check and results](docs/research/2026-12-23-workspace-switcher.md).
 - **L44 · Folders in search.** Done on virtual displays. Home, Documents, Downloads, Music, Pictures and Videos are found by name and open in the file manager. See the [rules and results](docs/research/2026-12-23-folders.md).
 
-**L45 · Start button without words.** Merged. A green tree in three slices replaces the stripes and the word, also on the About page. See the [design check and results](docs/research/2026-12-23-start-button.md).
+**L45 · Start button without words.** Merged, and since redrawn in L49. See the [design check and results](docs/research/2026-12-23-start-button.md).
 
 **L46 · A removed favorite leaves at once.** Asked for after trying release 26. The star on the card now takes the row away and the next one moves up. Merged and in trial release 27. See the [rules](docs/research/2026-12-23-start-menu.md).
 
@@ -32,7 +32,9 @@ The test laptop has **Evergreen (Trial) 0.1.0-27** from `e820f41`. It adds [Wi-F
 
 **L47 · Evergreen in an everyday account.** The maintainer asked to use it on a second laptop with their usual account. An account now has to be [prepared](docs/OWN-ACCOUNT.md) with one file, and it must not be signed in to another desktop. Without the browser setting in that guide, Google Chrome [deletes the logins](docs/research/2026-12-23-own-account.md) it saved under Plasma. Merged in [PR #59](https://github.com/esotericode/evergreen/pull/59) and installed on that laptop as trial release 28.
 
-**L48 · KDE colors.** On the first login, Chrome had a blue title bar and Konsole a light toolbar. Evergreen now [asks Qt for KDE’s colors](docs/research/2026-12-24-kde-colors.md). Trial release 29 is numbered for it.
+**L48 · KDE colors.** On the first login, Chrome had a blue title bar and Konsole a light toolbar. Evergreen now [asks Qt for KDE’s colors](docs/research/2026-12-24-kde-colors.md). Merged in [PR #60](https://github.com/esotericode/evergreen/pull/60) and installed on that laptop as trial release 29.
+
+**L49 · Three lines on the Start button.** They [replace the tree](docs/research/2026-12-24-start-lines.md), also on the About page. Trial release 30 is numbered for it.
 
 **Next: password prompts for admin tasks.** Without a polkit agent, a program that needs an administrator is refused without a word. The [architecture](docs/ARCHITECTURE.md) plans one. Start with the design check in [AGENTS.md](AGENTS.md).
 

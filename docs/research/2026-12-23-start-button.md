@@ -1,5 +1,7 @@
 # Start button without words
 
+**The tree was replaced by [three lines](2026-12-24-start-lines.md) on 2026-12-24.**
+
 Work ID: L45. Date: 2026-12-23. Refines the button of the [Start menu](2026-12-23-start-menu.md).
 
 The button showed three white stripes and the word “Evergreen”. The maintainer asked for a button without words that is not blank either. Out of five drawn symbols they chose stripes that widen into a tree, with a shape closer to a real tree and a somewhat larger button.

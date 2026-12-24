@@ -1319,7 +1319,7 @@ impl Panel {
             && self.tasks.access() == Some(evergreen_state::TaskAccess::Available);
         let focused = |test: fn(&tray::Menu) -> bool| self.menu.tray.as_ref().is_some_and(test);
         let launcher = button(
-            container(image(theme::TREE.clone()).width(26).height(26))
+            container(image(theme::START.clone()).width(26).height(26))
                 .center_x(start_width(compact))
                 .center_y(34),
         )
