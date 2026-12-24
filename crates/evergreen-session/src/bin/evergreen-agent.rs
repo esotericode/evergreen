@@ -293,6 +293,9 @@ async fn register(bus: &Connection, session: &str) -> zbus::Result<()> {
 
 #[tokio::main(flavor = "current_thread")]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
+    evergreen_state::explain(
+        "Asks for the password when a program needs an administrator. Started by evergreen-session.",
+    );
     let session = env::var("XDG_SESSION_ID").map_err(|_| "this process has no login session")?;
     let shared = Shared::default();
     let agent = Agent {

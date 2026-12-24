@@ -19,6 +19,7 @@ impl Drop for Process {
     }
 }
 
+#[track_caller]
 pub fn wait_for(label: &str, mut ready: impl FnMut() -> bool) {
     let until = Instant::now() + Duration::from_secs(8);
     while !ready() {
@@ -72,14 +73,17 @@ impl Session {
         });
     }
 
+    #[track_caller]
     pub fn expect(&self, name: &str, event: &str) {
         self.expect_after(name, 0, event);
     }
 
+    #[track_caller]
     pub fn expect_after(&self, name: &str, offset: usize, event: &str) {
         wait_for(event, || self.read(name)[offset..].contains(event));
     }
 
+    #[track_caller]
     pub fn area(&self, width: i32, height: i32) {
         let expected = format!(" 0 0 {width} {height}");
         wait_for(&format!("work area{expected}"), || {

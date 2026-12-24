@@ -23,6 +23,9 @@ use iced::{
 use std::{path::PathBuf, sync::Arc, time::Duration};
 
 fn main() -> iced::Result {
+    evergreen_state::explain(
+        "Changes the settings. Usage: evergreen-settings [--page shortcuts|about]",
+    );
     let page = Page::requested(std::env::args().skip(1));
     let open = move || Preferences {
         page,

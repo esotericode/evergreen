@@ -31,6 +31,16 @@ pub fn trace_line(message: std::fmt::Arguments<'_>) {
     let _ = io::stderr().write_all(format!("{message}\n").as_bytes());
 }
 
+/// Answer `--help` and `--version`, and end. Call it first in each program:
+/// another taskbar or window manager would get in the way of the one in use.
+pub fn explain(about: &str) {
+    let first = std::env::args_os().nth(1);
+    if first.is_some_and(|arg| arg == "--help" || arg == "--version") {
+        println!("Evergreen {}\n{about}", env!("CARGO_PKG_VERSION"));
+        std::process::exit(0);
+    }
+}
+
 const HEADER: &[u8; 8] = b"EVGW\0\0\0\x12";
 const MAX_BYTES: usize = 4 * 1024 * 1024;
 pub const MAX_WINDOWS: usize = 1024;

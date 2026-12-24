@@ -883,6 +883,7 @@ impl Dispatch<wl_registry::WlRegistry, GlobalListContents> for State {
 }
 
 fn main() -> Result<(), Box<dyn Error>> {
+    evergreen_state::explain("Arranges the windows. Started by evergreen-session.");
     let connection = Connection::connect_to_env()?;
     let (globals, mut queue) = registry_queue_init::<State>(&connection)?;
     let qh = queue.handle();

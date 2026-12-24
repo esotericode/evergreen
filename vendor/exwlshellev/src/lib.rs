@@ -1370,6 +1370,8 @@ pub struct ExWlGlobalShellState<T = ()> {
 
     // settings
     repeat_delay: Option<KeyboardTokenState>,
+    // Evergreen L56: a repeat whose timer ran out, sent after the waiting events.
+    repeat_due: Option<KeyboardTokenState>,
     to_remove_tokens: Vec<RegistrationToken>,
     closed_ids: Vec<id::Id>,
 
@@ -2122,6 +2124,7 @@ impl<T: 'static> ExWlGlobalShellState<T> {
                 start_mode,
 
                 repeat_delay: None,
+                repeat_due: None,
                 to_remove_tokens: Vec::new(),
                 to_be_released_key: None,
                 closed_ids: Vec::new(),
@@ -3617,6 +3620,26 @@ impl<T: 'static, W: ExWlShellHandler<T>> ExWlEventLoop<T, W> {
                     .ok();
             }
 
+            // Evergreen L56: the timers run before the Wayland events that were read
+            // with them. The key may be up by now. A new press has no timer yet.
+            if let Some(due) = self.state.repeat_due.take()
+                && let Some(keyboard_state) =
+                    self.state.get_keyboard_state_by_id(due.object_id.clone())
+                && keyboard_state.current_repeat == Some(due.key)
+                && keyboard_state.repeat_token.is_some()
+                && let Some(mut key_context) = keyboard_state.xkb_context.key_context()
+            {
+                let event = key_context.process_key_event(due.key, due.pressed_state, true);
+                self.state.messages.push(QueuedMessage::Targeted(
+                    due.surface_id,
+                    DispatchMessage::KeyboardInput {
+                        event,
+                        is_synthetic: false,
+                    },
+                ));
+                self.call_normal_dispatch();
+            }
+
             if let Some(KeyboardTokenState {
                 key,
                 delay,
@@ -3632,46 +3655,23 @@ impl<T: 'static, W: ExWlShellHandler<T>> ExWlEventLoop<T, W> {
                         .looph
                         .insert_source(timer, move |_, _, r_window_state| {
                             let state = &mut r_window_state.state;
-                            let keyboard_state = match state
-                                .seats
-                                .values_mut()
-                                .find(|seat| {
-                                    seat.keyboard_state
-                                        .as_ref()
-                                        .is_some_and(|state| state.keyboard.id() == object_id)
-                                })
-                                .map(|storage| storage.keyboard_state.as_mut().unwrap())
-                            {
-                                Some(keyboard_state) => keyboard_state,
-                                None => return TimeoutAction::Drop,
-                            };
-                            let repeat_keycode = match keyboard_state.current_repeat {
-                                Some(repeat_keycode) => repeat_keycode,
-                                None => return TimeoutAction::Drop,
+                            let Some(keyboard_state) =
+                                state.get_keyboard_state_by_id(object_id.clone())
+                            else {
+                                return TimeoutAction::Drop;
                             };
                             // NOTE: not the same key
-                            if repeat_keycode != key {
+                            if keyboard_state.current_repeat != Some(key) {
                                 return TimeoutAction::Drop;
                             }
-                            if let Some(mut key_context) = keyboard_state.xkb_context.key_context()
-                            {
-                                let event = key_context.process_key_event(
-                                    repeat_keycode,
-                                    pressed_state,
-                                    false,
-                                );
-                                let event = DispatchMessage::KeyboardInput {
-                                    event,
-                                    is_synthetic: false,
-                                };
-                                state
-                                    .messages
-                                    .push(QueuedMessage::Targeted(surface_id, event));
-                            }
                             let repeat_info = keyboard_state.repeat_info;
-
-                            let _ = keyboard_state;
-                            r_window_state.call_normal_dispatch();
+                            state.repeat_due = Some(KeyboardTokenState {
+                                key,
+                                delay,
+                                surface_id,
+                                pressed_state,
+                                object_id: object_id.clone(),
+                            });
                             match repeat_info {
                                 RepeatInfo::Repeat { gap, .. } => TimeoutAction::ToDuration(gap),
                                 RepeatInfo::Disable => TimeoutAction::Drop,

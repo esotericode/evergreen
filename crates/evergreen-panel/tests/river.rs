@@ -7,8 +7,12 @@ mod scale;
 #[path = "support/state.rs"]
 mod state;
 mod support;
-use evergreen_test_support::pointer::{Mouse, Pointer, click, virtual_pointer};
-use std::{fs, process::Stdio};
+use evergreen_test_support::{
+    keyboard::Keys,
+    pointer::{Mouse, Pointer, click, virtual_pointer},
+};
+use rustix::process::{Pid, Signal, kill_process};
+use std::{fs, process::Stdio, thread::sleep, time::Duration};
 use support::{Process, Session, wait_for, with_river};
 use wayland_client::Connection;
 
@@ -279,6 +283,60 @@ fn assert_menu_active(session: &Session) {
         trace.lines().rev().find(|s| s.starts_with("layer-focus ")),
         Some("layer-focus OnDemand")
     );
+}
+
+#[test]
+#[ignore = "requires the private River test tools"]
+fn a_key_repeats_only_while_it_is_down() {
+    let (e, escape, backspace) = (18, 1, 14);
+    // Longer than the delay before a held key repeats.
+    let hold = || sleep(Duration::from_millis(1000));
+    with_river(|session| {
+        let pointer = virtual_pointer(&session.socket);
+        let keys = Keys::new(&session.socket);
+        let _client = open_client(session, "client");
+        let panel = start_panel(session);
+        let (conn, pointer) = point_at_launcher(session, "client", 1280, 720, pointer);
+        open_menu(session, &conn, &pointer, 2);
+        // Only the first letter of an empty search field is reported.
+        let first_letter = || {
+            let start = session.read("panel").len();
+            keys.press(e);
+            session.expect_after("panel", start, "menu input accepted");
+        };
+
+        // The panel is busy when the key goes up. It then finds the end of the
+        // delay and the release at the same time.
+        first_letter();
+        let id = Pid::from_child(&panel.0);
+        kill_process(id, Signal::STOP).unwrap();
+        hold();
+        keys.let_go(e);
+        kill_process(id, Signal::CONT).unwrap();
+        keys.tap(backspace);
+        first_letter();
+        keys.let_go(e);
+
+        // Held keys do repeat. A busy computer needs longer to show it.
+        keys.tap(e);
+        keys.press(backspace);
+        hold();
+        hold();
+        keys.let_go(backspace);
+        first_letter();
+        keys.let_go(e);
+
+        // Escape first clears the search and then closes the menu. That takes
+        // two presses, however long the first one is.
+        let start = session.read("panel").len();
+        keys.press(escape);
+        session.expect_after("panel", start, "menu filter cleared");
+        hold();
+        keys.let_go(escape);
+        assert_menu_active(session);
+        first_letter();
+        keys.let_go(e);
+    });
 }
 
 fn press(session: &Session, key: &str) {

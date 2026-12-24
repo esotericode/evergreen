@@ -80,13 +80,21 @@ impl Keys {
         self.conn.roundtrip().unwrap();
     }
 
-    fn tap(&self, key: u32) {
+    pub fn press(&self, key: u32) {
         self.keyboard.key(0, key, 1);
         self.conn.roundtrip().unwrap();
-        // A press and release in one flush can leave a portal chooser open.
-        std::thread::sleep(std::time::Duration::from_millis(80));
+    }
+
+    pub fn let_go(&self, key: u32) {
         self.keyboard.key(80, key, 0);
         self.conn.roundtrip().unwrap();
+    }
+
+    pub fn tap(&self, key: u32) {
+        self.press(key);
+        // A press and release in one flush can leave a portal chooser open.
+        std::thread::sleep(std::time::Duration::from_millis(80));
+        self.let_go(key);
     }
 
     fn modifiers(&mut self, mask: u32) {
