@@ -2,7 +2,7 @@
 # Local trial only. Build from packaging/arch in a reviewed Evergreen checkout.
 pkgname=evergreen-trial
 pkgver=0.1.0
-pkgrel=30
+pkgrel=31
 pkgdesc='Evergreen Wayland session for a dedicated or prepared account'
 arch=('x86_64')
 url='https://github.com/esotericode/evergreen'
@@ -21,6 +21,7 @@ optdepends=('xdg-desktop-portal-gtk: GTK settings and file chooser for compatibl
 makedepends=('librsvg')
 checkdepends=('desktop-file-utils')
 options=('!strip' '!debug')
+backup=('etc/ananicy.d/evergreen.rules')
 
 build() {
     rsvg-convert "$startdir/lock-prompt.svg" -o "$srcdir/lock-prompt.png"
@@ -53,6 +54,8 @@ package() {
         -t "$share/dbus-1/services"
     install -Dm644 "$startdir/50_evergreen.gschema.override" \
         "$pkgdir/usr/share/glib-2.0/schemas/50_evergreen.gschema.override"
+    # Without ananicy-cpp nobody reads this file.
+    install -Dm644 "$startdir/evergreen.rules" -t "$pkgdir/etc/ananicy.d"
     install -Dm644 "$srcdir/lock-prompt.png" "$pkgdir/usr/lib/evergreen-trial/lock-prompt.png"
     install -Dm644 "$startdir/evergreen-trial.desktop" \
         "$pkgdir/usr/share/wayland-sessions/evergreen-trial.desktop"

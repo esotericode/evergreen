@@ -1289,7 +1289,14 @@ Use a second entry for additional work on the same ID. Evidence should let anoth
 
 ### 2026-12-24 · L49 · Three lines on the Start button
 
-- State — Complete on `feat/l49-start-lines`. The maintainer no longer liked the tree and chose three lines that get shorter. The same [drawing](../../crates/evergreen-settings/src/theme.rs) is on the About page. The package is numbered 0.1.0-30.
+- State — [PR #61](https://github.com/esotericode/evergreen/pull/61) merged as `8517c9b`. The maintainer no longer liked the tree and chose three lines that get shorter. The same [drawing](../../crates/evergreen-settings/src/theme.rs) is on the About page. The package is numbered 0.1.0-30.
 - Evidence — [Design check and results](../research/2026-12-24-start-lines.md). 259 unit tests and 17 session cases around the button passed. The full session and lock suites run in the hosted checks.
 - Remaining — The drawing does not turn around in the mirrored layout.
-- Resume — Merge after the hosted checks. Install release 30 on the second laptop.
+- Resume — Release 30 is installed on the second laptop and in use since the login of 2026-12-24.
+
+### 2026-12-24 · L51 · Start opens in half the time
+
+- State — Complete on `perf/l51-start`. The maintainer noticed a delay when opening Start on the second laptop. CachyOS runs ananicy-cpp there, which gives the login manager a very low priority, and Evergreen inherited it. The package now brings [rules](../../packaging/arch/evergreen.rules) for Evergreen’s own programs. Start also [opens before](../../crates/evergreen-panel/src/main.rs) the invisible surface that catches outside clicks. The package is numbered 0.1.0-31.
+- Evidence — [Trace and results](../research/2026-12-24-start-speed.md). With all processors busy, Start took 39 ms at normal priority and 181 ms or more at the inherited one. On an idle test laptop the time from press to menu fell from 32 to 15 ms. Releases 19 to 30 all took about 30 ms, so no release had made it slower. 259 unit tests, 37 panel cases, 77 session cases on both renderers and ten app cases passed.
+- Remaining — The first opening after a login still takes about 40 ms. ananicy-cpp accepts the rules, but has not applied them to an installed release yet.
+- Resume — Merge after the hosted checks. After installing the package, reload ananicy-cpp, sign in again and check the priorities. Continue with the password prompts (L50) on `feat/l50-password-prompt`.
