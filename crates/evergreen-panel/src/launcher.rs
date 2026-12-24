@@ -43,7 +43,7 @@ impl Layout {
     /// Free space between the menu and the edges of the usable area.
     const MARGIN: u32 = 12;
 
-    /// Size against the usable area that River gives the menu background.
+    /// Size against the area above the bar.
     pub fn new(width: u32, height: u32) -> Self {
         Self {
             width: Self::WIDTH.min(width.saturating_sub(Self::MARGIN)),

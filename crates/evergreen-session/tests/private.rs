@@ -2918,14 +2918,16 @@ fn wallpaper_change_preserves_search_selection_and_neutral_controls() {
     check(false);
     fs::write(dir.join("settings.toml"), "wallpaper = 'summit'").unwrap();
     check(true);
-    // The wallpaper covers the same area as the temporary click target.
-    // It must pass clicks through even after the image changes.
+    // The wallpaper takes clicks while a menu is open, also after the image
+    // changes, and without another motion once the pointer rests on it.
     mouse.move_to(950, 450);
-    mouse.button(0x110, true);
-    mouse.button(0x110, false);
-    expect_launcher(&run, false);
-    run.keys(LAUNCHER_KEYS);
-    expect_launcher(&run, true);
+    for _ in 0..2 {
+        mouse.button(0x110, true);
+        mouse.button(0x110, false);
+        expect_launcher(&run, false);
+        run.keys(LAUNCHER_KEYS);
+        expect_launcher(&run, true);
+    }
     run.keys(&["garden"]);
     check(true);
     run.keys(&["-k", "Return"]);

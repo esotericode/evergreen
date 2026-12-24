@@ -155,7 +155,7 @@ enum Message {
     TaskOverflow(TaskRequest),
     TaskPointer(window::Id, u64, tasks::Pointer),
     TaskMenuAt(TaskRequest, i32),
-    SurfaceSize(window::Id, i32, u32),
+    SurfaceSize(window::Id, i32),
     TaskMenu(TaskRequest),
     HoverEntry(window::Id),
     Choose(window::Id, TaskAction),
@@ -167,10 +167,6 @@ enum Message {
 struct Menu {
     lost_focus: std::cell::Cell<bool>,
     popup: Option<window::Id>,
-    show: Option<NewLayerShellSettings>,
-    /// The background has said how much room there is.
-    measured: bool,
-    backgrounds: Vec<window::Id>,
     task: Option<tasks::Menu>,
     tray: Option<tray::Menu>,
     volume: bool,
@@ -203,8 +199,6 @@ struct Panel {
     // Keep the current bar on the first connected output until it goes away.
     outputs: Vec<u32>,
     heights: std::collections::HashMap<u32, u32>,
-    /// The output that the layout of Start fits, until its size changes.
-    fitted: Option<u32>,
     bar: Option<window::Id>,
     switcher: Option<window::Id>,
     overlay: feedback::Overlay,
@@ -232,7 +226,6 @@ impl Panel {
             events,
             outputs: Vec::new(),
             heights: std::collections::HashMap::new(),
-            fitted: None,
             bar: None,
             switcher: None,
             overlay: feedback::Overlay::default(),
@@ -279,11 +272,7 @@ impl Panel {
             event::listen_with(|event, status, id| match event {
                 Event::Window(
                     window::Event::Opened { size, .. } | window::Event::Resized(size),
-                ) => Some(Message::SurfaceSize(
-                    id,
-                    size.width as i32,
-                    size.height as u32,
-                )),
+                ) => Some(Message::SurfaceSize(id, size.width as i32)),
                 Event::Window(window::Event::Focused) => Some(Message::Focused(id)),
                 Event::Window(window::Event::Unfocused) => Some(Message::Dismiss(id)),
                 Event::Mouse(iced::mouse::Event::ButtonPressed(iced::mouse::Button::Left)) => {
@@ -356,23 +345,6 @@ impl Panel {
         task
     }
 
-    // Empty desktop space has no client to take focus on click. Catch
-    // presses underneath the input-transparent wallpaper while a menu is open.
-    fn open_background(&mut self, output: u32) -> Task<Message> {
-        let (id, task) = Message::layershell_open(NewLayerShellSettings {
-            size: LayerSize::FILL,
-            layer: Layer::Background,
-            anchor: Anchor::Top | Anchor::Bottom | Anchor::Left | Anchor::Right,
-            exclusive_zone: Some(0),
-            keyboard_interactivity: KeyboardInteractivity::None,
-            output_option: OutputOption::GlobalName(output),
-            namespace: Some("evergreen-menu-background".into()),
-            ..Default::default()
-        });
-        self.menu.backgrounds.push(id);
-        task
-    }
-
     fn focus_search(&self) -> Task<Message> {
         let Some(id) = self.menu.popup else {
             return Task::none();
@@ -388,13 +360,30 @@ impl Panel {
         let old = std::mem::take(&mut self.menu);
         self.notifications.leave();
         self.network.leave();
-        Task::batch(
-            old.popup
-                .filter(|_| old.show.is_none())
-                .into_iter()
-                .chain(old.backgrounds)
-                .map(window::close),
-        )
+        self.catch_clicks();
+        old.popup.map_or_else(Task::none, window::close)
+    }
+
+    /// While a menu is open, a click on the empty desktop closes it.
+    fn catch_clicks(&mut self) {
+        if let Some(background) = &mut self.background {
+            background.catch(self.menu.popup);
+        }
+    }
+
+    /// Start is open and would have another size now.
+    fn outgrown(&self) -> bool {
+        self.menu.popup.is_some() && self.menu.launcher() && self.launcher.layout != self.room()
+    }
+
+    /// How much of the menu fits above the bar.
+    fn room(&self) -> launcher::Layout {
+        // Start can open from the keyboard before the bar has its size.
+        let width = match self.bar_width {
+            0 => u32::MAX,
+            width => width as u32,
+        };
+        launcher::Layout::new(width, self.output_height().saturating_sub(HEIGHT))
     }
 
     fn open_tray(&mut self, keyboard: bool) -> Task<Message> {
@@ -422,11 +411,6 @@ impl Panel {
         let (Some(id), Some(size)) = (self.menu.popup, size) else {
             return scroll;
         };
-        // The surface may still be waiting for the background.
-        if let Some(settings) = &mut self.menu.show {
-            settings.size = size;
-            return scroll;
-        }
         let resize = Message::LayoutChange {
             id,
             anchor: self.direction.opposite().anchor(),
@@ -457,11 +441,6 @@ impl Panel {
         let Some(size) = size else {
             return task;
         };
-        // The surface may still be waiting for the background.
-        if let Some(settings) = &mut self.menu.show {
-            settings.size = size;
-            return task;
-        }
         let resize = Message::LayoutChange {
             id,
             anchor: self.direction.opposite().anchor(),
@@ -589,7 +568,8 @@ impl Panel {
                 self.menu.desktop.as_ref().map(|v| v.state.workspace),
                 self.tasks.lock_available(),
             );
-            (LayerSize::FILL, 6, "evergreen-menu")
+            self.launcher.layout = self.room();
+            (self.launcher.layout.size(), 6, "evergreen-menu")
         };
         let edge = if self.menu.status() {
             self.direction.opposite()
@@ -607,36 +587,12 @@ impl Panel {
             namespace: Some(namespace.into()),
             ..Default::default()
         };
-        self.menu.popup = Some(window::Id::unique());
+        let id = window::Id::unique();
+        self.menu.popup = Some(id);
         self.menu.task = menu;
-        // A background covers the whole output and takes about as long to
-        // create as Start itself. Start goes first and they follow once it
-        // can be typed in. Only the first time on an output it has to wait
-        // and hear from them how much room there is.
-        if self.menu.launcher() && self.fitted == Some(output) {
-            return Task::batch([hide_hint, self.show_menu(settings)]);
-        }
-        // The others can change their size before they appear.
-        self.menu.show = Some(settings);
-        Task::batch([hide_hint, self.open_backgrounds()])
-    }
-
-    fn open_backgrounds(&mut self) -> Task<Message> {
-        let outputs = self.outputs.clone();
-        let open = outputs
-            .into_iter()
-            .map(|output| self.open_background(output));
-        Task::batch(open)
-    }
-
-    fn show_menu(&self, mut settings: NewLayerShellSettings) -> Task<Message> {
-        let Some(id) = self.menu.popup else {
-            return Task::none();
-        };
-        if self.menu.launcher() {
-            settings.size = self.launcher.layout.size();
-        }
-        Task::done(Message::NewLayerShell { settings, id })
+        self.catch_clicks();
+        let show = Task::done(Message::NewLayerShell { settings, id });
+        Task::batch([hide_hint, show])
     }
 
     fn task_key(&mut self, id: window::Id, key: keyboard::key::Named) -> Task<Message> {
@@ -759,11 +715,8 @@ impl Panel {
             }
             Message::OutputHeight(id, height) => {
                 let changed = self.heights.insert(id, height) != Some(height);
-                if changed {
-                    self.fitted = None;
-                }
                 // Rows under a pressed pointer must not move.
-                let fitted = self.menu.notifications || self.menu.network;
+                let fitted = self.menu.notifications || self.menu.network || self.outgrown();
                 if changed && fitted && self.outputs.first() == Some(&id) {
                     return self.dismiss();
                 }
@@ -783,15 +736,19 @@ impl Panel {
                 }
             }
             Message::Catalog(catalog) => {
-                if !self.standalone {
-                    if let Some(background) = &mut self.background {
-                        background.show(catalog.wallpaper);
-                    } else {
-                        self.background = wallpaper::Background::new(catalog.wallpaper);
+                let mut outside = Task::none();
+                if let Some(background) = &mut self.background {
+                    background.show(catalog.wallpaper);
+                } else {
+                    let picture = (!self.standalone).then_some(catalog.wallpaper);
+                    if let Some((background, clicks)) = wallpaper::Background::new(picture) {
+                        self.background = Some(background);
+                        self.catch_clicks();
+                        outside = Task::run(clicks, Message::Dismiss);
                     }
                 }
                 self.quick.refresh(&catalog);
-                return self.launcher.refresh(catalog);
+                return Task::batch([outside, self.launcher.refresh(catalog)]);
             }
             Message::VolumeOpen
                 if self.menu.popup.is_none()
@@ -957,10 +914,6 @@ impl Panel {
                 if self.outputs.len() == 1 {
                     return self.open_bar(id);
                 }
-                // Without any yet, the menu is about to open them all.
-                if self.menu.popup.is_some() && !self.menu.backgrounds.is_empty() {
-                    return self.open_background(id);
-                }
             }
             Message::OutputRemoved(id) => {
                 let lost_bar = self.outputs.first() == Some(&id);
@@ -969,7 +922,7 @@ impl Panel {
                 if lost_bar {
                     self.tasks.cancel();
                     let _ = self.quick.cancel();
-                    // River removes surfaces on this output. Close the other backgrounds too.
+                    // River removes the surfaces on this output.
                     self.bar = None;
                     self.switcher = None;
                     self.overlay.surface = None;
@@ -1078,11 +1031,7 @@ impl Panel {
             Message::SurfaceSize(id, ..) | Message::Focused(id)
                 if Some(id) == self.menu.popup && self.menu.launcher() =>
             {
-                let focus = self.focus_search();
-                if self.menu.backgrounds.is_empty() {
-                    return focus.chain(self.open_backgrounds());
-                }
-                return focus;
+                return self.focus_search();
             }
             Message::Dismiss(id) if Some(id) == self.menu.popup => return self.dismiss(),
             Message::Closed(id) if Some(id) == self.overlay.surface => self.overlay.surface = None,
@@ -1094,7 +1043,6 @@ impl Panel {
                 self.menu.popup = None;
                 return self.dismiss();
             }
-            Message::Closed(id) => self.menu.backgrounds.retain(|&bg| bg != id),
             Message::Search(id, value) if self.menu.popup == Some(id) && self.menu.launcher() => {
                 if self.trace && self.launcher.query.is_empty() && !value.is_empty() {
                     println!("menu input accepted");
@@ -1187,47 +1135,12 @@ impl Panel {
             }
             Message::Escape(_) => return self.dismiss(),
             Message::Trace(event) if self.trace => println!("{event}"),
-            Message::SurfaceSize(bg, width, height)
-                if self.menu.backgrounds.first() == Some(&bg) =>
-            {
-                let Some(id) = self.menu.popup else {
-                    return Task::none();
-                };
-                let show = self.menu.show.take();
-                if !self.menu.launcher() {
-                    return show.map_or_else(Task::none, |settings| self.show_menu(settings));
-                }
-                let layout = launcher::Layout::new(width.max(0) as u32, height);
-                let known = std::mem::replace(&mut self.menu.measured, true);
-                self.fitted = self.outputs.first().copied();
-                if let Some(settings) = show {
-                    self.launcher.layout = layout;
-                    return self.show_menu(settings);
-                }
-                if layout == self.launcher.layout {
-                    return Task::none();
-                }
-                if known {
-                    // Dismiss before the rows under a pressed pointer can move.
-                    return self.dismiss();
-                }
-                // The room has changed since the last time.
-                self.launcher.layout = layout;
-                return Task::done(Message::LayoutChange {
-                    id,
-                    anchor: self.direction.anchor(),
-                    size: layout.size(),
-                });
-            }
-            Message::SurfaceSize(id, width, _)
-                if Some(id) == self.bar && width != self.bar_width =>
-            {
+            Message::SurfaceSize(id, width) if Some(id) == self.bar && width != self.bar_width => {
                 self.bar_width = width;
-                self.fitted = None;
                 self.tasks.cancel();
                 self.tray.cancel();
                 let hide_hint = self.quick.cancel();
-                if !self.menu.launcher() {
+                if !self.menu.launcher() || self.outgrown() {
                     return Task::batch([hide_hint, self.dismiss()]);
                 }
                 return hide_hint;
@@ -1355,7 +1268,7 @@ impl Panel {
             ));
         }
         if Some(id) != self.bar {
-            return self.outside(iced::widget::Space::new().width(Fill).height(Fill).into());
+            return iced::widget::Space::new().into();
         }
         // Use the width of this layout. The recorded one follows a new size a
         // moment later, and until then the old contents could push the buttons
@@ -1520,52 +1433,34 @@ mod tests {
     #[test]
     fn launcher_fits_the_bar_output_and_cancels_before_a_layout_change() {
         let mut panel = Panel::new(shell::channel().1, false, false);
-        let _ = panel.update(Message::OutputAdded(7, 720));
-        let _ = panel.update(Message::OutputAdded(9, 720));
+        let _ = panel.update(Message::OutputAdded(7, 360));
+        let _ = panel.update(Message::OutputAdded(9, 1080));
+        // The keyboard can open it before the bar has a size.
         let _ = panel.update(Message::Toggle);
-        let primary = panel.menu.backgrounds[0];
-        let other = panel.menu.backgrounds[1];
-        let _ = panel.update(Message::SurfaceSize(other, 1920, 1036));
-        assert!(panel.menu.show.is_some());
-        let _ = panel.update(Message::SurfaceSize(primary, 640, 316));
-        assert!(panel.menu.show.is_none());
-        assert_eq!(panel.launcher.layout.height(), 276);
-        let popup = panel.menu.popup.unwrap();
-        let _ = panel.update(Message::Press(popup, Entry::Power));
-        let _ = panel.update(Message::SurfaceSize(primary, 640, 320));
-        assert_eq!(panel.menu.popup, Some(popup));
-        let _ = panel.update(Message::SurfaceSize(primary, 1280, 676));
-        assert!(panel.menu.popup.is_none() && !panel.launcher.release(&Entry::Power));
-        // The next time it opens at once. The backgrounds follow, and tell
-        // that there is more room now.
-        let _ = panel.update(Message::Toggle);
-        let popup = panel.menu.popup.unwrap();
-        assert!(panel.menu.show.is_none() && panel.menu.backgrounds.is_empty());
-        assert_eq!(panel.launcher.layout.height(), 276);
-        let _ = panel.update(Message::SurfaceSize(popup, 528, 276));
-        let _ = panel.update(Message::Focused(popup));
-        assert_eq!(panel.menu.backgrounds.len(), 2);
-        let new = panel.menu.backgrounds[0];
-        let _ = panel.update(Message::SurfaceSize(new, 1280, 676));
-        assert_eq!(panel.launcher.layout.height(), 456);
-        assert!(panel.menu.popup.is_some());
-        // After a change of the scale it is measured first, and on another
-        // output too.
-        let _ = panel.update(Message::Toggle);
+        assert_eq!(panel.launcher.layout.size(), LayerSize::px(528, 276));
         let bar = panel.bar.unwrap();
-        let _ = panel.update(Message::SurfaceSize(bar, 640, 44));
-        let _ = panel.update(Message::Toggle);
-        let new = panel.menu.backgrounds[0];
-        let _ = panel.update(Message::SurfaceSize(new, 640, 316));
-        assert_eq!(panel.launcher.layout.height(), 276);
-        let _ = panel.update(Message::Toggle);
-        let _ = panel.update(Message::OutputRemoved(7));
-        let _ = panel.update(Message::Toggle);
-        assert!(panel.menu.show.is_some());
+        let _ = panel.update(Message::SurfaceSize(bar, 640));
         let popup = panel.menu.popup.unwrap();
-        let new = panel.menu.backgrounds[0];
-        let _ = panel.update(Message::SurfaceSize(new, 1280, 676));
-        assert!(panel.menu.show.is_none());
+        // Neither the other output nor a little more room matter.
+        let _ = panel.update(Message::Press(popup, Entry::Power));
+        let _ = panel.update(Message::OutputHeight(9, 1200));
+        let _ = panel.update(Message::OutputHeight(7, 364));
+        assert_eq!(panel.menu.popup, Some(popup));
+        let _ = panel.update(Message::OutputHeight(7, 720));
+        assert!(panel.menu.popup.is_none() && !panel.launcher.release(&Entry::Power));
+        let _ = panel.update(Message::Toggle);
+        assert_eq!(panel.launcher.layout.size(), LayerSize::px(528, 456));
+        // A narrow bar leaves less width.
+        let _ = panel.update(Message::SurfaceSize(bar, 480));
+        assert!(panel.menu.popup.is_none());
+        let _ = panel.update(Message::Toggle);
+        assert_eq!(panel.launcher.layout.size(), LayerSize::px(468, 456));
+        let popup = panel.menu.popup.unwrap();
+        // The menu goes with its output and fits the next one.
+        let _ = panel.update(Message::OutputRemoved(7));
+        assert!(panel.menu.popup.is_none());
+        let _ = panel.update(Message::Toggle);
+        assert_eq!(panel.launcher.layout.height(), 456);
         let _ = panel.update(Message::Release(popup, Entry::Power));
         assert!(!panel.launcher.power_open);
     }
