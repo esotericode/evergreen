@@ -11,9 +11,13 @@ use evergreen_settings::theme::{self, MUTED};
 use evergreen_state::SessionAction;
 use iced::{
     Border, Center, Color, Element, Fill, Padding, mouse,
-    widget::{column, container, image, mouse_area, opaque, rule, scrollable, space, stack, text},
+    widget::{
+        column, container, image, keyed_column, mouse_area, opaque, rule, scrollable, space, stack,
+        text,
+    },
     window,
 };
+use std::hash::{DefaultHasher, Hash, Hasher};
 
 const SIDE: u32 = 200;
 const CARD: u32 = SIDE + 2 * INSET;
@@ -138,10 +142,7 @@ impl Launcher {
 
     fn row<'a>(&'a self, id: window::Id, item: &Entry, dir: Direction) -> Element<'a, Message> {
         let (selected, over, pressed) = self.style(item);
-        // A removed favorite keeps its row until the menu closes.
-        let removed = matches!(item, Entry::Favorite(app) if !self.favorites.has(&app.id));
-        let name = label(item.label().to_owned(), 14);
-        let name = name.color(if removed { MUTED } else { Color::WHITE });
+        let name = label(item.label().to_owned(), 14).color(Color::WHITE);
         let mut content = vec![
             self.icon(item),
             space::horizontal().width(GAP).into(),
@@ -263,7 +264,13 @@ impl Launcher {
             .padding(8)
             .into()
         } else {
-            let rows = column(starred.iter().map(|item| self.row(id, item, dir)));
+            // Each row keeps its own state. When one leaves, the next has to
+            // notice that it is under the pointer now.
+            let rows = keyed_column(
+                starred
+                    .iter()
+                    .map(|item| (key(item), self.row(id, item, dir))),
+            );
             scrolling(id, &self.card.id, rows.width(SIDE), height)
         };
         let bar = bar(dir, starred.len(), self.layout.card());
@@ -469,6 +476,12 @@ fn scrolling<'a>(
         .style(theme::scroller)
         .on_scroll(move |v| Message::Scroll(id, list.clone(), v.absolute_offset().y))
         .into()
+}
+
+fn key(item: &Entry) -> u64 {
+    let mut hasher = DefaultHasher::new();
+    item.app().map(|app| &app.id).hash(&mut hasher);
+    hasher.finish()
 }
 
 fn clickable<'a>(

@@ -2110,6 +2110,8 @@ mod start {
     pub const CARD: usize = 21;
     pub const LIST: usize = 258;
     pub const NAME: usize = 298;
+    /// The middle of the star at the end of a favorite.
+    pub const STAR: usize = 198;
     /// Power at the foot of the card.
     pub const POWER: (u32, u32) = (100, 644);
     /// The last session action. Without a login service it is Sign out.
@@ -3660,6 +3662,70 @@ fn a_star_is_undone_by_the_same_click_and_typing_goes_on() {
     // No click is needed before typing. Now the favorite is the best match.
     run.keys(&["-k", "BackSpace", "0", "-k", "Return"]);
     expect_app(run, "later");
+}
+
+#[test]
+#[ignore = "requires private River, wev, grim and wtype"]
+fn a_removed_favorite_leaves_at_once_and_a_double_click_takes_only_one() {
+    let mut run = application_session();
+    for id in ["one", "two", "three", "four"] {
+        install_app(&run, id, &format!("MMMM {id}"));
+    }
+    let settings = run.root().join("home/.config/evergreen");
+    fs::create_dir_all(&settings).unwrap();
+    let file = settings.join("start.toml");
+    fs::write(
+        &file,
+        "favorites = ['one.desktop', 'two.desktop', 'three.desktop', 'four.desktop']\n",
+    )
+    .unwrap();
+    run.stop_component("Panel");
+    run.expect("events", "panel=44 restart=1");
+    let mut mouse = Mouse::new(&run.socket());
+    run.keys(LAUNCHER_KEYS);
+    expect_launcher(&run, true);
+    // The second row stays under the pointer, with its star lit up.
+    let card = |label: &str, count: usize| {
+        expect_frame(&run, label, |pixels| {
+            let named = |i| {
+                let y = start::row(i, 1);
+                bright(pixels, 60..120, y - 8..y + 8) > 20
+            };
+            let star = (start::row(1, 1) * 1280 + start::STAR - 9) * 3;
+            (0..5).all(|i| named(i) == (i < count))
+                && (pixels[star..star + 3] == [72; 3]) == (count > 1)
+        });
+    };
+    let saved = |ids: &[&str]| {
+        expect_frame(&run, &format!("saved favorites {ids:?}"), |_| {
+            let text = fs::read_to_string(&file).unwrap();
+            ["one", "two", "three", "four"]
+                .iter()
+                .all(|id| text.contains(&format!("{id}.desktop")) == ids.contains(id))
+        });
+    };
+    let click = |mouse: &mut Mouse| {
+        mouse.button(0x110, true);
+        mouse.button(0x110, false);
+    };
+    mouse.move_to(100, start::row(1, 1) as u32);
+    mouse.move_to(start::STAR as u32, start::row(1, 1) as u32);
+    card("four favorites", 4);
+    click(&mut mouse);
+    click(&mut mouse);
+    card("the next favorite moved up", 3);
+    saved(&["one", "three", "four"]);
+    sleep(Duration::from_millis(500));
+    saved(&["one", "three", "four"]);
+    click(&mut mouse);
+    card("another one is gone", 2);
+    saved(&["one", "four"]);
+    sleep(Duration::from_millis(500));
+    click(&mut mouse);
+    card("only the first is left", 1);
+    saved(&["one"]);
+    expect_launcher(&run, true);
+    assert!(!run.root().join("home/launches").exists());
 }
 
 #[test]

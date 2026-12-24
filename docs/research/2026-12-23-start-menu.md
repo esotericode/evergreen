@@ -12,7 +12,7 @@ The maintainer asked for a Start menu that makes more sense and looks better. Th
 |---|---|
 | Where are my applications? | All of them are visible from A to Z as soon as Start opens. |
 | How do I keep one close? | Point at it and click its star, or press **Ctrl+D** on the selected row. It joins the end of the favorites. |
-| What if I click the star by mistake? | Click again. The row stays where it is until Start closes, so the same click undoes it. |
+| What if I click the star by mistake? | The favorite leaves the card at once and the ones below move up. Star it again in the list and it returns to its old place, as long as Start stays open. A second click within 0.4 seconds is ignored, so a double click never takes two. At first the row stayed until Start closed. The maintainer found that it looked as if nothing had happened. |
 | What is there on the first day? | One application for each everyday task that the taskbar does not cover: mail, documents, notes, photos, video, calculator and system monitor, as far as they are installed. |
 | What does Enter do after typing? | It opens the best match, which is already selected. |
 | Can Enter restart the computer? | Only after the full name, or after choosing the row with an arrow. |

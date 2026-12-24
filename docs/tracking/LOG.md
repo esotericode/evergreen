@@ -1237,3 +1237,17 @@ Use a second entry for additional work on the same ID. Evidence should let anoth
 - Evidence — [Design check and results](../research/2026-12-23-start-button.md). 246 unit tests, 37 panel cases, 54 `--locks` cases and 34 other `./scripts/check-apps` cases passed. All 103 session cases passed in software and on the GPU.
 - Remaining — With DejaVu two session cases failed once each. They lose the first click after a panel pause or restart, about one run in ten, on `main` as well.
 - Resume — Merge after the hosted checks. Install trial release 26 while signed out. L41 is next.
+
+### 2026-12-23 · L45 follow-up · Merged, trial release 26 installed
+
+- State — [PR #56](https://github.com/esotericode/evergreen/pull/56) merged. `main` is at `671514d` and has the same files as the packaged commit `49279d5`. The laptop has release 26, installed while the trial account was signed out.
+- Evidence — Both hosted jobs passed. The packaged programs showed the tree on the taskbar and the About page in a private session. Pacman verified all 23 files, the session entry validates and the other entries kept their checksums.
+- Remaining — No feedback from the trial on release 26 yet.
+- Resume — L41 starts with its design check.
+
+### 2026-12-23 · L46 · A removed favorite leaves Start at once
+
+- State — Complete on virtual outputs. After trying release 26, the maintainer reported that a click on the star of a favorite gave no feedback. The row had stayed until Start closed, so that a second click could undo it. Now it [leaves at once](../../crates/evergreen-panel/src/launcher.rs) and the rows below move up. Its star in the list brings it back to its old place while Start is open.
+- Evidence — A second click within 0.4 seconds does nothing, or a double click would take two favorites. The new [session case](../../crates/evergreen-session/tests/private.rs) double-clicks a star without moving the pointer and passed 16 of 16 times on both renderers. 248 unit tests passed. All 104 session cases and 37 panel cases passed in software and on the GPU.
+- Remaining — Not in a trial release yet.
+- Resume — Continue with L41. The maintainer approved its design.

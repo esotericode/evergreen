@@ -204,6 +204,8 @@ pub struct Launcher {
     /// The star under the pointer, inside the row under the pointer.
     star: Option<Entry>,
     pressed: Option<Entry>,
+    /// When the rows of the card last moved up.
+    removed: Option<Instant>,
     list: Region,
     card: Region,
     /// The session actions above the Power button.
@@ -232,6 +234,7 @@ impl Default for Launcher {
             hover: None,
             star: None,
             pressed: None,
+            removed: None,
             list: Region::new(),
             card: Region::new(),
             power_open: false,
@@ -307,7 +310,7 @@ impl Launcher {
             apps.find(|app| &app.id == id && can_star(app))
         };
         self.favorites
-            .shown()
+            .ids()
             .iter()
             .filter_map(find)
             .cloned()
@@ -642,9 +645,14 @@ impl Launcher {
     }
 
     pub fn press(&mut self, entry: Entry) {
-        // The second click of a slipped double click on Power.
-        let early = matches!(entry, Entry::Session(_))
-            && self.opened.is_some_and(|at| at.elapsed() < DOUBLE_CLICK);
+        // The second click of a slipped double click on Power, or on a star
+        // whose row has just made way for the next favorite.
+        let since = match entry {
+            Entry::Session(_) => self.opened,
+            Entry::Favorite(_) | Entry::Star(_, true) => self.removed,
+            _ => None,
+        };
+        let early = since.is_some_and(|at| at.elapsed() < DOUBLE_CLICK);
         self.pressed = (!early).then_some(entry);
     }
 
@@ -674,13 +682,23 @@ impl Launcher {
         if !can_star(app) {
             return Task::none();
         }
-        let added = self.favorites.toggle(&app.id);
-        let count = self.starred().len();
-        let show = if added && count > 0 {
-            self.card.reveal(Some(count - 1), self.layout.card(), count)
-        } else {
-            Task::none()
-        };
+        // Its row on the card, or the star at the end of that row.
+        let named = |entry: &Entry| matches!(entry, Entry::Favorite(other) | Entry::Star(other, true) if other.id == app.id);
+        let before = self.starred().iter().position(named);
+        self.favorites.toggle(&app.id);
+        let starred = self.starred();
+        let after = starred.iter().position(named);
+        if let (Some(at), None) = (before, after) {
+            self.removed = Some(Instant::now());
+            // The rows below move up. The one that arrives under the pointer
+            // reports itself.
+            self.hover.take_if(|item| named(item));
+            self.star.take_if(|item| named(item));
+            if self.selected.as_ref().is_some_and(named) {
+                self.selected = starred.get(at).or(starred.last()).cloned();
+            }
+        }
+        let show = self.card.reveal(after, self.layout.card(), starred.len());
         Task::batch([show, self.favorites.save()])
     }
 

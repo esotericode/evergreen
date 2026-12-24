@@ -7,9 +7,9 @@ use iced::Task;
 #[derive(Default)]
 pub struct Favorites {
     ids: Vec<String>,
-    /// Rows on the card. A removed one stays until the menu closes, so a
-    /// second click brings it back and nothing moves under the pointer.
-    shown: Vec<String>,
+    /// Every favorite since the menu opened, in order. One that was removed by
+    /// mistake returns to its place when it gets its star back.
+    places: Vec<String>,
     /// What the file holds. `None` until the user changes something.
     stored: Option<Vec<String>>,
     saving: Option<Vec<String>>,
@@ -37,8 +37,8 @@ impl Favorites {
         self.ids.iter().any(|other| other == id)
     }
 
-    pub fn shown(&self) -> &[String] {
-        &self.shown
+    pub fn ids(&self) -> &[String] {
+        &self.ids
     }
 
     /// Take the list from a new catalog, unless it only repeats what the last
@@ -57,44 +57,39 @@ impl Favorites {
     fn restore(&mut self, catalog: &Catalog) {
         let ids = self.stored.clone().unwrap_or_else(|| suggestions(catalog));
         if self.ids != ids {
-            self.shown.clone_from(&ids);
+            self.places.clone_from(&ids);
             self.ids = ids;
         }
     }
 
-    /// The menu closed, so rows may move again.
+    /// The menu closed.
     pub fn settle(&mut self, catalog: &Catalog) {
         if self.saving.is_none() {
             self.restore(catalog);
         }
-        self.shown.clone_from(&self.ids);
+        self.places.clone_from(&self.ids);
     }
 
-    /// Returns true if the application was added.
-    pub fn toggle(&mut self, id: &str) -> bool {
+    pub fn toggle(&mut self, id: &str) {
         self.error = None;
         if let Some(at) = self.ids.iter().position(|other| other == id) {
             self.ids.remove(at);
-            return false;
+            return;
         }
         if self.ids.len() >= file::MOST {
             self.error = Some("Too many favorites");
-            return false;
+            return;
         }
-        if self.shown.iter().any(|other| other == id) {
-            // Return a removed favorite to its old place.
-            let ids = std::mem::take(&mut self.ids);
-            self.ids = self
-                .shown
-                .iter()
-                .filter(|other| *other == id || ids.contains(other))
-                .cloned()
-                .collect();
-            return false;
+        if !self.places.iter().any(|other| other == id) {
+            self.places.push(id.to_owned());
         }
-        self.ids.push(id.to_owned());
-        self.shown.push(id.to_owned());
-        true
+        let ids = std::mem::take(&mut self.ids);
+        self.ids = self
+            .places
+            .iter()
+            .filter(|other| *other == id || ids.contains(other))
+            .cloned()
+            .collect();
     }
 
     /// Write one change at a time, off the input path.
