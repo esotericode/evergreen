@@ -56,6 +56,10 @@ pub enum Notice {
     Session(Feedback),
     /// Draws the live reading, so it only ever shows a confirmed level.
     Volume,
+    /// The same for whether the microphone is on.
+    Microphone,
+    /// A media key without a player.
+    NoPlayer,
 }
 
 impl Notice {
@@ -73,6 +77,17 @@ impl Notice {
             _ => 252,
         }
     }
+}
+
+fn microphone(muted: bool) -> image::Handle {
+    static ICONS: LazyLock<[image::Handle; 2]> = LazyLock::new(|| {
+        let shape = "M9 6a3 3 0 0 1 6 0v5a3 3 0 0 1 -6 0z M5.5 11a6.5 6.5 0 0 0 13 0 M12 17.5v4 M8.5 21.5h7";
+        [
+            theme::drawing(shape, "#edf1f6"),
+            theme::drawing(&format!("{shape} M3.5 3L20.5 21"), "#edf1f6"),
+        ]
+    });
+    ICONS[usize::from(muted)].clone()
 }
 
 fn explain(action: SessionAction, reason: Reason) -> String {
@@ -202,6 +217,22 @@ impl Overlay {
                     Some(Reading::NoOutput) => flow![dir, speaker, line("No audio output".into())],
                     _ => flow![dir, speaker, line("Audio unavailable".into())],
                 }
+            }
+            Some(Notice::Microphone) => {
+                let input = audio.map(|a| &a.microphone);
+                let muted = input.is_none_or(|input| input.muted || input.target.is_none());
+                let words = match input {
+                    Some(input) if input.target.is_none() => "No microphone",
+                    Some(input) if input.failed => "Microphone not changed",
+                    Some(input) if input.muted => "Microphone off",
+                    Some(_) => "Microphone on",
+                    None => "Audio unavailable",
+                };
+                let symbol = image(microphone(muted)).width(22).height(22);
+                flow![dir, symbol, line(words.into())]
+            }
+            Some(Notice::NoPlayer) => {
+                flow![dir, icon(Symbol::Play, 22), line("Nothing to play".into())]
             }
             Some(Notice::Session(Feedback::Brightness(None))) | None => {
                 flow![dir, sun(), line("Brightness unavailable".into())]

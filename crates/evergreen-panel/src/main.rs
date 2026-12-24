@@ -6,6 +6,7 @@ mod direction;
 mod feedback;
 mod field;
 mod launcher;
+mod media;
 mod network;
 mod notifications;
 mod pointer;
@@ -80,6 +81,7 @@ fn main() -> Result<(), iced_exwlshell::Error> {
                     notifications::start(endpoint.is_some()),
                     status::start(system),
                     network::start(system),
+                    media::start(endpoint.is_some()),
                 ]),
             )
         },
@@ -148,7 +150,8 @@ enum Message {
     Network(network::Event),
     VolumeOpen,
     VolumeEdit(window::Id, evergreen_panel::audio::Edit),
-    VolumeKey(evergreen_state::VolumePress),
+    SoundKey(evergreen_state::SoundPress),
+    Media(media::Event),
     VolumeRepeat(u64),
     PanelShortcut(evergreen_state::PanelShortcut),
     TaskList(tasks::Start, tasks::Strip),
@@ -204,6 +207,7 @@ struct Panel {
     overlay: feedback::Overlay,
     notifications: notifications::Stack,
     volume_key: volume::Hold,
+    media: media::Media,
     bar_width: i32,
     direction: Direction,
     menu: Menu,
@@ -231,6 +235,7 @@ impl Panel {
             overlay: feedback::Overlay::default(),
             notifications: notifications::Stack::default(),
             volume_key: volume::Hold::default(),
+            media: media::Media::default(),
             bar_width: 0,
             direction: if std::env::args().any(|arg| arg == "--rtl") {
                 Direction::Rtl
@@ -721,13 +726,26 @@ impl Panel {
                     return self.dismiss();
                 }
             }
-            Message::VolumeKey(press) if self.status.is_some() && press.current() => {
+            Message::SoundKey(press) if press.current() => {
+                use evergreen_state::SoundKey;
                 let audio = self.status.as_mut().and_then(|s| s.audio.as_mut());
                 let next = self.volume_key.press(press.key, audio);
-                return match press.key {
-                    Some(_) => Task::batch([next, self.show_volume()]),
-                    None => next,
+                let notice = match press.key {
+                    Some(key) if key.media() => {
+                        self.media.press(key);
+                        return next;
+                    }
+                    Some(_) if self.status.is_none() => return next,
+                    Some(SoundKey::Microphone) => self.show_notice(feedback::Notice::Microphone),
+                    Some(_) => self.show_volume(),
+                    None => return next,
                 };
+                return Task::batch([next, notice]);
+            }
+            Message::Media(event) => {
+                if self.media.update(event) {
+                    return self.show_notice(feedback::Notice::NoPlayer);
+                }
             }
             Message::VolumeRepeat(token) => {
                 let audio = self.status.as_ref().and_then(|s| s.audio.as_ref());
@@ -866,6 +884,14 @@ impl Panel {
             {
                 return self.update(Message::Launched(id, false));
             }
+            // The keys for Start close any open menu, like its button.
+            Message::PanelShortcut(press)
+                if self.menu.popup.is_some()
+                    && press.target == evergreen_state::PanelTarget::Launcher
+                    && self.tasks.accepts(press) =>
+            {
+                return self.dismiss();
+            }
             Message::PanelShortcut(press) if self.menu.popup.is_none() => match press.target {
                 evergreen_state::PanelTarget::Tray if self.tasks.accepts(press) => {
                     return self.open_tray(true);
@@ -873,7 +899,11 @@ impl Panel {
                 evergreen_state::PanelTarget::Notifications if self.tasks.accepts(press) => {
                     return self.open_notifications(true);
                 }
-                evergreen_state::PanelTarget::Launcher if self.tasks.accepts(press) => {
+                // Another program's surface can have the keyboard.
+                evergreen_state::PanelTarget::Launcher
+                    if self.tasks.accepts(press)
+                        && self.tasks.access() == Some(evergreen_state::TaskAccess::Available) =>
+                {
                     return self.open_menu(None, 6);
                 }
                 evergreen_state::PanelTarget::QuickLaunch(slot) if self.tasks.accepts(press) => {

@@ -31,7 +31,7 @@ pub fn trace_line(message: std::fmt::Arguments<'_>) {
     let _ = io::stderr().write_all(format!("{message}\n").as_bytes());
 }
 
-const HEADER: &[u8; 8] = b"EVGW\0\0\0\x10";
+const HEADER: &[u8; 8] = b"EVGW\0\0\0\x11";
 const MAX_BYTES: usize = 4 * 1024 * 1024;
 pub const MAX_WINDOWS: usize = 1024;
 
@@ -324,22 +324,39 @@ impl TaskRequest {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub enum VolumeKey {
+pub enum SoundKey {
     Down,
     Up,
     Mute,
+    Microphone,
+    /// Play, or pause what plays.
+    Play,
+    Pause,
+    Stop,
+    Next,
+    Previous,
 }
 
-/// A volume key went down, or up when `key` is empty. It never moves focus,
+impl SoundKey {
+    /// It is for a media player, not for an audio device.
+    pub fn media(self) -> bool {
+        matches!(
+            self,
+            Self::Play | Self::Pause | Self::Stop | Self::Next | Self::Previous
+        )
+    }
+}
+
+/// A key about sound went down, or up when `key` is empty. It never moves focus,
 /// so an open menu or a newer window list does not make it stale.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct VolumePress {
-    pub key: Option<VolumeKey>,
+pub struct SoundPress {
+    pub key: Option<SoundKey>,
     at: Duration,
 }
 
-impl VolumePress {
-    pub fn new(key: Option<VolumeKey>) -> Self {
+impl SoundPress {
+    pub fn new(key: Option<SoundKey>) -> Self {
         Self {
             key,
             at: boottime(),
@@ -362,7 +379,7 @@ impl VolumePress {
 #[derive(Serialize, Deserialize)]
 pub enum Event {
     PanelShortcut(PanelShortcut),
-    Volume(VolumePress),
+    Sound(SoundPress),
     Snapshot { generation: u64, state: Arc<State> },
     Update { base: u64, state: Arc<State> },
     Result { handle: u64, accepted: bool },
@@ -375,6 +392,18 @@ pub enum PanelTarget {
     QuickLaunch(u8),
     Tray,
     Notifications,
+}
+
+impl PanelTarget {
+    /// The keys for Start also close it, so they count while a menu has the
+    /// keyboard. The others wait for a window or the empty desktop.
+    pub fn reachable(self, access: TaskAccess) -> bool {
+        match access {
+            TaskAccess::Available => true,
+            TaskAccess::OnDemand => self == Self::Launcher,
+            _ => false,
+        }
+    }
 }
 
 // A shortcut is transient. A slow panel must not take keyboard focus
@@ -409,7 +438,7 @@ impl PanelShortcut {
     pub fn matches(&self, view: &View) -> bool {
         self.generation == view.generation
             && self.revision == view.state.revision
-            && view.state.access == TaskAccess::Available
+            && self.target.reachable(view.state.access)
             && boottime()
                 .checked_sub(self.pressed)
                 .is_some_and(|age| age < Duration::from_secs(1))
@@ -510,9 +539,20 @@ mod tests {
     use super::*;
 
     #[test]
+    fn only_the_start_keys_count_while_a_menu_has_the_keyboard() {
+        use PanelTarget::{Launcher, Notifications, QuickLaunch, Tasks, Tray};
+        for target in [Launcher, Notifications, QuickLaunch(0), Tasks, Tray] {
+            assert!(target.reachable(TaskAccess::Available));
+            let start = target == Launcher;
+            assert_eq!(target.reachable(TaskAccess::OnDemand), start);
+            assert!(!target.reachable(TaskAccess::Blocked));
+        }
+    }
+
+    #[test]
     fn a_late_volume_press_expires_but_its_release_does_not() {
-        let press = VolumePress::new(Some(VolumeKey::Up));
-        let release = VolumePress { key: None, ..press };
+        let press = SoundPress::new(Some(SoundKey::Up));
+        let release = SoundPress { key: None, ..press };
         let later = |ms| press.at + Duration::from_millis(ms);
         assert!(press.current_at(later(0)) && press.current_at(later(349)));
         assert!(!press.current_at(later(350)));

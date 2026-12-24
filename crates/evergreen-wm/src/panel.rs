@@ -29,7 +29,7 @@ pub struct Panel {
     views: watch::Sender<Arc<wire::State>>,
     actions: mpsc::Receiver<Request>,
     shortcuts: mpsc::Sender<wire::PanelShortcut>,
-    volume: mpsc::Sender<(u64, wire::VolumePress)>,
+    sound: mpsc::Sender<(u64, wire::SoundPress)>,
     exits: mpsc::Receiver<SessionAction>,
     wakes: watch::Sender<Option<std::time::Instant>>,
     generation: Arc<AtomicU64>,
@@ -37,7 +37,7 @@ pub struct Panel {
 
 struct Presses {
     shortcuts: mpsc::Receiver<wire::PanelShortcut>,
-    volume: mpsc::Receiver<(u64, wire::VolumePress)>,
+    sound: mpsc::Receiver<(u64, wire::SoundPress)>,
 }
 
 impl Panel {
@@ -61,10 +61,10 @@ impl Panel {
         let (views, rx) = watch::channel(Arc::new(wire::State::default()));
         let (tx, actions) = mpsc::channel(4);
         let (shortcuts, pending) = mpsc::channel(1);
-        let (volume, keys) = mpsc::channel(8);
+        let (sound, keys) = mpsc::channel(8);
         let mut presses = Presses {
             shortcuts: pending,
-            volume: keys,
+            sound: keys,
         };
         let (approved, exits) = mpsc::channel(1);
         let (wakes, mut deadlines) = watch::channel(None::<std::time::Instant>);
@@ -147,7 +147,7 @@ impl Panel {
             views,
             actions,
             shortcuts,
-            volume,
+            sound,
             exits,
             wakes,
             generation,
@@ -217,12 +217,12 @@ async fn serve(
                     Event::change(generation,Some(previous),state)
                 }
                 reply=replies.recv()=>reply.ok_or(io::ErrorKind::BrokenPipe)?,
-                press=presses.volume.recv()=>{
+                press=presses.sound.recv()=>{
                     let (target,press)=press.ok_or(io::ErrorKind::BrokenPipe)?;
                     if target != generation {
                         continue;
                     }
-                    Event::Volume(press)
+                    Event::Sound(press)
                 }
                 press=presses.shortcuts.recv()=>{
                     let press=press.ok_or(io::ErrorKind::BrokenPipe)?;
@@ -240,13 +240,14 @@ async fn serve(
 
 impl State {
     pub fn focus_panel(&self, target: wire::PanelTarget) {
+        let access = self.task_access();
         if let Some(panel) = &self.panel
-            && self.task_access() == wire::TaskAccess::Available
+            && target.reachable(access)
         {
             let generation = panel.generation.load(Ordering::Acquire);
             let view = panel.views.borrow();
             if generation != 0
-                && view.access == wire::TaskAccess::Available
+                && view.access == access
                 && (target != wire::PanelTarget::Tasks || !view.windows.is_empty())
             {
                 let _ = panel.shortcuts.try_send(wire::PanelShortcut::new(
@@ -258,13 +259,13 @@ impl State {
         }
     }
 
-    /// The panel owns the audio connection. Losing it also ends a held key.
-    pub fn press_volume(&self, key: Option<wire::VolumeKey>) {
+    /// The panel owns the audio connection. Losing the panel also ends a held key.
+    pub fn press_sound(&self, key: Option<wire::SoundKey>) {
         if let Some(panel) = &self.panel {
             let generation = panel.generation.load(Ordering::Acquire);
             let _ = panel
-                .volume
-                .try_send((generation, wire::VolumePress::new(key)));
+                .sound
+                .try_send((generation, wire::SoundPress::new(key)));
         }
     }
 

@@ -1310,7 +1310,14 @@ Use a second entry for additional work on the same ID. Evidence should let anoth
 
 ### 2026-12-24 · L52 · Less work for each menu
 
-- State — Complete on `perf/l52-panel-work`. The maintainer wanted performance problems fixed in the code and no process priorities changed. The rules of L51 are gone from the package. The [wallpaper](../../crates/evergreen-panel/src/wallpaper.rs) takes the clicks beside an open menu, so no invisible surface covers each output any more. A [local copy of iced_exwlshell](../../vendor/README.md) sets up a new window once instead of twice. The [network list](../../crates/evergreen-panel/src/network/service.rs) ignores traffic counters.
+- State — [PR #64](https://github.com/esotericode/evergreen/pull/64) merged as `4d49bd0`. The maintainer wanted performance problems fixed in the code and no process priorities changed. The rules of L51 are gone from the package. The [wallpaper](../../crates/evergreen-panel/src/wallpaper.rs) takes the clicks beside an open menu, so no invisible surface covers each output any more. A [local copy of iced_exwlshell](../../vendor/README.md) sets up a new window once instead of twice. The [network list](../../crates/evergreen-panel/src/network/service.rs) ignores traffic counters.
 - Evidence — [Measurements and checks](../research/2026-12-24-panel-work.md). Start opens in 13.3 ms at the median instead of 15.9, and the slowest tenth starts at 16.6 ms instead of 28.1. Panel and River together need 22% less processor time for an opening and closing. Unit tests, 37 panel cases, 77 session cases on both renderers and six app cases passed.
 - Remaining — The change to iced_exwlshell should go upstream.
 - Resume — Release 31 still has the priority rules. Do not install it. Build the next release from `main`.
+
+### 2026-12-24 · L53 · Super, media and microphone keys
+
+- State — Complete on `feat/l53-keys`. A tap on Super opens or closes Start, and so does Alt+F1. The microphone key mutes the default microphone and says so. Play, pause, stop, next and previous go to [one player](../../crates/evergreen-panel/src/media.rs) over MPRIS. Updated the README and the architecture, security, limits, interaction and development guides.
+- Evidence — [Design check and results](../research/2026-12-24-keys.md). 278 unit tests, 37 panel cases and 79 session cases on both renderers passed. So did 72 of the 74 optional app cases, after correcting three outdated checks. The other two need a package that the test laptop does not have.
+- Remaining — Nobody has pressed the physical keys yet. A guest in a virtual machine no longer sees Super.
+- Resume — Merge after the hosted checks.
