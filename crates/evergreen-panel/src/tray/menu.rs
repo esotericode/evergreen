@@ -13,6 +13,7 @@ pub enum Target {
     Volume,
     Network,
     Bluetooth,
+    Battery,
     Notifications,
     More,
     Item(u64),
@@ -31,10 +32,11 @@ impl Groups {
         // Keep one complete window button beside the bell on a narrow bar.
         // The chevron takes as much room as the only icon it would hide.
         let slots = if compact { 1 } else { 5 };
-        let passive = items.iter().any(|(_, icon)| icon.passive);
-        let capacity = slots + usize::from(!passive && items.len() == slots + 1);
+        let quiet = |icon: &Icon| icon.passive || icon.tucked;
+        let arrow = items.iter().any(|(_, icon)| quiet(icon));
+        let capacity = slots + usize::from(!arrow && items.len() == slots + 1);
         for (id, icon) in items {
-            if !icon.passive && groups.bar.len() < capacity {
+            if !quiet(icon) && groups.bar.len() < capacity {
                 groups.bar.push(Target::Item(*id));
             } else {
                 groups.hidden.push(*id);
@@ -60,11 +62,14 @@ pub enum Action {
     Volume,
     Network,
     Bluetooth,
+    Battery,
     Notifications,
     Stay,
     Resize,
     Close,
     Activate(u64),
+    /// Open the application's own menu.
+    Menu(u64),
 }
 
 impl Menu {
@@ -79,6 +84,9 @@ impl Menu {
         if tray.system {
             groups.bar.extend([Target::Network, Target::Volume]);
         }
+        if tray.battery {
+            groups.bar.push(Target::Battery);
+        }
         groups
     }
 
@@ -92,6 +100,10 @@ impl Menu {
 
     pub fn bluetooth_selected(&self) -> bool {
         self.selected == Target::Bluetooth
+    }
+
+    pub fn battery_selected(&self) -> bool {
+        self.selected == Target::Battery
     }
 
     pub fn bell_selected(&self) -> bool {
@@ -166,13 +178,18 @@ impl Menu {
         if key == Enter && self.bluetooth_selected() {
             return Action::Bluetooth;
         }
+        if key == Enter && self.battery_selected() {
+            return Action::Battery;
+        }
         if key == Enter && self.bell_selected() {
             return Action::Notifications;
         }
-        if key == Enter
-            && let Target::Item(id) = self.selected
-        {
-            return Action::Activate(id);
+        if let Target::Item(id) = self.selected {
+            match key {
+                Enter => return Action::Activate(id),
+                ContextMenu => return Action::Menu(id),
+                _ => {}
+            }
         }
         if self.expanded {
             let hidden = &self.groups.hidden;
@@ -252,6 +269,11 @@ mod tests {
         assert_eq!(menu.key(Enter), Action::Bluetooth);
         tray.bluetooth = false;
         assert_eq!(menu.refresh(&tray, true), Action::Close);
+        menu.selected = Target::Volume;
+        tray.battery = true;
+        assert_eq!(menu.refresh(&tray, true), Action::Stay);
+        menu.key(End);
+        assert_eq!(menu.key(Enter), Action::Battery);
         menu.selected = Target::Notifications;
         menu.key(ArrowLeft);
         assert_eq!(menu.key(Enter), Action::Activate(1));
@@ -266,6 +288,7 @@ mod tests {
         let mut menu = Menu::open(&sample(2), true, true).unwrap();
         menu.key(ArrowLeft);
         assert_eq!(menu.key(Enter), Action::Activate(2));
+        assert_eq!(menu.key(ContextMenu), Action::Menu(2));
         assert_eq!(menu.key(Escape), Action::Close);
     }
 
@@ -279,6 +302,33 @@ mod tests {
         let mut tray = sample(2);
         tray.items[0].1.passive = true;
         assert_eq!(Groups::new(&tray.items, true).hidden, [1]);
+    }
+
+    #[test]
+    fn a_single_hidden_icon_brings_the_arrow() {
+        let mut tray = sample(3);
+        for (id, icon) in &mut tray.items {
+            icon.identity = Some(format!("app/{id}"));
+        }
+        assert_eq!(tray.tucked(2, false), Some(false));
+        let _ = tray.tuck(2);
+        assert_eq!(tray.tucked(2, false), Some(true));
+        let groups = Groups::new(&tray.items, false);
+        assert_eq!(groups.hidden, [2]);
+        assert_eq!(groups.bar, [Target::More, Target::Item(1), Target::Item(3)]);
+        // It is still hidden after its application starts again.
+        let mut items = std::mem::take(&mut tray.items);
+        items[1].0 = 9;
+        items[1].1.tucked = false;
+        tray.update(super::super::Change::Icons(items));
+        assert_eq!(Groups::new(&tray.items, false).hidden, [9]);
+        let _ = tray.tuck(9);
+        assert!(Groups::new(&tray.items, false).hidden.is_empty());
+        // Icons that are hidden for another reason have nothing to choose.
+        tray.items[0].1.passive = true;
+        assert_eq!(tray.tucked(1, false), None);
+        tray.items[2].1.identity = None;
+        assert_eq!(tray.tucked(3, false), None);
     }
 
     #[test]

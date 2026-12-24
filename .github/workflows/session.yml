@@ -73,6 +73,8 @@ jobs:
               ./scripts/check-apps volume-keys
               ./scripts/check-apps wifi
               ./scripts/check-apps bluetooth
+              ./scripts/check-apps battery
+              ./scripts/check-apps tray-menu
               ./scripts/check-apps password
               ./scripts/check-apps notifications
               ./scripts/check-apps notification-list

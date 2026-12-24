@@ -1,11 +1,13 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 mod applications;
+mod battery;
 mod bluetooth;
 mod clock;
 mod controls;
 mod direction;
 mod feedback;
 mod field;
+mod kept;
 mod launcher;
 mod media;
 mod network;
@@ -149,6 +151,10 @@ enum Message {
     Tasks(tasks::Change),
     Tray(tray::Change),
     TrayMore,
+    TrayMenu(u64),
+    TrayMenuAt(u64, i32),
+    AppMenu(window::Id, tray::app_menu::Row),
+    TraySaved(Result<(), &'static str>),
     Feedback(evergreen_state::feedback::Feedback),
     NoticeDone(u64),
     Notifications(notifications::Change),
@@ -156,6 +162,7 @@ enum Message {
     Network(network::Event),
     Bluetooth(bluetooth::Event),
     VolumeOpen,
+    BatteryOpen,
     VolumeEdit(window::Id, evergreen_panel::audio::Edit),
     SpecialKey(evergreen_state::SpecialPress),
     Media(media::Event),
@@ -182,7 +189,9 @@ struct Menu {
     popup: Option<window::Id>,
     task: Option<tasks::Menu>,
     tray: Option<tray::Menu>,
+    app: Option<tray::app_menu::AppMenu>,
     volume: bool,
+    battery: bool,
     network: bool,
     bluetooth: bool,
     notifications: bool,
@@ -196,12 +205,12 @@ impl Menu {
 
     /// A popup of the controls beside the clock.
     fn status(&self) -> bool {
-        self.tray.is_some() || self.volume || self.fitted()
+        self.tray.is_some() || self.volume || self.battery || self.fitted()
     }
 
     /// A list that is as tall as its rows.
     fn fitted(&self) -> bool {
-        self.network || self.bluetooth || self.notifications
+        self.network || self.bluetooth || self.notifications || self.app.is_some()
     }
 }
 
@@ -383,6 +392,7 @@ impl Panel {
 
     fn dismiss(&mut self) -> Task<Message> {
         self.tray.cancel();
+        self.tray.forget();
         self.launcher.close();
         let old = std::mem::take(&mut self.menu);
         self.notifications.leave();
@@ -487,11 +497,8 @@ impl Panel {
                 self.bluetooth.update(update);
                 let present = self.bluetooth.present();
                 if std::mem::replace(&mut self.tray.bluetooth, present) != present {
-                    let compact = self.compact();
-                    if let Some(menu) = &mut self.menu.tray {
-                        let action = menu.refresh(&self.tray, compact);
-                        return self.tray_action(action);
-                    }
+                    let selection = self.refresh_tray();
+                    return Task::batch([selection, self.fit_bluetooth()]);
                 }
             }
             Event::Open => {
@@ -532,6 +539,85 @@ impl Panel {
         self.fit_network()
     }
 
+    /// The controls beside the clock changed.
+    fn refresh_tray(&mut self) -> Task<Message> {
+        if let Some(app) = &self.menu.app
+            && self.tray.title(app.item).is_none()
+        {
+            return self.dismiss();
+        }
+        let compact = self.compact();
+        let Some(menu) = &mut self.menu.tray else {
+            return Task::none();
+        };
+        let action = menu.refresh(&self.tray, compact);
+        self.tray_action(action)
+    }
+
+    fn fit_app_menu(&mut self) -> Task<Message> {
+        let (Some(id), Some(app)) = (self.menu.popup, &mut self.menu.app) else {
+            return Task::none();
+        };
+        let (size, task) = app.fit(id);
+        Task::batch([self.resize(size), task])
+    }
+
+    /// The first answer opens the menu. Later ones change it.
+    fn app_menu(&mut self, token: u64, answer: tray::Answer) -> Task<Message> {
+        if let Some(app) = &mut self.menu.app {
+            if app.token == token {
+                app.answer(answer);
+                return self.fit_app_menu();
+            }
+            return Task::none();
+        }
+        let height = self.output_height();
+        let Some(pending) = self.tray.answered(token) else {
+            return Task::none();
+        };
+        // The application may have ended meanwhile.
+        let Some(title) = self.tray.title(pending.item) else {
+            return Task::none();
+        };
+        let inset = pending.inset;
+        let tucked = self.tray.tucked(pending.item, self.compact());
+        let app = tray::app_menu::AppMenu::new(pending, title, tucked, answer, height);
+        if self.menu.tray.take().is_some() {
+            // The list of icons turns into the menu of one of them.
+            let size = app.size();
+            self.tray.cancel();
+            self.menu.app = Some(app);
+            return self.resize(Some(size));
+        }
+        if self.menu.popup.is_some() || !self.ready() {
+            return Task::none();
+        }
+        self.menu.app = Some(app);
+        self.open_menu(None, inset)
+    }
+
+    fn app_action(&mut self, action: tray::app_menu::Action) -> Task<Message> {
+        use tray::app_menu::Action;
+        match action {
+            Action::Stay => self.fit_app_menu(),
+            Action::Close => self.dismiss(),
+            Action::Activate(item) => {
+                self.tray.activate(item);
+                self.dismiss()
+            }
+            Action::Tuck(item) => {
+                let save = self.tray.tuck(item);
+                Task::batch([self.dismiss(), save])
+            }
+        }
+    }
+
+    /// Whether a click on the taskbar may open something.
+    fn ready(&self) -> bool {
+        self.tasks.access() == Some(evergreen_state::TaskAccess::Available)
+            && !self.outputs.is_empty()
+    }
+
     fn tray_action(&mut self, action: tray::Action) -> Task<Message> {
         match action {
             tray::Action::Notifications => {
@@ -559,8 +645,21 @@ impl Panel {
                 self.menu.volume = true;
                 self.resize(Some(volume::SIZE))
             }
+            tray::Action::Battery => {
+                self.menu.tray = None;
+                self.menu.battery = true;
+                self.resize(Some(battery::SIZE))
+            }
             tray::Action::Stay => Task::none(),
             tray::Action::Close => self.dismiss(),
+            tray::Action::Menu(id) => {
+                self.tray.ask(id, 12, true);
+                Task::none()
+            }
+            tray::Action::Activate(id) if self.tray.menu_only(id) => {
+                self.tray.ask(id, 12, true);
+                Task::none()
+            }
             tray::Action::Activate(id) => {
                 self.tray.activate(id);
                 self.dismiss()
@@ -581,9 +680,12 @@ impl Panel {
         };
         self.tasks.cancel();
         self.tray.cancel();
+        self.tray.forget();
         let hide_hint = self.quick.cancel();
         let (size, inset, namespace) = if self.menu.volume {
             (volume::SIZE, 12, "evergreen-volume")
+        } else if self.menu.battery {
+            (battery::SIZE, 12, "evergreen-battery")
         } else if self.menu.network {
             (self.network.size(), 12, "evergreen-network")
         } else if self.menu.bluetooth {
@@ -592,6 +694,10 @@ impl Panel {
             (self.notifications.size(), 12, "evergreen-notification-list")
         } else if let Some(tray) = &self.menu.tray {
             (tray.size(), 12, "evergreen-tray")
+        } else if let Some(app) = &self.menu.app {
+            // Its outer edge lines up with the icon.
+            let max = (self.bar_width - app.width() as i32 - 6).max(6);
+            (app.size(), x.clamp(6, max), "evergreen-tray-menu")
         } else if let Some(context) = &menu {
             let max = (self.bar_width - context.width() as i32 - 6).max(6);
             (
@@ -845,7 +951,10 @@ impl Panel {
                     }
                 }
                 self.quick.refresh(&catalog);
-                return Task::batch([outside, self.launcher.refresh(catalog)]);
+                self.tray
+                    .read(&self.launcher.catalog, &catalog, self.launcher.loaded);
+                let selection = self.refresh_tray();
+                return Task::batch([outside, selection, self.launcher.refresh(catalog)]);
             }
             Message::VolumeOpen
                 if self.menu.popup.is_none()
@@ -854,6 +963,14 @@ impl Panel {
                     && !self.outputs.is_empty() =>
             {
                 self.menu.volume = true;
+                return self.open_menu(None, 12);
+            }
+            Message::BatteryOpen
+                if self.menu.popup.is_none()
+                    && self.tasks.access() == Some(evergreen_state::TaskAccess::Available)
+                    && !self.outputs.is_empty() =>
+            {
+                self.menu.battery = true;
                 return self.open_menu(None, 12);
             }
             Message::VolumeEdit(id, edit) if self.menu.popup == Some(id) && self.menu.volume => {
@@ -870,18 +987,45 @@ impl Panel {
             {
                 return self.open_tray(false);
             }
+            Message::TrayMenu(id) if self.menu.tray.is_some() => self.tray.ask(id, 12, false),
+            Message::TrayMenu(id) if self.menu.popup.is_none() && self.ready() => {
+                return tray::locate(id, self.direction, self.bar_width);
+            }
+            // The list just closed, and the window does not have its focus back.
+            Message::TrayMenu(id)
+                if self.menu.popup.is_none()
+                    && self.tasks.access() == Some(evergreen_state::TaskAccess::OnDemand) =>
+            {
+                self.tray.late = Some(id);
+            }
+            Message::TrayMenuAt(id, inset) if self.menu.popup.is_none() => {
+                self.tray.ask(id, inset, false);
+            }
+            Message::AppMenu(id, row) if self.menu.popup == Some(id) => {
+                if let Some(app) = &mut self.menu.app {
+                    let action = app.choose(row);
+                    return self.app_action(action);
+                }
+            }
+            Message::TraySaved(result) => {
+                let next = self.tray.saved(result.is_ok(), &self.launcher.catalog);
+                if result.is_err() {
+                    return self.show_notice(feedback::Notice::IconsNotSaved);
+                }
+                return next;
+            }
+            Message::Tray(tray::Change::Menu(token, answer)) => {
+                return self.app_menu(token, answer);
+            }
             Message::Tray(change) => {
                 let refresh = matches!(change, tray::Change::Icons(_) | tray::Change::Unavailable);
-                let activated = self.tray.update(change);
-                let compact = self.compact();
-                if let Some(menu) = &mut self.menu.tray {
-                    if activated {
-                        return self.dismiss();
-                    }
-                    if refresh {
-                        let action = menu.refresh(&self.tray, compact);
-                        return self.tray_action(action);
-                    }
+                match self.tray.update(change) {
+                    tray::Click::Activated if self.menu.tray.is_some() => return self.dismiss(),
+                    tray::Click::Menu(id) => return self.handle(Message::TrayMenu(id)),
+                    _ => {}
+                }
+                if refresh {
+                    return self.refresh_tray();
                 }
             }
             Message::QuickHint(token) => {
@@ -922,6 +1066,8 @@ impl Panel {
                     self.network.scrolled(&list, y);
                 } else if self.menu.bluetooth {
                     self.bluetooth.scrolled(&list, y);
+                } else if let Some(app) = &mut self.menu.app {
+                    app.scrolled(&list, y);
                 } else {
                     self.launcher.scrolled(list, y);
                 }
@@ -1078,6 +1224,9 @@ impl Panel {
                     }
                     return Task::none();
                 }
+                if self.menu.battery {
+                    return Task::none();
+                }
                 if self.menu.network {
                     self.network.key(self.direction.navigation(key));
                     return self.fit_network();
@@ -1096,6 +1245,10 @@ impl Panel {
                             Task::batch([cards, self.fit_notifications(true)])
                         }
                     };
+                }
+                if let Some(app) = &mut self.menu.app {
+                    let action = app.key(self.direction.navigation(key));
+                    return self.app_action(action);
                 }
                 if key == keyboard::key::Named::Space {
                     return Task::none();
@@ -1250,10 +1403,12 @@ impl Panel {
                     self.fit_bluetooth()
                 };
             }
-            Message::Escape(_) if self.menu.volume || self.menu.notifications => {
+            Message::Escape(_)
+                if self.menu.volume || self.menu.battery || self.menu.notifications =>
+            {
                 return self.dismiss();
             }
-            Message::Escape(id) if self.menu.tray.is_some() => {
+            Message::Escape(id) if self.menu.tray.is_some() || self.menu.app.is_some() => {
                 return self.update(Message::MenuKey(id, keyboard::key::Named::Escape));
             }
             Message::Escape(_) if self.launcher.power_open => self.launcher.toggle_power(),
@@ -1280,6 +1435,12 @@ impl Panel {
                 let view_changed = matches!(change, tasks::Change::View(_));
                 if self.tasks.update(change, self.menu.task.as_ref()) {
                     return self.dismiss();
+                }
+                if view_changed
+                    && self.ready()
+                    && let Some(id) = self.tray.late.take()
+                {
+                    return self.handle(Message::TrayMenu(id));
                 }
                 if view_changed && let Launch::Waiting(id, deadline, ref app) = self.launch {
                     match self.tasks.access() {
@@ -1315,6 +1476,13 @@ impl Panel {
                     // output. Destroy its surface before accepting new input.
                     if changed {
                         return self.dismiss();
+                    }
+                    let present = status.battery.present();
+                    if std::mem::replace(&mut self.tray.battery, present) != present {
+                        if self.menu.battery {
+                            return self.dismiss();
+                        }
+                        return self.refresh_tray();
                     }
                 }
             }
@@ -1385,6 +1553,11 @@ impl Panel {
             if self.menu.volume {
                 return volume::popup(id, self.status.as_ref().and_then(|s| s.audio.as_ref()), dir);
             }
+            if self.menu.battery
+                && let Some(status) = &self.status
+            {
+                return status.battery.popup(dir);
+            }
             if self.menu.network {
                 return self.network.popup(id, dir);
             }
@@ -1396,6 +1569,9 @@ impl Panel {
             }
             if let Some(menu) = &self.menu.tray {
                 return self.tray.popup(menu, dir);
+            }
+            if let Some(app) = &self.menu.app {
+                return app.popup(id, dir);
             }
             if let Some(menu) = &self.menu.task {
                 return self.tasks.menu(id, menu, dir);
@@ -1455,7 +1631,6 @@ impl Panel {
                     .flatten(),
                 self.tray
                     .view(compact, enabled, self.menu.tray.as_ref(), dir),
-                self.status.as_ref().and_then(|s| s.view(width < 1000.)),
                 (!self.standalone).then(|| self.notifications.bell(
                     enabled,
                     self.menu.notifications || focused(tray::Menu::bell_selected),
@@ -1475,6 +1650,11 @@ impl Panel {
                     s.audio.as_ref(),
                     enabled,
                     self.menu.volume || focused(tray::Menu::volume_selected),
+                    compact,
+                )),
+                self.status.as_ref().and_then(|s| s.battery.button(
+                    enabled,
+                    self.menu.battery || focused(tray::Menu::battery_selected),
                     compact,
                 )),
                 container(text(&self.clock).size(14)).padding([0, if compact { 7 } else { 10 }]),

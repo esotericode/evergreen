@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! Validate the whole snapshot on both external reload and graphical edits.
 pub mod desktop;
-pub mod favorites;
 pub mod folders;
 pub mod icons;
+pub mod lists;
 pub mod theme;
 pub mod touchpad;
 mod watch;

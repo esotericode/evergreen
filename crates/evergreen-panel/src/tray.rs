@@ -1,17 +1,22 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! A private StatusNotifierWatcher with a bounded asynchronous host.
+pub mod app_menu;
+mod dbusmenu;
 mod host;
 mod icon;
+mod identity;
 mod menu;
 mod watcher;
-use crate::{Message, direction::Direction};
-use evergreen_settings::theme;
+use crate::{Message, applications::Catalog, direction::Direction, kept::Kept};
+use app_menu::Pending;
+pub use dbusmenu::Answer;
+use evergreen_settings::{lists::HIDDEN_ICONS, theme};
 use iced::{
     Alignment::Center,
     Border, Color, Element, Fill, Task,
     futures::SinkExt,
     mouse,
-    widget::{button, column, container, image, mouse_area, space, text},
+    widget::{button, column, container, image, mouse_area, selector, space, text},
 };
 use icon::Icon;
 pub use icon::installed;
@@ -21,29 +26,77 @@ use tokio::sync::mpsc;
 
 const ITEM: &str = "org.kde.StatusNotifierItem";
 
+#[derive(Debug)]
+pub enum Command {
+    Activate(u64),
+    /// Read the menu of an icon until the other end of the channel is gone.
+    Menu(u64, u64, mpsc::Receiver<dbusmenu::Request>),
+}
+
 #[derive(Debug, Clone)]
 pub enum Change {
-    Connected(mpsc::Sender<u64>),
+    Connected(mpsc::Sender<Command>),
     Icons(Vec<(u64, Icon)>),
     Unavailable,
+    /// What the application says about the menu with this token.
+    Menu(u64, Answer),
+    /// The icon has nothing to activate. Its menu opens instead.
+    MenuOnly(u64),
     Enter(u64),
     Leave(u64),
     Press(u64),
     Release(u64),
 }
 
-#[derive(Default)]
+/// What a finished click on an icon did or asks for.
+#[derive(Debug, PartialEq, Eq)]
+pub enum Click {
+    None,
+    Activated,
+    Menu(u64),
+}
+
 pub struct Tray {
     bell: bool,
     /// The network and volume buttons.
     system: bool,
     /// Its button is only there if the computer has an adapter.
     pub bluetooth: bool,
+    /// Only there if the computer has one.
+    pub battery: bool,
     items: Vec<(u64, Icon)>,
-    commands: Option<mpsc::Sender<u64>>,
+    /// The icons behind the arrow by the user's wish, oldest first.
+    hidden: Vec<String>,
+    kept: Kept,
+    commands: Option<mpsc::Sender<Command>>,
+    pending: Option<Pending>,
+    /// This menu opens as soon as the taskbar takes clicks again.
+    pub late: Option<u64>,
+    token: u64,
     failed: bool,
     hover: Option<u64>,
     pressed: Option<u64>,
+}
+
+impl Default for Tray {
+    fn default() -> Self {
+        Self {
+            bell: false,
+            system: false,
+            bluetooth: false,
+            battery: false,
+            items: Vec::new(),
+            hidden: Vec::new(),
+            kept: Kept::new(&HIDDEN_ICONS),
+            commands: None,
+            pending: None,
+            late: None,
+            token: 0,
+            failed: false,
+            hover: None,
+            pressed: None,
+        }
+    }
 }
 
 impl Tray {
@@ -55,20 +108,75 @@ impl Tray {
         }
     }
 
-    pub fn update(&mut self, change: Change) -> bool {
+    fn sort(&mut self) {
+        for (_, icon) in &mut self.items {
+            let name = icon.identity.as_ref();
+            icon.tucked = name.is_some_and(|name| self.hidden.contains(name));
+        }
+    }
+
+    pub fn read(&mut self, old: &Catalog, new: &Catalog, loaded: bool) {
+        self.kept
+            .read(old.hidden_icons.as_ref(), new.hidden_icons.as_ref(), loaded);
+        if !self.kept.saving() {
+            self.restore();
+        }
+    }
+
+    fn restore(&mut self) {
+        self.hidden = self.kept.stored().cloned().unwrap_or_default();
+        self.sort();
+    }
+
+    /// Whether the user keeps an icon behind the arrow. No answer if the
+    /// choice would change nothing or could not be kept.
+    pub fn tucked(&self, id: u64, compact: bool) -> Option<bool> {
+        let icon = self.icon(id)?;
+        icon.identity.as_ref()?;
+        let shown = || {
+            let groups = Groups::new(&self.items, compact);
+            groups.bar.contains(&Target::Item(id))
+        };
+        (icon.tucked || shown()).then_some(icon.tucked)
+    }
+
+    /// Move an icon behind the arrow or back to the taskbar.
+    pub fn tuck(&mut self, id: u64) -> Task<Message> {
+        let Some(name) = self.icon(id).and_then(|icon| icon.identity.clone()) else {
+            return Task::none();
+        };
+        if let Some(at) = self.hidden.iter().position(|other| *other == name) {
+            self.hidden.remove(at);
+        } else {
+            // Applications that are long gone make room first.
+            let extra = (self.hidden.len() + 1).saturating_sub(self.kept.most());
+            self.hidden.drain(..extra);
+            self.hidden.push(name);
+        }
+        self.sort();
+        self.kept.save(&self.hidden, Message::TraySaved)
+    }
+
+    pub fn saved(&mut self, worked: bool, catalog: &Catalog) -> Task<Message> {
+        self.kept.saved(worked, catalog.hidden_icons.as_ref());
+        if !worked {
+            self.restore();
+            return Task::none();
+        }
+        self.kept.save(&self.hidden, Message::TraySaved)
+    }
+
+    pub fn update(&mut self, change: Change) -> Click {
         match change {
             Change::Connected(sender) => self.commands = Some(sender),
             Change::Icons(items) => {
+                let old = std::mem::replace(&mut self.items, items);
+                self.sort();
                 // Cancel a held press when registration changes move its target.
-                if !self
-                    .items
-                    .iter()
-                    .map(|(id, icon)| (id, icon.passive))
-                    .eq(items.iter().map(|(id, icon)| (id, icon.passive)))
-                {
+                let place = |(id, icon): &(u64, Icon)| (*id, icon.passive, icon.tucked);
+                if !old.iter().map(place).eq(self.items.iter().map(place)) {
                     self.cancel();
                 }
-                self.items = items;
             }
             Change::Unavailable => {
                 self.items.clear();
@@ -84,15 +192,21 @@ impl Tray {
                     self.pressed = None;
                 }
             }
+            // The panel opens these.
+            Change::Menu(..) => {}
+            Change::MenuOnly(id) => return Click::Menu(id),
             Change::Press(id) => self.pressed = Some(id),
             Change::Release(id) => {
                 if self.pressed.take() == Some(id) {
+                    if self.menu_only(id) {
+                        return Click::Menu(id);
+                    }
                     self.activate(id);
-                    return true;
+                    return Click::Activated;
                 }
             }
         }
-        false
+        Click::None
     }
 
     pub fn cancel(&mut self) {
@@ -101,11 +215,50 @@ impl Tray {
     }
 
     pub fn activate(&self, id: u64) {
-        if self.items.iter().any(|(key, _)| *key == id)
+        if self.icon(id).is_some()
             && let Some(sender) = &self.commands
         {
-            let _ = sender.try_send(id);
+            let _ = sender.try_send(Command::Activate(id));
         }
+    }
+
+    pub fn menu_only(&self, id: u64) -> bool {
+        self.icon(id).is_some_and(|icon| icon.menu_only)
+    }
+
+    /// Ask for the menu of an icon. It opens with the first answer.
+    pub fn ask(&mut self, id: u64, inset: i32, keyboard: bool) {
+        let (requests, receiver) = mpsc::channel(4);
+        self.token += 1;
+        self.pending = None;
+        if self.icon(id).is_some()
+            && let Some(sender) = &self.commands
+            && sender
+                .try_send(Command::Menu(id, self.token, receiver))
+                .is_ok()
+        {
+            self.pending = Some(Pending {
+                item: id,
+                token: self.token,
+                inset,
+                keyboard,
+                requests,
+            });
+        }
+    }
+
+    /// Nothing may open late, over something else.
+    pub fn forget(&mut self) {
+        self.pending = None;
+        self.late = None;
+    }
+
+    pub fn answered(&mut self, token: u64) -> Option<Pending> {
+        self.pending.take_if(|pending| pending.token == token)
+    }
+
+    pub fn title(&self, id: u64) -> Option<&str> {
+        self.icon(id).map(|icon| icon.title.as_str())
     }
 
     fn icon(&self, id: u64) -> Option<&Icon> {
@@ -136,6 +289,7 @@ impl Tray {
         let cell = container(content)
             .center_x(if large { 36 } else { 28 })
             .center_y(32)
+            .id(cell_id(id, large))
             .style(move |_| {
                 container::Style {
                     border: outline(selected, attention),
@@ -152,6 +306,7 @@ impl Tray {
             .on_exit(Message::Tray(Change::Leave(id)))
             .on_press(Message::Tray(Change::Press(id)))
             .on_release(Message::Tray(Change::Release(id)))
+            .on_right_press(Message::TrayMenu(id))
             .into()
     }
 
@@ -194,7 +349,11 @@ impl Tray {
                         });
                     items.push(more.into());
                 }
-                Target::Volume | Target::Network | Target::Bluetooth | Target::Notifications => {
+                Target::Volume
+                | Target::Network
+                | Target::Bluetooth
+                | Target::Battery
+                | Target::Notifications => {
                     unreachable!("system controls are separate from app registrations")
                 }
                 Target::Item(id) => items.push(self.cell(id, focus, enabled, false)),
@@ -211,6 +370,7 @@ impl Tray {
             Target::Volume => "Volume".to_owned(),
             Target::Network => "Network".to_owned(),
             Target::Bluetooth => "Bluetooth".to_owned(),
+            Target::Battery => "Battery".to_owned(),
             Target::Notifications => "Notifications".to_owned(),
             Target::More => format!("Hidden icons ({})", hidden.len()),
             Target::Item(id) => self
@@ -252,6 +412,19 @@ impl Tray {
             .style(crate::popup_style)
             .into()
     }
+}
+
+fn cell_id(id: u64, large: bool) -> String {
+    format!("tray-{}{id}", if large { "hidden-" } else { "" })
+}
+
+/// Find an icon on the taskbar, as the distance from its end.
+pub fn locate(id: u64, dir: Direction, width: i32) -> Task<Message> {
+    selector::find(selector::id(cell_id(id, false))).then(move |target| {
+        let rect = target.and_then(|target| target.visible_bounds());
+        let inset = rect.map(|rect| dir.opposite().inset(width, rect).round() as i32);
+        Task::done(Message::TrayMenuAt(id, inset.unwrap_or(12)))
+    })
 }
 
 // Keep the same shallow chevron across fonts and output scales.
@@ -332,6 +505,6 @@ mod tests {
         tray.update(Change::Press(2));
         tray.update(Change::Icons(vec![(2, Icon::default())]));
         tray.update(Change::Release(2));
-        assert_eq!(actions.try_recv().unwrap(), 2);
+        assert!(matches!(actions.try_recv().unwrap(), Command::Activate(2)));
     }
 }

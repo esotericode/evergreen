@@ -6,16 +6,6 @@ use std::{
     process::{Child, Command, Stdio},
 };
 
-#[test]
-fn power_source_does_not_depend_on_charge() {
-    assert_eq!(power(false, 99.8).as_deref(), Some("AC 100%"));
-    assert_eq!(power(true, 100.0).as_deref(), Some("Battery 100%"));
-    assert_eq!(power(true, 0.0).as_deref(), Some("Battery 0%"));
-    for bad in [f64::NAN, f64::INFINITY, -1., 101.] {
-        assert!(power(false, bad).is_none());
-    }
-}
-
 pub struct Bus(Child);
 impl Drop for Bus {
     fn drop(&mut self) {
@@ -47,7 +37,7 @@ pub fn private_bus() -> (Bus, String) {
     (bus, address)
 }
 
-struct Display(bool, f64);
+struct Display(bool, f64, u32);
 #[zbus::interface(name = "org.freedesktop.UPower.Device")]
 impl Display {
     #[zbus(property)]
@@ -58,6 +48,10 @@ impl Display {
     fn percentage(&self) -> f64 {
         self.1
     }
+    #[zbus(property)]
+    fn state(&self) -> u32 {
+        self.2
+    }
 }
 
 #[tokio::test]
@@ -66,17 +60,27 @@ async fn power_recovers_on_a_private_bus() {
     let (_bus, address) = private_bus();
     let client = || Builder::address(address.as_str());
     let (mut power, mut powers) = mpsc::channel(1);
-    let shown = |label: &str| Some(Update::Power(Some(label.into())));
+    let unavailable = || Update::Battery(Err(()));
+    let shown = |on_battery, charge: f64, state: u32| {
+        let own = |value: zbus::Variant<'_>| value.try_to_owned().unwrap();
+        let device = [
+            ("IsPresent", own(true.into())),
+            ("Percentage", own(charge.into())),
+            ("State", own(state.into())),
+        ]
+        .map(|(key, value)| (key.to_owned(), value));
+        Some(Update::Battery(Battery::read(on_battery, &device.into())))
+    };
     let verify = async {
         assert_eq!(powers.next().await, Some(unavailable()));
         let up = client()
             .serve_at(POWER, Power(false))
-            .serve_at(DISPLAY, Display(true, 73.))
+            .serve_at(DISPLAY, Display(true, 73., 1))
             .name(UP)
             .build()
             .await
             .unwrap();
-        assert_eq!(powers.next().await, shown("AC 73%"));
+        assert_eq!(powers.next().await, shown(false, 73., 1));
         let root = up
             .object_server()
             .interface::<_, Power>(POWER)
@@ -88,7 +92,7 @@ async fn power_recovers_on_a_private_bus() {
             .on_battery_changed(root.signal_emitter())
             .await
             .unwrap();
-        assert_eq!(powers.next().await, shown("Battery 73%"));
+        assert_eq!(powers.next().await, shown(true, 73., 1));
         let display = up
             .object_server()
             .interface::<_, Display>(DISPLAY)
@@ -109,7 +113,7 @@ async fn power_recovers_on_a_private_bus() {
             .percentage_changed(display.signal_emitter())
             .await
             .unwrap();
-        assert_eq!(powers.next().await, shown("Battery 51%"));
+        assert_eq!(powers.next().await, shown(true, 51., 1));
         display.get_mut().await.0 = false;
         display
             .get()
@@ -117,11 +121,11 @@ async fn power_recovers_on_a_private_bus() {
             .is_present_changed(display.signal_emitter())
             .await
             .unwrap();
-        assert_eq!(powers.next().await, Some(Update::Power(None)));
+        assert_eq!(powers.next().await, Some(Update::Battery(Ok(None))));
         up.release_name(UP).await.unwrap();
         assert_eq!(powers.next().await, Some(unavailable()));
         up.request_name(UP).await.unwrap();
-        assert_eq!(powers.next().await, Some(Update::Power(None)));
+        assert_eq!(powers.next().await, Some(Update::Battery(Ok(None))));
     };
     tokio::select! {
         e = watch(client(), &mut power) => panic!("power stopped: {e:?}"),

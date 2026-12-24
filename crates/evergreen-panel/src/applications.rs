@@ -371,6 +371,8 @@ pub struct Catalog {
     pub quick_launch: Vec<String>,
     /// Chosen by the user. Until then Start suggests some.
     pub favorites: Option<Vec<String>>,
+    /// Tray icons that stay behind the arrow.
+    pub hidden_icons: Option<Vec<String>>,
     pub wallpaper: crate::wallpaper::Wallpaper,
     pub settings_error: Option<&'static str>,
 }

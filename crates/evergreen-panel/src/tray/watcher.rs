@@ -19,6 +19,16 @@ pub struct Item {
 }
 
 impl Item {
+    #[cfg(test)]
+    pub fn new(owner: &str, path: &str) -> Self {
+        Self {
+            id: 1,
+            owner: owner.into(),
+            path: path.into(),
+            service: owner.into(),
+        }
+    }
+
     fn address(&self) -> String {
         format!("{}{}", self.service, self.path)
     }
