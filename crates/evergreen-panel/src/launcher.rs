@@ -13,6 +13,7 @@ use crate::{
 use evergreen_state::{SessionAction, Workspace};
 use favorites::Favorites;
 use iced::{Task, keyboard::key::Named, widget::operation, widget::scrollable};
+use iced_exwlshell::reexport::LayerSize;
 use std::{
     sync::Arc,
     time::{Duration, Instant},
@@ -52,6 +53,10 @@ impl Layout {
 
     pub fn height(self) -> u32 {
         Self::FRAME + self.list()
+    }
+
+    pub fn size(self) -> LayerSize {
+        LayerSize::px(self.width, self.height())
     }
 
     fn list(self) -> u32 {

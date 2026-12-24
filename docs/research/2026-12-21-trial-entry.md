@@ -8,7 +8,7 @@ The existing display manager owns authentication and virtual terminal (VT) selec
 
 ## Build and inspect
 
-**Updated 2026-12-23 · Trial release 30.** The original L07 observations below used release 1. Check [current status](../../STATUS.md) before an upgrade.
+**Updated 2026-12-24 · Trial release 31.** The original L07 observations below used release 1. Check [current status](../../STATUS.md) before an upgrade.
 
 Use a reviewed checkout on an Arch x86-64 test system. Follow the [toolchain guide](../DEVELOPMENT.md) and install `base-devel`, `desktop-file-utils`, `librsvg` and the runtime dependencies listed in the package. The graphics driver must support Vulkan. Build as an ordinary user on the test machine. The package uses the current checkout, including local edits and the vendored dependency. Record the commit as well as the package release. Different local builds can have the same package version.
 
@@ -25,7 +25,7 @@ pacman -Qlp "$pkg"
 
 Keep the value of `out` for verification after reboot. Retain the package from the previous build separately for rollback.
 
-Install `kdialog` to browse for custom images. For the tested audio setup use the account’s existing PipeWire, WirePlumber and PipeWire Pulse services. Expect five binaries, `lock-prompt.png` and private portal and D-Bus metadata under `/usr/lib/evergreen-trial` and one entry under `/usr/share/wayland-sessions`. The [button layout default](../../packaging/arch/50_evergreen.gschema.override) installs under `/usr/share/glib-2.0/schemas`. Compatible applications can use it with `gsettings-desktop-schemas` in an Evergreen session. Pacman rebuilds the schema cache on install and removal.
+Install `kdialog` to browse for custom images. For the tested audio setup use the account’s existing PipeWire, WirePlumber and PipeWire Pulse services. Expect five binaries, `lock-prompt.png` and private portal and D-Bus metadata under `/usr/lib/evergreen-trial` and one entry under `/usr/share/wayland-sessions`. The [button layout default](../../packaging/arch/50_evergreen.gschema.override) installs under `/usr/share/glib-2.0/schemas`. Compatible applications can use it with `gsettings-desktop-schemas` in an Evergreen session. Pacman rebuilds the schema cache on install and removal. The [priority rules](../../packaging/arch/evergreen.rules) for ananicy-cpp install under `/etc/ananicy.d`. They only matter where that service runs, such as on CachyOS.
 
 If a browser has a black title bar and invisible controls, check [the Breeze palette](2026-12-22-title-buttons.md) before changing its profile or decoration settings.
 
