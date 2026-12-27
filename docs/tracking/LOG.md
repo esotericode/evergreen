@@ -1471,7 +1471,7 @@ Use a second entry for additional work on the same ID. Evidence should let anoth
 ### 2026-12-27 · L74 · Windows keep their size
 
 - State — Complete on `fix/l74-windows`. Handling windows was measured with 15 programs. Small GTK 3 windows no longer grow after a snap or maximize, and Firefox is centered on its first restore.
-- Evidence — Two unit tests, 111 session cases, 38 panel cases, and Meld, CachyOS Hello and Firefox before and after. [Report](../research/2026-12-27-window-sizes.md).
+- Evidence — Four unit tests, 111 session cases, 38 panel cases, and Meld, CachyOS Hello and Firefox before and after. The second agent found two mistakes in the second after a restore: a window moved to another display landed at its edge, and a size chosen with the pointer was undone. Both are corrected and have a test. [Report](../research/2026-12-27-window-sizes.md).
 - Remaining — A program too wide for half of the display cannot be snapped, and nothing says so.
 - Resume — Merge after the hosted checks. Not in release 39.
 

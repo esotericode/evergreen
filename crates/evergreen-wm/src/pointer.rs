@@ -142,7 +142,7 @@ impl Drag {
                     height: normal.height.min(target.height),
                 };
                 frame.restore(target, earlier);
-                frame.moved((target.x, target.y));
+                frame.moved((target.x, target.y), Edges::empty());
                 client.offer_placement(target);
                 return;
             }
@@ -157,7 +157,7 @@ impl Drag {
             return;
         }
         self.last = target;
-        frame.moved((target.x, target.y));
+        frame.moved((target.x, target.y), self.edges);
         if self.edges.is_empty() {
             // A late size response must not undo a subsequent move.
             frame.proposal = frame

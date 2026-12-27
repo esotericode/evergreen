@@ -351,6 +351,9 @@ impl Floating {
         if let Some(placed) = &mut self.placed {
             placed.normal.translate(from, to);
         }
+        if let Some((earlier, _)) = &mut self.wanted {
+            earlier.translate(from, to);
+        }
     }
 
     pub fn placement(&self) -> Placement {
@@ -412,10 +415,13 @@ impl Floating {
         self.proposal = Some((target, Edges::empty()));
     }
 
-    /// The pointer took the window to a new place.
-    pub fn moved(&mut self, (x, y): (i32, i32)) {
+    /// The pointer took the window to a new place, or gave it a new size.
+    pub fn moved(&mut self, (x, y): (i32, i32), edges: Edges) {
         self.guessed = false;
-        if let Some((earlier, _)) = &mut self.wanted {
+        if !edges.is_empty() {
+            // Never undo a size the user has just chosen.
+            self.wanted = None;
+        } else if let Some((earlier, _)) = &mut self.wanted {
             (earlier.x, earlier.y) = (x, y);
         }
     }
@@ -470,7 +476,10 @@ impl Floating {
             placed.target.content
         } else {
             // configure() may have started this restore already.
-            let earlier = match self.wanted.filter(|_| placement.is_some()) {
+            let started = self
+                .wanted
+                .filter(|(_, since)| placement.is_some() && since.elapsed() < SETTLE);
+            let earlier = match started {
                 Some((earlier, _)) => earlier,
                 None => self.earlier(area),
             };
@@ -1378,5 +1387,64 @@ mod tests {
                 ..START
             })
         );
+    }
+    // GTK 3 has just been restored and still reports its wrong minimum.
+    fn waiting_for_its_minimum() -> (Floating, Rect) {
+        let own = Rect {
+            x: -600,
+            y: 150,
+            width: 330,
+            height: 230,
+        };
+        let mut frame = Floating {
+            rect: Some(own),
+            bounds: Some((AREA.width, AREA.height)),
+            request: Some(Placement::Maximized),
+            ..Default::default()
+        };
+        frame.dimensions = frame.configure(AREA, false).map(|r| (r.width, r.height));
+        frame.place(AREA, false);
+        frame.limits.min = (330, 315);
+        frame.request = Some(Placement::Normal);
+        frame.configure(AREA, false).unwrap();
+        frame.dimensions = Some((330, 315));
+        frame.place(AREA, false);
+        assert_eq!(frame.take_fit_request(), None);
+        (frame, own)
+    }
+
+    #[test]
+    fn a_late_minimum_keeps_the_place_on_another_output() {
+        let (mut frame, own) = waiting_for_its_minimum();
+        frame.translate((AREA.x, AREA.y), (AREA.x + 1600, AREA.y));
+        frame.limits.min = (330, 230);
+        frame.dimensions = frame.take_fit_request();
+        let next = Rect {
+            x: AREA.x + 1600,
+            ..AREA
+        };
+        let expected = Rect {
+            x: own.x + 1600,
+            ..own
+        };
+        assert_eq!(frame.place(next, false), Some(expected));
+    }
+
+    #[test]
+    fn a_late_minimum_never_undoes_a_deliberate_size() {
+        let (mut frame, own) = waiting_for_its_minimum();
+        let wider = Rect {
+            width: 440,
+            height: 315,
+            ..own
+        };
+        frame.resizing = true;
+        frame.moved((wider.x, wider.y), Edges::Right);
+        frame.proposal = Some((wider, Edges::Right));
+        frame.dimensions = Some((440, 315));
+        frame.place(AREA, false);
+        frame.resizing = false;
+        frame.limits.min = (330, 230);
+        assert_eq!(frame.take_fit_request(), None);
     }
 }
