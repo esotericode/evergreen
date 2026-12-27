@@ -235,7 +235,7 @@ impl Overlay {
                 flow![dir, symbol, line(words.into())]
             }
             Some(Notice::TrayFailed) => {
-                flow![dir, line("App did not confirm action".into())]
+                flow![dir, line("Could not run that action".into())]
             }
             Some(Notice::IconsNotSaved) => {
                 flow![dir, line("Could not save the hidden icons".into())]

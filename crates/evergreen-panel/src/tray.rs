@@ -49,6 +49,28 @@ pub enum Change {
     Release(u64),
 }
 
+/// A click may take time or make the program quit before it replies.
+/// Only an explicit refusal tells us the action failed.
+fn refused(error: &zbus::Error) -> bool {
+    use zbus::DBusError;
+    let definite = |name: &str| {
+        !matches!(
+            name,
+            "org.freedesktop.DBus.Error.NoReply"
+                | "org.freedesktop.DBus.Error.ServiceUnknown"
+                | "org.freedesktop.DBus.Error.NameHasNoOwner"
+                | "org.freedesktop.DBus.Error.Disconnected"
+                | "org.freedesktop.DBus.Error.Timeout"
+                | "org.freedesktop.DBus.Error.TimedOut"
+        )
+    };
+    match error {
+        zbus::Error::MethodError(name, ..) => definite(name.as_str()),
+        zbus::Error::FDO(error) => definite(error.name().as_str()),
+        _ => false,
+    }
+}
+
 /// What a finished click on an icon did or asks for.
 #[derive(Debug, PartialEq, Eq)]
 pub enum Click {

@@ -13,10 +13,7 @@ use tokio::{
     task::JoinSet,
     time::timeout,
 };
-use zbus::{
-    Connection, MessageStream,
-    fdo::{self, RequestNameFlags},
-};
+use zbus::{Connection, MessageStream, fdo::RequestNameFlags};
 
 const DEADLINE: Duration = Duration::from_millis(900);
 
@@ -50,7 +47,7 @@ fn invalidate(slots: &mut [Slot], msg: &zbus::Message) {
 }
 
 /// Some applications only have a menu, and refuse to be activated.
-pub(super) async fn activate(conn: Connection, item: Item) -> Result<Option<u64>, ()> {
+pub(super) async fn activate(conn: Connection, item: Item) -> Option<u64> {
     let call = conn.call_method(
         Some(item.owner.as_str()),
         item.path.as_str(),
@@ -58,20 +55,8 @@ pub(super) async fn activate(conn: Connection, item: Item) -> Result<Option<u64>
         "Activate",
         &(0i32, 0i32),
     );
-    let refused = match timeout(DEADLINE, call).await {
-        Ok(Err(zbus::Error::MethodError(..))) => true,
-        // Not a busy application, or one that just ended.
-        Ok(Err(zbus::Error::FDO(error))) => matches!(
-            *error,
-            fdo::Error::UnknownMethod(_)
-                | fdo::Error::UnknownInterface(_)
-                | fdo::Error::NotSupported(_)
-                | fdo::Error::Failed(_)
-        ),
-        Ok(Ok(_)) => return Ok(None),
-        _ => false,
-    };
-    if refused { Ok(Some(item.id)) } else { Err(()) }
+    let error = timeout(DEADLINE, call).await.ok()?.err()?;
+    super::refused(&error).then_some(item.id)
 }
 
 struct Slot {
@@ -177,8 +162,8 @@ pub async fn run(output: &mut Sender<Change>) -> zbus::Result<()> {
             }
             Some(result) = calls.join_next() => {
                 let change = match result {
-                    Ok(Ok(None)) => continue,
-                    Ok(Ok(Some(id))) => {
+                    Ok(None) => continue,
+                    Ok(Some(id)) => {
                         let Some(slot) = slots.iter_mut().find(|slot| slot.item.id == id) else { continue };
                         // Try the menu once. Do not loop if its Open also failed.
                         if slot.refuses || slot.icon.menu_only {
