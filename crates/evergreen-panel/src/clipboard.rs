@@ -45,8 +45,9 @@ const KINDS: [&str; 10] = [
     "application/x-kde-cutselection",
     "x-special/gnome-copied-files",
 ];
-/// Tells our own offers from those of applications.
-const OURS: &str = "application/x-evergreen-kept";
+/// Tells our own offers from those of applications. Without a slash, because
+/// Dolphin takes the first name with one as the format of the file to make.
+const OURS: &str = "EVERGREEN_KEPT";
 const LARGEST: usize = 32 << 20;
 /// An application that copies twice leaves the clipboard empty in between.
 const SETTLE: Duration = Duration::from_millis(300);

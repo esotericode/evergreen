@@ -1425,3 +1425,10 @@ Use a second entry for additional work on the same ID. Evidence should let anoth
 - Evidence — The four notification checks, 109 session cases, 38 panel cases and the unit tests pass. Compared with release 37 in five programs. Links opened by `xdg-open`, `kde-open`, GLib and the portal reach the browser. [Report](../research/2026-12-27-notification-text.md).
 - Remaining — Nothing known. The tray icons of KDE Connect, Cachy-Update and Fcitx and the menus of the last two work in the same session.
 - Resume — Merge L68, L69 and L70 after the hosted checks. Then build release 38.
+
+### 2026-12-27 · L71 · Pasting never holds up the desktop
+
+- State — Complete on `fix/l71-paste`. A [shared text field](../../crates/evergreen-settings/src/field.rs) replaces the one of the library in Start, Settings and both password prompts. The kept copy no longer offers a format that Dolphin takes for a file. Release 38 is on both laptops.
+- Evidence — 346 unit tests, 38 panel cases, 109 session cases, the three copy grids, `wifi`, `password` and `search` pass. `copy-grid-files` and `copy-grid-editors` fail with the code of release 38, at the new steps. Tried before and after in a session like a real login. [Report](../research/2026-12-27-pasting.md).
+- Remaining — LibreOffice, GIMP and Flatpak applications are not installed on the test laptop. No undo in Evergreen’s fields.
+- Resume — Merge after the hosted checks. Then go through every page of Settings in a session like a real login.
