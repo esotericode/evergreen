@@ -28,6 +28,7 @@ const LOOK_AGAIN: Duration = Duration::from_millis(5);
 
 type Input = text_input::State<<Renderer as text::Renderer>::Paragraph>;
 type Read = fn(Kind, Instant) -> Option<String>;
+type Later = Vec<(Event, mouse::Cursor)>;
 
 pub struct Field<'a, M> {
     input: TextInput<'a, M>,
@@ -52,20 +53,21 @@ struct State {
 struct Waiting {
     text: Receiver<Option<String>>,
     until: Instant,
-    /// Typed after the paste, so they belong after it.
-    keys: Vec<Event>,
+    /// What was typed or clicked since, and where the pointer was. It all
+    /// belongs after the pasted text.
+    later: Later,
 }
 
 impl State {
-    /// The text once it is there or given up, and what was typed since.
-    fn arrived(&mut self) -> Option<(Option<String>, Vec<Event>)> {
+    /// The text once it is there or given up, and what came since.
+    fn arrived(&mut self) -> Option<(Option<String>, Later)> {
         let waiting = self.waiting.as_mut()?;
         let text = match waiting.text.try_recv() {
             Ok(text) => text,
             Err(TryRecvError::Empty) if Instant::now() < waiting.until => return None,
             Err(_) => None,
         };
-        Some((text, self.waiting.take()?.keys))
+        Some((text, self.waiting.take()?.later))
     }
 
     fn paste(&mut self, kind: Kind, read: Read) {
@@ -77,7 +79,7 @@ impl State {
         self.waiting = Some(Waiting {
             text,
             until,
-            keys: Vec::new(),
+            later: Vec::new(),
         });
     }
 }
@@ -183,11 +185,14 @@ impl<M: Clone> Widget<M, Theme, Renderer> for Field<'_, M> {
     ) {
         macro_rules! send {
             ($event:expr, $clipboard:expr, $shell:expr) => {
+                send!($event, $clipboard, $shell, cursor)
+            };
+            ($event:expr, $clipboard:expr, $shell:expr, $cursor:expr) => {
                 self.input.update(
                     &mut tree.children[0],
                     $event,
                     layout,
-                    cursor,
+                    $cursor,
                     renderer,
                     $clipboard,
                     $shell,
@@ -196,33 +201,43 @@ impl<M: Clone> Widget<M, Theme, Renderer> for Field<'_, M> {
             };
         }
 
-        if escapes(event) {
+        // Somebody who went to another control does not want it any more.
+        if escapes(event) || !input(tree).is_focused() {
             reset(tree);
         }
-        if let Some((text, keys)) = tree.state.downcast_mut::<State>().arrived() {
+        if let Some((text, later)) = tree.state.downcast_mut::<State>().arrived() {
             if let Some(text) = text {
                 let text = Event::InputMethod(input_method::Event::Commit(text));
                 send!(&text, clipboard, shell);
             }
             // One of them can paste again. Then the rest waits once more.
-            for key in keys {
+            for (event, cursor) in later {
                 self.update(
-                    tree, &key, layout, cursor, renderer, clipboard, shell, viewport,
+                    tree, &event, layout, cursor, renderer, clipboard, shell, viewport,
                 );
             }
         }
 
         if let Some(waiting) = &mut tree.state.downcast_mut::<State>().waiting {
-            match event {
-                Event::Keyboard(_) => {
-                    waiting.keys.push(event.clone());
-                    shell.capture_event();
-                    return;
+            let later = &mut waiting.later;
+            let here = match event {
+                Event::Keyboard(_) | Event::InputMethod(_) => true,
+                // A drag that began here can end anywhere.
+                Event::Mouse(_) => {
+                    cursor.is_over(layout.bounds())
+                        || later
+                            .iter()
+                            .any(|(event, _)| matches!(event, Event::Mouse(_)))
                 }
-                Event::Window(window::Event::RedrawRequested(_)) => {
-                    shell.request_redraw_at(Instant::now() + LOOK_AGAIN);
-                }
-                _ => (),
+                _ => false,
+            };
+            if here {
+                later.push((event.clone(), cursor));
+                shell.capture_event();
+                return;
+            }
+            if let Event::Window(window::Event::RedrawRequested(_)) = event {
+                shell.request_redraw_at(Instant::now() + LOOK_AGAIN);
             }
         }
 
@@ -253,12 +268,18 @@ impl<M: Clone> Widget<M, Theme, Renderer> for Field<'_, M> {
                 }
             }
             Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Middle))
-                if cursor.is_over(layout.bounds()) =>
+                if let Some(at) = cursor.position_over(layout.bounds()) =>
             {
                 // It goes where the pointer is, not where the text cursor was.
+                // Two presses far apart, because one could make a double click
+                // with the press before or after it, and that marks a word.
                 use mouse::{Button::Left, Event::*};
-                send!(&Event::Mouse(ButtonPressed(Left)), clipboard, shell);
-                send!(&Event::Mouse(ButtonReleased(Left)), clipboard, shell);
+                let field = layout.bounds();
+                for y in [field.y + 1., field.y + field.height - 1.] {
+                    let edge = mouse::Cursor::Available(iced::Point::new(at.x, y));
+                    send!(&Event::Mouse(ButtonPressed(Left)), clipboard, shell, edge);
+                    send!(&Event::Mouse(ButtonReleased(Left)), clipboard, shell, edge);
+                }
                 let state = tree.state.downcast_mut::<State>();
                 state.paste(Kind::Marked, self.read);
                 shell.request_redraw_at(Instant::now() + LOOK_AGAIN);
@@ -488,6 +509,10 @@ mod tests {
         }
     }
 
+    fn reset_focus(tree: &mut Tree) {
+        tree.children[0].state.downcast_mut::<Input>().unfocus();
+    }
+
     fn slow(kind: Kind, _: Instant) -> Option<String> {
         std::thread::sleep(Duration::from_millis(60));
         Some(if kind == Kind::Marked { "[m]" } else { "[c]" }.into())
@@ -515,6 +540,49 @@ mod tests {
         assert_eq!(bench.text, "a");
         bench.arrive();
         assert_eq!(bench.text, "a[c]b[c]c");
+    }
+
+    #[test]
+    fn whatever_follows_a_slow_paste_stays_behind_it() {
+        let commit = |text: &str| Event::InputMethod(input_method::Event::Commit(text.into()));
+        let press = |button| Event::Mouse(mouse::Event::ButtonPressed(button));
+        let release = |button| Event::Mouse(mouse::Event::ButtonReleased(button));
+        let mut bench = Bench::new(false, slow);
+        let (v, ctrl) = ctrl_v();
+        bench.key(v.clone(), ctrl);
+        bench.send(commit("한"));
+        bench.letters("b");
+        bench.send(press(mouse::Button::Middle));
+        bench.send(release(mouse::Button::Middle));
+        bench.letters("c");
+        bench.arrive();
+        assert_eq!(bench.text, "[c]한b[m]c");
+        // Its own text cursor has not moved before the text is there.
+        bench.key(Key::Named(Named::Home), Modifiers::empty());
+        bench.key(v, ctrl);
+        bench.send(press(mouse::Button::Left));
+        bench.send(release(mouse::Button::Left));
+        bench.letters("d");
+        bench.arrive();
+        assert_eq!(bench.text, "[c][c]한b[m]cd");
+        // Twice in a row is not a double click, which marks a word.
+        for _ in 0..2 {
+            bench.send(press(mouse::Button::Middle));
+            bench.send(release(mouse::Button::Middle));
+        }
+        bench.arrive();
+        assert_eq!(bench.text, "[c][c]한b[m]cd[m][m]");
+    }
+
+    #[test]
+    fn a_paste_does_not_follow_to_another_control() {
+        let mut bench = Bench::new(false, slow);
+        let (v, ctrl) = ctrl_v();
+        bench.key(v, ctrl);
+        reset_focus(&mut bench.tree);
+        bench.letters("b");
+        assert!(bench.tree.state.downcast_ref::<State>().waiting.is_none());
+        assert_eq!(bench.text, "");
     }
 
     #[test]
