@@ -1776,8 +1776,20 @@ fn two_clients(recover: bool) -> Run {
 fn letter_shortcuts_follow_the_same_positions_on_non_latin_keyboards() {
     let mut run = two_clients(false);
     let mut keys = evergreen_test_support::keyboard::Keys::new(&run.socket());
-    for layout in ["gr", "ru", "jp(kana)", "de"] {
+    for (layout, group) in [
+        ("rs", 0),
+        ("ru", 0),
+        ("gr", 0),
+        ("jp(kana)", 0),
+        ("de", 0),
+        ("fr", 0),
+        ("cz", 0),
+        ("us,ru", 1),
+        ("ru,us", 0),
+        ("rs,ru", 1),
+    ] {
         keys.layout(layout);
+        keys.group(group);
         for code in [20, 48, 49] {
             // Super+T, B and N
             run.expect_new_event("panel update count=2 focus=0", |_| keys.chord(64, code));
@@ -1804,7 +1816,13 @@ fn letter_shortcuts_follow_the_same_positions_on_non_latin_keyboards() {
 
 #[test]
 #[ignore = "requires private River, wev, grim and wtype"]
-fn kana_number_row_launches_the_three_distinct_slots() {
+fn number_row_launches_the_three_distinct_slots() {
+    check_number_row("fr");
+    check_number_row("cz");
+    check_number_row("jp(kana)");
+}
+
+fn check_number_row(layout: &str) {
     let mut run = application_session();
     for id in ["quick", "second", "absent"] {
         install_app(&run, id, id);
@@ -1813,7 +1831,7 @@ fn kana_number_row_launches_the_three_distinct_slots() {
     mouse.move_to(158, 698);
     expect_quick(&run, 158, 1, 57);
     let mut keys = evergreen_test_support::keyboard::Keys::new(&run.socket());
-    keys.layout("jp(kana)");
+    keys.layout(layout);
     for index in 1..=3 {
         keys.chord(64, index + 1);
         run.expect("events", &format!("count={index} focus={index}"));

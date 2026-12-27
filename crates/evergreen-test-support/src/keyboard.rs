@@ -33,6 +33,7 @@ pub struct Keys {
     keyboard: Keyboard,
     conn: Connection,
     modifiers: u32,
+    group: u32,
 }
 
 impl Keys {
@@ -45,16 +46,17 @@ impl Keys {
         let manager: Manager = globals.bind(&qh, 1..=1, ()).unwrap();
         let keyboard = manager.create_virtual_keyboard(&seat, &qh, ());
 
-        let keys = Self {
+        let mut keys = Self {
             keyboard,
             conn,
             modifiers: 0,
+            group: 0,
         };
         keys.layout("us");
         keys
     }
 
-    pub fn layout(&self, layout: &str) {
+    pub fn layout(&mut self, layout: &str) {
         assert_eq!(self.modifiers, 0);
         let context = xkb::Context::new(xkb::CONTEXT_NO_FLAGS);
         let map = xkb::Keymap::new_from_names(
@@ -76,7 +78,12 @@ impl Keys {
             file.as_fd(),
             text.len().try_into().unwrap(),
         );
-        self.keyboard.modifiers(0, 0, 0, 0);
+        self.group(0);
+    }
+
+    pub fn group(&mut self, group: u32) {
+        self.group = group;
+        self.keyboard.modifiers(self.modifiers, 0, 0, group);
         self.conn.roundtrip().unwrap();
     }
 
@@ -106,7 +113,7 @@ impl Keys {
             }
         }
         self.modifiers = mask;
-        self.keyboard.modifiers(mask, 0, 0, 0);
+        self.keyboard.modifiers(mask, 0, 0, self.group);
         self.conn.roundtrip().unwrap();
     }
 

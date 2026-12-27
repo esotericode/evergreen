@@ -47,12 +47,13 @@ pub struct Shortcuts {
     workspace: Option<WorkspaceRequest>,
     placement: Option<(Window, Placement)>,
     exit: Option<Binding>,
-    lock: Vec<Binding>,
+    lock: Option<Binding>,
+    map: Option<crate::keymap::Map>,
     brightness: Option<[Binding; 2]>,
     held: Option<Binding>,
     special: Vec<(Binding, SpecialKey)>,
     special_held: Option<Binding>,
-    desktop: Vec<Binding>,
+    desktop: Option<Binding>,
     toggle_desktop: bool,
     panel: Vec<(Binding, PanelTarget)>,
     panel_target: Option<PanelTarget>,
@@ -71,54 +72,9 @@ impl Shortcuts {
         seat: &Seat,
         private: bool,
         panel: bool,
-        test_lock: bool,
         brightness: bool,
         qh: &QueueHandle<State>,
     ) -> Self {
-        // River binds keysyms, including on keyboards without a Latin
-        // group. Keep the same positions on standard Greek, Russian and
-        // Japanese Kana layouts. Kana also replaces the number row.
-        let shortcuts = |symbols: &[u32]| {
-            symbols
-                .iter()
-                .map(|&symbol| keys.get_xkb_binding(seat, symbol, Modifiers::Mod4, qh, ()))
-                .collect::<Vec<_>>()
-        };
-        let mut bindings = Vec::new();
-        let mut desktop = Vec::new();
-        let mut lock = Vec::new();
-        if panel {
-            let mut add = |symbols: &[u32], target| {
-                bindings.extend(
-                    shortcuts(symbols)
-                        .into_iter()
-                        .map(|binding| (binding, target)),
-                );
-            };
-            add(
-                &[key::t, key::Greek_tau, key::Cyrillic_ie, key::kana_KA],
-                PanelTarget::Tasks,
-            );
-            add(
-                &[key::b, key::Greek_beta, key::Cyrillic_i, key::kana_KO],
-                PanelTarget::Tray,
-            );
-            add(
-                &[key::n, key::Greek_nu, key::Cyrillic_te, key::kana_MI],
-                PanelTarget::Notifications,
-            );
-            add(&[key::_1, key::kana_NU], PanelTarget::QuickLaunch(0));
-            add(&[key::_2, key::kana_FU], PanelTarget::QuickLaunch(1));
-            add(&[key::_3, key::kana_A], PanelTarget::QuickLaunch(2));
-            bindings.push((
-                keys.get_xkb_binding(seat, key::F1, Modifiers::Mod1, qh, ()),
-                PanelTarget::Launcher,
-            ));
-            desktop = shortcuts(&[key::d, key::Greek_delta, key::Cyrillic_ve, key::kana_SHI]);
-        }
-        if test_lock {
-            lock = shortcuts(&[key::l, key::Greek_lambda, key::Cyrillic_de, key::kana_RI]);
-        }
         Self {
             switch: crate::switcher::Switch::new(keys, seat, qh),
             close: keys.get_xkb_binding(seat, key::F4, Modifiers::Mod1, qh, ()),
@@ -157,9 +113,9 @@ impl Shortcuts {
                 Vec::new()
             },
             workspace: None,
-            desktop,
+            desktop: None,
             toggle_desktop: false,
-            panel: bindings,
+            panel: Vec::new(),
             panel_target: None,
             tap: if panel {
                 [key::Super_L, key::Super_R]
@@ -185,7 +141,8 @@ impl Shortcuts {
                 Vec::new()
             },
             special_held: None,
-            lock,
+            lock: None,
+            map: None,
             exit: private.then(|| {
                 keys.get_xkb_binding(seat, key::Escape, Modifiers::Ctrl | Modifiers::Mod4, qh, ())
             }),
@@ -222,11 +179,77 @@ impl Shortcuts {
         for binding in self.tap {
             binding.destroy();
         }
-        for binding in self.desktop.into_iter().chain(self.lock) {
-            binding.destroy();
+        if let Some(desktop) = self.desktop {
+            desktop.destroy();
+        }
+        if let Some(lock) = self.lock {
+            lock.destroy();
         }
         if let Some(exit) = self.exit {
             exit.destroy();
+        }
+    }
+
+    fn remap(
+        &mut self,
+        map: crate::keymap::Map,
+        keys: &Bindings,
+        seat: &Seat,
+        lock: bool,
+        qh: &QueueHandle<State>,
+    ) {
+        if self.map == Some(map) {
+            return;
+        }
+        self.map = Some(map);
+        for binding in self
+            .panel
+            .drain(..)
+            .map(|p| p.0)
+            .chain(self.desktop.take())
+            .chain(self.lock.take())
+        {
+            binding.destroy();
+        }
+        let bind = |(symbol, group), modifiers| {
+            let binding = keys.get_xkb_binding(seat, symbol, modifiers, qh, ());
+            if let Some(group) = group {
+                binding.set_layout_override(group);
+            }
+            if self.enabled {
+                binding.enable();
+            }
+            binding
+        };
+        let [
+            tasks,
+            tray,
+            notifications,
+            one,
+            two,
+            three,
+            desktop,
+            screen_lock,
+        ] = map.0;
+        if !self.tap.is_empty() {
+            for (key, target) in [
+                (tasks, PanelTarget::Tasks),
+                (tray, PanelTarget::Tray),
+                (notifications, PanelTarget::Notifications),
+                (one, PanelTarget::QuickLaunch(0)),
+                (two, PanelTarget::QuickLaunch(1)),
+                (three, PanelTarget::QuickLaunch(2)),
+            ] {
+                self.panel.push((bind(key, Modifiers::Mod4), target));
+            }
+            self.panel.push((
+                bind((key::F1, None), Modifiers::Mod1),
+                PanelTarget::Launcher,
+            ));
+            self.desktop = Some(bind(desktop, Modifiers::Mod4));
+        }
+        if lock {
+            self.lock = Some(bind(screen_lock, Modifiers::Mod4));
         }
     }
 
@@ -396,7 +419,7 @@ impl Dispatch<Binding, ()> for State {
                         Some(WorkspaceRequest::Switch)
                     };
                 }
-            } else if keys.desktop.contains(binding) && matches!(event, Event::Pressed) {
+            } else if keys.desktop.as_ref() == Some(binding) && matches!(event, Event::Pressed) {
                 keys.guard = ExitGuard::default();
                 if input.focus.available() && !input.pointer.busy() {
                     keys.toggle_desktop = !keys.toggle_desktop;
@@ -408,7 +431,7 @@ impl Dispatch<Binding, ()> for State {
                 if start && (input.focus.available() || *target == PanelTarget::Launcher) {
                     keys.panel_target = Some(*target);
                 }
-            } else if keys.lock.contains(binding) && matches!(event, Event::Pressed) {
+            } else if keys.lock.as_ref() == Some(binding) && matches!(event, Event::Pressed) {
                 state.request_lock();
             } else if keys.exit.as_ref() == Some(binding) {
                 match event {
@@ -471,6 +494,13 @@ impl State {
         let can_switch = !self.locked && self.inputs.len() == 1;
         for input in &mut self.inputs {
             let keys = &mut input.shortcuts;
+            keys.remap(
+                input.frame_input.keymap,
+                &self.keys,
+                &input.seat,
+                self.test_lock,
+                &self.decorations.qh,
+            );
             keys.enable(!self.locked, can_switch && self.screens.len() > 1);
             if let Some(switch) = &mut keys.switch {
                 switch.manage(
