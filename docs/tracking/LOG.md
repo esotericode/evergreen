@@ -1376,3 +1376,10 @@ Use a second entry for additional work on the same ID. Evidence should let anoth
 - Evidence — Reproduced with the real ChatGPT application and fixed there. 40 pairs of applications, marked text, files, a picture and 5.4 MB of text pass, also after closing the source. 318 unit tests, 109 session cases and 38 panel cases pass. [Cause and results](../research/2026-12-26-clipboard.md).
 - Remaining — Flatpak applications, LibreOffice and GIMP are not tried. GitHub does not run the grids, because they need Chrome.
 - Resume — Merge after the hosted checks and build release 36. Then compare Plasma’s background helpers with Evergreen and let the maintainer choose.
+
+### 2026-12-26 · L63 · Every application follows App colors
+
+- State — Complete on `fix/l63-app-colors`, on top of L62. Dolphin and Konsole were light on the test laptop, because its account never ran Plasma. L48 had left that open. The [session](../../crates/evergreen-session/src/colors.rs) now hands KDE, Qt and GTK 3 programs the colors that App colors asks for, without writing to the user’s files.
+- Evidence — Before, five of five KDE programs, a GTK 3 program and the file dialog stayed light. Now `check-apps colors-kde` and `colors-others` pass, also for switching while open. 109 session cases pass. [Cause and results](../research/2026-12-26-dark-apps.md).
+- Remaining — An open GTK 3 program changes when it is opened again. Qt 5, LibreOffice and Flatpak applications are not tried.
+- Resume — Merge L62, then L63, and build release 36 with both.
