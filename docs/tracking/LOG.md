@@ -1512,7 +1512,7 @@ Use a second entry for additional work on the same ID. Evidence should let anoth
 
 ### 2026-12-27 · Release 40
 
-- State — Everything up to L76 and the reviews above, built with Rust 1.101. Not installed.
-- Evidence — `cargo audit` finds no vulnerability. The results are in the pull request.
-- Remaining — The maintainer decides about installing it.
-- Resume — Sign out of Evergreen before the upgrade. Release 39 (`1b363df`) is the way back.
+- State — Everything up to L76 and the reviews above, built from `e504513` with Rust 1.101. Installed on both computers. The test laptop has kernel 7.4.0 and systemd 263 since the same day.
+- Evidence — 381 unit tests, 116 session cases, 38 panel cases and the hosted checks. The packaged programs were tried with windows, Settings, copying and shortcuts. `cargo audit` finds no vulnerability. All 26 files verified on each computer. The second agent tried Evergreen's use of systemd 263 in a virtual machine.
+- Remaining — Nobody has signed in to it yet. Sleep has not been tried with the new kernel.
+- Resume — Release 39 (`1b363df`) is the way back. Sign out of Evergreen before changing releases.
