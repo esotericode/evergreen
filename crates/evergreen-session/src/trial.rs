@@ -121,12 +121,21 @@ impl Account {
             .env("SHELL", &self.shell)
             .env("XDG_CURRENT_DESKTOP", "Evergreen")
             .env("XDG_SESSION_DESKTOP", "evergreen-trial");
+        // The session does not source Arch's profile.d/flatpak.sh. Supply
+        // its standard exports even before the first install. Never split
+        // a colon in an account path into additional search directories.
+        let data = self.private("XDG_DATA_HOME", ".local/share");
+        let system = "/var/lib/flatpak/exports/share:/usr/local/share:/usr/share";
+        let mut dirs = std::ffi::OsString::new();
+        if !data.as_os_str().as_encoded_bytes().contains(&b':') {
+            dirs.push(data.join("flatpak/exports/share"));
+            dirs.push(":");
+        }
+        dirs.push(system);
         command
             .env("XDG_CONFIG_HOME", self.config_home())
-            .env(
-                "XDG_DATA_HOME",
-                self.private("XDG_DATA_HOME", ".local/share"),
-            )
+            .env("XDG_DATA_HOME", data)
+            .env("XDG_DATA_DIRS", dirs)
             .env(
                 "XDG_STATE_HOME",
                 self.private("XDG_STATE_HOME", ".local/state"),
@@ -251,6 +260,36 @@ mod tests {
         fs::rename(&path, &target).unwrap();
         symlink(target, &path).unwrap();
         assert!(check_socket(dir, &path, uid).is_err());
+    }
+
+    #[test]
+    fn trial_finds_flatpak_exports_without_importing_login_paths() {
+        for name in ["new home", "home:with:separators"] {
+            let root = tempfile::tempdir().unwrap();
+            let home = root.path().join(name);
+            fs::create_dir(&home).unwrap();
+            let account = Account {
+                name: NAME.into(),
+                shell: "/bin/bash".into(),
+                _lease: fs::File::open(&home).unwrap(),
+                home,
+            };
+            let mut app = Command::new("unused");
+            app.env_clear().env("XDG_DATA_DIRS", "/unrelated");
+            account.apply(&mut app);
+            let vars: std::collections::HashMap<_, _> = app.get_envs().collect();
+            let dirs = vars[std::ffi::OsStr::new("XDG_DATA_DIRS")].unwrap();
+            let mut expected = Vec::new();
+            if !name.contains(':') {
+                expected.push(account.home.join(".local/share/flatpak/exports/share"));
+            }
+            expected.extend([
+                PathBuf::from("/var/lib/flatpak/exports/share"),
+                PathBuf::from("/usr/local/share"),
+                PathBuf::from("/usr/share"),
+            ]);
+            assert_eq!(env::split_paths(dirs).collect::<Vec<_>>(), expected);
+        }
     }
 
     #[test]
