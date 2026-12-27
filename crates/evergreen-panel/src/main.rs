@@ -146,8 +146,7 @@ enum Message {
     Press(window::Id, Entry),
     Release(window::Id, Entry),
     Launched(window::Id, bool),
-    /// A program failed. The numbers are the newest window from before.
-    Stopped(String, (u64, u64)),
+    Stopped(String),
     LaunchExpired(window::Id),
     ClearError(window::Id),
     Escape(window::Id),
@@ -818,14 +817,14 @@ impl Panel {
     ) -> Task<Message> {
         use iced::futures::SinkExt;
         self.launch = Launch::Running;
-        let newest = self.tasks.newest();
+        let openings = self.tasks.openings();
         Task::stream(iced::stream::channel(1, async move |mut out| {
             let child = start.await;
             let _ = out.send(Message::Launched(id, child.is_some())).await;
             if let Some(child) = child
-                && applications::fails(child).await
+                && applications::fails(child, openings).await
             {
-                let _ = out.send(Message::Stopped(name, newest)).await;
+                let _ = out.send(Message::Stopped(name)).await;
             }
         }))
     }
@@ -1150,10 +1149,10 @@ impl Panel {
                     );
                 }
             }
-            // Its own window has already said why, if there was one.
-            Message::Stopped(name, newest) if self.tasks.newest() == newest => {
-                let body = "It stopped with an error before a window appeared.".into();
-                let title = format!("{name} did not open");
+            Message::Stopped(name) => {
+                // River may not know which process owns a window.
+                let title = format!("{name} stopped with an error");
+                let body = String::new();
                 let card =
                     notifications::Change::own(notifications::FAILED, &title, body, None, false);
                 return self.update(Message::Notifications(card));

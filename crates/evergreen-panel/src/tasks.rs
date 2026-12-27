@@ -21,7 +21,7 @@ use iced::{
 };
 use layout::{Layout, ROWS};
 use std::{collections::HashMap, io, os::unix::net::UnixStream};
-use tokio::sync::mpsc;
+use tokio::sync::{broadcast, mpsc};
 
 #[derive(Clone, Debug)]
 pub enum Change {
@@ -450,14 +450,15 @@ pub struct Tasks {
     hovered: Option<u64>,
     // Presentation only. Never use this to infer keyboard focus for an action.
     anchor: Option<u64>,
-    newest: (u64, u64),
+    openings: Option<broadcast::Sender<u32>>,
 }
 
 impl Tasks {
-    /// Changes with every window that appears. Another window manager counts
-    /// from the start again, so its generation is part of this.
-    pub fn newest(&self) -> (u64, u64) {
-        self.newest
+    /// Subscribe before spawn so a fast window can arrive before its child handle.
+    pub fn openings(&mut self) -> broadcast::Receiver<u32> {
+        self.openings
+            .get_or_insert_with(|| broadcast::channel(wire::MAX_WINDOWS).0)
+            .subscribe()
     }
 
     pub fn access(&self) -> Option<TaskAccess> {
@@ -634,11 +635,23 @@ impl Tasks {
         match change {
             Change::Connected(sender) => self.sender = Some(sender),
             Change::View(view) => {
-                if self.newest.0 != view.generation {
-                    self.newest = (view.generation, 0);
+                if let Some(sender) = &self.openings
+                    && sender.receiver_count() > 0
+                {
+                    let before = self
+                        .view
+                        .as_ref()
+                        .map_or(&[][..], |last| last.state.window_pids.as_slice());
+                    if before != view.state.window_pids {
+                        let mut seen: std::collections::HashSet<_> =
+                            before.iter().copied().collect();
+                        for &pid in &view.state.window_pids {
+                            if seen.insert(pid) {
+                                let _ = sender.send(pid);
+                            }
+                        }
+                    }
                 }
-                let handles = view.state.windows.iter().map(|w| w.handle);
-                self.newest.1 = handles.fold(self.newest.1, u64::max);
                 // A coalesced snapshot can hide a lock or intervening focus change.
                 let skipped = self.view.as_ref().is_some_and(|last| {
                     last.state.revision.checked_add(1) != Some(view.state.revision)
@@ -1248,6 +1261,7 @@ mod tests {
                 access,
                 unlocked_since: None,
                 can_lock: false,
+                window_pids: Vec::new(),
                 windows: vec![wire::Window {
                     handle: 7,
                     title: "Draft".into(),
@@ -1268,31 +1282,20 @@ mod tests {
     }
 
     #[test]
-    fn a_new_window_is_noticed_also_after_the_window_manager_was_replaced() {
+    fn launch_hints_include_parked_windows_but_do_not_repeat_on_a_switch() {
         let mut tasks = Tasks::default();
+        let mut opened = tasks.openings();
         let mut current = view(7, TaskAccess::Available);
-        let mut show = |generation, handles: &[u64]| {
-            current.generation = generation;
-            let state = Arc::make_mut(&mut current.state);
-            let window = state.windows[0].clone();
-            state.windows = handles
-                .iter()
-                .map(|&handle| wire::Window {
-                    handle,
-                    ..window.clone()
-                })
-                .collect();
-            tasks.update(Change::View(current.clone()), None);
-            let newest = tasks.newest();
-            // The model window stays for the next call.
-            Arc::make_mut(&mut current.state).windows = vec![window];
-            newest
-        };
-        let before = show(1, &[7, 8]);
-        assert_eq!(show(1, &[7]), before, "a closed window is not a new one");
-        assert_ne!(show(1, &[7, 9]), before);
-        let replaced = show(2, &[1]);
-        assert_ne!(show(2, &[1, 2]), replaced);
+        let state = Arc::make_mut(&mut current.state);
+        state.windows.clear();
+        state.window_pids = vec![42];
+        tasks.update(Change::View(current.clone()), None);
+        assert_eq!(opened.try_recv().unwrap(), 42);
+        let state = Arc::make_mut(&mut current.state);
+        state.workspace = wire::Workspace::Two;
+        state.revision += 1;
+        tasks.update(Change::View(current), None);
+        assert!(opened.try_recv().is_err());
     }
 
     #[test]

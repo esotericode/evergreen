@@ -41,7 +41,7 @@ pub fn explain(about: &str) {
     }
 }
 
-const HEADER: &[u8; 8] = b"EVGW\0\0\0\x12";
+const HEADER: &[u8; 8] = b"EVGW\0\0\0\x13";
 const MAX_BYTES: usize = 4 * 1024 * 1024;
 pub const MAX_WINDOWS: usize = 1024;
 
@@ -204,6 +204,8 @@ pub struct State {
     pub workspace: Workspace,
     pub revision: u64,
     pub windows: Vec<Window>,
+    /// Unreliable process hints across workspaces. Only for launch notices.
+    pub window_pids: Vec<u32>,
     pub access: TaskAccess,
     /// First revision in this unlocked interval. Nothing while locked.
     pub unlocked_since: Option<u64>,
@@ -513,6 +515,8 @@ impl View {
         };
         let mut handles = std::collections::HashSet::new();
         if state.windows.len() > MAX_WINDOWS
+            || state.window_pids.len() > MAX_WINDOWS
+            || state.window_pids.contains(&0)
             || state
                 .windows
                 .iter()

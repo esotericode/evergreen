@@ -70,6 +70,7 @@ struct Client {
     handle: u64,
     identifier: Option<std::sync::Arc<str>>,
     parent: Option<u64>,
+    pid: Option<u32>,
     app_id: std::sync::Arc<str>,
     title: std::sync::Arc<str>,
     wants_frame: bool,
@@ -542,6 +543,7 @@ impl Dispatch<Manager, ()> for State {
                 state.clients.push(Client {
                     handle: state.next_handle,
                     identifier: None,
+                    pid: None,
                     app_id: "".into(),
                     parent: None,
                     node: id.get_node(qh, ()),
@@ -641,6 +643,9 @@ impl Dispatch<Window, ()> for State {
                     .iter()
                     .find(|c| parent.as_ref() == Some(&c.window))
                     .map(|c| c.handle);
+            }
+            Event::UnreliablePid { unreliable_pid } => {
+                state.clients[i].pid = u32::try_from(unreliable_pid).ok().filter(|pid| *pid > 0);
             }
             Event::AppId { app_id } => {
                 state.clients[i].app_id = app_id
