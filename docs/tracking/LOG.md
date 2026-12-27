@@ -1464,6 +1464,20 @@ Use a second entry for additional work on the same ID. Evidence should let anoth
 ### 2026-12-27 · Release 39
 
 - State — Built from everything above: L71 to L73 and the reviews.
-- Evidence — The checks of each step. Results of the package follow in the next entry.
-- Remaining — Installation on both laptops, which the maintainer has asked for.
-- Resume — Install, verify the files and update STATUS.
+- Evidence — 368 unit tests, 111 session cases, the checks of each step and a private session with the packaged programs. Installed on both computers from `1b363df`, on the test laptop after its login session had ended. All 26 files verified on each.
+- Remaining — Nobody has signed in to it yet.
+- Resume — Release 38 (`93d077f`) is the way back.
+
+### 2026-12-27 · L74 · Windows keep their size
+
+- State — Complete on `fix/l74-windows`. Handling windows was measured with 15 programs. Small GTK 3 windows no longer grow after a snap or maximize, and Firefox is centered on its first restore.
+- Evidence — Two unit tests, 111 session cases, 38 panel cases, and Meld, CachyOS Hello and Firefox before and after. [Report](../research/2026-12-27-window-sizes.md).
+- Remaining — A program too wide for half of the display cannot be snapped, and nothing says so.
+- Resume — Merge after the hosted checks. Not in release 39.
+
+### 2026-12-27 · Reviews by a second agent, third part
+
+- State — [#97](https://github.com/esotericode/evergreen/pull/97), notification cards and their list follow the width of a narrow display. [#98](https://github.com/esotericode/evergreen/pull/98), if both attempts to lock fail and the window manager is replaced, the lock is tried again instead of leaving a covered desktop. [#99](https://github.com/esotericode/evergreen/pull/99), a dialog that opens while Start is shown or on the other workspace is above its owner when you return.
+- Evidence — Long use of release 38, private sessions: 300 windows, 900 notifications and 200 rounds each of Start, lists and Alt+Tab left memory, files, threads and idle processor use where they were. Twelve combinations of size and scale and five ways to lose a display. Fresh installation, upgrade and removal of the package in a disposable root.
+- Remaining — Below 640 logical pixels Start and the taskbar run out of room. No usual display is that narrow. None of these three is in release 39.
+- Resume — Instructions for a new user are being rewritten.
