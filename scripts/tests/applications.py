@@ -65,7 +65,7 @@ FAILURES = {"manager": "Manager", "recover": "Manager", "river": "River",
 RESTARTS = {"startup": 1, "recovery-window": 5, "notifications": 1, "notification-list": 1, "lock-manager": 1, "lock": 1, "panel": 1, "panel125": 1, "panel-limit": 2, "recover": 1,
             "documents": 1, "profiles": 1, "chrome": 1, "tray": 2, "reuse": 2,
             "launch-chrome": 1, "launch-firefox": 1, "launch-kwrite": 1}
-RESTARTS.update(dict.fromkeys((*FORMS, *QUICK, *LOCK_CYCLES, "lock-supervised", "lock-early"), 1))
+RESTARTS.update(dict.fromkeys((*FORMS, *QUICK, *LOCK_CYCLES, "lock-supervised", "lock-early", "lock-failure"), 1))
 RESTARTS.update(dict.fromkeys(WALKTHROUGH, 2))
 RESTARTS.update(dict.fromkeys(("idle-rearm", "idle-handoff", "sleep-lock", "seat-locked"), 1))
 
@@ -3486,7 +3486,7 @@ set -- -log-level warning -c 'echo "$DISPLAY" > "$XDG_RUNTIME_DIR/x-display"'
     wrapper.chmod(0o700)
     cmd = [LAUNCHER, "--private"]
     replacements = 2 if case == "recovery-window" else int(case in (
-        "recover", "lock-manager", *LOCK_CYCLES, "lock-supervised", "lock-early",
+        "recover", "lock-manager", *LOCK_CYCLES, "lock-supervised", "lock-early", "lock-failure",
         "idle-rearm", "idle-handoff", "sleep-lock", "seat-locked"))
     sleep = runpy.run_path("/check/sleep.py") if case in SLEEP else None
     if sleep:
@@ -3504,7 +3504,7 @@ set -- -log-level warning -c 'echo "$DISPLAY" > "$XDG_RUNTIME_DIR/x-display"'
     elif case in SUPERVISED:
         runpy.run_path("/check/lock.py")["prepare"](case)
         cmd.append("--test-lock")
-    if replacements or case in (*SLEEP, *IDLE, "river", "lock-failure", *NORMAL_LOCK):
+    if replacements or case in (*SLEEP, *IDLE, "river", *NORMAL_LOCK):
         cmd.append("--recover-manager")
     gpu = os.environ.get("EVERGREEN_TEST_RENDER_NODE", "")
     cmd.append("--")
