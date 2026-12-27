@@ -1,9 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! Read only the properties we draw. A provider controls the contents,
-//! including dimensions and icon names. Never open a supplied path.
+//! including dimensions and icon names. A supplied path is only ever opened
+//! as a picture: a regular file of limited size, in one of two formats.
 use super::{ITEM, watcher::Item};
-use crate::quick::icons;
+use evergreen_settings::icons;
 use iced::widget::image::Handle;
+use std::path::Path;
 use zbus::{Connection, as_variant::Deserialize};
 
 type Pixmap = (i32, i32, Vec<u8>);
@@ -77,11 +79,14 @@ async fn image(conn: &Connection, item: &Item) -> Option<Handle> {
     {
         return Some(icon);
     }
-    let name = get::<String>(conn, item, "IconName", 256).await?;
-    if !installed(&name) {
+    let name = get::<String>(conn, item, "IconName", 4096).await?;
+    // Some applications give the whole path of a file.
+    if !installed(&name) && !Path::new(&name).is_absolute() {
         return None;
     }
-    tokio::task::spawn_blocking(move || icons::load(&name))
+    let own = get::<String>(conn, item, "IconThemePath", 4096).await;
+    let own = own.filter(|dir| !dir.is_empty());
+    tokio::task::spawn_blocking(move || icons::load_with(&name, own.as_deref().map(Path::new)))
         .await
         .ok()?
 }

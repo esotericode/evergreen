@@ -42,7 +42,7 @@ def register(connection, service, owner):
     except GLib.Error:
         pass
     else:
-        raise AssertionError("registered someone else's service")
+        raise AssertionError("registered the bus itself")
     ids, = call(owner, "/StatusNotifierWatcher", properties, "Get",
                 GLib.Variant("(ss)", (watcher, "RegisteredStatusNotifierItems")))
     expected = [name + path] + [bus.get_unique_name() + obj for obj in extras + ["/Stalled"]]
