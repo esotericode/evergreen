@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-use super::{WRITE_FAILED, path, save_at};
+use super::{WRITE_FAILED, path, save_at, write_error};
 use image::{DynamicImage, ImageDecoder, ImageFormat, ImageReader, Limits};
 use rustix::fs::OFlags;
 use std::{
@@ -167,26 +167,26 @@ impl Import {
 
     fn save_in(&self, config: &Path, expected: Wallpaper) -> Result<Wallpaper, &'static str> {
         let dir = config.with_file_name("wallpapers");
-        fs::create_dir_all(&dir).map_err(|_| WRITE_FAILED)?;
+        fs::create_dir_all(&dir).map_err(write_error)?;
         let mut stage = tempfile::Builder::new()
             .prefix("custom-")
             .rand_bytes(12)
             .tempfile_in(&dir)
-            .map_err(|_| WRITE_FAILED)?;
+            .map_err(write_error)?;
         let name = stage
             .path()
             .file_name()
             .and_then(|s| s.to_str())
             .ok_or(WRITE_FAILED)?;
         let picture = Wallpaper::try_from(name.to_string())?;
-        stage.write_all(&self.0).map_err(|_| WRITE_FAILED)?;
-        stage.as_file().sync_all().map_err(|_| WRITE_FAILED)?;
+        stage.write_all(&self.0).map_err(write_error)?;
+        stage.as_file().sync_all().map_err(write_error)?;
         fs::File::open(&dir)
             .and_then(|dir| dir.sync_all())
-            .map_err(|_| WRITE_FAILED)?;
+            .map_err(write_error)?;
         // The image must outlive the reference, including a sync failure
         // after the settings rename. Roll back failed, unpublished imports.
-        let (_, saved) = stage.keep().map_err(|_| WRITE_FAILED)?;
+        let (_, saved) = stage.keep().map_err(|e| write_error(e.error))?;
         if let Err(error) = save_at(config, expected, picture) {
             if error != super::SYNC_FAILED {
                 let _ = fs::remove_file(saved);
