@@ -1,3 +1,8 @@
 # Only for applications using this desktop's default window controls.
 [org.gnome.desktop.wm.preferences:Evergreen]
 button-layout=':minimize,maximize,close'
+
+# GNOME turned this off. The middle button would then paste marked text in
+# some applications and do nothing in others.
+[org.gnome.desktop.interface:Evergreen]
+gtk-enable-primary-paste=true

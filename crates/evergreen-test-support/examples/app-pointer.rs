@@ -34,7 +34,8 @@ fn main() {
         let action = coords.next();
         let button = match action {
             Some("right") => 0x111,
-            None | Some("left" | "sweep" | "hold" | "move") => 0x110,
+            Some("middle") => 0x112,
+            None | Some("left" | "sweep" | "carry" | "hold" | "move") => 0x110,
             _ => panic!("unexpected pointer button"),
         };
         assert!(coords.next().is_none());
@@ -60,6 +61,14 @@ fn main() {
                     }
                 }
             }
+        } else if action == Some("carry") {
+            // Like a hand. Applications start a drag after a few pixels.
+            for step in 1..=60 {
+                let at = |from: u32, to: u32| (from * (60 - step) + to * step) / 60;
+                mouse.move_to(at(x, end_x), at(y, end_y));
+                sleep(Duration::from_millis(12));
+            }
+            sleep(pause);
         } else if (x, y) != (end_x, end_y) {
             sleep(pause);
             mouse.move_to(end_x, end_y);

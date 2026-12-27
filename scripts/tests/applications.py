@@ -1149,7 +1149,8 @@ def browser_form(case, key, fixtures=Path("/check"), *, mouse=None, picker="gtk"
         start = trace.stat().st_size
         key("copy")
         wait("clipboard offered", lambda: re.search(
-            rb"wl_data_device#\d+\.set_selection\(wl_data_source#", trace.read_bytes()[start:]))
+            # Qt uses the protocol of clipboard managers.
+            rb"data_(control_)?device(_v1)?#\d+\.set_selection\((wl|zwlr)_data_", trace.read_bytes()[start:]))
 
     editor = open_instance("documents", doc, edit_log)
     wait("editor ready", lambda: enters(edit_log) and panel_state(0, 1))
@@ -3095,7 +3096,7 @@ def exercise(case, gpu):
             and Path.cwd() == runtime.parent / "home" and "DISPLAY" not in os.environ)
     wait("initial reservation", lambda: READY in events())
     # Keep the set of attached keyboards under test control in these cases.
-    own_keyboards = case in FORMS or case in KEYBOARD_TABS or case in (*LOCK_CYCLES, *NORMAL_LOCK, *LOGIN_EDITOR, "save-as-devices")
+    own_keyboards = case in FORMS or case in KEYBOARD_TABS or case in (*LOCK_CYCLES, *NORMAL_LOCK, *LOGIN_EDITOR, "save-as-devices") or case.startswith("copy-grid-")
     keyboard = None if own_keyboards else sp.Popen(["wtype", "-"], stdin=sp.PIPE)
     mouse = sp.Popen(["/check/pointer"], stdin=sp.PIPE, stdout=sp.PIPE, text=True)
     if case in ("launch-chrome", "quick-chrome") or case.startswith("browser-"):
@@ -3115,6 +3116,15 @@ def exercise(case, gpu):
     elif case == "tray-menu":
         verify_gpu(gpu)
         runpy.run_path("/check/tray-menu.py")["exercise"](mouse, pointer, wait, run, enters)
+    elif case.startswith("copy-grid-"):
+        verify_gpu(gpu)
+        with switch_keyboard() as key:
+            runpy.run_path("/check/copy-grid.py")["exercise"](
+                case.split("-")[2], mouse, key, pointer, wait, enters, open_window, open_browser)
+    elif case.startswith("copy-"):
+        verify_gpu(gpu)
+        runpy.run_path("/check/terminal-copy.py")["exercise"](
+            case.split("-")[1], mouse, pointer, wait, run, enters, open_window)
     elif case == "password":
         verify_gpu(gpu)
         runpy.run_path("/check/password.py")["exercise"](
@@ -3387,6 +3397,11 @@ def main(case):
     apps["volume"] = ("wev", "pipewire", "wireplumber", "pipewire-pulse", "wpctl", "pactl")
     apps["wifi"] = apps["bluetooth"] = apps["battery"] = ("wev", "stdbuf")
     apps["tray-menu"] = ("wev", "stdbuf", "qml6")
+    apps["copy-konsole-chrome"] = ("konsole", "google-chrome-stable", "wl-copy", "wl-paste")
+    apps["copy-alacritty-chrome"] = ("alacritty", "google-chrome-stable", "wl-copy", "wl-paste")
+    apps["copy-grid-files"] = ("dolphin", "kwrite", "wl-paste")
+    apps["copy-grid-editors"] = ("dbus-update-activation-environment", "kwrite", "firefox", "google-chrome-stable", "wl-copy", "wl-paste")
+    apps["copy-grid-terminals"] = ("dbus-update-activation-environment", "konsole", "alacritty", "kwrite", "google-chrome-stable", "wl-copy", "wl-paste")
     apps["password"] = ("wev", "stdbuf", "gdbus")
     apps["volume-keys"] = (*apps["volume"], "swaylock")
     apps["notifications"] = ("wev", "stdbuf", "swaylock", "notify-send", "gdbus")

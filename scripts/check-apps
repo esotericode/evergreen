@@ -4,7 +4,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 if (( EUID == 0 )); then echo "Run as an ordinary user." >&2; exit 1; fi
-extra=(appearance-firefox appearance-chrome volume volume-keys wifi bluetooth battery password notifications notification-list notifications-firefox notifications-chrome browser-defaults browser-portal browser-no-provider seat-return seat-fast seat-relock seat-locked seat-delayed seat-sleep power-restart power-shutdown power-sleep power-failed recovery-window form-firefox form-chrome form-lxqt-firefox form-lxqt-chrome sleep-lock sleep-prompt sleep-prompt-fallback sleep-replug sleep-draft sleep-renew sleep-reauth sleep-save sleep-deadline sleep-video sleep-delayed sleep-settings sleep-auto sleep-auto-policy sleep-dimming sleep-brightness sleep-brightness-dim sleep-screen-off sleep-cycle sleep-failure sleep-early sleep-lost sleep-no-lock idle-activity idle-video idle-manual idle-rearm idle-handoff idle-failure lock lock-manager lock-resume lock-unplug lock-changed lock-gap lock-normal lock-menu lock-menu-rtl lock-menu-keys lock-menu-search lock-supervised lock-early lock-retry lock-failure auth-firefox auth-chrome save-as save-as-unplug save-as-devices vm vm-desktop vm-filter viewer xwayland xwayland-unplug tabs-firefox tabs-chrome tabs-restore-chrome tabs-display-firefox tabs-display-chrome tabs-keyboard-firefox tabs-keyboard-chrome workspace-firefox workspace-chrome switch-firefox switch-chrome dialog-firefox dialog-chrome fullscreen-firefox fullscreen-chrome drag-preview snap-firefox snap-chrome buttons-kwrite buttons-chrome buttons-system-chrome buttons-firefox buttons-breeze-firefox maximize-kwrite maximize-firefox maximize-chrome resize-title walkthrough-firefox walkthrough-chrome search tray tray-menu reuse chrome alacritty konsole cascade-alacritty cascade-konsole launch-firefox launch-chrome launch-kwrite quick-firefox quick-chrome quick-kwrite quick-dolphin)
+extra=(appearance-firefox appearance-chrome volume volume-keys wifi bluetooth battery password notifications notification-list notifications-firefox notifications-chrome browser-defaults browser-portal browser-no-provider seat-return seat-fast seat-relock seat-locked seat-delayed seat-sleep power-restart power-shutdown power-sleep power-failed recovery-window form-firefox form-chrome form-lxqt-firefox form-lxqt-chrome sleep-lock sleep-prompt sleep-prompt-fallback sleep-replug sleep-draft sleep-renew sleep-reauth sleep-save sleep-deadline sleep-video sleep-delayed sleep-settings sleep-auto sleep-auto-policy sleep-dimming sleep-brightness sleep-brightness-dim sleep-screen-off sleep-cycle sleep-failure sleep-early sleep-lost sleep-no-lock idle-activity idle-video idle-manual idle-rearm idle-handoff idle-failure lock lock-manager lock-resume lock-unplug lock-changed lock-gap lock-normal lock-menu lock-menu-rtl lock-menu-keys lock-menu-search lock-supervised lock-early lock-retry lock-failure auth-firefox auth-chrome save-as save-as-unplug save-as-devices vm vm-desktop vm-filter viewer xwayland xwayland-unplug tabs-firefox tabs-chrome tabs-restore-chrome tabs-display-firefox tabs-display-chrome tabs-keyboard-firefox tabs-keyboard-chrome workspace-firefox workspace-chrome switch-firefox switch-chrome dialog-firefox dialog-chrome fullscreen-firefox fullscreen-chrome drag-preview snap-firefox snap-chrome buttons-kwrite buttons-chrome buttons-system-chrome buttons-firefox buttons-breeze-firefox maximize-kwrite maximize-firefox maximize-chrome resize-title walkthrough-firefox walkthrough-chrome search tray tray-menu copy-konsole-chrome copy-alacritty-chrome copy-grid-editors copy-grid-terminals copy-grid-files reuse chrome alacritty konsole cascade-alacritty cascade-konsole launch-firefox launch-chrome launch-kwrite quick-firefox quick-chrome quick-kwrite quick-dolphin)
 # Keep CI in sync when a lock, idle, sleep, seat or power case is added. Re-enter
 # the single-case path so each sandbox gets only its own tools and mounts.
 if (( $# == 1 )) && [[ $1 == --locks ]]; then
@@ -40,7 +40,7 @@ case "${cases[0]}" in
         build+=(--example lock-cycle)
         args+=(--ro-bind "${CARGO_TARGET_DIR:-target}/$profile/examples/lock-cycle" /check/lock-cycle)
         ;&
-    auth-*|switch-*|tabs-keyboard-*|save-as|save-as-unplug|save-as-devices|xwayland|xwayland-unplug|viewer|vm|vm-desktop|vm-filter)
+    copy-grid-*|auth-*|switch-*|tabs-keyboard-*|save-as|save-as-unplug|save-as-devices|xwayland|xwayland-unplug|viewer|vm|vm-desktop|vm-filter)
         build+=(--example app-switch)
         args+=(--ro-bind "${CARGO_TARGET_DIR:-target}/$profile/examples/app-switch" /check/switch)
         ;;
@@ -82,6 +82,12 @@ fi
 if [[ ${cases[0]} == tray-menu ]]; then
     args+=(--ro-bind scripts/tests/tray-menu.py /check/tray-menu.py
            --ro-bind scripts/tests/tray-menu.qml /check/tray-menu.qml)
+fi
+if [[ ${cases[0]} == copy-* ]]; then
+    args+=(--ro-bind scripts/tests/terminal-copy.py /check/terminal-copy.py
+           --ro-bind scripts/tests/copy-grid.py /check/copy-grid.py
+           --ro-bind scripts/tests/image-clipboard.py /check/image-clipboard.py
+           --ro-bind packaging/arch/50_evergreen.gschema.override /check/buttons.override)
 fi
 if [[ ${cases[0]} == password ]]; then
     args+=(--ro-bind "${CARGO_TARGET_DIR:-target}/$profile/evergreen-agent" /check/evergreen-agent
@@ -131,7 +137,7 @@ fi
 if [[ ${cases[0]} == browser-* ]]; then
     args+=(--ro-bind scripts/tests/browser-defaults.py /check/browser-defaults.py)
 fi
-if [[ ${cases[0]} == browser-* || ${cases[0]} == chrome || ${cases[0]} == *-chrome ]]; then
+if [[ ${cases[0]} == browser-* || ${cases[0]} == chrome || ${cases[0]} == *-chrome || ${cases[0]} == copy-grid-* ]]; then
     [[ -x /opt/google/chrome/google-chrome ]] || {
         echo "Install Google Chrome stable to run the chrome case." >&2
         exit 1
@@ -164,10 +170,13 @@ if [[ -d /sys/class/rfkill ]]; then
     args+=(--tmpfs /sys/class/rfkill)
 fi
 
+limit=90
+# Every pair of applications takes its time.
+if [[ ${cases[0]} == copy-grid-* ]]; then limit=180; fi
 ulimit -c 0
 for test in "${cases[@]}"; do
     echo "Testing $test"
-    timeout -k 5 90 bwrap --unshare-all --new-session --die-with-parent \
+    timeout -k 5 "$limit" bwrap --unshare-all --new-session --die-with-parent \
         --ro-bind /usr /usr --ro-bind /etc /etc --symlink usr/bin /bin --symlink usr/bin /sbin \
         --symlink usr/lib /lib --symlink usr/lib /lib64 --proc /proc --dev /dev --tmpfs /dev/shm \
         --ro-bind /sys /sys --tmpfs /run --tmpfs /tmp --dir /var --dir /home/test \

@@ -2,6 +2,7 @@
 mod applications;
 mod battery;
 mod bluetooth;
+mod clipboard;
 mod clock;
 mod controls;
 mod direction;
@@ -233,6 +234,7 @@ struct Panel {
     notifications: notifications::Stack,
     volume_key: volume::Hold,
     media: media::Media,
+    clipboard: clipboard::Clipboard,
     screenshot: screenshot::Screenshot,
     bar_width: i32,
     direction: Direction,
@@ -254,6 +256,11 @@ struct Panel {
 
 impl Panel {
     fn new(events: ShellReceiver, standalone: bool, system: bool) -> Self {
+        let clipboard = if standalone {
+            clipboard::Clipboard::default()
+        } else {
+            clipboard::Clipboard::start()
+        };
         Self {
             events,
             outputs: Vec::new(),
@@ -264,7 +271,8 @@ impl Panel {
             notifications: notifications::Stack::default(),
             volume_key: volume::Hold::default(),
             media: media::Media::default(),
-            screenshot: screenshot::Screenshot::default(),
+            screenshot: screenshot::Screenshot::new(clipboard.clone()),
+            clipboard,
             bar_width: 0,
             direction: if std::env::args().any(|arg| arg == "--rtl") {
                 Direction::Rtl
@@ -1433,6 +1441,9 @@ impl Panel {
             }
             Message::Tasks(change) => {
                 let view_changed = matches!(change, tasks::Change::View(_));
+                if self.tasks.closes_window(&change) {
+                    self.clipboard.window_closed();
+                }
                 if self.tasks.update(change, self.menu.task.as_ref()) {
                     return self.dismiss();
                 }

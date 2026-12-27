@@ -508,6 +508,18 @@ For [L60 and L61, application menus and hidden icons](research/2026-12-24-tray-m
 
 Expect `PASS tray-menu`. The [test](../scripts/tests/tray-menu.py) opens the menu of a real Qt program by pointer and keyboard. It hides the icon, starts the program again and brings the icon back. Stand-ins cover a program that refuses clicks, one without a menu and one that never answers.
 
+For [L62, copy and paste](research/2026-12-26-clipboard.md), use the same prerequisites with `wl-clipboard`, `python-gobject`, GTK 3 and 4, Konsole, Alacritty, KWrite, Dolphin, Firefox and Google Chrome.
+
+```sh
+./scripts/check-apps copy-konsole-chrome
+./scripts/check-apps copy-alacritty-chrome
+./scripts/check-apps copy-grid-editors
+./scripts/check-apps copy-grid-terminals
+./scripts/check-apps copy-grid-files
+```
+
+Expect `PASS` for each. A [grid](../scripts/tests/copy-grid.py) takes about a minute and copies from every application to every other one. The first two [cases](../scripts/tests/terminal-copy.py) let the terminal copy late, while the browser has the keyboard.
+
 For [L50 password prompts](research/2026-12-24-password-prompts.md) use the same prerequisites and `gdbus`.
 
 ```sh
