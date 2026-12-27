@@ -11,11 +11,14 @@ use std::time::Duration;
 use tokio::{
     sync::{mpsc, watch},
     task::JoinSet,
-    time::timeout,
+    time::{Instant, sleep_until, timeout},
 };
 use zbus::{Connection, MessageStream, fdo::RequestNameFlags};
 
 const DEADLINE: Duration = Duration::from_millis(900);
+// Programs that start together at sign-in can take longer to answer.
+const RETRY: Duration = Duration::from_secs(1);
+const LAST_RETRY: Duration = Duration::from_secs(30);
 
 fn reconcile(slots: &mut Vec<Slot>, current: &[Item]) {
     slots.retain(|s| current.iter().any(|i| i.id == s.item.id));
@@ -27,6 +30,8 @@ fn reconcile(slots: &mut Vec<Slot>, current: &[Item]) {
                 loading: false,
                 dirty: true,
                 refuses: false,
+                failures: 0,
+                retry: None,
             });
         }
     }
@@ -66,6 +71,37 @@ struct Slot {
     dirty: bool,
     /// It did not want to be activated before.
     refuses: bool,
+    /// Reads in a row without an answer in time.
+    failures: u32,
+    retry: Option<Instant>,
+}
+
+impl Slot {
+    /// Returns whether there is something new to draw.
+    fn read(&mut self, icon: Icon) -> bool {
+        self.loading = false;
+        if !icon.unavailable {
+            self.failures = 0;
+            self.icon = icon;
+            return true;
+        }
+        let wait = RETRY.saturating_mul(1 << self.failures.min(5));
+        self.retry = Some(Instant::now() + wait.min(LAST_RETRY));
+        self.failures += 1;
+        // Keep a good icon while its program is busy.
+        let new = self.icon.image.is_none() && !self.icon.unavailable;
+        if new {
+            self.icon = icon;
+        }
+        new
+    }
+}
+
+async fn wait_until(retry: Option<Instant>) {
+    match retry {
+        Some(at) => sleep_until(at).await,
+        None => std::future::pending().await,
+    }
 }
 
 pub async fn run(output: &mut Sender<Change>) -> zbus::Result<()> {
@@ -131,13 +167,15 @@ pub async fn run(output: &mut Sender<Change>) -> zbus::Result<()> {
             }
             Some(result) = loads.join_next() => {
                 let Ok((id, icon)) = result else { continue };
-                if let Some(slot) = slots.iter_mut().find(|s| s.item.id == id) {
-                    slot.loading = false;
-                    slot.icon = icon;
-                    true
-                } else {
-                    false
+                let slot = slots.iter_mut().find(|s| s.item.id == id);
+                slot.is_some_and(|slot| slot.read(icon))
+            }
+            () = wait_until(slots.iter().filter_map(|s| s.retry).min()) => {
+                let now = Instant::now();
+                for slot in &mut slots {
+                    slot.dirty |= slot.retry.take_if(|at| *at <= now).is_some();
                 }
+                false
             }
             Some(command) = actions.recv() => {
                 // A fresh registration on the same path never reuses the ID.
@@ -186,6 +224,7 @@ pub async fn run(output: &mut Sender<Change>) -> zbus::Result<()> {
         for slot in &mut slots {
             if slot.dirty && !slot.loading && loads.len() < watcher::MAX_ITEMS {
                 slot.dirty = false;
+                slot.retry = None;
                 slot.loading = true;
                 let item = slot.item.clone();
                 let conn = conn.clone();
@@ -232,4 +271,33 @@ pub async fn run(output: &mut Sender<Change>) -> zbus::Result<()> {
         }
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_slow_program_is_asked_again_and_keeps_its_last_icon() {
+        let mut slots = Vec::new();
+        reconcile(&mut slots, &[Item::new(":1.5", "/StatusNotifierItem")]);
+        let slot = &mut slots[0];
+        let icon = |unavailable| Icon {
+            unavailable,
+            image: (!unavailable).then(|| iced::widget::image::Handle::from_rgba(1, 1, vec![0; 4])),
+            ..Icon::default()
+        };
+        let mut waits = Vec::new();
+        for attempt in 0..7 {
+            assert_eq!(slot.read(icon(true)), attempt == 0);
+            let wait = slot.retry.unwrap() - Instant::now();
+            waits.push(wait.as_secs_f32().round());
+        }
+        assert_eq!(waits, [1., 2., 4., 8., 16., 30., 30.]);
+        assert!(slot.icon.unavailable);
+        assert!(slot.read(icon(false)) && !slot.icon.unavailable);
+        // Busy again. The icon stays and the wait starts over.
+        assert!(!slot.read(icon(true)) && slot.icon.image.is_some());
+        assert!(slot.retry.unwrap() - Instant::now() <= RETRY);
+    }
 }

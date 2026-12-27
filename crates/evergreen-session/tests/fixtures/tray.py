@@ -106,6 +106,9 @@ def control():
             status = state
             bus.emit_signal(None, "/Icon1", item, "NewStatus", GLib.Variant("(s)", (status,)))
             print("status", status)
+    if stalled and Path("recover-quietly").exists():
+        stalled = False
+        print("item answers again")
     if stalled and Path("recover-item").exists():
         stalled = False
         bus.emit_signal(None, "/Stalled", item, "NewIcon", None)

@@ -1467,3 +1467,10 @@ Use a second entry for additional work on the same ID. Evidence should let anoth
 - Evidence — A hosted run and a local one had failed at the same place. Eight copies of that session case at once on four cores failed in 4 of 115 runs before and in 0 of 117 after. No key was lost in 160 presses with release 39 while a title changed up to 250 times a second, so this needs a busy computer. A unit test covers a changed title, a lock and a restarted panel.
 - Remaining — Nothing known.
 - Resume — Merge after the hosted checks.
+
+### 2026-12-27 · L76 · Slow programs get their tray icon
+
+- State — Complete on `fix/l76-slow-tray`, on top of L75. A program that needed more than 0.9 seconds for its first answer, as can happen when many start at sign-in, kept an amber "!" until it announced a change. The panel asks again now, after 1, 2, 4, 8 and 16 seconds and then every 30. An icon that is already there stays while its program is busy.
+- Evidence — One tray case failed twice in some 110 runs on a busy computer, with healthy icons marked as unavailable, and passed 93 times in a row afterwards. A new session case with a program that starts to answer without saying so passed 12 times. A unit test covers the waiting times.
+- Remaining — An icon without a picture still turns into "!" while its program is busy.
+- Resume — Merge after L75 and the hosted checks.
