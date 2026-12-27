@@ -90,7 +90,7 @@ impl Stack {
 
     pub fn size(&self) -> LayerSize {
         let height = self.list.as_ref().map_or(0, |list| list.height);
-        LayerSize::px(view::LIST, height)
+        LayerSize::px(self.width + view::LIST_PADDING, height)
     }
 
     // An update can give a card on screen new content without moving it.
@@ -321,7 +321,7 @@ mod tests {
         let (send, commands) = unbounded_channel();
         let now = Instant::now();
         let mut stack = Stack::default();
-        stack.place(Mode::Open, 720);
+        stack.place(Mode::Open, 720, 1280);
         stack.update(Change::Connected(send), now);
         for id in 1..=count {
             stack.update(Change::Show(card(id)), now);
@@ -434,7 +434,7 @@ mod tests {
         }
         let _ = stack.fit(false);
         // 720 pixels without the taskbar and a gap at either end.
-        assert_eq!(stack.size(), LayerSize::px(view::LIST, 664));
+        assert_eq!(stack.size(), LayerSize::px(384, 664));
         assert!(stack.fit(false).0.is_none());
 
         let offset = |stack: &Stack| stack.list.as_ref().unwrap().offset;
@@ -454,7 +454,7 @@ mod tests {
         let _ = stack.fit(true);
         assert_eq!(offset(&stack), 0.);
         // A small output still shows most of a card.
-        stack.place(Mode::Open, 0);
+        stack.place(Mode::Open, 0, 1280);
         assert!(stack.fit(false).0.is_some());
     }
 }

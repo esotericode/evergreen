@@ -27,9 +27,18 @@ const ICON: u32 = 36;
 const HEAD: u32 = 24;
 const LINE: u32 = 20;
 const CHOICE: u32 = 32;
-const TEXT: u32 = WIDTH - 2 * PAD - ICON - 12;
-/// The list holds cards of the same width.
-pub const LIST: u32 = WIDTH + 2 * PAD;
+const BESIDE_TEXT: u32 = 2 * PAD + ICON + 12;
+pub const LIST_PADDING: u32 = 2 * PAD;
+
+/// Reserve both outer margins and the list padding even for a single card.
+pub fn card_width(bar: i32) -> u32 {
+    if bar <= 0 {
+        return WIDTH;
+    }
+    (bar as u32)
+        .saturating_sub(2 * PAD + LIST_PADDING)
+        .clamp(BESIDE_TEXT + HEAD, WIDTH)
+}
 const TITLE: u32 = 28;
 const QUIET: u32 = 36;
 const EMPTY: u32 = 64;
@@ -46,16 +55,16 @@ struct Listed {
 
 impl Card {
     pub fn new(id: u32, title: String, body: String, urgent: bool, stay: Option<Duration>) -> Self {
-        let fit = |lines| content::wrap(&body, TEXT as f32, 14., Font::DEFAULT, lines);
-        let short = fit(3);
-        Self {
+        let mut card = Self {
             id,
             app: String::new(),
             entry: None,
             icon: None,
-            title: content::wrap(&title, TEXT as f32, 15., SEMIBOLD, 2),
-            full: (short.0 != body).then(|| fit(LINES)),
-            body: short,
+            original: (title, body),
+            width: 0,
+            title: Default::default(),
+            body: Default::default(),
+            full: None,
             urgent,
             opens: false,
             folder: None,
@@ -68,7 +77,22 @@ impl Card {
             arrived: Timestamp::now(),
             kept: false,
             unread: false,
+        };
+        card.reflow(WIDTH);
+        card
+    }
+
+    pub(super) fn reflow(&mut self, width: u32) {
+        if self.width == width {
+            return;
         }
+        self.width = width;
+        let (title, body) = &self.original;
+        let text = (width - BESIDE_TEXT) as f32;
+        self.title = content::wrap(title, text, 15., SEMIBOLD, 2);
+        let fit = |lines| content::wrap(body, text, 14., Font::DEFAULT, lines);
+        self.body = fit(3);
+        self.full = (self.body.0 != *body).then(|| fit(LINES));
     }
 
     fn body(&self, listed: bool) -> &(String, usize) {
@@ -78,7 +102,7 @@ impl Card {
 
     /// How many of the choices fit.
     pub fn offered(&self) -> usize {
-        content::choices(&self.choices, (WIDTH - 2 * PAD) as f32)
+        content::choices(&self.choices, (self.width - 2 * PAD) as f32)
     }
 
     pub fn height(&self, listed: bool) -> u32 {
@@ -165,7 +189,7 @@ impl Card {
             .spacing(8)
             .align_y(Center)
             .height(HEAD);
-        let mut words = column![head].width(TEXT);
+        let mut words = column![head].width(self.width - BESIDE_TEXT);
         if self.title.1 > 0 {
             let title = self.title.0.clone();
             words = words.push(line(
@@ -215,7 +239,7 @@ impl Card {
         let urgent = self.urgent;
         button(card)
             .padding(PAD as u16)
-            .width(WIDTH)
+            .width(self.width)
             .height(self.height(listed.is_some()))
             .on_press_maybe(
                 self.opens
@@ -369,10 +393,11 @@ impl Stack {
                 style
             })
         });
-        let head = container(flow![dir, title, clear].align_y(Center).height(TITLE)).width(WIDTH);
+        let head =
+            container(flow![dir, title, clear].align_y(Center).height(TITLE)).width(self.width);
         let body: Element<'_, Message> = if cards.is_empty() {
             container(text("No notifications").size(14).color(theme::MUTED))
-                .center_x(WIDTH)
+                .center_x(self.width)
                 .center_y(Fill)
                 .into()
         } else {
@@ -385,7 +410,7 @@ impl Stack {
             };
             let rows = keyed_column(cards.into_iter().map(row)).spacing(GAP);
             let name = list.id.clone();
-            scrollable(rows.width(WIDTH))
+            scrollable(rows.width(self.width))
                 .id(name.clone())
                 .width(Fill)
                 .height(Fill)
@@ -411,7 +436,7 @@ impl Stack {
                 .height(Fill),
         )
         .padding([0, 8])
-        .width(WIDTH)
+        .width(self.width)
         .height(QUIET)
         .on_press(Message::Notifications(Change::Quiet))
         .style(move |_, status| {
@@ -428,7 +453,7 @@ impl Stack {
             ))
         });
         let foot = column![
-            container(rule::horizontal(1).style(crate::divider)).width(WIDTH),
+            container(rule::horizontal(1).style(crate::divider)).width(self.width),
             quiet
         ]
         .spacing(4);
@@ -487,6 +512,30 @@ mod tests {
         assert_eq!(ago(7 * 1440), "Dec 16");
         // The clock was set back since.
         assert_eq!(ago(-1440), "Dec 24");
+    }
+
+    #[test]
+    fn narrow_output_rewraps_new_and_updated_cards_without_losing_text() {
+        use super::super::{Mode, Stack};
+        use std::time::Instant;
+
+        let mut stack = Stack::default();
+        let now = Instant::now();
+        let body = "Meeting postponed until tomorrow. ".repeat(6);
+        let card = |title: &str| Box::new(Card::new(1, title.into(), body.clone(), false, None));
+        stack.place(Mode::Open, 640, 360);
+        stack.update(Change::Show(card("First")), now);
+        assert_eq!(stack.cards[0].width, 312);
+        stack.update(Change::Show(card("Replacement")), now);
+        assert_eq!(stack.cards[0].width, 312);
+        stack.update(Change::Renew(card("Later")), now);
+        let wide = card("Later");
+        assert!(stack.cards[0].body(false).0.len() < wide.body(false).0.len());
+        assert!(stack.place(Mode::Open, 640, 1280));
+        assert_eq!(stack.cards[0].title, wide.title);
+        assert_eq!(stack.cards[0].body(false), wide.body(false));
+        assert_eq!(stack.cards[0].body(true), wide.body(true));
+        assert!(!stack.place(Mode::Open, 640, 640));
     }
 
     #[test]
