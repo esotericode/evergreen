@@ -286,19 +286,13 @@ pub fn choices(paths: impl Iterator<Item = PathBuf>, fallback: Option<&str>) -> 
             app.detail = Some(app.id.clone());
         }
     }
+    // The same rule as `terminal`.
     let default_app = items
         .iter()
-        .filter(|app| fallback.is_none_or(|id| app.id == id))
-        .min_by_key(|app| &app.id);
+        .min_by_key(|app| (fallback != Some(app.id.as_str()), &app.id));
     let automatic_id = default_app.map(|app| app.id.clone());
     let automatic = default_app.map_or_else(
-        || {
-            if fallback.is_some() {
-                "Session default unavailable".into()
-            } else {
-                "No terminal available".into()
-            }
-        },
+        || "No terminal available".into(),
         |app| format!("Uses {}", app.name),
     );
     items.retain(|app| crate::desktop_id(&app.id));
@@ -378,5 +372,13 @@ mod tests {
         assert!(offered().is_empty(), "Start leaves it out too");
         write("console", "Categories=TerminalEmulator;");
         assert_eq!(offered().len(), 2);
+        // The session can name one that is not installed.
+        let paths = || std::iter::once(root.path().to_owned());
+        let id = choices(paths(), Some("gone.desktop"))
+            .terminals
+            .automatic_id;
+        let entries: Vec<_> = installed(paths(), None, true).collect();
+        let opens = terminal(entries.iter(), Some("gone.desktop"));
+        assert_eq!(id, opens.map(Installed::id));
     }
 }

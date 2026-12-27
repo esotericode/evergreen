@@ -18,7 +18,8 @@ All nine pages were opened at 1920×1200 and 1280×720 in a session like a real 
 
 - If the chosen terminal is missing, the first installed one [stands in](../../crates/evergreen-settings/src/desktop.rs), as with **Automatic**. Settings still says **Unavailable. Choose another.** and the choice stays in the file, so it counts again after a new installation.
 - Settings and Start leave out the same programs.
-- The [Startup page](../../crates/evergreen-settings/src/startup.rs) keeps its selection on the same program. If that one is gone from the chooser, nothing is selected until the next arrow key.
+- The [Startup page](../../crates/evergreen-settings/src/startup.rs) keeps its selection on the same program. If that one is gone, nothing is selected until the next arrow key. The same goes for the list of applications to add, also when the file is edited elsewhere. A click names its program, not its row.
+- What **Automatic** shows and what opens follow one rule, also if the session names a terminal that is not installed.
 - About shows the release. The [package](../../packaging/arch/PKGBUILD) passes its number to the build. A build without one shows the version alone.
 
 ## Checks
@@ -29,6 +30,8 @@ Unit tests cover the missing terminal in Start and Settings, programs without a 
 - A picture chosen with Ctrl+O and the KDE dialog, then applied.
 - KCalc on Super+2 and in Startup, both saved and the first one opened.
 - Pasting in the chooser, also from a program that hangs, and with the middle button.
+
+A second agent tested the first version on its own and found three cases it had missed: a selected program that is removed, an edit of the file while the list to add from is open, and a session default that is not installed. All are among the tests now.
 
 ## Remaining
 
