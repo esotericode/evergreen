@@ -62,6 +62,7 @@ pub enum Notice {
     NoPlayer,
     /// The choice of hidden tray icons did not reach its file.
     IconsNotSaved,
+    TrayFailed,
 }
 
 impl Notice {
@@ -232,6 +233,9 @@ impl Overlay {
                 };
                 let symbol = image(microphone(muted)).width(22).height(22);
                 flow![dir, symbol, line(words.into())]
+            }
+            Some(Notice::TrayFailed) => {
+                flow![dir, line("Could not run that action".into())]
             }
             Some(Notice::IconsNotSaved) => {
                 flow![dir, line("Could not save the hidden icons".into())]

@@ -147,8 +147,23 @@ impl Fake {
         Ok((1, (parent, Values::new(), children)))
     }
 
-    fn event(&self, id: i32, event: &str, _data: Variant<'_>, _time: u32) {
+    async fn event(
+        &self,
+        id: i32,
+        event: &str,
+        _data: Variant<'_>,
+        _time: u32,
+    ) -> zbus::fdo::Result<()> {
         self.log.lock().unwrap().push(format!("{event} {id}"));
+        if event == "clicked" {
+            match id {
+                1 => return Err(zbus::fdo::Error::Failed("refused".into())),
+                4 => sleep(DEADLINE * 2).await,
+                5 => return Err(zbus::fdo::Error::NoReply("gone".into())),
+                _ => {}
+            }
+        }
+        Ok(())
     }
 
     #[zbus(signal)]
@@ -214,6 +229,7 @@ async fn a_menu_follows_the_application_and_the_choice() {
         assert_eq!(next().await, Answer::Entries(0, quit));
         requests.send(Request::Choose(3)).await.unwrap();
         task.await.unwrap();
+        assert!(answers.next().await.is_none());
         let log = log.lock().unwrap();
         assert_eq!(
             log.join(", "),
@@ -221,6 +237,21 @@ async fn a_menu_follows_the_application_and_the_choice() {
         );
     };
     timeout(Duration::from_secs(10), work).await.unwrap();
+    // Only an explicit refusal is conclusive. A program may take its
+    // time or even quit as a result of the click.
+    for choice in [1, 4, 5] {
+        let (requests, mut answers, task) = start(ITEM);
+        assert!(matches!(answers.next().await, Some(Change::Menu(..))));
+        requests.send(Request::Choose(choice)).await.unwrap();
+        timeout(Duration::from_secs(5), task)
+            .await
+            .unwrap()
+            .unwrap();
+        if choice == 1 {
+            assert!(matches!(answers.next().await, Some(Change::ActionFailed)));
+        }
+        assert!(answers.next().await.is_none());
+    }
     // This icon has nothing to activate. Nobody is at the second address.
     use crate::tray::host::activate;
     assert_eq!(activate(host.clone(), item(ITEM)).await, Some(1));

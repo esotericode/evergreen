@@ -44,6 +44,7 @@ pub enum Row {
 pub enum Action {
     Stay,
     Close,
+    Failed,
     /// These belong to one icon.
     Activate(u64),
     Tuck(u64),
@@ -286,17 +287,24 @@ impl AppMenu {
         }
     }
 
-    fn ask(&self, request: Request) {
-        let _ = self.requests.try_send(request);
+    fn ask(&self, request: Request) -> Action {
+        let close = matches!(request, Request::Choose(_));
+        if self.requests.try_send(request).is_err() {
+            Action::Failed
+        } else if close {
+            Action::Close
+        } else {
+            Action::Stay
+        }
     }
 
-    fn back(&mut self) -> bool {
+    fn back(&mut self, outside: Action) -> Action {
         self.wanted = self.path.clone();
-        let inside = self.wanted.pop().is_some();
-        if inside {
-            self.ask(Request::Show(level(&self.wanted)));
+        if self.wanted.pop().is_some() {
+            self.ask(Request::Show(level(&self.wanted)))
+        } else {
+            outside
         }
-        inside
     }
 
     pub fn choose(&mut self, row: Row) -> Action {
@@ -306,26 +314,22 @@ impl AppMenu {
             return Action::Stay;
         }
         match row {
-            Row::Open => return Action::Activate(self.item),
-            Row::Tuck => return Action::Tuck(self.item),
-            Row::Back => {
-                self.back();
-            }
+            Row::Open => Action::Activate(self.item),
+            Row::Tuck => Action::Tuck(self.item),
+            Row::Back => self.back(Action::Stay),
             Row::Entry(id) => {
                 let submenu = self.lines().iter().find_map(|line| match line {
                     Line::Row(at, name, _, true, _) if *at == row => Some((*name).to_owned()),
                     _ => None,
                 });
                 let Some(name) = submenu else {
-                    self.ask(Request::Choose(id));
-                    return Action::Close;
+                    return self.ask(Request::Choose(id));
                 };
                 self.wanted = self.path.clone();
                 self.wanted.push((id, name));
-                self.ask(Request::Show(id));
+                self.ask(Request::Show(id))
             }
         }
-        Action::Stay
     }
 
     pub fn key(&mut self, key: Named) -> Action {
@@ -339,10 +343,8 @@ impl AppMenu {
                 .any(|line| matches!(line, Line::Row(at, _, _, true, _) if *at == row))
         };
         let next = match (key, at) {
-            (Escape | ArrowLeft, _) => {
-                let close = !self.back() && key == Escape;
-                return if close { Action::Close } else { Action::Stay };
-            }
+            (Escape, _) => return self.back(Action::Close),
+            (ArrowLeft, _) => return self.back(Action::Stay),
             (Enter | Space, Some(at)) => return self.choose(rows[at]),
             (ArrowRight, Some(at)) if submenu(rows[at]) => return self.choose(rows[at]),
             (Home, _) | (ArrowDown, None) => 0,
