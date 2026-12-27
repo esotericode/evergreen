@@ -1472,7 +1472,7 @@ Use a second entry for additional work on the same ID. Evidence should let anoth
 
 - State — Complete on `fix/l76-slow-tray`, on top of L75. A program that needed more than 0.9 seconds for its first answer, as can happen when many start at sign-in, kept an amber "!" until it announced a change. The panel asks again now, after 1, 2, 4, 8 and 16 seconds and then every 30. An icon that is already there stays while its program is busy.
 - Evidence — One tray case failed twice in some 110 runs on a busy computer, with healthy icons marked as unavailable, and passed 93 times in a row afterwards. A new session case with a program that starts to answer without saying so passed 12 times. A unit test covers the waiting times.
-- Remaining — An icon without a picture still turns into "!" while its program is busy.
+- Remaining — Nothing known. The second agent found that a program calling for attention without sending its picture again was not heard. It keeps its last picture now, and everything else it says counts.
 - Resume — Merge after L75 and the hosted checks.
 
 ### 2026-12-27 · Reviews by a second agent, continued

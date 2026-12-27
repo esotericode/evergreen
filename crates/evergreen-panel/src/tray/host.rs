@@ -71,28 +71,32 @@ struct Slot {
     dirty: bool,
     /// It did not want to be activated before.
     refuses: bool,
-    /// Reads in a row without an answer in time.
+    /// Reads in a row without a picture.
     failures: u32,
     retry: Option<Instant>,
 }
 
 impl Slot {
-    /// Returns whether there is something new to draw.
-    fn read(&mut self, icon: Icon) -> bool {
+    /// Takes the answer, or `None` if there was none in time. Returns whether
+    /// there is something new to draw.
+    fn read(&mut self, icon: Option<Icon>, identity: Option<String>) -> bool {
         self.loading = false;
-        if !icon.unavailable {
+        if icon.as_ref().is_some_and(|icon| icon.image.is_some()) {
             self.failures = 0;
-            self.icon = icon;
-            return true;
+        } else {
+            let wait = RETRY.saturating_mul(1 << self.failures.min(5));
+            self.retry = Some(Instant::now() + wait.min(LAST_RETRY));
+            self.failures += 1;
         }
-        let wait = RETRY.saturating_mul(1 << self.failures.min(5));
-        self.retry = Some(Instant::now() + wait.min(LAST_RETRY));
-        self.failures += 1;
-        // Keep a good icon while its program is busy.
-        let new = self.icon.image.is_none() && !self.icon.unavailable;
-        if new {
-            self.icon = icon;
-        }
+        let answered = icon.is_some();
+        // A busy program keeps everything it said before. One that only
+        // left out its picture keeps the last one.
+        let mut next = icon.unwrap_or_else(|| self.icon.clone());
+        next.image = next.image.or_else(|| self.icon.image.take());
+        next.unavailable = next.image.is_none();
+        next.identity = identity;
+        let new = answered || next.unavailable != self.icon.unavailable;
+        self.icon = next;
         new
     }
 }
@@ -166,9 +170,9 @@ pub async fn run(output: &mut Sender<Change>) -> zbus::Result<()> {
                 false
             }
             Some(result) = loads.join_next() => {
-                let Ok((id, icon)) = result else { continue };
+                let Ok((id, icon, name)) = result else { continue };
                 let slot = slots.iter_mut().find(|s| s.item.id == id);
-                slot.is_some_and(|slot| slot.read(icon))
+                slot.is_some_and(|slot| slot.read(icon, name))
             }
             () = wait_until(slots.iter().filter_map(|s| s.retry).min()) => {
                 let now = Instant::now();
@@ -240,12 +244,7 @@ pub async fn run(output: &mut Sender<Change>) -> zbus::Result<()> {
                     };
                     let read = timeout(DEADLINE, icon::read(&conn, &item));
                     let (icon, name) = tokio::join!(read, name);
-                    let mut icon = icon.unwrap_or_else(|_| Icon {
-                        unavailable: true,
-                        ..Icon::default()
-                    });
-                    icon.identity = name;
-                    (item.id, icon)
+                    (item.id, icon.ok(), name)
                 });
             }
         }
@@ -282,22 +281,33 @@ mod tests {
         let mut slots = Vec::new();
         reconcile(&mut slots, &[Item::new(":1.5", "/StatusNotifierItem")]);
         let slot = &mut slots[0];
-        let icon = |unavailable| Icon {
-            unavailable,
-            image: (!unavailable).then(|| iced::widget::image::Handle::from_rgba(1, 1, vec![0; 4])),
+        let good = Icon {
+            image: Some(iced::widget::image::Handle::from_rgba(1, 1, vec![0; 4])),
+            title: "Music".into(),
             ..Icon::default()
         };
         let mut waits = Vec::new();
         for attempt in 0..7 {
-            assert_eq!(slot.read(icon(true)), attempt == 0);
+            assert_eq!(slot.read(None, None), attempt == 0);
             let wait = slot.retry.unwrap() - Instant::now();
             waits.push(wait.as_secs_f32().round());
         }
         assert_eq!(waits, [1., 2., 4., 8., 16., 30., 30.]);
         assert!(slot.icon.unavailable);
-        assert!(slot.read(icon(false)) && !slot.icon.unavailable);
+        assert!(slot.read(Some(good), None) && !slot.icon.unavailable);
         // Busy again. The icon stays and the wait starts over.
-        assert!(!slot.read(icon(true)) && slot.icon.image.is_some());
+        assert!(!slot.read(None, None) && slot.icon.image.is_some());
+        assert_eq!(slot.icon.title, "Music");
         assert!(slot.retry.unwrap() - Instant::now() <= RETRY);
+        // It calls for attention, only without a picture.
+        let call = Icon {
+            attention: true,
+            menu_only: true,
+            unavailable: true,
+            ..Icon::default()
+        };
+        assert!(slot.read(Some(call), None));
+        assert!(slot.icon.attention && slot.icon.menu_only);
+        assert!(slot.icon.image.is_some() && !slot.icon.unavailable);
     }
 }
