@@ -806,27 +806,37 @@ impl Panel {
         app: Arc<Application>,
     ) -> Task<Message> {
         let name = app.name.clone();
-        self.watch_start(id, name, app.launch(deadline))
+        Task::stream(self.watch_start(id, name, app.launch(deadline), None))
     }
 
-    fn watch_start(
+    fn watch_start<F>(
         &mut self,
         id: window::Id,
         name: String,
-        start: impl Future<Output = Option<tokio::process::Child>> + Send + 'static,
-    ) -> Task<Message> {
+        start: F,
+        folder: Option<window::Id>,
+    ) -> impl iced::futures::Stream<Item = Message> + use<F>
+    where
+        F: Future<Output = Option<tokio::process::Child>> + Send + 'static,
+    {
         use iced::futures::SinkExt;
         self.launch = Launch::Running;
         let openings = self.tasks.openings();
-        Task::stream(iced::stream::channel(1, async move |mut out| {
+        iced::stream::channel(1, async move |mut out| {
             let child = start.await;
             let _ = out.send(Message::Launched(id, child.is_some())).await;
-            if let Some(child) = child
-                && applications::fails(child, openings).await
-            {
+            let Some(child) = child else { return };
+            if let Some(request) = folder {
+                let _ = out
+                    .send(Message::Notifications(notifications::Change::FolderOpened(
+                        request,
+                    )))
+                    .await;
+            }
+            if applications::fails(child, openings).await {
                 let _ = out.send(Message::Stopped(name)).await;
             }
-        }))
+        })
     }
 
     fn open_screenshots(&mut self) -> Task<Message> {
@@ -838,7 +848,12 @@ impl Panel {
             return Task::none();
         };
         let id = window::Id::unique();
-        self.watch_start(id, "File manager".into(), open)
+        Task::stream(self.watch_start(
+            id,
+            "File manager".into(),
+            open,
+            self.notifications.folder_request(),
+        ))
     }
 
     fn quick_launch(&mut self, index: usize, deadline: Duration) -> Task<Message> {
@@ -986,6 +1001,8 @@ impl Panel {
                     }
                 }
                 self.quick.refresh(&catalog);
+                self.notifications
+                    .file_manager(catalog.folder_opener().is_some());
                 self.tray
                     .read(&self.launcher.catalog, &catalog, self.launcher.loaded);
                 let selection = self.refresh_tray();
@@ -1822,6 +1839,38 @@ fn key_cap(key: &'static str) -> iced::widget::Container<'static, Message> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn the_screenshot_card_does_not_wait_for_the_file_manager_to_quit() {
+        use iced::futures::StreamExt;
+        let mut panel = Panel::new(shell::channel().1, true, false);
+        let request = window::Id::unique();
+        for success in [false, true] {
+            let open = async move {
+                success.then(|| {
+                    tokio::process::Command::new("sleep")
+                        .arg("5")
+                        .kill_on_drop(true)
+                        .spawn()
+                        .unwrap()
+                })
+            };
+            let events =
+                panel.watch_start(window::Id::unique(), "Files".into(), open, Some(request));
+            let mut events = std::pin::pin!(events);
+            assert!(matches!(events.next().await, Some(Message::Launched(_, ok)) if ok == success));
+            let next = tokio::time::timeout(Duration::from_secs(1), events.next())
+                .await
+                .unwrap();
+            if success {
+                assert!(
+                    matches!(next, Some(Message::Notifications(notifications::Change::FolderOpened(id))) if id == request)
+                );
+            } else {
+                assert!(next.is_none());
+            }
+        }
+    }
 
     #[test]
     fn launcher_fits_the_bar_output_and_cancels_before_a_layout_change() {

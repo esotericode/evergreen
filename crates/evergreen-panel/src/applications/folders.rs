@@ -75,10 +75,15 @@ impl Catalog {
             .map(AsRef::as_ref)
     }
 
+    pub fn folder_opener(&self) -> Option<&str> {
+        self.pages
+            .iter()
+            .find_map(|app| Some(app.folder.as_ref()?.1.as_str()))
+    }
+
     /// Open a folder that is not one of the usual ones.
     pub fn open(&self, path: PathBuf) -> Option<impl Future<Output = Option<Child>> + use<>> {
-        let by = |app: &Arc<Application>| Some(app.folder.as_ref()?.1.clone());
-        let by = self.pages.iter().find_map(by)?;
+        let by = self.folder_opener()?.to_owned();
         let deadline = super::now() + super::LAUNCH_TIMEOUT;
         Some(async move {
             let find = move || {
