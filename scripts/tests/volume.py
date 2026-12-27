@@ -275,7 +275,7 @@ def exercise(case, mouse, pointer, wait, screenshot, run, enters, tray_selected)
                   lambda value: value == "Mute: " + ("yes" if expected else "no"))
         check("Mic", lambda: output("pactl", "get-default-source"), lambda s: s == "Mic")
         silent(False)
-        time.sleep(.3)
+        time.sleep(1)  # The panel hears of the new device on its own.
         press("XF86AudioMicMute")
         silent(True)
         wait("microphone message", message)

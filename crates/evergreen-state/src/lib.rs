@@ -457,9 +457,11 @@ impl PanelShortcut {
         self.pressed.saturating_add(Duration::from_secs(1))
     }
 
+    /// A title can change between the press and its arrival. A lock ends it.
     pub fn matches(&self, view: &View) -> bool {
+        let now = view.state.revision;
         self.generation == view.generation
-            && self.revision == view.state.revision
+            && (view.state.unlocked_since.unwrap_or(now)..=now).contains(&self.revision)
             && self.target.reachable(view.state.access)
             && boottime()
                 .checked_sub(self.pressed)
@@ -636,6 +638,22 @@ mod tests {
         assert_eq!(check(req, 7, &current, at), None);
         current.unlocked_since = Some(current.revision);
         assert_eq!(check(req, 7, &current, at), None);
+    }
+
+    #[test]
+    fn a_shortcut_survives_a_new_title_but_not_a_lock_or_restart() {
+        let press = PanelShortcut::new(PanelTarget::Launcher, 7, 5);
+        let matches = |generation, revision, unlocked_since| {
+            let mut state = state(revision);
+            let current = Arc::make_mut(&mut state);
+            current.unlocked_since = unlocked_since;
+            current.access = TaskAccess::Available;
+            press.matches(&View { generation, state })
+        };
+        assert!(matches(7, 5, Some(3)) && matches(7, 9, Some(3)));
+        // From the future, before a lock, from another panel and while locked.
+        assert!(!matches(7, 4, Some(3)) && !matches(7, 9, Some(6)));
+        assert!(!matches(8, 5, Some(3)) && !matches(7, 9, None));
     }
 
     #[test]
