@@ -1460,3 +1460,10 @@ Use a second entry for additional work on the same ID. Evidence should let anoth
 - Evidence — Unit tests, Clippy, all session and panel cases and sixteen application checks over D-Bus and PipeWire.
 - Remaining — `cargo audit` still names three indirect libraries. `paste` and `ttf-parser` have no maintainer, and `lru` has a fault that needs a panic while an entry is removed. They come with iced and its text and graphics libraries. River 0.5.2, wlroots 0.20.3 and iced 0.14 are the newest versions.
 - Resume — Run `cargo audit` before each release.
+
+### 2026-12-27 · L75 · No lost shortcuts
+
+- State — Complete on `fix/l75-lost-keys`, together with the newer libraries. Super, Alt+F1, Super+1 to 3, T, B and N could be lost if a window changed at the same moment. The window manager numbers every change, and the connection to the panel dropped a shortcut whose number was not exactly the last one sent. Which of the two went first was left to chance. The change goes first now, and a shortcut counts for a second within the same unlocked session.
+- Evidence — A hosted run and a local one had failed at the same place. Eight copies of that session case at once on four cores failed in 4 of 115 runs before and in 0 of 117 after. No key was lost in 160 presses with release 39 while a title changed up to 250 times a second, so this needs a busy computer. A unit test covers a changed title, a lock and a restarted panel.
+- Remaining — Nothing known.
+- Resume — Merge after the hosted checks.

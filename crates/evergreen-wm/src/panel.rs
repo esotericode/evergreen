@@ -209,6 +209,8 @@ async fn serve(
     let updates = async {
         loop {
             let packet = tokio::select! {
+                // The newest view first. A shortcut refers to it.
+                biased;
                 result=views.changed()=>{
                     result.map_err(|_|io::ErrorKind::BrokenPipe)?;
                     let state=views.borrow_and_update().clone();
@@ -226,7 +228,7 @@ async fn serve(
                 }
                 press=presses.shortcuts.recv()=>{
                     let press=press.ok_or(io::ErrorKind::BrokenPipe)?;
-                    if press.generation != generation || press.revision != revision {
+                    if press.generation != generation {
                         continue;
                     }
                     Event::PanelShortcut(press)

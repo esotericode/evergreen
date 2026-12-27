@@ -1601,7 +1601,7 @@ fn gtk_fullscreen_yields_to_launcher_and_recovery_restores_the_snapped_window() 
     expect_buttons(&run, 0, 1);
     // Keep a keyboard on the seat between wtype invocations. Hotplugging
     // the only keyboard can change focus while the launcher is opening.
-    let keyboard = evergreen_test_support::keyboard::Keys::new(&run.socket());
+    let _keyboard = evergreen_test_support::keyboard::Keys::new(&run.socket());
     run.keys(&["-k", "F11"]);
     run.expect("client", "size 1280 720");
     // GTK reports layout before the new buffer covers the bar. The
@@ -1621,7 +1621,6 @@ fn gtk_fullscreen_yields_to_launcher_and_recovery_restores_the_snapped_window() 
     run.expect_count("client", "size 400 260", 2);
     run.expect_new_event("count=1 focus=1", |run| run.keys(&["-k", "Escape"]));
     expect_buttons(&run, 0, 1);
-    drop(keyboard);
     run.keys(&["-M", "logo", "-k", "Right", "-m", "logo"]);
     run.expect("client", "size 640 676");
     run.expect("events", "right=1");
