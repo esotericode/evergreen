@@ -478,6 +478,33 @@ def unanswered(mouse, pointer, wait, screenshot, run, enters, events, crash, tra
         cards.holds(0, 0)
         cards.keys("Escape")
         cards.closed()
+
+        # Portrait at 200% leaves just 360 logical pixels. Both surfaces
+        # must leave room on the left as well as the right.
+        run("wlr-randr", "--output", "HEADLESS-1", "--transform", "90", "--scale", "2")
+
+        def fits(listed):
+            shot = sp.check_output(["grim", "-s", "1", "-t", "ppm", "-"], timeout=5)
+            header = b"P6\n360 640\n255\n"
+            if not shot.startswith(header):
+                return False
+            row = len(header) + 3 * 360 * (640 - 60)
+
+            def gray(x):
+                return all(abs(v - 35) <= 2 for v in shot[row + 3*x:row + 3*x + 3])
+
+            return gray(342) and not gray(3) and not gray(356) and gray(18) == listed
+
+        wait("portrait display", lambda: b"360 640" in sp.check_output(
+            ["grim", "-s", "1", "-t", "ppm", "-"], timeout=5)[:20])
+        send("-t", "0", "Reminder", "A message that wraps when the display is narrow.")
+        wait("card fits portrait display", lambda: fits(False))
+        run("wtype", "-M", "logo", "-k", "n", "-m", "logo")
+        cards.holds(1, 0)
+        wait("list fits portrait display", lambda: fits(True))
+        cards.keys("End", "space")
+        cards.holds(1, 0, True)
+        cards.keys("Escape")
     finally:
         client.terminate()
         client.wait(timeout=4)

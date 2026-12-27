@@ -59,6 +59,9 @@ pub struct Card {
     app: String,
     entry: Option<String>,
     icon: Option<Handle>,
+    // Keep the bounded originals so that changing displays can undo a crop.
+    original: (String, String),
+    width: u32,
     title: (String, usize),
     body: (String, usize),
     /// What the list shows of a body that did not fit on the card.
@@ -133,12 +136,13 @@ pub struct Stack {
     file_manager: bool,
     list: Option<List>,
     output: u32,
+    width: u32,
     // In order of arrival.
     cards: Vec<Card>,
     commands: Option<UnboundedSender<Command>>,
     mode: Mode,
     slots: usize,
-    height: u32,
+    last_size: (u32, u32),
     clock: Instant,
     hold: Option<Instant>,
     pointer: Option<f32>,
@@ -154,11 +158,12 @@ impl Default for Stack {
             file_manager: false,
             list: None,
             output: 0,
+            width: view::WIDTH,
             cards: Vec::new(),
             commands: None,
             mode: Mode::Hidden,
             slots: 3,
-            height: 0,
+            last_size: (0, 0),
             clock: Instant::now(),
             hold: None,
             pointer: None,
@@ -185,12 +190,20 @@ impl Stack {
     }
 
     /// Returns whether the cards need another look.
-    pub fn place(&mut self, mode: Mode, output_height: u32) -> bool {
+    pub fn place(&mut self, mode: Mode, output_height: u32, bar_width: i32) -> bool {
+        let width = view::card_width(bar_width);
+        let resized = width != self.width;
+        if resized {
+            self.width = width;
+            for card in &mut self.cards {
+                card.reflow(width);
+            }
+        }
         self.output = output_height;
         let slots = if output_height >= 620 { 3 } else { 2 };
         let changed = (mode, slots) != (self.mode, self.slots);
         (self.mode, self.slots) = (mode, slots);
-        changed
+        changed || resized
     }
 
     /// Returns whether anything came of it.
@@ -225,6 +238,7 @@ impl Stack {
                 self.forget_choice(|id| id == card.id);
                 let live = |old: &&mut Card| old.id == card.id && !old.kept;
                 if let Some(old) = self.cards.iter_mut().find(live) {
+                    card.reflow(self.width);
                     // Keep its place, and give the new content its own time.
                     let shown = old.shown.map(|_| now);
                     let id = card.id;
@@ -235,10 +249,12 @@ impl Stack {
                     self.add(*card);
                 }
             }
-            Change::Renew(new) => {
+            Change::Renew(mut new) => {
                 let Some(old) = self.cards.iter_mut().find(|old| old.id == new.id) else {
                     return false;
                 };
+                new.reflow(self.width);
+                old.original = new.original;
                 (old.title, old.body, old.full) = (new.title, new.body, new.full);
                 old.icon = new.icon;
             }
@@ -287,7 +303,8 @@ impl Stack {
         true
     }
 
-    fn add(&mut self, card: Card) {
+    fn add(&mut self, mut card: Card) {
+        card.reflow(self.width);
         let id = card.id;
         self.cards.push(card);
         self.route(id);
@@ -495,10 +512,10 @@ impl Stack {
             })
         });
         let edge = dir.opposite();
-        let size = LayerSize::px(view::WIDTH, height);
-        let last = std::mem::replace(&mut self.height, height);
+        let size = LayerSize::px(self.width, height);
+        let last = std::mem::replace(&mut self.last_size, (self.width, height));
         let draw = match self.surface {
-            Some(_) if last == height => Task::none(),
+            Some(_) if last == self.last_size => Task::none(),
             Some(id) => {
                 let anchor = edge.anchor();
                 order.send(id, Message::LayoutChange { id, anchor, size })
@@ -573,7 +590,7 @@ mod tests {
                 clock: now,
                 ..Stack::default()
             };
-            stack.place(Mode::Open, 720);
+            stack.place(Mode::Open, 720, 1280);
             stack.update(Change::Connected(send), now);
             Self(stack, now, commands)
         }
@@ -595,7 +612,7 @@ mod tests {
         }
 
         fn mode(&mut self, mode: Mode) -> Vec<u32> {
-            self.0.place(mode, 720);
+            self.0.place(mode, 720, 1280);
             self.look()
         }
 

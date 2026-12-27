@@ -35,7 +35,7 @@ case "${cases[0]}" in
         args+=(--ro-bind "${CARGO_TARGET_DIR:-target}/$profile/examples/portal-link" /check/portal-link
                --ro-bind scripts/tests/portal-links.py /check/portal-links.py)
         ;;
-    lock-manager|lock-supervised|lock-early|lock-failure) ;;
+    lock-manager|lock-supervised|lock-early) ;;
     form-*|lock-*|idle-rearm|sleep-settings|sleep-cycle|sleep-save|sleep-reauth|sleep-draft|seat-return|seat-fast|seat-relock)
         build+=(--example lock-cycle)
         args+=(--ro-bind "${CARGO_TARGET_DIR:-target}/$profile/examples/lock-cycle" /check/lock-cycle)

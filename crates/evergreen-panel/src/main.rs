@@ -879,7 +879,7 @@ impl Panel {
         let task = self.handle(message);
         // Many paths open or close a menu, so compare the outcome instead.
         let (mode, height) = (self.notification_mode(), self.output_height());
-        let task = if self.notifications.place(mode, height) {
+        let task = if self.notifications.place(mode, height, self.bar_width) {
             Task::batch([task, self.show_notifications(Instant::now())])
         } else {
             task
