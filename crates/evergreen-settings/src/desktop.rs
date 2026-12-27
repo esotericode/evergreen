@@ -191,7 +191,10 @@ fn scan(
             })
         })
         .filter_map(move |path| {
-            DesktopEntry::from_path(path, Some(&languages))
+            DesktopEntry::from_path(&path, Some(&languages))
+                // An unreadable entry still owns its ID. Let the same decoder
+                // derive it from the path, including any directory prefixes.
+                .or_else(|_| DesktopEntry::from_str(path, "", Some(&languages)))
                 .ok()
                 // User entries mask lower priority copies, even when hidden.
                 .filter(|entry| seen.insert(entry.id().to_owned()))
@@ -320,6 +323,45 @@ pub fn choices(paths: impl Iterator<Item = PathBuf>, fallback: Option<&str>) -> 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn unreadable_entries_still_mask_the_system_copy() {
+        use std::{fs, os::unix::fs::PermissionsExt};
+        let root = tempfile::tempdir().unwrap();
+        let entry = "[Desktop Entry]\nName=Lower\nType=Application\nExec=/bin/true\n";
+        for (folder, name, id) in [
+            ("applications", "tool.desktop", "tool.desktop"),
+            ("applications", "group/tool.desktop", "group-tool.desktop"),
+            ("autostart", "login.desktop", "login.desktop"),
+        ] {
+            let paths = ["user", "system"].map(|dir| root.path().join(dir).join(folder));
+            let file = paths[0].join(name);
+            fs::create_dir_all(file.parent().unwrap()).unwrap();
+            fs::create_dir_all(&paths[1]).unwrap();
+            fs::write(paths[1].join(id), entry).unwrap();
+            let present = || {
+                let dirs = || paths.iter().cloned();
+                if folder == "autostart" {
+                    startup(dirs()).any(|app| app.id() == id)
+                } else {
+                    let all = installed(dirs(), None, false).any(|app| app.id() == id);
+                    let one = installed(dirs(), Some(id), false).any(|app| app.id() == id);
+                    assert_eq!(all, one);
+                    all
+                }
+            };
+            assert!(present());
+            for contents in [&[0xff][..], b"Name=Invalid", b""] {
+                fs::write(&file, contents).unwrap();
+                assert!(!present(), "exposed {id}");
+            }
+            fs::write(&file, entry).unwrap();
+            fs::set_permissions(&file, fs::Permissions::from_mode(0o000)).unwrap();
+            if fs::File::open(&file).is_err() {
+                assert!(!present());
+            }
+        }
+    }
 
     #[test]
     fn picker_excludes_masked_entries_and_disambiguates_by_id() {
