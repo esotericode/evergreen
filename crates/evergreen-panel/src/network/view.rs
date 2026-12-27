@@ -146,6 +146,8 @@ fn explain(failure: Failure) -> &'static str {
         Failure::Denied => "This account may not change networks",
         Failure::Unsaved => "Connected, but could not be saved",
         Failure::Other => "Could not connect",
+        Failure::Disconnect => "Could not disconnect",
+        Failure::Unavailable => "Network service unavailable",
     }
 }
 

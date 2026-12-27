@@ -50,6 +50,7 @@ pub struct World {
     volatile: HashMap<OwnedObjectPath, bool>,
     next: u32,
     pub log: Vec<String>,
+    pub refuse_leave: bool,
 }
 
 impl World {
@@ -208,6 +209,7 @@ pub fn home() -> World {
         settings: HashMap::new(),
         volatile: HashMap::new(),
         next: 0,
+        refuse_leave: false,
         log: Vec::new(),
     };
     for (key, value) in [("WirelessEnabled", true), ("WirelessHardwareEnabled", true)] {
@@ -413,6 +415,10 @@ impl Fake {
                 self.note("delete".into());
                 self.change(|world| world.forget(&at)).await;
                 conn.reply(&header, &()).await
+            }
+            "DeactivateConnection" if self.world().refuse_leave => {
+                let error = "org.freedesktop.NetworkManager.PermissionDenied";
+                conn.reply_error(&header, error, &("Not allowed",)).await
             }
             "DeactivateConnection" | "Disconnect" => {
                 self.note("disconnect".into());
