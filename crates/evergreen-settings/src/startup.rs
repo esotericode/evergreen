@@ -5,11 +5,7 @@
 use super::{
     Message, Preferences,
     chrome::{self, Actions, Fit, MUTED, Symbol, symbol},
-    config::{
-        self,
-        desktop::App,
-        lists::{List, STARTUP_APPS, STARTUP_OFF},
-    },
+    config::{self, desktop::App},
 };
 use iced::{
     Center, Color, Element, Fill, Task,
@@ -21,45 +17,17 @@ const LIST: &str = "startup-list";
 const SEARCH: &str = "startup-search";
 const RESULTS: &str = "startup-results";
 
-/// `None` means that the user never changed the list.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct Lists {
-    off: Option<Vec<String>>,
-    apps: Option<Vec<String>>,
+pub use config::lists::StartupLists as Lists;
+
+fn holds(list: &Option<Vec<String>>, id: &str) -> bool {
+    list.iter().flatten().any(|name| name == id)
 }
 
-impl Lists {
-    pub fn read() -> Result<Self, &'static str> {
-        let load = |list: &List| list.load(&list.path().ok_or("Missing settings directory")?);
-        Ok(Self {
-            off: load(&STARTUP_OFF)?,
-            apps: load(&STARTUP_APPS)?,
-        })
-    }
-
-    fn write(&self, next: &Self) -> Result<(), &'static str> {
-        let save = |list: &List, old: &Option<Vec<String>>, new: &Option<Vec<String>>| match new {
-            Some(names) if new != old => list.save(
-                &list.path().ok_or("Missing settings directory")?,
-                old.as_deref(),
-                names,
-            ),
-            _ => Ok(()),
-        };
-        save(&STARTUP_OFF, &self.off, &next.off)?;
-        save(&STARTUP_APPS, &self.apps, &next.apps)
-    }
-
-    fn holds(list: &Option<Vec<String>>, id: &str) -> bool {
-        list.iter().flatten().any(|name| name == id)
-    }
-
-    fn set(list: &mut Option<Vec<String>>, id: &str, present: bool) {
-        let names = list.get_or_insert_default();
-        names.retain(|name| name != id);
-        if present {
-            names.push(id.to_owned());
-        }
+fn set(list: &mut Option<Vec<String>>, id: &str, present: bool) {
+    let names = list.get_or_insert_default();
+    names.retain(|name| name != id);
+    if present {
+        names.push(id.to_owned());
     }
 }
 
@@ -138,7 +106,7 @@ impl Editor {
             .map(|app| Row {
                 id: &app.id,
                 app: Some(app),
-                on: !Lists::holds(&self.draft.off, &app.id),
+                on: !holds(&self.draft.off, &app.id),
                 added: false,
             })
             .collect();
@@ -149,7 +117,7 @@ impl Editor {
                 rows.push(Row {
                     id,
                     app: self.choices.iter().find(|app| app.id == *id),
-                    on: Lists::holds(&self.draft.apps, id),
+                    on: holds(&self.draft.apps, id),
                     added: true,
                 });
             }
@@ -164,9 +132,9 @@ impl Editor {
         };
         let id = id.to_owned();
         if added {
-            Lists::set(&mut self.draft.apps, &id, !on);
+            set(&mut self.draft.apps, &id, !on);
         } else {
-            Lists::set(&mut self.draft.off, &id, on);
+            set(&mut self.draft.off, &id, on);
         }
         self.cursor = index;
         self.settle();
@@ -198,7 +166,7 @@ impl Editor {
         let query = query.trim().to_lowercase();
         self.choices.iter().filter(move |app| {
             app.id != "evergreen-settings.desktop"
-                && !Lists::holds(&self.draft.apps, &app.id)
+                && !holds(&self.draft.apps, &app.id)
                 && self.entries.iter().all(|entry| entry.id != app.id)
                 && (query.is_empty()
                     || app.name.to_lowercase().contains(&query)
@@ -227,7 +195,7 @@ impl Editor {
                 return operation::snap_to(RESULTS, operation::RelativeOffset::START);
             }
             Action::Pick(id) => {
-                Lists::set(&mut self.draft.apps, &id, true);
+                set(&mut self.draft.apps, &id, true);
                 self.back();
                 self.settle();
                 self.cursor = self.rows().iter().position(|row| row.id == id).unwrap_or(0);

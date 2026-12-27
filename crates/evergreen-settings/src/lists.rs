@@ -103,11 +103,16 @@ impl List {
         expected: Option<&[String]>,
         next: &[String],
     ) -> Result<(), &'static str> {
-        let dir = path.parent().ok_or(WRITE_FAILED)?;
-        let directory = lock_directory(dir)?;
-        let original = source(path, true)?;
-        let mut text = original.clone().unwrap_or_default();
-        let old = self.parse(&text)?;
+        update(path, |text| self.replace(text, expected, next))
+    }
+
+    fn replace(
+        &self,
+        text: &mut String,
+        expected: Option<&[String]>,
+        next: &[String],
+    ) -> Result<(), &'static str> {
+        let old = self.parse(text)?;
         if old.as_ref().map(|(_, names)| names.as_slice()) != expected {
             return Err(CONFLICT);
         }
@@ -121,12 +126,75 @@ impl List {
             append(&mut first, self.key, &list, "\n");
             text.insert_str(0, &first);
         }
-        let saved = self.parse(&text)?;
-        if text.len() as u64 > LIMIT || saved.is_none_or(|(_, names)| names != next) {
+        let saved = self.parse(text)?;
+        if saved.is_none_or(|(_, names)| names != next) {
             return Err(WRITE_FAILED);
         }
-        publish(path, original.as_deref(), stage_text(dir, &text)?)?;
-        directory.sync_all().map_err(|_| SYNC_FAILED)
+        Ok(())
+    }
+}
+
+fn update(
+    path: &Path,
+    edit: impl FnOnce(&mut String) -> Result<(), &'static str>,
+) -> Result<(), &'static str> {
+    let dir = path.parent().ok_or(WRITE_FAILED)?;
+    let directory = lock_directory(dir)?;
+    let original = source(path, true)?;
+    let mut text = original.clone().unwrap_or_default();
+    edit(&mut text)?;
+    if text.len() as u64 > LIMIT {
+        return Err(WRITE_FAILED);
+    }
+    publish(path, original.as_deref(), stage_text(dir, &text)?)?;
+    directory.sync_all().map_err(|_| SYNC_FAILED)
+}
+
+/// Both startup choices describe one login. Read one version of the file and
+/// publish one replacement, even if both lists changed in the same Apply.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct StartupLists {
+    pub off: Option<Vec<String>>,
+    pub apps: Option<Vec<String>>,
+}
+
+impl StartupLists {
+    pub fn read() -> Result<Self, &'static str> {
+        let path = STARTUP_OFF.path().ok_or("Missing settings directory")?;
+        let text = source(&path, false)?.unwrap_or_default();
+        Self::parse(&text)
+    }
+
+    fn parse(text: &str) -> Result<Self, &'static str> {
+        Ok(Self {
+            off: STARTUP_OFF.parse(text)?.map(|(_, names)| names),
+            apps: STARTUP_APPS.parse(text)?.map(|(_, names)| names),
+        })
+    }
+
+    pub fn write(&self, next: &Self) -> Result<(), &'static str> {
+        let path = STARTUP_OFF.path().ok_or("Missing settings directory")?;
+        self.write_at(&path, next)
+    }
+
+    fn write_at(&self, path: &Path, next: &Self) -> Result<(), &'static str> {
+        update(path, |text| {
+            if Self::parse(text)? != *self {
+                return Err(CONFLICT);
+            }
+            for (list, old, new) in [
+                (&STARTUP_OFF, &self.off, &next.off),
+                (&STARTUP_APPS, &self.apps, &next.apps),
+            ] {
+                if new != old {
+                    list.replace(text, old.as_deref(), new.as_deref().ok_or(WRITE_FAILED)?)?;
+                }
+            }
+            if Self::parse(text)? != *next {
+                return Err(WRITE_FAILED);
+            }
+            Ok(())
+        })
     }
 }
 
@@ -218,5 +286,34 @@ mod tests {
         let bad = [String::from("two\nlines")];
         assert!(HIDDEN_ICONS.save(&path, Some(&names), &bad).is_err());
         assert_eq!(HIDDEN_ICONS.load(&path), Ok(Some(names.to_vec())));
+    }
+
+    #[test]
+    fn startup_saves_both_choices_or_neither() {
+        let root = tempfile::tempdir().unwrap();
+        let path = root.path().join("startup.toml");
+        let text = "# keep\noff = []\napps = []\n[later]\nextra = true\n";
+        std::fs::write(&path, text).unwrap();
+        let old = StartupLists {
+            off: Some(vec![]),
+            apps: Some(vec![]),
+        };
+        let mut next = StartupLists {
+            off: Some(vec!["tray.desktop".into()]),
+            apps: Some((0..33).map(|i| format!("{i}.desktop")).collect()),
+        };
+        assert!(old.write_at(&path, &next).is_err());
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), text);
+        next.apps = Some(vec!["mail.desktop".into()]);
+        let changed = text.replace("apps = []", "apps = ['other.desktop']");
+        std::fs::write(&path, &changed).unwrap();
+        assert!(old.write_at(&path, &next).is_err());
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), changed);
+        std::fs::write(&path, text).unwrap();
+        old.write_at(&path, &next).unwrap();
+        let saved = std::fs::read_to_string(&path).unwrap();
+        assert!(saved.starts_with("# keep\n") && saved.ends_with("[later]\nextra = true\n"));
+        assert_eq!(STARTUP_OFF.load(&path).unwrap(), next.off);
+        assert_eq!(STARTUP_APPS.load(&path).unwrap(), next.apps);
     }
 }
