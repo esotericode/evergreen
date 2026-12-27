@@ -3117,6 +3117,8 @@ def exercise(case, gpu):
             mouse, pointer, wait, screenshot, run, enters, *extra)
     elif case == "startup":
         runpy.run_path("/check/startup.py")["exercise"](wait, events)
+    elif case == "programs":
+        runpy.run_path("/check/programs.py")["exercise"](wait, run, events)
     elif case == "tray-menu":
         verify_gpu(gpu)
         runpy.run_path("/check/tray-menu.py")["exercise"](mouse, pointer, wait, run, enters)
@@ -3411,6 +3413,7 @@ def main(case):
     apps["colors-kde"] = ("dbus-update-activation-environment", "konsole", "dolphin", "kwrite", "ark", "kcalc")
     apps["colors-others"] = ("dbus-update-activation-environment", "designer6", "firefox", "google-chrome-stable")
     apps["startup"] = ("busctl", "pgrep", "kwrite")
+    apps["programs"] = ("alacritty", "pgrep", "pkill")
     apps["copy-grid-files"] = ("dolphin", "kwrite", "wl-paste")
     apps["copy-grid-editors"] = ("dbus-update-activation-environment", "kwrite", "firefox", "google-chrome-stable", "wl-copy", "wl-paste")
     apps["copy-grid-terminals"] = ("dbus-update-activation-environment", "konsole", "alacritty", "kwrite", "google-chrome-stable", "wl-copy", "wl-paste")

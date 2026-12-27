@@ -269,7 +269,7 @@ After building the workspace, run the [two private Settings cases](research/2026
 cargo +stable test --locked -p evergreen-session --test private -- --ignored --nocapture terminal_settings
 ```
 
-The panel reads XDG application directories at startup and watches for changes. It picks the first eligible terminal by desktop ID in lexical order. Set `terminal` in the TOML file to select an exact desktop ID. An unavailable preference leaves Terminal disabled. The private session sees system entries and its own temporary home. It does not import the login user’s local application directory.
+The panel reads XDG application directories at startup and watches for changes. It picks the first eligible terminal by desktop ID in lexical order. Set `terminal` in the TOML file to select an exact desktop ID. An unavailable preference leaves Terminal disabled and hides the programs that need one. The private session sees system entries and its own temporary home. It does not import the login user’s local application directory.
 
 ```sh
 EVERGREEN_TERMINAL_DESKTOP=org.kde.konsole.desktop "$session" --private
@@ -515,6 +515,14 @@ For [L66, startup programs](research/2026-12-27-startup-programs.md), use the sa
 ```
 
 Expect `PASS startup`. The [test](../scripts/tests/startup.py) brings its own entries, replaces the panel and uses Settings by keyboard.
+
+For [L68, starting programs](research/2026-12-27-starting-programs.md), use the same prerequisites and Alacritty.
+
+```sh
+./scripts/check-apps programs
+```
+
+Expect `PASS programs`. The [test](../scripts/tests/programs.py) opens a program that needs a terminal, one with another window name and one that fails.
 
 For [L62, copy and paste](research/2026-12-26-clipboard.md), use the same prerequisites with `wl-clipboard`, `python-gobject`, GTK 3 and 4, Konsole, Alacritty, KWrite, Dolphin, Firefox and Google Chrome.
 

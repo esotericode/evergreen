@@ -25,6 +25,8 @@ pub const SETTINGS: &str = "evergreen-settings.desktop";
 pub const SHORTCUTS: &str = "evergreen-settings-shortcuts.desktop";
 pub const ABOUT: &str = "evergreen-settings-about.desktop";
 pub const LAUNCH_TIMEOUT: Duration = Duration::from_secs(1);
+/// A program that ends later than this has been in use.
+const START_LIMIT: Duration = Duration::from_secs(20);
 
 // Use the boot clock so suspend also ages a queued menu activation.
 pub fn now() -> Duration {
@@ -83,7 +85,11 @@ pub struct Application {
     pub suggested: Option<usize>,
     pub generic_name: Option<String>,
     pub icon: Option<String>,
+    /// What its windows call themselves, if that is not the desktop ID.
+    pub window_class: Option<String>,
     terminal: bool,
+    /// The ID of the terminal that it runs in, if it needs one.
+    inside: Option<String>,
     pub name: String,
     full_name: Option<String>,
     file: Option<PathBuf>,
@@ -164,6 +170,17 @@ fn foreign(cmd: &mut Command) {
         .env_remove("WGPU_BACKEND");
 }
 
+/// Whether it gave up soon after the start.
+pub async fn fails(mut child: Child) -> bool {
+    match tokio::time::timeout(START_LIMIT, child.wait()).await {
+        Ok(status) => status.is_ok_and(|status| !status.success()),
+        Err(_) => {
+            follow(child);
+            false
+        }
+    }
+}
+
 /// The session subreaper takes over if the panel is replaced first.
 pub fn follow(mut child: Child) {
     tokio::spawn(async move {
@@ -182,6 +199,7 @@ impl Application {
             entry,
             name,
             terminal,
+            in_terminal,
             program,
             args,
             directory,
@@ -198,7 +216,7 @@ impl Application {
             exec.split_ascii_whitespace()
                 .any(|arg| matches!(arg, "%f" | "%F" | "%u" | "%U"))
         });
-        let opens = match takes_files {
+        let opens = match takes_files && !in_terminal {
             false => Opens::Nothing,
             true if categories.contains(&"FileManager") => Opens::Folders,
             true => Opens::Files,
@@ -219,7 +237,10 @@ impl Application {
                 .iter()
                 .map(|s| s.to_lowercase())
                 .collect(),
-            suggested: suggested.or(monitor.then_some(KINDS.len())),
+            // Vim is a text editor, but not the one to suggest to everybody.
+            suggested: suggested
+                .or(monitor.then_some(KINDS.len()))
+                .filter(|_| !in_terminal),
             generic_name: generic_name
                 .map(|role| role.trim().to_owned())
                 .filter(|role| {
@@ -228,7 +249,9 @@ impl Application {
                         && !role.contains(char::is_control)
                 }),
             icon: entry.icon().map(str::to_owned),
+            window_class: entry.startup_wm_class().map(str::to_owned),
             terminal,
+            inside: None,
             full_name: entry
                 .full_name(languages)
                 .filter(|full| full != &name && !full.contains(char::is_control))
@@ -286,9 +309,11 @@ impl Application {
             suggested: None,
             generic_name: None,
             icon: Some("preferences-system".into()),
+            window_class: None,
             full_name: Some("Evergreen Settings".into()),
             file: None,
             terminal: false,
+            inside: None,
             program: program.clone(),
             args: args.iter().map(|&s| s.into()).collect(),
             directory: None,
@@ -338,11 +363,29 @@ impl Application {
     fn entries(
         paths: impl Iterator<Item = PathBuf>,
         target: Option<&str>,
+        terminal: Option<&str>,
     ) -> impl Iterator<Item = Self> {
         let languages = get_languages_from_env();
         let settings = Self::settings();
-        let installed = desktop::installed(paths, target, !settings.is_empty())
-            .map(move |app| Self::from_entry(app, &languages));
+        let paths: Vec<_> = paths.collect();
+        let scan = |target: Option<&str>| -> Vec<_> {
+            desktop::installed(paths.iter().cloned(), target, !settings.is_empty()).collect()
+        };
+        let mut installed = scan(target);
+        if target.is_some() && installed.iter().any(|app| app.in_terminal) {
+            installed.extend(scan(terminal).into_iter().filter(|app| app.terminal));
+        }
+        // Only what identifies it, because the list itself moves on.
+        let around =
+            desktop::terminal(installed.iter(), terminal).map(|app| (app.id(), app.around()));
+        let installed = installed.into_iter().filter_map(move |app| {
+            let inside = around.as_ref().filter(|_| app.in_terminal);
+            let app = app.with_terminal(around.as_ref().map(|(_, around)| around))?;
+            Some(Self {
+                inside: inside.map(|(id, _)| id.clone()),
+                ..Self::from_entry(app, &languages)
+            })
+        });
         settings
             .into_iter()
             .filter(move |app| target.is_none_or(|id| app.id == id))
@@ -358,7 +401,8 @@ impl Application {
                 .is_dir()
                 .then(|| Self::folders(paths, by, vec![folder.clone()]).pop())
                 .flatten(),
-            None => Self::entries(paths, Some(&self.id)).find(|app| app.id == self.id),
+            None => Self::entries(paths, Some(&self.id), self.inside.as_deref())
+                .find(|app| app.id == self.id),
         };
         if current.as_ref() != Some(self) || now() >= deadline {
             return None;
@@ -381,16 +425,9 @@ impl Application {
         Some(cmd)
     }
 
-    pub async fn launch(self: Arc<Self>, deadline: Duration) -> bool {
-        let result = tokio::task::spawn_blocking(move || {
-            self.prepare(default_paths(), deadline)?.spawn().ok()
-        })
-        .await;
-        let Ok(Some(child)) = result else {
-            return false;
-        };
-        follow(child);
-        true
+    pub async fn launch(self: Arc<Self>, deadline: Duration) -> Option<Child> {
+        let start = move || self.prepare(default_paths(), deadline)?.spawn().ok();
+        tokio::task::spawn_blocking(start).await.ok()?
     }
 }
 
@@ -412,7 +449,7 @@ pub struct Catalog {
 
 impl Catalog {
     pub fn read(paths: impl Iterator<Item = PathBuf>, preferred: Option<&str>) -> Self {
-        let (pages, mut apps): (Vec<_>, Vec<_>) = Application::entries(paths, None)
+        let (pages, mut apps): (Vec<_>, Vec<_>) = Application::entries(paths, None, preferred)
             .map(Arc::new)
             .partition(|app| app.builtin() && app.id != SETTINGS);
         let terminal = apps
@@ -512,6 +549,43 @@ mod tests {
             app.prepare(paths.into_iter(), now() + LAUNCH_TIMEOUT)
                 .is_none()
         );
+    }
+
+    #[test]
+    fn a_program_without_a_window_opens_in_the_chosen_terminal() {
+        let root = tempfile::tempdir().unwrap();
+        let write = |id: &str, text: &str| fs::write(root.path().join(id), text).unwrap();
+        let tool = "[Desktop Entry]\nName=Updates\nType=Application\nTerminal=true\nExec=/bin/echo all %F\nCategories=TextEditor;\nMimeType=text/plain;\n";
+        write("updates.desktop", tool);
+        let paths = || std::iter::once(root.path().to_owned());
+        let find = |preferred| {
+            let apps = Catalog::read(paths(), preferred).apps;
+            apps.into_iter().find(|app| app.name == "Updates")
+        };
+        assert!(find(None).is_none(), "nowhere to run");
+        write("a.desktop", VALID);
+        write("b.desktop", &format!("{VALID}X-TerminalArgExec=--\n"));
+        let line = |app: &Application| format!("{} {}", app.program.display(), app.args.join(" "));
+        let first = find(None).unwrap();
+        assert_eq!(line(&first), "/bin/true two words -e /bin/echo all");
+        assert_eq!(first.opens, Opens::Nothing);
+        assert_eq!(first.suggested, None);
+        let chosen = find(Some("b.desktop")).unwrap();
+        assert_eq!(line(&chosen), "/bin/true two words -- /bin/echo all");
+        assert!(find(Some("gone.desktop")).is_none());
+        let ready = |app: &Application| app.prepare(paths(), now() + LAUNCH_TIMEOUT).is_some();
+        assert!(ready(&first) && ready(&chosen));
+        // The terminal went away while the menu was open.
+        fs::remove_file(root.path().join("b.desktop")).unwrap();
+        assert!(ready(&first) && !ready(&chosen));
+    }
+
+    #[tokio::test]
+    async fn only_an_early_error_counts_as_failed() {
+        let run = |line: &str| Command::new("/bin/sh").args(["-c", line]).spawn().unwrap();
+        assert!(fails(run("exit 1")).await);
+        assert!(fails(run("kill -ABRT $$")).await);
+        assert!(!fails(run("exit 0")).await);
     }
 
     #[test]

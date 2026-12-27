@@ -20,6 +20,7 @@ const UNAVAILABLE: &str = "Browser unavailable. Choose another.";
 // sites. Offer visible browsers that take a URL and declare both schemes.
 pub(crate) fn eligible(app: &desktop::Installed) -> bool {
     valid(&app.id())
+        && !app.in_terminal
         && app
             .entry
             .categories()

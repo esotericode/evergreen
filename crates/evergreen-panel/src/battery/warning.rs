@@ -10,7 +10,7 @@ use std::time::Duration;
 
 /// Numbers of our own cards. Screenshots have the first one.
 const CARD: u32 = 1;
-const GADGETS: std::ops::Range<u32> = 2..crate::notifications::OWN;
+const GADGETS: std::ops::Range<u32> = 2..crate::notifications::FAILED;
 
 /// What the power service does when the battery is empty.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]

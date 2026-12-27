@@ -47,7 +47,7 @@ jobs:
         run: |
           docker build --tag evergreen-locks --file - . <<'EOF'
           FROM archlinux:latest
-          RUN pacman -Syu --noconfirm --needed base-devel rustup dbus river grim wlr-randr wev wtype wayland libxkbcommon fontconfig ttf-dejavu python-gobject bubblewrap swaylock librsvg kate breeze plasma-integration mpv pipewire-audio pipewire-pulse wireplumber libpulse libnotify && useradd --create-home builder
+          RUN pacman -Syu --noconfirm --needed base-devel rustup dbus river grim wlr-randr wev wtype alacritty mesa wayland libxkbcommon fontconfig ttf-dejavu python-gobject bubblewrap swaylock librsvg kate breeze plasma-integration mpv pipewire-audio pipewire-pulse wireplumber libpulse libnotify && useradd --create-home builder
           WORKDIR /home/builder
           COPY --chown=builder Cargo.toml Cargo.lock ./
           COPY --chown=builder crates/ crates/
@@ -76,6 +76,7 @@ jobs:
               ./scripts/check-apps battery
               ./scripts/check-apps tray-menu
               ./scripts/check-apps startup
+              ./scripts/check-apps programs
               ./scripts/check-apps password
               ./scripts/check-apps notifications
               ./scripts/check-apps notification-list

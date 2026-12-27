@@ -1404,3 +1404,10 @@ Use a second entry for additional work on the same ID. Evidence should let anoth
 - Evidence — `check-apps startup`, also with a panel that crashes. 109 session cases, 38 panel cases and the unit tests pass. [Report](../research/2026-12-27-startup-programs.md).
 - Remaining — Not tried with the real programs in a signed-in session.
 - Resume — Merge after L65 and the hosted checks. Next is L67, pointer speed and scroll direction, then release 37 with L64 to L67.
+
+### 2026-12-27 · L68 · Every program opens, or says why not
+
+- State — Complete on `fix/l68-starting-programs`. Release 37 with L64 to L66 is installed on both laptops. A quality pass opened every installed program from Start in a session like a real login. Start left out programs that need a terminal, the taskbar missed icons of windows with another name, and a program that failed did so silently. All three are fixed for every program.
+- Evidence — `check-apps programs`, which release 37 does not pass. 31 programs looked at on the GPU. 109 session cases, 38 panel cases and the unit tests pass. [Report](../research/2026-12-27-starting-programs.md).
+- Remaining — X11 programs do not run. L67, pointer speed, waits for the maintainer.
+- Resume — Merge after the hosted checks. Go on with the pass: opening and saving files, links, notifications and the tray with these programs.

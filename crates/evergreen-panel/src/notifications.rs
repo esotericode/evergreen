@@ -19,6 +19,8 @@ use tokio::sync::mpsc::UnboundedSender;
 
 /// Numbers below this one belong to the desktop's own cards.
 pub const OWN: u32 = 16;
+/// The card about a program that did not open.
+pub const FAILED: u32 = OWN - 1;
 /// Everything still unanswered. The oldest makes room.
 const MAX: usize = 50;
 /// Beyond this many waiting cards the oldest go straight to the list.

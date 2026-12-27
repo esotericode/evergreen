@@ -11,10 +11,20 @@ use std::{
 pub struct Installed {
     pub entry: DesktopEntry,
     pub name: String,
+    /// Offers a terminal itself.
     pub terminal: bool,
+    /// Has no window of its own and needs a terminal around it.
+    pub in_terminal: bool,
     pub program: PathBuf,
     pub args: Vec<String>,
     pub directory: Option<PathBuf>,
+}
+
+/// The start of a command line that opens a terminal with a program in it.
+#[derive(Clone)]
+pub struct Around {
+    program: PathBuf,
+    args: Vec<String>,
 }
 
 fn executable(name: &str) -> Option<PathBuf> {
@@ -34,7 +44,6 @@ impl Installed {
             // Many programs that start at login have no place in a menu.
             || (!startup && entry.no_display())
             || (startup && entry.desktop_entry("X-GNOME-Autostart-enabled") == Some("false"))
-            || entry.terminal()
             || entry
                 .only_show_in()
                 .is_some_and(|v| !v.contains(&"Evergreen"))
@@ -59,9 +68,11 @@ impl Installed {
         }
         Some(Self {
             name,
-            terminal: entry
-                .categories()
-                .is_some_and(|v| v.contains(&"TerminalEmulator")),
+            terminal: !entry.terminal()
+                && entry
+                    .categories()
+                    .is_some_and(|v| v.contains(&"TerminalEmulator")),
+            in_terminal: entry.terminal(),
             program: executable(program)?,
             args: args.to_vec(),
             directory,
@@ -72,6 +83,45 @@ impl Installed {
     pub fn id(&self) -> String {
         format!("{}.desktop", self.entry.id())
     }
+
+    /// Run in a window of `terminal` if it needs one.
+    pub fn with_terminal(mut self, terminal: Option<&Around>) -> Option<Self> {
+        if !self.in_terminal {
+            return Some(self);
+        }
+        let Around { program, mut args } = terminal?.clone();
+        args.push(self.program.to_str()?.to_owned());
+        args.append(&mut self.args);
+        Some(Self {
+            program,
+            args,
+            ..self
+        })
+    }
+
+    /// How this terminal runs a command.
+    pub fn around(&self) -> Around {
+        // Terminals name the option before the command in their desktop file.
+        // Almost all of them understand -e, also those that do not name it.
+        let option = ["TerminalArgExec", "X-TerminalArgExec"]
+            .iter()
+            .find_map(|key| self.entry.desktop_entry(key))
+            .unwrap_or("-e");
+        let option = (!option.is_empty()).then(|| option.to_owned());
+        Around {
+            program: self.program.clone(),
+            args: self.args.iter().cloned().chain(option).collect(),
+        }
+    }
+}
+
+/// The preferred terminal, or the first one. Never another than the preferred.
+pub fn terminal<'a>(
+    apps: impl Iterator<Item = &'a Installed>,
+    preferred: Option<&str>,
+) -> Option<&'a Installed> {
+    apps.filter(|app| app.terminal && preferred.is_none_or(|id| id == app.id()))
+        .min_by_key(|app| app.id())
 }
 
 pub fn installed(

@@ -450,9 +450,16 @@ pub struct Tasks {
     hovered: Option<u64>,
     // Presentation only. Never use this to infer keyboard focus for an action.
     anchor: Option<u64>,
+    newest: (u64, u64),
 }
 
 impl Tasks {
+    /// Changes with every window that appears. Another window manager counts
+    /// from the start again, so its generation is part of this.
+    pub fn newest(&self) -> (u64, u64) {
+        self.newest
+    }
+
     pub fn access(&self) -> Option<TaskAccess> {
         self.view.as_ref().map(|view| view.state.access)
     }
@@ -627,6 +634,11 @@ impl Tasks {
         match change {
             Change::Connected(sender) => self.sender = Some(sender),
             Change::View(view) => {
+                if self.newest.0 != view.generation {
+                    self.newest = (view.generation, 0);
+                }
+                let handles = view.state.windows.iter().map(|w| w.handle);
+                self.newest.1 = handles.fold(self.newest.1, u64::max);
                 // A coalesced snapshot can hide a lock or intervening focus change.
                 let skipped = self.view.as_ref().is_some_and(|last| {
                     last.state.revision.checked_add(1) != Some(view.state.revision)
@@ -1253,6 +1265,34 @@ mod tests {
             }
             .into(),
         }
+    }
+
+    #[test]
+    fn a_new_window_is_noticed_also_after_the_window_manager_was_replaced() {
+        let mut tasks = Tasks::default();
+        let mut current = view(7, TaskAccess::Available);
+        let mut show = |generation, handles: &[u64]| {
+            current.generation = generation;
+            let state = Arc::make_mut(&mut current.state);
+            let window = state.windows[0].clone();
+            state.windows = handles
+                .iter()
+                .map(|&handle| wire::Window {
+                    handle,
+                    ..window.clone()
+                })
+                .collect();
+            tasks.update(Change::View(current.clone()), None);
+            let newest = tasks.newest();
+            // The model window stays for the next call.
+            Arc::make_mut(&mut current.state).windows = vec![window];
+            newest
+        };
+        let before = show(1, &[7, 8]);
+        assert_eq!(show(1, &[7]), before, "a closed window is not a new one");
+        assert_ne!(show(1, &[7, 9]), before);
+        let replaced = show(2, &[1]);
+        assert_ne!(show(2, &[1, 2]), replaced);
     }
 
     #[test]

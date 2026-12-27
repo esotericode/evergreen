@@ -3,6 +3,7 @@
 //! panel is replaced, and only when the tray can take the icons.
 use crate::{Message, applications};
 use evergreen_settings::{
+    Settings,
     desktop::{self, Installed},
     lists::{STARTUP_APPS, STARTUP_OFF},
 };
@@ -15,6 +16,7 @@ use std::{path::PathBuf, time::Duration};
 fn plan(
     folders: Vec<PathBuf>,
     apps: Vec<PathBuf>,
+    terminal: Option<&str>,
     off: &[String],
     added: &[String],
 ) -> Vec<Installed> {
@@ -28,7 +30,13 @@ fn plan(
         }
     }
     programs.retain(|app| !off.contains(&app.id()));
-    programs
+    if programs.iter().all(|app| !app.in_terminal) {
+        return programs;
+    }
+    let terminals: Vec<_> = desktop::installed(apps.into_iter(), terminal, true).collect();
+    let around = desktop::terminal(terminals.iter(), terminal).map(Installed::around);
+    let window = |app: Installed| app.with_terminal(around.as_ref());
+    programs.into_iter().filter_map(window).collect()
 }
 
 fn chosen() -> Result<Vec<Installed>, &'static str> {
@@ -38,7 +46,14 @@ fn chosen() -> Result<Vec<Installed>, &'static str> {
     };
     let (off, added) = (load(&STARTUP_OFF)?, load(&STARTUP_APPS)?);
     let apps = default_paths().collect();
-    Ok(plan(desktop::startup_paths(), apps, &off, &added))
+    let defaults = Settings::initial();
+    let mut settings = defaults.clone();
+    // This only chooses the terminal. A mistake there stops nothing else.
+    if let Err(error) = settings.reload(evergreen_settings::path().as_deref(), &defaults) {
+        eprintln!("startup programs: {error}");
+    }
+    let folders = desktop::startup_paths();
+    Ok(plan(folders, apps, settings.terminal(), &off, &added))
 }
 
 /// Only the first panel of a login gets this. A replacement finds the
@@ -101,16 +116,25 @@ mod tests {
         write("system/off", "");
         write("apps/editor", "");
         write("apps/tray", "");
+        write(
+            "apps/console",
+            "Categories=TerminalEmulator;\nX-TerminalArgExec=--",
+        );
+        write("system/shell", "Terminal=true");
         let ids = |names: &[&str]| -> Vec<String> {
             names.iter().map(|name| format!("{name}.desktop")).collect()
         };
         let programs = plan(
             vec![folder("user"), folder("system"), folder("none")],
             vec![folder("apps")],
+            None,
             &ids(&["off"]),
             &ids(&["editor", "tray", "gone"]),
         );
-        let started: Vec<_> = programs.iter().map(|app| app.args[0].as_str()).collect();
-        assert_eq!(started, ["user/changed", "system/tray", "apps/editor"]);
+        let mut started: Vec<_> = programs.iter().map(|app| app.args.join(" ")).collect();
+        assert_eq!(started.pop().unwrap(), "apps/editor");
+        started.sort();
+        let inside = "apps/console -- /bin/true system/shell";
+        assert_eq!(started, [inside, "system/tray", "user/changed"]);
     }
 }
