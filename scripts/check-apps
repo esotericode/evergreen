@@ -97,7 +97,8 @@ if [[ ${cases[0]} == startup ]]; then
            --ro-bind scripts/tests/startup /etc/xdg/autostart)
 fi
 if [[ ${cases[0]} == programs ]]; then
-    args+=(--ro-bind scripts/tests/programs.py /check/programs.py)
+    args+=(--ro-bind scripts/tests/programs.py /check/programs.py
+           --ro-bind packaging/arch/evergreen-mimeapps.list /check/share/applications/evergreen-mimeapps.list)
 fi
 if [[ ${cases[0]} == copy-* ]]; then
     args+=(--ro-bind scripts/tests/terminal-copy.py /check/terminal-copy.py

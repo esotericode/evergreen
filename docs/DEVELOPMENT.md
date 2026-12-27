@@ -522,7 +522,7 @@ For [L68, starting programs](research/2026-12-27-starting-programs.md), use the 
 ./scripts/check-apps programs
 ```
 
-Expect `PASS programs`. The [test](../scripts/tests/programs.py) opens a program that needs a terminal, one with another window name and one that fails.
+Expect `PASS programs`. The [test](../scripts/tests/programs.py) opens a program that needs a terminal, one with another window name and one that fails. It also asks which program opens common files, for [L69](research/2026-12-27-default-programs.md). Edit [`evergreen-mimeapps.list`](../packaging/arch/evergreen-mimeapps.list) to change that.
 
 For [L62, copy and paste](research/2026-12-26-clipboard.md), use the same prerequisites with `wl-clipboard`, `python-gobject`, GTK 3 and 4, Konsole, Alacritty, KWrite, Dolphin, Firefox and Google Chrome.
 

@@ -59,6 +59,8 @@ Both laptops have **Evergreen (Trial) 0.1.0-37** from `74e79ec`. All 24 installe
 
 **L68 · Every program opens, or says why not.** Start finds programs that need a terminal, the taskbar knows more window names, and a program that fails is announced. [Report](docs/research/2026-12-27-starting-programs.md). `check-apps programs`. On `fix/l68-starting-programs`.
 
+**L69 · Files open in the program made for them.** Pictures opened in Chrome and text in a terminal editor, because Evergreen named no default programs. [Report](docs/research/2026-12-27-default-programs.md). On `feat/l69-default-programs`.
+
 **L59–L61 · A tray to work with.** Asked for after a day on the second laptop. The battery is a [symbol that fills up](docs/research/2026-12-24-tray-menus.md) instead of a percentage in words. A right click on a tray icon opens the menu of its application. **Hide icon** in that menu moves the icon behind the arrow, where it stays. Merged in [PR #71](https://github.com/esotericode/evergreen/pull/71).
 
 **L54 · Screenshots.** Print freezes the displays for a [picture of an area or a whole display](docs/research/2026-12-24-screenshots.md). It is saved and can be pasted right away. Merged in [PR #66](https://github.com/esotericode/evergreen/pull/66).

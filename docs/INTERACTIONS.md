@@ -111,6 +111,8 @@ For M4, support icons on the desktop surface. Home and Trash in [Grove](design/R
 
 Programs for a terminal, such as btop++, open in your terminal. If a program ends with an error before it shows a window, a [notification](research/2026-12-27-starting-programs.md) says that it did not open.
 
+Files open in [the program made for them](research/2026-12-27-default-programs.md): pictures in a picture viewer, text in a text editor. Choose another one in the file manager, and Evergreen keeps to it.
+
 A click outside dismisses Start and leaves the clicked window or button alone. Closing it restores focus to the previous window.
 
 **Still to come.** Folders such as Documents and Downloads, found by name. The layout is mirrored for right-to-left text. A change of display size closes the menu to prevent an accidental selection.
