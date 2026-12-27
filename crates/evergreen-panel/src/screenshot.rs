@@ -357,7 +357,9 @@ fn keep(shot: &Shot, area: Option<Area>, clipboard: &Clipboard) -> io::Result<Sa
         .and_then(|folder| store(&folder, &name.to_string(), &png).map(|()| folder))
         .map_err(|error| match error.kind() {
             ErrorKind::StorageFull | ErrorKind::QuotaExceeded => "The disk is full".into(),
-            ErrorKind::PermissionDenied => "The folder is not writable".into(),
+            ErrorKind::PermissionDenied | ErrorKind::ReadOnlyFilesystem => {
+                "The folder is not writable".into()
+            }
             _ => "The folder is not available".into(),
         });
     Ok(Saved { icon, folder })
