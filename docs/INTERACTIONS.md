@@ -109,7 +109,7 @@ For M4, support icons on the desktop surface. Home and Trash in [Grove](design/R
 - Before Restart or Shut down closes a window, check that the login service allows it and that no other application is blocking it. A refusal leaves every window alone.
 - Search also accepts common names such as `suspend`, `log out`, `reboot` and `power off`. Part of a name lists these actions after every application and never selects one, even as the only result. Type a full name or use the arrows, then press Enter.
 
-Programs for a terminal, such as btop++, open in your terminal. If a program ends with an error before it shows a window, a [notification](research/2026-12-27-starting-programs.md) says that it did not open.
+Programs for a terminal, such as btop++, open in your terminal. If a program stops with an error in the first 20 seconds, a [notification](research/2026-12-27-starting-programs.md) reports the error unless Evergreen saw a window from that program or one of its children. A window on either workspace counts. When the owner is unknown, the message says only that the program stopped with an error.
 
 Files open in [the program made for them](research/2026-12-27-default-programs.md): pictures in a picture viewer, text in a text editor. Choose another one in the file manager, and Evergreen keeps to it.
 
