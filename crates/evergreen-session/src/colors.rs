@@ -122,11 +122,33 @@ fn is_dark(text: &str) -> Option<bool> {
         .take_while(|line| !line.starts_with('['))
         .find_map(|line| line.strip_prefix("BackgroundNormal="))?;
     let [red, green, blue] = if let Some(hex) = color.strip_prefix('#') {
-        let value = u32::from_str_radix(hex, 16).ok()?;
-        [value >> 16 & 255, value >> 8 & 255, value & 255]
+        // QColor accepts one to four digits per channel, or #AARRGGBB.
+        if !hex.bytes().all(|byte| byte.is_ascii_hexdigit()) {
+            return None;
+        }
+        let rgb = match hex.len() {
+            3 | 6 | 9 | 12 => hex,
+            8 => &hex[2..],
+            _ => return None,
+        };
+        let width = rgb.len() / 3;
+        let max = (1 << (width * 4)) - 1;
+        let channel = |at: usize| {
+            let digits = &rgb[at * width..(at + 1) * width];
+            let value = u32::from_str_radix(digits, 16).ok()?;
+            Some((value * 255 + max / 2) / max)
+        };
+        [channel(0)?, channel(1)?, channel(2)?]
     } else {
-        let mut parts = color.split(',').map(|part| part.trim().parse::<u32>().ok());
-        [parts.next()??, parts.next()??, parts.next()??]
+        let mut parts = color.split(',').map(|part| part.trim().parse::<u8>().ok());
+        let rgb = [parts.next()??, parts.next()??, parts.next()??];
+        if let Some(alpha) = parts.next() {
+            alpha?;
+            if parts.next().is_some() {
+                return None;
+            }
+        }
+        rgb.map(u32::from)
     };
     Some((red * 11 + green * 16 + blue * 5) / 32 < 192)
 }
@@ -156,6 +178,52 @@ mod tests {
     }
 
     #[test]
+    fn hex_colors_use_all_three_channels() {
+        let dark = |value| is_dark(&format!("[Colors:Window]\nBackgroundNormal={value}\n"));
+        for value in [
+            "#fff",
+            "#ffffff",
+            "#80ffffff",
+            "#fffffffff",
+            "#ffffffffffff",
+            "255, 255, 255, 40",
+        ] {
+            assert_eq!(dark(value), Some(false), "{value}");
+        }
+        for value in [
+            "#000",
+            "#000000",
+            "#ff000000",
+            "#000000000",
+            "#000000000000",
+        ] {
+            assert_eq!(dark(value), Some(true), "{value}");
+        }
+        assert_eq!(dark("#ff0"), Some(false));
+        assert_eq!(dark("#0ff"), Some(true));
+        assert_eq!(dark("#f0f"), Some(true));
+        assert_eq!(dark("#bfbfbf"), Some(true));
+        assert_eq!(dark("#c0c0c0"), Some(false));
+    }
+
+    #[test]
+    fn damaged_channels_do_not_decide_the_palette() {
+        for value in [
+            "4294967295,0,0",
+            "0,0,256",
+            "0,256,0",
+            "1,2,3,bad",
+            "1,2,3,4,5",
+            "1,2,3,999",
+            "#12345",
+            "#12é45",
+        ] {
+            let text = format!("[Colors:Window]\nBackgroundNormal={value}\n");
+            assert_eq!(is_dark(&text), None, "{value}");
+        }
+    }
+
+    #[test]
     fn a_plasma_scheme_stays_only_if_it_fits() {
         let temp = tempfile::tempdir().unwrap();
         let path = |name: &str| temp.path().join(name);
@@ -175,6 +243,13 @@ mod tests {
         fs::write(path("config/kdedefaults/kdeglobals"), DARK).unwrap();
         assert_eq!(ours(AppColors::Dark), "");
         // The user's own choice counts before the global theme's.
+        fs::write(
+            path("config/kdeglobals"),
+            "[Colors:Window]\nBackgroundNormal=#fff\n",
+        )
+        .unwrap();
+        assert!(ours(AppColors::Dark).contains("BreezeDark"));
+        assert_eq!(ours(AppColors::Light), "");
         fs::write(path("config/kdeglobals"), LIGHT).unwrap();
         assert!(ours(AppColors::Dark).contains("BreezeDark"));
         assert_eq!(ours(AppColors::Light), "");

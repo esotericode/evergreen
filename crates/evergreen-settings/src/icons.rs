@@ -5,9 +5,10 @@ use image::{ImageFormat, ImageReader, Limits};
 use resvg::{tiny_skia, usvg};
 use std::collections::{HashMap, HashSet};
 use std::{
-    env, fs,
+    env,
     fs::File,
     io::{Cursor, Read},
+    os::unix::fs::OpenOptionsExt,
     path::{Path, PathBuf},
 };
 
@@ -164,6 +165,23 @@ fn sizes(index: &str) -> Vec<&str> {
     dirs.into_iter().map(|(.., name)| name).collect()
 }
 
+// Files from a theme may be links. Check what we opened and do not
+// wait for a writer if a pipe took the place of a regular file.
+fn read(path: &Path) -> Option<Vec<u8>> {
+    let file = File::options()
+        .read(true)
+        .custom_flags(rustix::fs::OFlags::NONBLOCK.bits() as i32)
+        .open(path)
+        .ok()?;
+    let meta = file.metadata().ok()?;
+    if !meta.is_file() || meta.len() > MAX_BYTES {
+        return None;
+    }
+    let mut bytes = Vec::new();
+    file.take(MAX_BYTES + 1).read_to_end(&mut bytes).ok()?;
+    (bytes.len() <= MAX_BYTES as usize).then_some(bytes)
+}
+
 fn picture(dir: &Path, name: &str) -> Option<PathBuf> {
     ["png", "svg"]
         .into_iter()
@@ -185,15 +203,21 @@ fn find(name: &str, own: Option<&Path>, data: &[PathBuf]) -> Option<PathBuf> {
     let themed = THEMES.into_iter().find_map(|theme| {
         let roots: Vec<_> = bases.iter().map(|dir| dir.join(theme)).collect();
         // Only one copy describes the theme. The other folders add files.
-        let index = roots
-            .iter()
-            .find_map(|root| fs::read_to_string(root.join("index.theme")).ok())?;
         let roots: Vec<_> = roots.into_iter().filter(|root| root.is_dir()).collect();
-        sizes(&index).into_iter().find_map(|size| {
-            roots
-                .iter()
-                .find_map(|root| picture(&root.join(size), name))
-        })
+        for index in roots
+            .iter()
+            .filter_map(|root| String::from_utf8(read(&root.join("index.theme"))?).ok())
+        {
+            let dirs = sizes(&index);
+            if !dirs.is_empty() {
+                return dirs.into_iter().find_map(|size| {
+                    roots
+                        .iter()
+                        .find_map(|root| picture(&root.join(size), name))
+                });
+            }
+        }
+        None
     });
     themed.or_else(|| {
         let loose = bases.iter().cloned();
@@ -221,15 +245,7 @@ pub fn load_with(name: &str, own: Option<&Path>) -> Option<Handle> {
     if !path.is_file() {
         return None;
     }
-    let mut bytes = Vec::new();
-    File::open(&path)
-        .ok()?
-        .take(MAX_BYTES + 1)
-        .read_to_end(&mut bytes)
-        .ok()?;
-    if bytes.len() > MAX_BYTES as usize {
-        return None;
-    }
+    let bytes = read(&path)?;
     match path.extension()?.to_str()? {
         "png" => png(&bytes),
         "svg" => svg(&bytes),
@@ -285,6 +301,7 @@ pub fn svg(data: &[u8]) -> Option<Handle> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::fs;
 
     #[test]
     fn discard_late_icons_after_a_refresh() {
@@ -351,6 +368,52 @@ mod tests {
         assert_eq!(look("app"), Some(plain));
         let old = put(data[1].join("pixmaps/old.png"));
         assert_eq!(look("old"), Some(old));
+    }
+
+    #[test]
+    fn a_bad_theme_index_does_not_block_other_icons() {
+        use rustix::fs::{CWD, Mode, mkfifoat};
+        use std::os::unix::fs::symlink;
+        let root = tempfile::tempdir().unwrap();
+        let data = ["user", "system"].map(|dir| root.path().join(dir));
+        let [own, theme] = data.each_ref().map(|dir| dir.join("icons/hicolor"));
+        fs::create_dir_all(&own).unwrap();
+        fs::create_dir_all(theme.join("48/apps")).unwrap();
+        let icon = theme.join("48/apps/app.png");
+        let index = own.join("index.theme");
+        fs::write(&icon, "").unwrap();
+        fs::write(
+            theme.join("index.theme"),
+            "[Icon Theme]\n[48/apps]\nSize=48\n",
+        )
+        .unwrap();
+        let look = || find("app", None, &data);
+        assert_eq!(look().as_ref(), Some(&icon));
+        for broken in ["", "[Icon Theme]\nName=Test", "broken"] {
+            fs::write(&index, broken).unwrap();
+            assert_eq!(look().as_ref(), Some(&icon));
+        }
+        File::create(&index)
+            .unwrap()
+            .set_len(MAX_BYTES + 1)
+            .unwrap();
+        assert_eq!(look().as_ref(), Some(&icon));
+        fs::remove_file(&index).unwrap();
+        let pipe = own.join("pipe");
+        mkfifoat(CWD, &pipe, Mode::RUSR | Mode::WUSR).unwrap();
+        symlink(&pipe, &index).unwrap();
+        let (send, result) = std::sync::mpsc::channel();
+        let paths = data.clone();
+        std::thread::spawn(move || {
+            let _ = send.send(find("app", None, &paths));
+        });
+        let found = result
+            .recv_timeout(std::time::Duration::from_secs(3))
+            .unwrap();
+        assert_eq!(found.as_ref(), Some(&icon));
+        fs::remove_file(&index).unwrap();
+        symlink(theme.join("index.theme"), &index).unwrap();
+        assert_eq!(look(), Some(icon));
     }
 
     #[test]
