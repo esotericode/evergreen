@@ -62,6 +62,7 @@ struct Client {
     node: Node,
     proposed: bool,
     awaiting_focus: bool,
+    in_stack: bool,
     frame: Floating,
     location: Option<outputs::Location>,
     fullscreen: Option<Rect>,
@@ -310,11 +311,8 @@ impl State {
             input.focus.mapped(new_windows);
         }
         // Do not replay a launch suppressed by a layer, drag or recovery.
-        let mut linked = false;
         for client in &mut self.clients {
-            let waited = client.awaiting_focus;
             client.awaiting_focus &= allow_focus && client.visible() && client.frame.rect.is_none();
-            linked |= waited && !client.awaiting_focus && client.parent.is_some();
         }
         self.manage_shell();
         self.manage_frame_clicks();
@@ -333,7 +331,14 @@ impl State {
                 client.minimize(input);
             }
         }
-        for client in &self.clients {
+        // Focus can be decided before the first buffer (e.g. under Start).
+        // Stack a family when its members actually join the visible set,
+        // including on return to a workspace. Do not replay focus.
+        let mut joined = false;
+        for client in &mut self.clients {
+            let ready = !self.locked && client.visible() && client.task_ready();
+            joined |= ready && !client.in_stack;
+            client.in_stack = ready;
             if !client.proposed {
                 if self.private {
                     // Keep the recipient of typing visible. The focused
@@ -346,9 +351,8 @@ impl State {
                 }
             }
         }
-        // A dialog names its owner before it can be stacked. Without focus
-        // it would otherwise stay below the window that opened it.
-        let links_changed = std::mem::take(&mut self.links_changed) || linked;
+        let links_changed = std::mem::take(&mut self.links_changed)
+            || (joined && self.clients.iter().any(|c| c.parent.is_some()));
         for input in &mut self.inputs {
             if self.locked {
                 continue;
@@ -456,7 +460,8 @@ impl State {
                     && !client.frame.placed()
                     && let Some(owner) = before.iter().chain(after.iter()).find(|c| {
                         client.parent == Some(c.handle)
-                            && c.visible()
+                            && c.parked == client.parked
+                            && c.visibility == Visibility::Visible
                             && c.fullscreen.is_none()
                             && c.screen(&self.screens)
                                 .is_some_and(|s| s.output == screen.output)
@@ -570,6 +575,7 @@ impl Dispatch<Manager, ()> for State {
                     window: id,
                     proposed: false,
                     awaiting_focus: true,
+                    in_stack: false,
                     frame: Floating::default(),
                     location: None,
                     fullscreen: None,
@@ -613,9 +619,11 @@ impl Dispatch<Manager, ()> for State {
                 // The launcher may attach a new panel as soon as it sees
                 // the area report. Publish the recovered view first.
                 state.report_area();
-                // Focus and size requests both require a manage sequence.
+                // The first visible buffer can complete a family even
+                // when a layer or a drag already ruled out focus.
                 if state.clients.iter().any(|c| {
                     (c.awaiting_focus && c.frame.rect.is_some())
+                        || (!state.locked && !c.in_stack && c.visible() && c.task_ready())
                         || (c.fullscreen.is_none() && c.frame.fit_request().is_some())
                 }) {
                     manager.manage_dirty();

@@ -1406,6 +1406,36 @@ fn document_and_other_task_with(option: &str) -> Run {
 #[test]
 #[ignore = "requires private River, GTK 4, PyGObject, wev, grim and wtype"]
 fn gtk_dialog_of_an_inactive_document_opens_on_it_without_taking_the_keyboard() {
+    let mut run = side_by_side_document();
+    ask_in_background(&mut run);
+    expect_background_prompt(run);
+}
+
+#[test]
+#[ignore = "requires private River, GTK 4, PyGObject, wev, grim and wtype"]
+fn gtk_dialog_opened_during_start_is_above_its_inactive_owner_after_escape() {
+    let mut run = side_by_side_document();
+    run.keys(LAUNCHER_KEYS);
+    expect_launcher(&run, true);
+    ask_in_background(&mut run);
+    expect_launcher(&run, true);
+    run.expect_keyboard_return("first", |r| r.keys(&["-k", "Escape"]));
+    expect_background_prompt(run);
+}
+
+#[test]
+#[ignore = "requires private River, GTK 4, PyGObject, wev, grim and wtype"]
+fn gtk_dialog_opened_while_away_is_above_its_inactive_owner_on_return() {
+    let mut run = side_by_side_document();
+    run.keys(NEXT_WORKSPACE);
+    expect_tasks(&run, None, 0, &[]);
+    ask_in_background(&mut run);
+    expect_tasks(&run, None, 0, &[]);
+    run.expect_keyboard_return("first", |r| r.keys(PREVIOUS_WORKSPACE));
+    expect_background_prompt(run);
+}
+
+fn side_by_side_document() -> Run {
     let mut run = document_and_other_task_with("asks");
     let mut mouse = Mouse::new(&run.socket());
     run.keys(&["-M", "logo", "-k", "Left", "-m", "logo"]);
@@ -1413,14 +1443,25 @@ fn gtk_dialog_of_an_inactive_document_opens_on_it_without_taking_the_keyboard() 
     run.expect_new_event("count=2 focus=1", |_| press_at(&mut mouse, 320, 698, 0x110));
     run.keys(&["-M", "logo", "-k", "Right", "-m", "logo"]);
     run.expect("events", "right=1");
+    run
+}
+
+fn ask_in_background(run: &mut Run) {
     let ask = run.root().join("home/ask");
-    run.expect_new_event("count=3 focus=1", |_| fs::write(ask, "").unwrap());
-    expect_frame(&run, "a prompt on the left half only", |pixels| {
+    // A checkpoint includes placed windows even on the other workspace.
+    run.expect_new_event("checkpoint count=3 ", |_| fs::write(ask, "").unwrap());
+}
+
+fn expect_background_prompt(mut run: Run) {
+    run.expect("events", "count=3 focus=1");
+    expect_frame(&run, "a prompt over the left document", |pixels| {
         let rows = pixels.as_chunks::<3>().0.as_chunks::<1280>().0;
         let [mut on, mut off] = [0, 0];
         for row in rows {
             let count = |part: &[[u8; 3]]| part.iter().filter(|&&p| p == [180, 90, 40]).count();
-            on += count(&row[..640]);
+            // Half a screen-centered prompt could peek out behind the
+            // right task. Require pixels near the left document's center.
+            on += count(&row[240..400]);
             off += count(&row[640..]);
         }
         on > 1000 && off == 0
