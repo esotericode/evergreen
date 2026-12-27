@@ -164,3 +164,14 @@ fn hiding_an_icon_belongs_to_the_menu_itself() {
     menu.answer(Answer::Silent);
     assert_eq!(menu.rows(), [Row::Tuck]);
 }
+
+#[test]
+fn a_full_or_disconnected_menu_queue_cannot_report_success() {
+    let (mut menu, receiver) = open(true, root());
+    for _ in 0..4 {
+        menu.requests.try_send(Request::Show(0)).unwrap();
+    }
+    assert_eq!(menu.key(Named::Enter), Action::Failed);
+    drop(receiver);
+    assert_eq!(menu.choose(Row::Entry(3)), Action::Failed);
+}

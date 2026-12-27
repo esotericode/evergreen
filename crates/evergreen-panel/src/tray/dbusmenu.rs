@@ -180,9 +180,9 @@ impl Menu {
         self.layout(level).await
     }
 
-    async fn event(&self, id: i32, name: &str) {
+    async fn event(&self, id: i32, name: &str) -> bool {
         let body = (id, name, Variant::from(0_i32), 0_u32);
-        self.call(DEADLINE, "Event", &body).await;
+        self.call(DEADLINE, "Event", &body).await.is_some()
     }
 
     async fn changes(&self) -> zbus::Result<MessageStream> {
@@ -280,8 +280,11 @@ pub async fn serve(
             }
             Some(end) => {
                 let work = async {
-                    if let Some(Request::Choose(id)) = end {
-                        menu.event(id, "clicked").await;
+                    if let Some(Request::Choose(id)) = end
+                        && !menu.event(id, "clicked").await
+                    {
+                        // The menu has closed. Never retry an uncertain click.
+                        let _ = output.send(Change::ActionFailed).await;
                     }
                     menu.event(level, "closed").await;
                 };

@@ -40,6 +40,7 @@ pub enum Change {
     Unavailable,
     /// What the application says about the menu with this token.
     Menu(u64, Answer),
+    ActionFailed,
     /// The icon has nothing to activate. Its menu opens instead.
     MenuOnly(u64),
     Enter(u64),
@@ -53,6 +54,7 @@ pub enum Change {
 pub enum Click {
     None,
     Activated,
+    Failed,
     Menu(u64),
 }
 
@@ -194,6 +196,7 @@ impl Tray {
             }
             // The panel opens these.
             Change::Menu(..) => {}
+            Change::ActionFailed => return Click::Failed,
             Change::MenuOnly(id) => return Click::Menu(id),
             Change::Press(id) => self.pressed = Some(id),
             Change::Release(id) => {
@@ -201,8 +204,11 @@ impl Tray {
                     if self.menu_only(id) {
                         return Click::Menu(id);
                     }
-                    self.activate(id);
-                    return Click::Activated;
+                    return if self.activate(id) {
+                        Click::Activated
+                    } else {
+                        Click::Failed
+                    };
                 }
             }
         }
@@ -214,12 +220,12 @@ impl Tray {
         self.hover = None;
     }
 
-    pub fn activate(&self, id: u64) {
-        if self.icon(id).is_some()
-            && let Some(sender) = &self.commands
-        {
-            let _ = sender.try_send(Command::Activate(id));
-        }
+    pub fn activate(&self, id: u64) -> bool {
+        self.icon(id).is_some()
+            && self
+                .commands
+                .as_ref()
+                .is_some_and(|sender| sender.try_send(Command::Activate(id)).is_ok())
     }
 
     pub fn menu_only(&self, id: u64) -> bool {
@@ -227,7 +233,7 @@ impl Tray {
     }
 
     /// Ask for the menu of an icon. It opens with the first answer.
-    pub fn ask(&mut self, id: u64, inset: i32, keyboard: bool) {
+    pub fn ask(&mut self, id: u64, inset: i32, keyboard: bool) -> bool {
         let (requests, receiver) = mpsc::channel(4);
         self.token += 1;
         self.pending = None;
@@ -245,6 +251,7 @@ impl Tray {
                 requests,
             });
         }
+        self.pending.is_some()
     }
 
     /// Nothing may open late, over something else.
@@ -488,6 +495,18 @@ pub fn start(supervised: bool) -> Task<Message> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_busy_tray_does_not_claim_to_have_sent_a_click() {
+        let mut tray = Tray::default();
+        let (sender, _actions) = mpsc::channel(1);
+        tray.update(Change::Connected(sender));
+        tray.update(Change::Icons(vec![(1, Icon::default())]));
+        assert!(tray.ask(1, 12, true));
+        assert!(!tray.ask(1, 12, true));
+        tray.update(Change::Press(1));
+        assert_eq!(tray.update(Change::Release(1)), Click::Failed);
+    }
 
     #[test]
     fn a_replacement_or_pointer_exit_cancels_activation() {

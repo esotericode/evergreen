@@ -147,8 +147,22 @@ impl Fake {
         Ok((1, (parent, Values::new(), children)))
     }
 
-    fn event(&self, id: i32, event: &str, _data: Variant<'_>, _time: u32) {
+    async fn event(
+        &self,
+        id: i32,
+        event: &str,
+        _data: Variant<'_>,
+        _time: u32,
+    ) -> zbus::fdo::Result<()> {
         self.log.lock().unwrap().push(format!("{event} {id}"));
+        if event == "clicked" {
+            match id {
+                1 => return Err(zbus::fdo::Error::Failed("refused".into())),
+                4 => sleep(DEADLINE * 2).await,
+                _ => {}
+            }
+        }
+        Ok(())
     }
 
     #[zbus(signal)]
@@ -214,6 +228,7 @@ async fn a_menu_follows_the_application_and_the_choice() {
         assert_eq!(next().await, Answer::Entries(0, quit));
         requests.send(Request::Choose(3)).await.unwrap();
         task.await.unwrap();
+        assert!(answers.next().await.is_none());
         let log = log.lock().unwrap();
         assert_eq!(
             log.join(", "),
@@ -221,12 +236,24 @@ async fn a_menu_follows_the_application_and_the_choice() {
         );
     };
     timeout(Duration::from_secs(10), work).await.unwrap();
+    // A rejected or slow click gives one answer even after the menu closes.
+    for choice in [1, 4] {
+        let (requests, mut answers, task) = start(ITEM);
+        assert!(matches!(answers.next().await, Some(Change::Menu(..))));
+        requests.send(Request::Choose(choice)).await.unwrap();
+        timeout(Duration::from_secs(5), task)
+            .await
+            .unwrap()
+            .unwrap();
+        assert!(matches!(answers.next().await, Some(Change::ActionFailed)));
+        assert!(answers.next().await.is_none());
+    }
     // This icon has nothing to activate. Nobody is at the second address.
     use crate::tray::host::activate;
-    assert_eq!(activate(host.clone(), item(ITEM)).await, Some(1));
+    assert_eq!(activate(host.clone(), item(ITEM)).await, Ok(Some(1)));
     assert_eq!(
         activate(host.clone(), Item::new(":1.999", ITEM)).await,
-        None
+        Err(())
     );
     for (path, expected) in [("/Plain", Answer::NoMenu), ("/Broken", Answer::Silent)] {
         let (_requests, mut answers, _task) = start(path);

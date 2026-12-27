@@ -50,7 +50,7 @@ fn invalidate(slots: &mut [Slot], msg: &zbus::Message) {
 }
 
 /// Some applications only have a menu, and refuse to be activated.
-pub(super) async fn activate(conn: Connection, item: Item) -> Option<u64> {
+pub(super) async fn activate(conn: Connection, item: Item) -> Result<Option<u64>, ()> {
     let call = conn.call_method(
         Some(item.owner.as_str()),
         item.path.as_str(),
@@ -68,9 +68,10 @@ pub(super) async fn activate(conn: Connection, item: Item) -> Option<u64> {
                 | fdo::Error::NotSupported(_)
                 | fdo::Error::Failed(_)
         ),
+        Ok(Ok(_)) => return Ok(None),
         _ => false,
     };
-    refused.then_some(item.id)
+    if refused { Ok(Some(item.id)) } else { Err(()) }
 }
 
 struct Slot {
@@ -168,16 +169,28 @@ pub async fn run(output: &mut Sender<Change>) -> zbus::Result<()> {
                             menus.spawn(dbusmenu::serve(conn.clone(), item, token, requests, output));
                         }
                     }
-                    Command::Activate(_) | Command::Menu(..) => {}
+                    Command::Activate(_) | Command::Menu(..) => {
+                        if output.send(Change::ActionFailed).await.is_err() { break; }
+                    }
                 }
                 false
             }
             Some(result) = calls.join_next() => {
-                let Ok(Some(id)) = result else { continue };
-                if let Some(slot) = slots.iter_mut().find(|slot| slot.item.id == id) {
-                    slot.refuses = true;
-                }
-                if output.send(Change::MenuOnly(id)).await.is_err() {
+                let change = match result {
+                    Ok(Ok(None)) => continue,
+                    Ok(Ok(Some(id))) => {
+                        let Some(slot) = slots.iter_mut().find(|slot| slot.item.id == id) else { continue };
+                        // Try the menu once. Do not loop if its Open also failed.
+                        if slot.refuses || slot.icon.menu_only {
+                            Change::ActionFailed
+                        } else {
+                            slot.refuses = true;
+                            Change::MenuOnly(id)
+                        }
+                    }
+                    _ => Change::ActionFailed,
+                };
+                if output.send(change).await.is_err() {
                     break;
                 }
                 true

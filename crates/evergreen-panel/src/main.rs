@@ -613,15 +613,24 @@ impl Panel {
         self.open_menu(None, inset)
     }
 
+    fn ask_tray(&mut self, id: u64, inset: i32, keyboard: bool) -> Task<Message> {
+        if self.tray.ask(id, inset, keyboard) {
+            Task::none()
+        } else {
+            self.show_notice(feedback::Notice::TrayFailed)
+        }
+    }
+
     fn app_action(&mut self, action: tray::app_menu::Action) -> Task<Message> {
         use tray::app_menu::Action;
         match action {
             Action::Stay => self.fit_app_menu(),
             Action::Close => self.dismiss(),
-            Action::Activate(item) => {
-                self.tray.activate(item);
-                self.dismiss()
-            }
+            Action::Activate(item) if self.tray.activate(item) => self.dismiss(),
+            Action::Activate(_) | Action::Failed => Task::batch([
+                self.dismiss(),
+                self.show_notice(feedback::Notice::TrayFailed),
+            ]),
             Action::Tuck(item) => {
                 let save = self.tray.tuck(item);
                 Task::batch([self.dismiss(), save])
@@ -669,18 +678,9 @@ impl Panel {
             }
             tray::Action::Stay => Task::none(),
             tray::Action::Close => self.dismiss(),
-            tray::Action::Menu(id) => {
-                self.tray.ask(id, 12, true);
-                Task::none()
-            }
-            tray::Action::Activate(id) if self.tray.menu_only(id) => {
-                self.tray.ask(id, 12, true);
-                Task::none()
-            }
-            tray::Action::Activate(id) => {
-                self.tray.activate(id);
-                self.dismiss()
-            }
+            tray::Action::Menu(id) => self.ask_tray(id, 12, true),
+            tray::Action::Activate(id) if self.tray.menu_only(id) => self.ask_tray(id, 12, true),
+            tray::Action::Activate(id) => self.app_action(tray::app_menu::Action::Activate(id)),
             tray::Action::Resize => {
                 self.tray.cancel();
                 self.resize(self.menu.tray.as_ref().map(tray::Menu::size))
@@ -1023,7 +1023,9 @@ impl Panel {
             {
                 return self.open_tray(false);
             }
-            Message::TrayMenu(id) if self.menu.tray.is_some() => self.tray.ask(id, 12, false),
+            Message::TrayMenu(id) if self.menu.tray.is_some() => {
+                return self.ask_tray(id, 12, false);
+            }
             Message::TrayMenu(id) if self.menu.popup.is_none() && self.ready() => {
                 return tray::locate(id, self.direction, self.bar_width);
             }
@@ -1035,7 +1037,7 @@ impl Panel {
                 self.tray.late = Some(id);
             }
             Message::TrayMenuAt(id, inset) if self.menu.popup.is_none() => {
-                self.tray.ask(id, inset, false);
+                return self.ask_tray(id, inset, false);
             }
             Message::AppMenu(id, row) if self.menu.popup == Some(id) => {
                 if let Some(app) = &mut self.menu.app {
@@ -1062,6 +1064,7 @@ impl Panel {
                 match self.tray.update(change) {
                     tray::Click::Activated if self.menu.tray.is_some() => return self.dismiss(),
                     tray::Click::Menu(id) => return self.handle(Message::TrayMenu(id)),
+                    tray::Click::Failed => return self.show_notice(feedback::Notice::TrayFailed),
                     _ => {}
                 }
                 let programs = if ready {
