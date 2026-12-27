@@ -1516,3 +1516,17 @@ Use a second entry for additional work on the same ID. Evidence should let anoth
 - Evidence — 381 unit tests, 116 session cases, 38 panel cases and the hosted checks. The packaged programs were tried with windows, Settings, copying and shortcuts. `cargo audit` finds no vulnerability. All 26 files verified on each computer. The second agent tried Evergreen's use of systemd 263 in a virtual machine.
 - Remaining — Nobody has signed in to it yet. Sleep has not been tried with the new kernel.
 - Resume — Release 39 (`1b363df`) is the way back. Sign out of Evergreen before changing releases.
+
+### 2026-12-27 · Reviews by a second agent, fifth part
+
+- State — [#110](https://github.com/esotericode/evergreen/pull/110), when the disk is full or read-only, Settings, Start and screenshots say so instead of claiming that a file cannot be read. [#111](https://github.com/esotericode/evergreen/pull/111), a screenshot appears under its name only when it is complete, and a failed one never removes a file of another program. [#108](https://github.com/esotericode/evergreen/pull/108), checks read the state of the taskbar in both forms the window manager sends.
+- Evidence — Tried with a full and a read-only file system. Nothing saved before was lost. On an idle desktop only the panel wakes, about seven times a minute and all at the change of the minute. The other parts did not wake at all.
+- Remaining — A media key that a player refuses says nothing ([#113](https://github.com/esotericode/evergreen/pull/113), waits for release 42). Leads from reading the code, none seen in use: a second panel shortcut or a fifth taskbar action at the same instant, media keys while the bus reconnects, a paste that times out after two seconds, a wallpaper preview that failed once, a third power request during a stalled check, and an opposite brightness step during a fast repeat.
+- Resume — Go through these leads one by one.
+
+### 2026-12-27 · Release 41
+
+- State — Release 40 with the fixes above. Not installed.
+- Evidence — 384 unit tests, 116 session cases and 38 panel cases on kernel 7.4 and systemd 263. `cargo audit` finds no vulnerability.
+- Remaining — The maintainer will try it.
+- Resume — Release 40 (`e504513`) is the way back.
