@@ -6,6 +6,10 @@ use crate::{
     river_window_v1::Edges,
 };
 use evergreen_state::layout::Placement;
+use std::time::{Duration, Instant};
+
+/// How long a restored window may take to report its real minimum.
+const SETTLE: Duration = Duration::from_secs(1);
 
 #[derive(Debug, Clone, Copy, Default)]
 pub struct Limits {
@@ -292,6 +296,11 @@ pub struct Floating {
     pub dimensions: Option<(i32, i32)>,
     pub proposal: Option<(Rect, Edges)>,
     pub resizing: bool,
+    // The size to return to is ours. The application never had one.
+    pub guessed: bool,
+    // The earlier size, if a larger minimum prevented it. GTK 3 reports one
+    // while a window has no shadow and corrects it just after the restore.
+    wanted: Option<(Rect, Instant)>,
     // Only an explicit free move can opt out of full containment, and
     // only on the output and work area where the window was dropped.
     partial_area: Option<Rect>,
@@ -342,6 +351,9 @@ impl Floating {
         if let Some(placed) = &mut self.placed {
             placed.normal.translate(from, to);
         }
+        if let Some((earlier, _)) = &mut self.wanted {
+            earlier.translate(from, to);
+        }
     }
 
     pub fn placement(&self) -> Placement {
@@ -368,6 +380,10 @@ impl Floating {
     }
 
     pub fn restore_target(&self, area: Rect) -> Rect {
+        self.restore_within(self.limits, area)
+    }
+
+    fn restore_within(&self, limits: Limits, area: Rect) -> Rect {
         // Some clients request maximization before supplying their first size.
         let normal = self.normal().unwrap_or_else(|| {
             let width = area.width - area.width / 4;
@@ -380,12 +396,34 @@ impl Floating {
                 height,
             }
         });
-        self.position(normal.constrained_size(self.limits, area), area)
+        self.position(normal.constrained_size(limits, area), area)
     }
 
-    pub fn restore(&mut self, target: Rect) {
+    // Where the window was, even if its minimum has grown since.
+    fn earlier(&self, area: Rect) -> Rect {
+        let mut limits = self.limits;
+        if let Some(own) = self.normal().filter(|_| !self.guessed) {
+            limits.min = (limits.min.0.min(own.width), limits.min.1.min(own.height));
+        }
+        self.restore_within(limits, area)
+    }
+
+    pub fn restore(&mut self, target: Rect, earlier: Rect) {
+        self.wanted = (earlier.width < target.width || earlier.height < target.height)
+            .then(|| (earlier, Instant::now()));
         self.placed = None;
         self.proposal = Some((target, Edges::empty()));
+    }
+
+    /// The pointer took the window to a new place, or gave it a new size.
+    pub fn moved(&mut self, (x, y): (i32, i32), edges: Edges) {
+        self.guessed = false;
+        if !edges.is_empty() {
+            // Never undo a size the user has just chosen.
+            self.wanted = None;
+        } else if let Some((earlier, _)) = &mut self.wanted {
+            (earlier.x, earlier.y) = (x, y);
+        }
     }
 
     pub fn apply_target(&mut self, target: Target, normal: Rect) -> Rect {
@@ -417,11 +455,14 @@ impl Floating {
             if self.placed.as_ref().is_some_and(|p| p.target == target) {
                 return None;
             }
-            let normal = self.normal().unwrap_or_else(|| self.restore_target(area));
+            let normal = self.normal().unwrap_or_else(|| {
+                self.guessed = true;
+                self.restore_target(area)
+            });
             Some(self.apply_target(target, normal))
         } else if self.placed() {
             let target = self.restore_target(area);
-            self.restore(target);
+            self.restore(target, self.earlier(area));
             Some(target)
         } else {
             None
@@ -434,8 +475,16 @@ impl Floating {
         let target = if let Some(placed) = &self.placed {
             placed.target.content
         } else {
+            // configure() may have started this restore already.
+            let started = self
+                .wanted
+                .filter(|(_, since)| placement.is_some() && since.elapsed() < SETTLE);
+            let earlier = match started {
+                Some((earlier, _)) => earlier,
+                None => self.earlier(area),
+            };
             let normal = placement.unwrap_or_else(|| self.restore_target(area));
-            self.restore(normal);
+            self.restore(normal, earlier);
             normal
         };
         // River can repeat the old fullscreen buffer after a redraw timeout.
@@ -457,6 +506,7 @@ impl Floating {
 
     // Bounds are advisory. Offer one smaller size if a client still overflows.
     // A client can ignore a proposal or have a minimum larger than the output.
+    // Offer the earlier size once the minimum allows it again.
     pub fn fit_request(&self) -> Option<(i32, i32)> {
         let r = self.rect?;
         let (w, h) = self.bounds?;
@@ -470,15 +520,37 @@ impl Floating {
                 size
             }
         };
-        let width = limit(r.width, w, self.limits.min.0, self.limits.max.0);
-        let height = limit(r.height, h, self.limits.min.1, self.limits.max.1);
+        let (min, max) = (self.limits.min, self.limits.max);
+        let (width, height) = match self.wanted {
+            Some((own, since)) if self.proposal.is_none() && since.elapsed() < SETTLE => {
+                (own.width.max(min.0), own.height.max(min.1))
+            }
+            _ => (r.width, r.height),
+        };
+        let width = limit(width, w, min.0, max.0);
+        let height = limit(height, h, min.1, max.1);
         ((width, height) != (r.width, r.height)).then_some((width, height))
     }
 
     pub fn take_fit_request(&mut self) -> Option<(i32, i32)> {
-        let size = self.fit_request()?;
-        self.tried_fit = true;
-        Some(size)
+        let size = self.fit_request();
+        if self.proposal.is_none()
+            && let Some((own, since)) = self.wanted
+        {
+            if let Some((width, height)) = size {
+                let target = Rect {
+                    width,
+                    height,
+                    ..own
+                };
+                self.proposal = Some((target, Edges::empty()));
+                self.wanted = None;
+            } else if since.elapsed() >= SETTLE {
+                self.wanted = None;
+            }
+        }
+        self.tried_fit |= size.is_some();
+        size
     }
 
     pub fn place(&mut self, area: Rect, moving: bool) -> Option<Rect> {
@@ -490,10 +562,18 @@ impl Floating {
                 // size. A move without a size change completes immediately.
                 let size = (width, height);
                 let unchanged = self.rect.is_some_and(|r| (r.width, r.height) == size);
+                let actual = anchor.sized(size, edges);
                 if !edges.is_empty() || !unchanged || size == (anchor.width, anchor.height) {
                     self.proposal = None;
+                    // Firefox ignores our guess and uses its own size.
+                    if std::mem::take(&mut self.guessed) && edges.is_empty() {
+                        actual.over(anchor)
+                    } else {
+                        actual
+                    }
+                } else {
+                    actual
                 }
-                anchor.sized(size, edges)
             } else if let Some(current) = self.rect {
                 Rect {
                     width,
@@ -729,7 +809,10 @@ mod tests {
     #[test]
     fn impossible_snap_keeps_previous_placement_or_restores_after_shrink() {
         let mut f = Floating {
-            rect: Some(START),
+            rect: Some(Rect {
+                width: 401,
+                ..START
+            }),
             limits: Limits {
                 min: (401, 100),
                 max: (0, 0),
@@ -816,7 +899,7 @@ mod tests {
             rect: Some(AREA),
             ..Default::default()
         };
-        f.restore(START);
+        f.restore(START, START);
         for _ in 0..2 {
             f.dimensions = Some((AREA.width, AREA.height));
             assert_eq!(f.place(AREA, false), Some(AREA));
@@ -835,7 +918,7 @@ mod tests {
 
         // No size change was requested, so one response completes the move.
         let moved = Rect { x: -600, ..actual };
-        f.restore(moved);
+        f.restore(moved, moved);
         f.dimensions = Some((298, 198));
         assert_eq!(f.place(AREA, false), Some(moved));
         assert!(f.proposal.is_none());
@@ -931,15 +1014,78 @@ mod tests {
             min: (340, 180),
             max: (600, 190),
         };
-        assert_eq!(
-            f.configure(AREA, false),
-            Some(Rect {
-                width: 340,
-                height: 190,
-                ..START
-            })
-        );
+        f.update_bounds((AREA.width, AREA.height));
+        let needed = Rect {
+            width: 340,
+            height: 190,
+            ..START
+        };
+        assert_eq!(f.configure(AREA, false), Some(needed));
         assert!(!f.placed());
+        f.dimensions = Some((340, 190));
+        assert_eq!(f.place(AREA, false), Some(needed));
+        // The application really needs that much.
+        assert_eq!(f.take_fit_request(), None);
+    }
+
+    #[test]
+    fn a_minimum_that_grew_while_maximized_does_not_enlarge_the_restored_window() {
+        let mut f = Floating {
+            rect: Some(START),
+            limits: Limits {
+                min: (START.width, START.height),
+                max: (0, 0),
+            },
+            bounds: Some((AREA.width, AREA.height)),
+            ..Default::default()
+        };
+        for kind in [Placement::Left, Placement::Maximized] {
+            f.request = Some(kind);
+            let target = f.configure(AREA, false).unwrap();
+            f.dimensions = Some((target.width, target.height));
+            f.place(AREA, false);
+            f.limits.min = (START.width, START.height + 52);
+            f.request = Some(Placement::Normal);
+            let height = START.height + 52;
+            let large = Rect { height, ..START };
+            assert_eq!(f.configure(AREA, false), Some(large));
+            assert_eq!(f.take_fit_request(), None);
+            f.dimensions = Some((large.width, large.height));
+            assert_eq!(f.place(AREA, false), Some(large));
+            assert_eq!(f.take_fit_request(), None);
+            // Now it reports the real one again.
+            f.limits.min = (START.width, START.height);
+            assert_eq!(f.take_fit_request(), Some((START.width, START.height)));
+            f.dimensions = Some((START.width, START.height));
+            assert_eq!(f.place(AREA, false), Some(START));
+            assert_eq!(f.take_fit_request(), None);
+        }
+    }
+
+    #[test]
+    fn a_window_that_opened_maximized_is_centered_at_the_size_it_chooses() {
+        for (size, expected) in [((700, 500), (-750, 58)), ((760, 580), (-780, 30))] {
+            let mut f = Floating {
+                request: Some(Placement::Maximized),
+                ..Default::default()
+            };
+            f.configure(AREA, false);
+            f.dimensions = Some((AREA.width, AREA.height));
+            f.place(AREA, false);
+            f.request = Some(Placement::Normal);
+            let offer = f.configure(AREA, false).unwrap();
+            assert_eq!((offer.width, offer.height), (600, 417));
+            // The old frame can come once more.
+            f.dimensions = Some((AREA.width, AREA.height));
+            f.place(AREA, false);
+            f.dimensions = Some(size);
+            let r = f.place(AREA, false).unwrap();
+            assert_eq!((r.x, r.y), expected);
+            // From now on it has a place of its own.
+            f.dimensions = Some((640, 480));
+            let r = f.place(AREA, false).unwrap();
+            assert_eq!((r.x, r.y), expected);
+        }
     }
 
     #[test]
@@ -1241,5 +1387,64 @@ mod tests {
                 ..START
             })
         );
+    }
+    // GTK 3 has just been restored and still reports its wrong minimum.
+    fn waiting_for_its_minimum() -> (Floating, Rect) {
+        let own = Rect {
+            x: -600,
+            y: 150,
+            width: 330,
+            height: 230,
+        };
+        let mut frame = Floating {
+            rect: Some(own),
+            bounds: Some((AREA.width, AREA.height)),
+            request: Some(Placement::Maximized),
+            ..Default::default()
+        };
+        frame.dimensions = frame.configure(AREA, false).map(|r| (r.width, r.height));
+        frame.place(AREA, false);
+        frame.limits.min = (330, 315);
+        frame.request = Some(Placement::Normal);
+        frame.configure(AREA, false).unwrap();
+        frame.dimensions = Some((330, 315));
+        frame.place(AREA, false);
+        assert_eq!(frame.take_fit_request(), None);
+        (frame, own)
+    }
+
+    #[test]
+    fn a_late_minimum_keeps_the_place_on_another_output() {
+        let (mut frame, own) = waiting_for_its_minimum();
+        frame.translate((AREA.x, AREA.y), (AREA.x + 1600, AREA.y));
+        frame.limits.min = (330, 230);
+        frame.dimensions = frame.take_fit_request();
+        let next = Rect {
+            x: AREA.x + 1600,
+            ..AREA
+        };
+        let expected = Rect {
+            x: own.x + 1600,
+            ..own
+        };
+        assert_eq!(frame.place(next, false), Some(expected));
+    }
+
+    #[test]
+    fn a_late_minimum_never_undoes_a_deliberate_size() {
+        let (mut frame, own) = waiting_for_its_minimum();
+        let wider = Rect {
+            width: 440,
+            height: 315,
+            ..own
+        };
+        frame.resizing = true;
+        frame.moved((wider.x, wider.y), Edges::Right);
+        frame.proposal = Some((wider, Edges::Right));
+        frame.dimensions = Some((440, 315));
+        frame.place(AREA, false);
+        frame.resizing = false;
+        frame.limits.min = (330, 230);
+        assert_eq!(frame.take_fit_request(), None);
     }
 }

@@ -150,6 +150,7 @@ impl Client {
         // normal size. Use the same fallback as a first-map maximize.
         if self.frame.rect.is_none() {
             self.frame.rect = Some(self.frame.restore_target(self.content_area(work)));
+            self.frame.guessed = true;
         }
         self.frame.configure(work, self.chrome.is_some());
         self.chrome = None;
