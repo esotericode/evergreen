@@ -108,6 +108,8 @@ impl Editor {
     pub fn reload(&mut self, lists: Result<Lists, &'static str>) {
         match lists {
             Err(error) => {
+                // Return to the list where the read error is visible.
+                self.back();
                 self.saved = None;
                 self.error = Some(error);
             }
@@ -212,14 +214,17 @@ impl Editor {
     }
 
     pub fn update(&mut self, action: Action) -> Task<Message> {
+        // A queued choice can arrive after the list has become unreadable.
+        if self.saved.is_none() {
+            return Task::none();
+        }
         match action {
             Action::Toggle(index) => self.toggle(index),
-            Action::Open if self.saved.is_some() => {
+            Action::Open => {
                 self.query = Some(String::new());
                 self.hit = 0;
                 return operation::focus(SEARCH);
             }
-            Action::Open => (),
             Action::Back => self.back(),
             Action::Filter(query) => {
                 self.query = Some(query);
@@ -250,6 +255,9 @@ impl Editor {
 
     pub fn key(&mut self, key: Named) -> Task<Message> {
         use Named::*;
+        if self.saved.is_none() {
+            return Task::none();
+        }
         if self.query.is_some() {
             let last = self.results().count().saturating_sub(1);
             match key {
@@ -502,7 +510,32 @@ mod tests {
         let mut editor = Editor::default();
         editor.refresh(vec![app("tray")], vec![]);
         editor.reload(Err("Invalid startup.toml"));
-        editor.toggle(0);
-        assert!(editor.save().is_none());
+        let before = state(&editor);
+        for key in [Named::Space, Named::Enter, Named::Escape] {
+            let _ = editor.key(key);
+            assert_eq!(state(&editor), before);
+            assert_eq!(editor.error, Some("Invalid startup.toml"));
+            assert!(editor.save().is_none());
+        }
+
+        editor.reload(Ok(Lists::default()));
+        let _ = editor.key(Named::Space);
+        assert_ne!(state(&editor), before);
+        assert!(editor.dirty());
+    }
+
+    #[test]
+    fn an_invalid_reload_closes_the_chooser_and_blocks_late_actions() {
+        let mut editor = Editor::default();
+        editor.refresh(vec![app("tray")], vec![app("mail")]);
+        editor.reload(Ok(Lists::default()));
+        let _ = editor.update(Action::Open);
+        assert!(editor.query.is_some());
+        editor.reload(Err("Cannot read settings file"));
+        let _ = editor.update(Action::Pick("mail.desktop".to_owned()));
+        let _ = editor.update(Action::Toggle(0));
+        assert!(editor.query.is_none());
+        assert_eq!(state(&editor), [("tray".into(), true)]);
+        assert_eq!(editor.error, Some("Cannot read settings file"));
     }
 }
