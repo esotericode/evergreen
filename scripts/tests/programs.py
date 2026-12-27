@@ -93,8 +93,22 @@ def files(home):
                XDG_DATA_DIRS="/check/share:/usr/local/share:/usr/share")
     ask = lambda *args: sp.run(args, env=env, capture_output=True, text=True, timeout=9).stdout.strip()
     tried = 0
-    for kind in ("text/plain", "text/x-python", "application/json", "application/xml", "image/png",
-                 "video/mp4", "audio/flac", "application/pdf", "application/zip", "inode/directory"):
+    # A resolver can faithfully open a picture in a browser if the shipped
+    # list is wrong. Check the intended defaults independently of that list.
+    preferred = {
+        "text/plain": "org.kde.kate.desktop",
+        "text/x-python": "org.kde.kate.desktop",
+        "application/json": "org.kde.kate.desktop",
+        "application/xml": "org.kde.kate.desktop",
+        "image/png": "org.kde.gwenview.desktop",
+        "video/mp4": "org.kde.haruna.desktop",
+        "audio/flac": "org.kde.elisa.desktop",
+        "application/pdf": "org.kde.okular.desktop",
+        "application/zip": "org.kde.ark.desktop",
+        "inode/directory": "org.kde.dolphin.desktop",
+    }
+    for kind, name in preferred.items():
+        assert listed[kind][0] == name, (kind, name, listed[kind])
         first = [name for name in listed[kind] if Path("/usr/share/applications", name).exists()][:1]
         if first:
             tried += 1
