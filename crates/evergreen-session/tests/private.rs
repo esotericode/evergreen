@@ -5481,6 +5481,37 @@ fn tray_icon(run: &Run, color: [u8; 3]) -> u32 {
 
 #[test]
 #[ignore = "requires private River, Gio, wev, wtype and grim"]
+fn gtk_tray_asks_a_slow_program_again() {
+    let mut run = Run::start(
+        &binaries()[0],
+        &[
+            "--",
+            "sh",
+            "-ec",
+            r#"exec python3 -u -c "$1""#,
+            "tray",
+            include_str!("fixtures/tray.py"),
+        ],
+    );
+    run.expect("events", "tray items=2 unavailable=1");
+    // It answers from now on, but does not say so.
+    fs::write(run.root().join("home/recover-quietly"), "").unwrap();
+    run.expect("client", "item answers again");
+    expect_frame(&run, "both status icons", |pixels| {
+        let row = &pixels[(698 * 1280 + 960) * 3..(698 * 1280 + 1210) * 3];
+        let green = row
+            .as_chunks::<3>()
+            .0
+            .iter()
+            .filter(|p| **p == [20, 190, 90]);
+        green.count() == 40
+    });
+    kill_process(Pid::from_child(&run.child), Signal::INT).unwrap();
+    run.finish(true);
+}
+
+#[test]
+#[ignore = "requires private River, Gio, wev, wtype and grim"]
 fn gtk_tray_registration_timeout_owner_loss_and_panel_restart() {
     let mut run = Run::start(
         &binaries()[0],
