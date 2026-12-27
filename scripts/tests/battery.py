@@ -5,6 +5,7 @@ from pathlib import Path
 import re
 import subprocess as sp
 import sys
+import time
 
 BUS = Path("/run/evergreen-bus")
 UPOWER = "org.freedesktop.UPower"
@@ -19,7 +20,11 @@ STATES = {
     "battery": (False, 73.0, 2, 1, 11_460, 0),
     "low": (False, 18.0, 2, 3, 2_400, 0),
     "critical": (False, 4.0, 2, 4, 420, 0),
+    "empty": (False, 2.0, 2, 5, 120, 0),
+    "weak": (True, 4.0, 2, 4, 420, 0),
 }
+# A wireless mouse: its charge, or nothing while it sleeps.
+MOUSE = {"mouse-low": 8.0, "mouse-away": None, "mouse-full": 95.0}
 
 
 def serve():
@@ -28,10 +33,17 @@ def serve():
 
     properties = "org.freedesktop.DBus.Properties"
     root, display = "/org/freedesktop/UPower", "/org/freedesktop/UPower/devices/DisplayDevice"
+    mouse_path = "/org/freedesktop/UPower/devices/mouse_1"
     bus = Gio.DBusConnection.new_for_address_sync(
         os.environ["DBUS_SYSTEM_BUS_ADDRESS"], Gio.DBusConnectionFlags.AUTHENTICATION_CLIENT
         | Gio.DBusConnectionFlags.MESSAGE_BUS_CONNECTION, None, None)
-    now = None
+    now = mouse = None
+
+    def wireless():
+        return {"PowerSupply": GLib.Variant("b", False), "IsPresent": GLib.Variant("b", True),
+                "Model": GLib.Variant("s", "Wireless Mouse"), "Percentage": GLib.Variant("d", mouse),
+                "State": GLib.Variant("u", 2), "WarningLevel": GLib.Variant("u", 3 if mouse <= 10 else 1),
+                "BatteryLevel": GLib.Variant("u", 1)}
 
     def device():
         if now is None:
@@ -44,6 +56,12 @@ def serve():
     def method(_bus, _sender, path, _interface, member, _params, reply):
         if member == "GetAll" and path == display:
             reply.return_value(GLib.Variant("(a{sv})", (device(),)))
+        elif member == "GetAll" and path == mouse_path and mouse is not None:
+            reply.return_value(GLib.Variant("(a{sv})", (wireless(),)))
+        elif member == "EnumerateDevices":
+            reply.return_value(GLib.Variant("(ao)", ([] if mouse is None else [mouse_path],)))
+        elif member == "GetCriticalAction":
+            reply.return_value(GLib.Variant("(s)", ("PowerOff",)))
         elif member == "Get" and path == root:
             on_battery = now is not None and not now[0]
             reply.return_value(GLib.Variant("(v)", (GLib.Variant("b", on_battery),)))
@@ -55,7 +73,7 @@ def serve():
                       member, args, None, Gio.DBusCallFlags.NONE, 2000, None)
 
     def event(source, _condition):
-        nonlocal now
+        nonlocal now, mouse
         # Several lines may arrive together.
         lines = os.read(source, 4096).decode().split()
         for line in lines:
@@ -63,6 +81,10 @@ def serve():
                 name("ReleaseName", GLib.Variant("(s)", (UPOWER,)))
             elif line == "start":
                 name("RequestName", GLib.Variant("(su)", (UPOWER, 4)))
+            elif line in MOUSE:
+                mouse = MOUSE[line]
+                member = "DeviceRemoved" if mouse is None else "DeviceAdded"
+                bus.emit_signal(None, root, UPOWER, member, GLib.Variant("(o)", (mouse_path,)))
             else:
                 now = STATES.get(line)
                 assert now or line == "none"
@@ -77,17 +99,20 @@ def serve():
         <arg type="v" direction="out"/></method>
       <method name="GetAll"><arg type="s" direction="in"/>
         <arg type="a{{sv}}" direction="out"/></method>
+    </interface><interface name="{UPOWER}">
+      <method name="EnumerateDevices"><arg type="ao" direction="out"/></method>
+      <method name="GetCriticalAction"><arg type="s" direction="out"/></method>
     </interface></node>"""
-    for path in (root, display):
-        bus.register_object(path, Gio.DBusNodeInfo.new_for_xml(xml).interfaces[0],
-                            method, None, None)
+    for path in (root, display, mouse_path):
+        for interface in Gio.DBusNodeInfo.new_for_xml(xml).interfaces:
+            bus.register_object(path, interface, method, None, None)
     name("RequestName", GLib.Variant("(su)", (UPOWER, 4)))
     GLib.io_add_watch(sys.stdin.fileno(), GLib.IO_IN | GLib.IO_HUP, event)
     loop = GLib.MainLoop()
     loop.run()
 
 
-def exercise(mouse, pointer, wait, screenshot, run, enters):
+def exercise(mouse, pointer, wait, screenshot, run, enters, events):
     if not __debug__ or Path(__file__) != Path("/check/battery.py") or BUS.exists():
         raise SystemExit("Run scripts/check-apps battery")
     log, keys = Path("window.log"), Path("keys.log")
@@ -175,6 +200,47 @@ def exercise(mouse, pointer, wait, screenshot, run, enters):
         tell("charging")
         wait("battery returned", lambda: only("plugged"))
 
+    def cards():
+        found = re.findall(r"notifications live=(\d+) shown=(\d+) height=(\d+) kept=(\d+)", events())
+        return tuple(map(int, found[-1])) if found else (0, 0, 0, 0)
+
+    def picture(name):
+        if Path("/shots").is_dir():
+            sp.run(["grim", f"/shots/battery-{name}.png"], timeout=5)
+
+    def warnings():
+        def expect(state, live, shown):
+            before = events().count("notifications live=")
+            tell(state)
+            wait(state, lambda: events().count("notifications live=") > before
+                 and cards()[:2] == (live, shown))
+            time.sleep(.3)
+            picture(state)
+
+        typing = enters(log)
+        assert cards()[:2] == (0, 0), cards()
+        expect("low", 1, 1)
+        low = cards()[2]
+        # One card gets worse. It does not become two.
+        expect("critical", 1, 1)
+        assert cards()[2] > low, "the critical warning says more"
+        expect("empty", 1, 1)
+        # A charger ends it. One that is too weak does not.
+        expect("charging", 0, 0)
+        expect("weak", 1, 1)
+        expect("full", 0, 0)
+        # A mouse wakes up and sleeps all day. Once is enough.
+        expect("mouse-low", 1, 1)
+        reports = events().count("notifications live=")
+        for line in ("mouse-away", "mouse-low", "mouse-away", "mouse-low"):
+            tell(line)
+            time.sleep(.3)
+        assert events().count("notifications live=") == reports, "the mouse was announced again"
+        expect("mouse-full", 0, 0)
+        assert enters(log) == typing, "a warning took the keyboard"
+        tell("charging")
+        wait("charging again", lambda: only("plugged"))
+
     def scaled():
         for scale in (1.25, 2):
             run("wlr-randr", "--output", "HEADLESS-1", "--scale", str(scale))
@@ -198,6 +264,7 @@ def exercise(mouse, pointer, wait, screenshot, run, enters):
             wait("focused test window", lambda: enters(log))
             assert only(None)
             symbols()
+            warnings()
             popup()
             scaled()
         finally:

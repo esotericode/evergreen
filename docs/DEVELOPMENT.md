@@ -498,7 +498,7 @@ For the [L59 battery symbol](research/2026-12-24-tray-menus.md) use the same pre
 ./scripts/check-apps battery
 ```
 
-Expect `PASS battery`. The [test](../scripts/tests/battery.py) has its own stand-in for UPower. It charges, drains, warns, removes the battery and stops the service.
+Expect `PASS battery`. The [test](../scripts/tests/battery.py) has its own stand-in for UPower. It charges, drains, [warns](research/2026-12-27-battery-warning.md), removes the battery and stops the service. A stand-in for a wireless mouse comes and goes.
 
 For [L60 and L61, application menus and hidden icons](research/2026-12-24-tray-menus.md), use the same prerequisites and `qml6`.
 

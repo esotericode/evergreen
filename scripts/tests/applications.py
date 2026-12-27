@@ -3112,7 +3112,9 @@ def exercise(case, gpu):
         runpy.run_path("/check/volume.py")["exercise"](case, mouse, pointer, wait, screenshot, run, enters)
     elif case in ("wifi", "bluetooth", "battery"):
         verify_gpu(gpu)
-        runpy.run_path(f"/check/{case}.py")["exercise"](mouse, pointer, wait, screenshot, run, enters)
+        extra = (events,) if case == "battery" else ()
+        runpy.run_path(f"/check/{case}.py")["exercise"](
+            mouse, pointer, wait, screenshot, run, enters, *extra)
     elif case == "tray-menu":
         verify_gpu(gpu)
         runpy.run_path("/check/tray-menu.py")["exercise"](mouse, pointer, wait, run, enters)

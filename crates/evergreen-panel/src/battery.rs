@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! The battery beside the clock and the popup with its exact charge.
+mod warning;
 use crate::{
     Message, SEMIBOLD,
     controls::{glyph, small},
@@ -14,6 +15,7 @@ use iced::{
     widget::{button, column, container, image, text},
 };
 use iced_exwlshell::reexport::LayerSize;
+pub use warning::{Alarm, Ending, Gadget, Gadgets};
 
 pub const SIZE: LayerSize = LayerSize::px(312, 76);
 
@@ -32,12 +34,14 @@ enum State {
     Full,
 }
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord)]
 enum Level {
     #[default]
     Fine,
     Low,
     Critical,
+    /// The service acts within seconds.
+    Empty,
 }
 
 /// One reading of all batteries together.
@@ -49,6 +53,7 @@ pub struct Battery {
     level: Level,
     /// Minutes until it is full or empty, if the service can tell.
     minutes: Option<u32>,
+    ending: Ending,
 }
 
 impl Battery {
@@ -68,9 +73,11 @@ impl Battery {
             _ => State::Idle,
         };
         let level = match get::<u32>(device, "WarningLevel") {
-            // The service has its own limits, and only warns without a charger.
-            Some(3) if on_battery => Level::Low,
-            Some(4 | 5) if on_battery => Level::Critical,
+            // The service has its own limits. It also warns if a charger is
+            // too weak to keep up, and never while the battery charges.
+            Some(3) => Level::Low,
+            Some(4) => Level::Critical,
+            Some(5) => Level::Empty,
             _ => Level::Fine,
         };
         let time = match state {
@@ -86,7 +93,16 @@ impl Battery {
             minutes: get::<i64>(device, time)
                 .and_then(|seconds| u32::try_from(seconds / 60).ok())
                 .and_then(estimate),
+            ending: Ending::default(),
         }))
+    }
+
+    pub fn low(&self) -> bool {
+        self.level != Level::Fine
+    }
+
+    pub fn ends(self, ending: Ending) -> Self {
+        Self { ending, ..self }
     }
 
     fn detail(&self) -> String {
@@ -97,13 +113,14 @@ impl Battery {
             (true, State::Charging, Some(time)) => format!("Charging, full in about {time}"),
             (true, State::Charging, None) => "Charging".into(),
             (true, State::Full, _) => "Fully charged".into(),
+            (true, State::Idle, _) if self.low() => "The charger is too weak".into(),
             (true, State::Idle, _) => "Plugged in, not charging".into(),
         }
     }
 
     fn draw(&self) -> image::Handle {
         let (line, fill) = match self.level {
-            Level::Critical => (CRITICAL, CRITICAL),
+            Level::Critical | Level::Empty => (CRITICAL, CRITICAL),
             Level::Low => (LOW, LOW),
             Level::Fine if self.plugged => (BRIGHT, PLUGGED),
             Level::Fine => (BRIGHT, BRIGHT),
@@ -269,12 +286,13 @@ mod tests {
                 device(80., 5, 1, 0, 0),
                 "80 Plugged in, not charging",
             ),
-            // The charger is too weak. An old estimate says nothing useful.
+            // An old estimate says nothing useful.
             (
                 false,
                 device(80., 2, 1, 900_000, 0),
                 "80 Plugged in, not charging",
             ),
+            (false, device(4., 2, 4, 0, 0), "4 The charger is too weak"),
         ] {
             assert_eq!(detail(on_battery, &device), shown);
         }
@@ -308,7 +326,7 @@ mod tests {
     }
 
     #[test]
-    fn warnings_need_a_battery_in_use() {
+    fn the_service_sets_the_level() {
         let level = |on_battery, warning| {
             Battery::read(on_battery, &device(5., 2, warning, 0, 0))
                 .unwrap()
@@ -318,7 +336,9 @@ mod tests {
         assert_eq!(level(true, 1), Level::Fine);
         assert_eq!(level(true, 3), Level::Low);
         assert_eq!(level(true, 4), Level::Critical);
-        assert_eq!(level(true, 5), Level::Critical);
-        assert_eq!(level(false, 4), Level::Fine);
+        assert_eq!(level(true, 5), Level::Empty);
+        assert_eq!(level(false, 1), Level::Fine);
+        // It turns the computer off all the same.
+        assert_eq!(level(false, 4), Level::Critical);
     }
 }

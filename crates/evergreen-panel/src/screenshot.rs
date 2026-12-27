@@ -264,7 +264,7 @@ impl Screenshot {
     }
 }
 
-/// Our own card. The service gives out numbers from one.
+/// Our own card. The battery has the next ones.
 pub const CARD: u32 = 0;
 
 fn show(title: &str, body: String, icon: Option<Handle>, opens: bool) -> Task<Message> {

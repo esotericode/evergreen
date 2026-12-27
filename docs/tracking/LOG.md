@@ -1383,3 +1383,10 @@ Use a second entry for additional work on the same ID. Evidence should let anoth
 - Evidence — Before, five of five KDE programs, a GTK 3 program and the file dialog stayed light. Now `check-apps colors-kde` and `colors-others` pass, also for switching while open. 109 session cases pass. [Cause and results](../research/2026-12-26-dark-apps.md).
 - Remaining — An open GTK 3 program changes when it is opened again. Qt 5, LibreOffice and Flatpak applications are not tried.
 - Resume — Merge L62, then L63, and build release 36 with both.
+
+### 2026-12-27 · L64 · A warning before the battery is empty
+
+- State — Complete on `feat/l64-battery-warning`. L62 and L63 are merged, and release 36 with both is installed on both laptops. UPower turns the computer off at 2%, and nothing said so. The [panel](../../crates/evergreen-panel/src/battery/warning.rs) now warns at UPower’s levels and names wireless devices that are low.
+- Evidence — `check-apps battery` with every level, a weak charger and a mouse that comes and goes. 109 session cases, 38 panel cases and the unit tests pass. [Report](../research/2026-12-27-battery-warning.md).
+- Remaining — Not tried with a battery that really runs empty or a real wireless device.
+- Resume — Merge after the hosted checks. Next are startup programs, then pointer speed and scroll direction, USB drives and display settings.
