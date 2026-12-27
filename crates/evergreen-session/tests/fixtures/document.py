@@ -18,7 +18,7 @@ owner.set_child(Gtk.Label(label="An unsaved test document"))
 dialog = None
 requests = 0
 
-if sys.argv[1:] == ["displays"]:
+if sys.argv[1:] in (["displays"], ["asks"]):
     colors = Gtk.CssProvider()
     colors.load_from_data(b"""
         window label { background-color: #2878a0; }
@@ -74,4 +74,16 @@ owner.add_controller(keyboard)
 owner.connect("notify::is-active", focused, "owner")
 owner.connect("close-request", on_close)
 owner.present()
+
+
+def asked():
+    # Like a copy that finds an existing file while someone works elsewhere.
+    if not os.path.exists("ask"):
+        return True
+    on_close(owner)
+    return False
+
+
+if sys.argv[1:] == ["asks"]:
+    GLib.timeout_add(100, asked)
 GLib.MainLoop().run()

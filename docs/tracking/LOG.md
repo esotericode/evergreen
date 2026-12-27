@@ -1446,3 +1446,10 @@ Use a second entry for additional work on the same ID. Evidence should let anoth
 - Evidence — 352 unit tests, 38 panel cases, 109 session cases, `programs`, `search`, `password`, `copy-grid-files` and `copy-grid-editors` pass. Tried in a session like a real login. [Report](../research/2026-12-27-settings-pages.md).
 - Remaining — XTerm and UXTerm are offered and cannot run. The power page needs a real login.
 - Resume — Merge after L71 and the hosted checks. Then build release 39 and ask the maintainer before installing it.
+
+### 2026-12-27 · L73 · Dialogs open on their window
+
+- State — Complete on `fix/l73-dialogs`, on top of L72. Dragging text into Dolphin showed that every dialog of a window that is not in use opened behind that window. It opens on it now, in its middle, and leaves the keyboard alone.
+- Evidence — A new session case, which fails with the old stacking. 111 session cases and the unit tests pass. Tried before and after with Dolphin, Chrome and Firefox. [Report](../research/2026-12-27-dragging-and-dialogs.md).
+- Remaining — Files dropped on Konsole and KWrite need a try in a real login.
+- Resume — Merge after L72 and the hosted checks.

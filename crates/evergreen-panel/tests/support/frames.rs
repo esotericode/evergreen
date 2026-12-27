@@ -864,7 +864,8 @@ fn dialogs_follow_the_active_parent_and_a_new_window_cannot_interrupt_a_drag() {
         d.pair.open_with(&qh, Mode::ClientSide, |child| {
             child.set_parent(Some(&first))
         });
-        d.frame(mark, " 480 238 320 200");
+        // In the middle of its owner, which has a title from Evergreen.
+        d.frame(mark, " 480 254 320 200");
         assert!(d.pair.apps[1].active && !d.pair.apps[2].active);
 
         d.pair.open_with(&qh, Mode::ClientSide, |child| {
@@ -873,15 +874,15 @@ fn dialogs_follow_the_active_parent_and_a_new_window_cannot_interrupt_a_drag() {
         d.until("active parent's dialog", |p| {
             p.apps[3].active && !p.apps[1].active
         });
-        d.hold_title(640, 256);
+        d.hold_title(640, 272);
         let mark = session.read("wm").len();
         d.pair.open(&qh, Mode::ClientSide);
         d.until("new window configured during drag", |p| {
             p.apps[4].mode.is_some()
         });
-        d.point(710, 286);
-        d.frame(mark, " 550 268 320 200");
-        d.release_move(" 550 268 320 200");
+        d.point(710, 302);
+        d.frame(mark, " 550 284 320 200");
+        d.release_move(" 550 284 320 200");
         assert!(d.pair.apps[3].active && !d.pair.apps[4].active);
     });
 }
@@ -1105,10 +1106,11 @@ fn fixed_title_has_no_maximize_and_a_dialog_keeps_a_grip() {
             app.set_max_size(320, 200);
         });
         d.until("dialog active", |p| p.apps[1].active);
-        d.point(750, 236);
-        d.pixels(&[(750, 236, [26; 3])]);
-        d.drag((750, 236), (40, 0), "move", " 520 254 320 200");
-        d.click(826, 236);
+        // It opened on its owner.
+        d.point(650, 236);
+        d.pixels(&[(650, 236, [26; 3])]);
+        d.drag((650, 236), (40, 0), "move", " 420 254 320 200");
+        d.click(726, 236);
         d.until("only dialog receives close", |p| p.apps[1].closes == 1);
         assert_eq!(d.pair.apps[0].closes, 0);
     });
@@ -1813,6 +1815,8 @@ fn selecting_a_document_keeps_its_child_above_it_and_unrelated_windows_in_order(
             child.set_parent(Some(&owner))
         });
         d.until("active child", |p| p.apps[1].active);
+        // It opened on its owner. Uncover that one.
+        d.drag((480, 256), (160, 0), "move", " 480 238 320 200");
         for index in 2..=3 {
             d.pair.open(&qh, Mode::ClientSide);
             d.until("unrelated task", |p| p.apps[index].active);
