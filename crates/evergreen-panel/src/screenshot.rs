@@ -23,7 +23,7 @@ use image::{
     imageops,
 };
 use std::{
-    fs::{self, OpenOptions},
+    fs,
     io::{self, ErrorKind, Write},
     path::{Path, PathBuf},
     sync::Arc,
@@ -324,6 +324,11 @@ fn encode(shot: &Shot, area: Option<Area>) -> io::Result<(Vec<u8>, Handle)> {
 /// Never replaces a file that is already there.
 fn store(folder: &Path, name: &str, png: &[u8]) -> io::Result<()> {
     fs::create_dir_all(folder)?;
+    // Another writer may replace the public name at any time. On a
+    // failed write only the private file is ours to clean up.
+    let mut stage = tempfile::NamedTempFile::new_in(folder)?;
+    stage.write_all(png)?;
+    stage.as_file().sync_all()?;
     let mut count = 1;
     loop {
         let suffix = if count == 1 {
@@ -332,15 +337,13 @@ fn store(folder: &Path, name: &str, png: &[u8]) -> io::Result<()> {
             format!(" ({count})")
         };
         let path = folder.join(format!("{name}{suffix}.png"));
-        match OpenOptions::new().write(true).create_new(true).open(&path) {
-            Ok(mut file) => {
-                return file.write_all(png).inspect_err(|_| {
-                    // Half a picture is worse than none.
-                    let _ = fs::remove_file(&path);
-                });
+        match stage.persist_noclobber(path) {
+            Ok(_) => return Ok(()),
+            Err(error) if error.error.kind() == ErrorKind::AlreadyExists && count < 1000 => {
+                stage = error.file;
+                count += 1;
             }
-            Err(error) if error.kind() == ErrorKind::AlreadyExists && count < 1000 => count += 1,
-            Err(error) => return Err(error),
+            Err(error) => return Err(error.error),
         }
     }
 }
@@ -428,6 +431,30 @@ mod tests {
         assert_eq!(part.dimensions(), (50, 3));
         assert_eq!(part.get_pixel(0, 0).0, [30, 20, 7]);
         assert_eq!(part.get_pixel(49, 2).0, [79, 22, 7]);
+    }
+
+    #[test]
+    fn a_picture_is_complete_when_its_name_appears() {
+        use rustix::fs::inotify::{self, CreateFlags, Reader, WatchFlags};
+        let folder = tempfile::tempdir().unwrap();
+        let watch = inotify::init(CreateFlags::NONBLOCK).unwrap();
+        inotify::add_watch(&watch, folder.path(), WatchFlags::MODIFY).unwrap();
+
+        store(folder.path(), "Screenshot", b"complete").unwrap();
+        assert_eq!(
+            fs::read(folder.path().join("Screenshot.png")).unwrap(),
+            b"complete"
+        );
+        // A write under the public name would expose a partial picture.
+        let mut buf = [std::mem::MaybeUninit::uninit(); 512];
+        let mut events = Reader::new(watch, &mut buf);
+        loop {
+            match events.next() {
+                Ok(event) => assert_ne!(event.file_name(), Some(c"Screenshot.png")),
+                Err(rustix::io::Errno::WOULDBLOCK) => break,
+                Err(error) => panic!("{error}"),
+            }
+        }
     }
 
     #[test]
