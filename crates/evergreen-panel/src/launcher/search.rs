@@ -2,11 +2,11 @@
 //! Keep Escape, navigation, Return and edits in the same input queue.
 use super::symbols::{Symbol, icon};
 use crate::{Message, QUERY, direction::Direction};
-use evergreen_settings::theme;
+use evergreen_settings::{field, theme};
 use iced::{
     Element, Event, Length, Rectangle, Renderer, Size, Theme,
     advanced::{
-        Clipboard, Layout, Shell, Widget, layout, mouse, renderer, text,
+        Clipboard, Layout, Shell, Widget, layout, mouse, renderer,
         widget::{Operation, Tree, tree},
     },
     keyboard,
@@ -26,7 +26,7 @@ pub fn field<'a>(
         id,
         dir,
         ring,
-        input: input(id, query, dir, ring),
+        input: field::Field::new(input(id, query, dir, ring)),
     });
     stack![
         field,
@@ -68,7 +68,7 @@ struct Search<'a> {
     dir: Direction,
     ring: bool,
     id: window::Id,
-    input: TextInput<'static, Message>,
+    input: field::Field<'static, Message>,
 }
 
 impl Widget<Message, Theme, Renderer> for Search<'_> {
@@ -97,20 +97,15 @@ impl Widget<Message, Theme, Renderer> for Search<'_> {
             // before the panel processes any messages or rebuilds the view.
             // Reset the widget's local value now, preserving the input tree.
             if !repeat {
-                self.input = input(self.id, "", self.dir, self.ring);
-                tree.state
-                    .downcast_mut::<text_input::State<<Renderer as text::Renderer>::Paragraph>>()
-                    .focus();
+                self.input = field::Field::new(input(self.id, "", self.dir, self.ring));
+                field::reset(tree).focus();
                 shell.publish(Message::Escape(self.id));
                 shell.request_redraw();
             }
             shell.capture_event();
             return;
         }
-        let focused = tree
-            .state
-            .downcast_ref::<text_input::State<<Renderer as text::Renderer>::Paragraph>>()
-            .is_focused();
+        let focused = field::input(tree).is_focused();
         if let Event::Keyboard(keyboard::Event::KeyPressed {
             key,
             physical_key,
@@ -171,6 +166,9 @@ impl Widget<Message, Theme, Renderer> for Search<'_> {
     }
     fn state(&self) -> tree::State {
         self.input.state()
+    }
+    fn children(&self) -> Vec<Tree> {
+        self.input.children()
     }
     fn diff(&self, tree: &mut Tree) {
         self.input.diff(tree);

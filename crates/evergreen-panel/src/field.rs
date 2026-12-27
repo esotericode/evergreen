@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! A password field. Escape and Tab belong to the controls around it, and a
 //! press on another control does not take the text cursor away.
+use evergreen_settings::field;
 use iced::{
     Element, Event, Length, Rectangle, Renderer, Size, Theme,
     advanced::{
@@ -13,10 +14,10 @@ use iced::{
 
 /// `pressed` tells that a click put the text cursor into the field.
 pub fn watch<'a, M: Clone + 'a>(pressed: M, input: TextInput<'a, M>) -> Element<'a, M> {
-    Element::new(Field(pressed, input))
+    Element::new(Field(pressed, field::Field::new(input)))
 }
 
-struct Field<'a, M>(M, TextInput<'a, M>);
+struct Field<'a, M: Clone>(M, field::Field<'a, M>);
 
 impl<M: Clone> Widget<M, Theme, Renderer> for Field<'_, M> {
     fn update(
@@ -59,6 +60,9 @@ impl<M: Clone> Widget<M, Theme, Renderer> for Field<'_, M> {
     }
     fn state(&self) -> tree::State {
         self.1.state()
+    }
+    fn children(&self) -> Vec<Tree> {
+        self.1.children()
     }
     fn diff(&self, tree: &mut Tree) {
         self.1.diff(tree);

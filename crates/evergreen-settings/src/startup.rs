@@ -381,6 +381,7 @@ impl Preferences {
             .size(14)
             .padding([if fit.compact { 6 } else { 9 }, 12])
             .style(config::theme::field);
+        let input = config::field::Field::new(input);
         let mut rows = column![].spacing(2);
         let mut empty = true;
         for (index, app) in self.startup.results().enumerate() {

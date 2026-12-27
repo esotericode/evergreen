@@ -534,7 +534,7 @@ For [L62, copy and paste](research/2026-12-26-clipboard.md), use the same prereq
 ./scripts/check-apps copy-grid-files
 ```
 
-Expect `PASS` for each. A [grid](../scripts/tests/copy-grid.py) takes about a minute and copies from every application to every other one. The first two [cases](../scripts/tests/terminal-copy.py) let the terminal copy late, while the browser has the keyboard.
+Expect `PASS` for each. A [grid](../scripts/tests/copy-grid.py) takes about a minute and copies from every application to every other one. The first two [cases](../scripts/tests/terminal-copy.py) let the terminal copy late, while the browser has the keyboard. Every field of Evergreen is a [shared one](../crates/evergreen-settings/src/field.rs). Do not use the text input of the library directly, because it waits for other programs on the thread that draws.
 
 For [L63, colors of applications](research/2026-12-26-dark-apps.md), use the same prerequisites with Ark, KCalc, Qt Designer, `plasma-integration` and `xdg-desktop-portal-gtk`.
 

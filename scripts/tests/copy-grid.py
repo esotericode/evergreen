@@ -2,6 +2,7 @@
 """Copy from every kind of application to every other kind. Text, marked text,
 files, pictures and large documents."""
 import os
+import signal
 import subprocess as sp
 import sys
 import time
@@ -37,7 +38,8 @@ loop.run()
 # never changes between two keys.
 CODES = {name: code for row, first in (("qwertyuiop", 16), ("asdfghjkl", 30), ("zxcvbnm", 44))
          for code, name in enumerate(row, first)}
-CODES |= {"Return": 28, " ": 57, "Tab": 15, "Escape": 1, "BackSpace": 14, "F1": 59, "F4": 62, "Up": 103}
+CODES |= {"Return": 28, " ": 57, "Tab": 15, "Escape": 1, "BackSpace": 14, "F1": 59, "F4": 62, "Up": 103,
+          "Insert": 110, "Delete": 111}
 MODIFIERS = {"shift": 1, "ctrl": 4, "alt": 8, "logo": 64}
 LETTERS = "abcdefghijklmnopqrstuvwxyz"
 
@@ -120,6 +122,15 @@ def files(mouse, switch_key, pointer, wait, enters, open_window):
     picture.wait(timeout=5)
     time.sleep(1)
     assert clipboard("image/png") == png, "the picture went with its window"
+    # Dolphin makes a file in the first format that it is offered.
+    target = opened("dolphin", "--new-window", there)
+    before = set(there.iterdir())
+    key("ctrl+v")
+    time.sleep(1.5)
+    key("Return")
+    made = lambda: [new.read_bytes() for new in set(there.iterdir()) - before if new.suffix == ".png"]
+    wait("picture pasted into a folder", lambda: made() == [png], 5)
+    close(target)
     print("picture after closing", flush=True)
 
     text = "".join(f"{n} Größe 한글\n" for n in range(250_000))
@@ -284,7 +295,26 @@ def exercise(group, mouse, switch_key, pointer, wait, enters, open_window, open_
     copy("start")
     if expect(f"{last} to Start", text + "s"):
         text += "s"
+    key("ctrl+a", "shift+Delete", "shift+Insert")
+    time.sleep(.1)
+    write("u")
+    copy("start")
+    if expect("cut and pasted in Start with the older keys", text + "u"):
+        text += "u"
     key("Escape", "Escape")
+    time.sleep(.5)
+    # A program that hangs has to hang alone.
+    hung = sp.Popen(["wl-copy", "--foreground", "hung"])
+    wait("last copy before it hangs", lambda: held() == "hung")
+    hung.send_signal(signal.SIGSTOP)
+    before = enters(logs[recent[0]])
+    key("alt+F1")
+    time.sleep(.6)
+    key("ctrl+v", "Escape", "Escape")
+    wait("Start closed after pasting from a program that hangs", lambda: enters(logs[recent[0]]) > before, 2)
+    hung.kill()
+    hung.wait(timeout=5)
+    offer(text)
     time.sleep(.5)
     switch(recent[1])
     paste(recent[0], "t")

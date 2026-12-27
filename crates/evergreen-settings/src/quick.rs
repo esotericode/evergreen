@@ -381,6 +381,7 @@ impl Editor {
             .size(14)
             .padding([if fit.compact { 6 } else { 9 }, 12])
             .style(config::theme::field);
+        let input = config::field::Field::new(input);
         let body: Element<'_, Message> = if self.results.is_empty() {
             container(text("No matching applications").size(14).color(MUTED))
                 .center(Fill)
