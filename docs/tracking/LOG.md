@@ -1454,27 +1454,6 @@ Use a second entry for additional work on the same ID. Evidence should let anoth
 - Remaining — Files dropped on Konsole and KWrite need a try in a real login.
 - Resume — Merge after L72 and the hosted checks.
 
-### 2026-12-27 · Newer libraries
-
-- State — Sixteen libraries updated within their compatible versions on `chore/library-updates`. zbus 6.8.0 stopped reading from D-Bus after a message with an unknown header field ([RUSTSEC-2026-0724](https://rustsec.org/advisories/RUSTSEC-2026-0724)). Any program that may send to Evergreen could cut it off from notifications, tray icons, Wi-Fi and Bluetooth. 6.9.0 ignores such fields. The test laptop builds with Rust 1.101 now, like the hosted checks.
-- Evidence — Unit tests, Clippy, all session and panel cases and sixteen application checks over D-Bus and PipeWire.
-- Remaining — `cargo audit` still names three indirect libraries. `paste` and `ttf-parser` have no maintainer, and `lru` has a fault that needs a panic while an entry is removed. They come with iced and its text and graphics libraries. River 0.5.2, wlroots 0.20.3 and iced 0.14 are the newest versions.
-- Resume — Run `cargo audit` before each release.
-
-### 2026-12-27 · L75 · No lost shortcuts
-
-- State — Complete on `fix/l75-lost-keys`, together with the newer libraries. Super, Alt+F1, Super+1 to 3, T, B and N could be lost if a window changed at the same moment. The window manager numbers every change, and the connection to the panel dropped a shortcut whose number was not exactly the last one sent. Which of the two went first was left to chance. The change goes first now, and a shortcut counts for a second within the same unlocked session.
-- Evidence — A hosted run and a local one had failed at the same place. Eight copies of that session case at once on four cores failed in 4 of 115 runs before and in 0 of 117 after. No key was lost in 160 presses with release 39 while a title changed up to 250 times a second, so this needs a busy computer. A unit test covers a changed title, a lock and a restarted panel.
-- Remaining — Nothing known.
-- Resume — Merge after the hosted checks.
-
-### 2026-12-27 · L76 · Slow programs get their tray icon
-
-- State — Complete on `fix/l76-slow-tray`, on top of L75. A program that needed more than 0.9 seconds for its first answer, as can happen when many start at sign-in, kept an amber "!" until it announced a change. The panel asks again now, after 1, 2, 4, 8 and 16 seconds and then every 30. An icon that is already there stays while its program is busy.
-- Evidence — One tray case failed twice in some 110 runs on a busy computer, with healthy icons marked as unavailable, and passed 93 times in a row afterwards. A new session case with a program that starts to answer without saying so passed 12 times. A unit test covers the waiting times.
-- Remaining — Nothing known. The second agent found that a program calling for attention without sending its picture again was not heard. It keeps its last picture now, and everything else it says counts.
-- Resume — Merge after L75 and the hosted checks.
-
 ### 2026-12-27 · Reviews by a second agent, continued
 
 - State — Merged after reading each change, some after a correction. [#88](https://github.com/esotericode/evergreen/pull/88), the screenshot card offers the folder only with a file manager and stays if that does not start. [#89](https://github.com/esotericode/evergreen/pull/89), a notice if a tray program refuses a click, and none for a slow one. [#90](https://github.com/esotericode/evergreen/pull/90), a refused Wi-Fi cancel no longer shows as done. [#91](https://github.com/esotericode/evergreen/pull/91), a damaged entry in the user’s folder still hides the system’s copy. [#93](https://github.com/esotericode/evergreen/pull/93), an empty or huge icon theme index no longer hides icons. [#94](https://github.com/esotericode/evergreen/pull/94), short and long color codes in KDE’s settings are read as KDE reads them. [#95](https://github.com/esotericode/evergreen/pull/95), five checks wait for the selected tray button. They could mistake a battery warning for the open list, which failed two hosted runs.
@@ -1502,3 +1481,38 @@ Use a second entry for additional work on the same ID. Evidence should let anoth
 - Evidence — Long use of release 38, private sessions: 300 windows, 900 notifications and 200 rounds each of Start, lists and Alt+Tab left memory, files, threads and idle processor use where they were. Twelve combinations of size and scale and five ways to lose a display. Fresh installation, upgrade and removal of the package in a disposable root.
 - Remaining — Below 640 logical pixels Start and the taskbar run out of room. No usual display is that narrow. None of these three is in release 39.
 - Resume — Instructions for a new user are being rewritten.
+
+### 2026-12-27 · Newer libraries
+
+- State — Sixteen libraries updated within their compatible versions on `chore/library-updates`. zbus 6.8.0 stopped reading from D-Bus after a message with an unknown header field ([RUSTSEC-2026-0724](https://rustsec.org/advisories/RUSTSEC-2026-0724)). Any program that may send to Evergreen could cut it off from notifications, tray icons, Wi-Fi and Bluetooth. 6.9.0 ignores such fields. The test laptop builds with Rust 1.101 now, like the hosted checks.
+- Evidence — Unit tests, Clippy, all session and panel cases and sixteen application checks over D-Bus and PipeWire.
+- Remaining — `cargo audit` still names three indirect libraries. `paste` and `ttf-parser` have no maintainer, and `lru` has a fault that needs a panic while an entry is removed. They come with iced and its text and graphics libraries. River 0.5.2, wlroots 0.20.3 and iced 0.14 are the newest versions.
+- Resume — Run `cargo audit` before each release.
+
+### 2026-12-27 · L75 · No lost shortcuts
+
+- State — Complete on `fix/l75-lost-keys`, together with the newer libraries. Super, Alt+F1, Super+1 to 3, T, B and N could be lost if a window changed at the same moment. The window manager numbers every change, and the connection to the panel dropped a shortcut whose number was not exactly the last one sent. Which of the two went first was left to chance. The change goes first now, and a shortcut counts for a second within the same unlocked session.
+- Evidence — A hosted run and a local one had failed at the same place. Eight copies of that session case at once on four cores failed in 4 of 115 runs before and in 0 of 117 after. No key was lost in 160 presses with release 39 while a title changed up to 250 times a second, so this needs a busy computer. A unit test covers a changed title, a lock and a restarted panel.
+- Remaining — Nothing known.
+- Resume — Merge after the hosted checks.
+
+### 2026-12-27 · L76 · Slow programs get their tray icon
+
+- State — Complete on `fix/l76-slow-tray`, on top of L75. A program that needed more than 0.9 seconds for its first answer, as can happen when many start at sign-in, kept an amber "!" until it announced a change. The panel asks again now, after 1, 2, 4, 8 and 16 seconds and then every 30. An icon that is already there stays while its program is busy.
+- Evidence — One tray case failed twice in some 110 runs on a busy computer, with healthy icons marked as unavailable, and passed 93 times in a row afterwards. A new session case with a program that starts to answer without saying so passed 12 times. A unit test covers the waiting times.
+- Remaining — Nothing known. The second agent found that a program calling for attention without sending its picture again was not heard. It keeps its last picture now, and everything else it says counts.
+- Resume — Merge after L75 and the hosted checks.
+
+### 2026-12-27 · Reviews by a second agent, fourth part
+
+- State — [#101](https://github.com/esotericode/evergreen/pull/101), programs installed with Flatpak appear in Start with their icons. [#102](https://github.com/esotericode/evergreen/pull/102), Super with T, B, N, D, L and 1 to 3 works on keyboards without these letters or with other signs on the number row, such as Greek, Russian, Serbian, French and Czech. The places come from the layout in use. [#104](https://github.com/esotericode/evergreen/pull/104), a README and an [installation page](../INSTALL.md) for people who have never seen Evergreen. [#106](https://github.com/esotericode/evergreen/pull/106), names that are too long for Start end in an ellipsis.
+- Evidence — Each one read by the other agent, with new unit and session cases. In a release build 40 ordinary names take 0.15 ms to fit and 40 very long ones 5 ms. Screenshots and screen sharing were tried on two displays without a finding.
+- Remaining — Browser calls with a shared screen were not tried.
+- Resume — Read and merge what is open on branches named `partner/`.
+
+### 2026-12-27 · Release 40
+
+- State — Everything up to L76 and the reviews above, built with Rust 1.101. Not installed.
+- Evidence — `cargo audit` finds no vulnerability. The results are in the pull request.
+- Remaining — The maintainer decides about installing it.
+- Resume — Sign out of Evergreen before the upgrade. Release 39 (`1b363df`) is the way back.
