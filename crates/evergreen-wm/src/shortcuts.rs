@@ -48,6 +48,7 @@ pub struct Shortcuts {
     placement: Option<(Window, Placement)>,
     exit: Option<Binding>,
     lock: Option<Binding>,
+    map: Option<crate::keymap::Map>,
     brightness: Option<[Binding; 2]>,
     held: Option<Binding>,
     special: Vec<(Binding, SpecialKey)>,
@@ -71,24 +72,9 @@ impl Shortcuts {
         seat: &Seat,
         private: bool,
         panel: bool,
-        test_lock: bool,
         brightness: bool,
         qh: &QueueHandle<State>,
     ) -> Self {
-        let mut bindings = Vec::new();
-        if panel {
-            for (key, modifiers, target) in [
-                (key::t, Modifiers::Mod4, PanelTarget::Tasks),
-                (key::b, Modifiers::Mod4, PanelTarget::Tray),
-                (key::n, Modifiers::Mod4, PanelTarget::Notifications),
-                (key::F1, Modifiers::Mod1, PanelTarget::Launcher),
-                (key::_1, Modifiers::Mod4, PanelTarget::QuickLaunch(0)),
-                (key::_2, Modifiers::Mod4, PanelTarget::QuickLaunch(1)),
-                (key::_3, Modifiers::Mod4, PanelTarget::QuickLaunch(2)),
-            ] {
-                bindings.push((keys.get_xkb_binding(seat, key, modifiers, qh, ()), target));
-            }
-        }
         Self {
             switch: crate::switcher::Switch::new(keys, seat, qh),
             close: keys.get_xkb_binding(seat, key::F4, Modifiers::Mod1, qh, ()),
@@ -127,9 +113,9 @@ impl Shortcuts {
                 Vec::new()
             },
             workspace: None,
-            desktop: panel.then(|| keys.get_xkb_binding(seat, key::d, Modifiers::Mod4, qh, ())),
+            desktop: None,
             toggle_desktop: false,
-            panel: bindings,
+            panel: Vec::new(),
             panel_target: None,
             tap: if panel {
                 [key::Super_L, key::Super_R]
@@ -155,7 +141,8 @@ impl Shortcuts {
                 Vec::new()
             },
             special_held: None,
-            lock: test_lock.then(|| keys.get_xkb_binding(seat, key::l, Modifiers::Mod4, qh, ())),
+            lock: None,
+            map: None,
             exit: private.then(|| {
                 keys.get_xkb_binding(seat, key::Escape, Modifiers::Ctrl | Modifiers::Mod4, qh, ())
             }),
@@ -200,6 +187,69 @@ impl Shortcuts {
         }
         if let Some(exit) = self.exit {
             exit.destroy();
+        }
+    }
+
+    fn remap(
+        &mut self,
+        map: crate::keymap::Map,
+        keys: &Bindings,
+        seat: &Seat,
+        lock: bool,
+        qh: &QueueHandle<State>,
+    ) {
+        if self.map == Some(map) {
+            return;
+        }
+        self.map = Some(map);
+        for binding in self
+            .panel
+            .drain(..)
+            .map(|p| p.0)
+            .chain(self.desktop.take())
+            .chain(self.lock.take())
+        {
+            binding.destroy();
+        }
+        let bind = |(symbol, group), modifiers| {
+            let binding = keys.get_xkb_binding(seat, symbol, modifiers, qh, ());
+            if let Some(group) = group {
+                binding.set_layout_override(group);
+            }
+            if self.enabled {
+                binding.enable();
+            }
+            binding
+        };
+        let [
+            tasks,
+            tray,
+            notifications,
+            one,
+            two,
+            three,
+            desktop,
+            screen_lock,
+        ] = map.0;
+        if !self.tap.is_empty() {
+            for (key, target) in [
+                (tasks, PanelTarget::Tasks),
+                (tray, PanelTarget::Tray),
+                (notifications, PanelTarget::Notifications),
+                (one, PanelTarget::QuickLaunch(0)),
+                (two, PanelTarget::QuickLaunch(1)),
+                (three, PanelTarget::QuickLaunch(2)),
+            ] {
+                self.panel.push((bind(key, Modifiers::Mod4), target));
+            }
+            self.panel.push((
+                bind((key::F1, None), Modifiers::Mod1),
+                PanelTarget::Launcher,
+            ));
+            self.desktop = Some(bind(desktop, Modifiers::Mod4));
+        }
+        if lock {
+            self.lock = Some(bind(screen_lock, Modifiers::Mod4));
         }
     }
 
@@ -444,6 +494,13 @@ impl State {
         let can_switch = !self.locked && self.inputs.len() == 1;
         for input in &mut self.inputs {
             let keys = &mut input.shortcuts;
+            keys.remap(
+                input.frame_input.keymap,
+                &self.keys,
+                &input.seat,
+                self.test_lock,
+                &self.decorations.qh,
+            );
             keys.enable(!self.locked, can_switch && self.screens.len() > 1);
             if let Some(switch) = &mut keys.switch {
                 switch.manage(

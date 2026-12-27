@@ -2,6 +2,7 @@
 mod decorations;
 mod desktop;
 mod geometry;
+mod keymap;
 mod leave;
 mod outputs;
 mod panel;
@@ -554,7 +555,6 @@ impl Dispatch<Manager, ()> for State {
                     &id,
                     state.private,
                     state.panel.is_some(),
-                    state.test_lock,
                     state.brightness_keys,
                     qh,
                 ),
