@@ -166,6 +166,13 @@ impl Run {
         fs::read_to_string(self.dir.path().join(name)).unwrap()
     }
 
+    // What a client received last tells a lost key from a late one.
+    fn end_of(&self, name: &str) -> String {
+        let text = self.read(name);
+        let lines: Vec<_> = text.lines().collect();
+        lines[lines.len().saturating_sub(60)..].join("\n")
+    }
+
     fn expect(&mut self, name: &str, text: &str) {
         self.expect_count(name, text, 1);
     }
@@ -175,8 +182,9 @@ impl Run {
         while self.read(name).matches(text).count() < count {
             assert!(
                 self.child.try_wait().unwrap().is_none() && Instant::now() < until,
-                "missing {text}: {}",
-                self.read("events")
+                "missing {text}: {}\nEnd of {name}:\n{}",
+                self.read("events"),
+                self.end_of(name)
             );
             sleep(Duration::from_millis(20));
         }
@@ -471,6 +479,8 @@ fn display_changes_do_not_overflow_or_restart_the_panel() {
     let mut run = Run::start(&binaries()[0], &["--", "stdbuf", "-oL", "wev"]);
     run.expect("client", "activated");
     let panel = run.pid("Panel");
+    // Without this the seat gets its only keyboard anew for each letter.
+    let _keyboard = evergreen_test_support::keyboard::Keys::new(&run.socket());
     for (key, scale) in ('a'..='l').zip(["1.25", "1"].into_iter().cycle()) {
         run.display_command(
             "wlr-randr",
@@ -734,6 +744,15 @@ fn power_menu_signs_out_by_pointer_after_every_window_closed() {
     };
     press_at(&mut mouse, x, y, 0x110);
     press_at(&mut mouse, x, y, 0x110);
+    // Only closing the menu selects Power. No menu alone could also mean that
+    // neither click has been handled yet.
+    expect_settings_pixel(
+        &run,
+        "Power after its menu",
+        x as usize - 60,
+        y as usize,
+        CHOSEN,
+    );
     menu(false);
     press_at(&mut mouse, x, y, 0x110);
     menu(true);
@@ -2490,6 +2509,19 @@ const APPLY_OFF: [u8; 3] = [45; 3];
 
 // Apply can be disabled both before the draft renders and during the write.
 // Wait for the expected line in the test file as well as the disabled button.
+// Apply is disabled while the file is being written too.
+fn expect_file(path: &Path, what: &str, matches: impl Fn(&str) -> bool) {
+    let until = Instant::now() + Duration::from_secs(5);
+    loop {
+        let text = fs::read_to_string(path).unwrap_or_default();
+        if matches(&text) {
+            return;
+        }
+        assert!(Instant::now() < until, "{what} not saved:\n{text}");
+        sleep(Duration::from_millis(20));
+    }
+}
+
 fn expect_applied_setting(run: &Run, path: &Path, expected: &str) {
     expect_frame(run, &format!("Apply disabled and {expected} saved"), |p| {
         let at = (618 * 1280 + 940) * 3;
@@ -2803,11 +2835,9 @@ fn touchpad_settings_without_a_device_leave_preferences_and_other_drafts_alone()
     expect_settings_pixel(&run, "wallpaper draft retained", 940, 618, APPLY_ON);
     run.keys(&["-k", "Return"]);
     expect_settings_pixel(&run, "wallpaper saved", 940, 618, APPLY_OFF);
-    assert!(
-        fs::read_to_string(&file)
-            .unwrap()
-            .starts_with("tap_to_click = true # keep\nwallpaper = \"drift\"")
-    );
+    expect_file(&file, "wallpaper", |text| {
+        text.starts_with("tap_to_click = true # keep\nwallpaper = \"drift\"")
+    });
     kill_process(Pid::from_child(&run.child), Signal::INT).unwrap();
     run.finish(true);
 }
@@ -3267,7 +3297,11 @@ fn web_settings_apply_only_the_visible_role_and_escape_cancels() {
     let settings = dir.join("evergreen/settings.toml");
     let apply = |color| expect_settings_pixel(&run, "Apply state", 940, 618, color);
     let mut mouse = Mouse::new(&run.socket());
-    run.keys(&["-M", "ctrl", "-k", "Tab", "-m", "ctrl", "-k", "Down"]);
+    run.keys(&["-M", "ctrl", "-k", "Tab", "-m", "ctrl"]);
+    // Nothing can be chosen before the list of programs is there.
+    expect_settings_pixel(&run, "Automatic terminal", 900, 186, CHOSEN);
+    expect_settings_pixel(&run, "first terminal below it", 900, 250, [45; 3]);
+    run.keys(&["-k", "Down"]);
     apply(APPLY_ON);
     press_at(&mut mouse, 810, 103, 0x110);
     expect_settings_pixel(&run, "Web links tab", 810, 93, CHOSEN);
@@ -3285,7 +3319,7 @@ fn web_settings_apply_only_the_visible_role_and_escape_cancels() {
     press_at(&mut mouse, 976, 618, 0x110);
     apply(APPLY_OFF);
     let saved = external.replace("000-a", "000-b");
-    assert_eq!(fs::read_to_string(&links).unwrap(), saved);
+    expect_file(&links, "browser", |text| text == saved);
     assert!(!settings.exists());
     mouse.move_to(100, 600);
     run.keys(&["-k", "Tab"]);

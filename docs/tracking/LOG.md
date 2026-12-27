@@ -1528,5 +1528,7 @@ Use a second entry for additional work on the same ID. Evidence should let anoth
 
 - State — Release 40 with the fixes above. Not installed.
 - Evidence — 384 unit tests, 116 session cases and 38 panel cases on kernel 7.4 and systemd 263. `cargo audit` finds no vulnerability.
-- Remaining — The maintainer will try it.
+- Tests — Three session cases had each failed once on GitHub. Two were mistakes in the case, found by reading and not reproduced. The web links case read the file while Settings was still writing it, because Apply is disabled then too. It now waits for the file, and so does the wallpaper case. The Power menu case took "no menu" for "closed again" before its clicks were handled, so its third click could land on the open menu and only close it. It now waits until Power is selected.
+- Speed — With 14 sessions at once, the unoptimized Settings needed up to six seconds for one picture, which the web links case can still run into. The packaged one answered 80 key presses with its last picture after 2.4 ms in the middle, 11 ms for 95 of 100 and 51 ms at most.
+- Remaining — The maintainer will try it. In the third case, a letter typed right after a change to scale 1.25 never reached the window. That happened once on GitHub and once in 168 runs here, then not in 591 more. The cause is not known. The case now keeps a keyboard attached, as on a real computer, and prints what the window last received.
 - Resume — Release 40 (`e504513`) is the way back.
