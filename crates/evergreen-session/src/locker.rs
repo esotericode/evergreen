@@ -42,9 +42,9 @@ struct Policy {
     requested: bool,
     inherited: bool,
     retries: u32,
-    // Once River has locked, there may be no working keyboard shortcut
-    // until a replacement locker authenticates the user.
-    covered: bool,
+    // The user cannot ask for a new lock by keyboard. This says nothing
+    // about whether River or the locker has confirmed a lock.
+    needs_recovery: bool,
 }
 
 impl Policy {
@@ -55,7 +55,7 @@ impl Policy {
     }
 
     fn retry_delay(&self) -> Option<Duration> {
-        (self.requested && (self.covered || self.retries == 0))
+        (self.requested && (self.needs_recovery || self.retries == 0))
             .then(|| Duration::from_millis(750 << self.retries.min(4)))
     }
 }
@@ -228,7 +228,7 @@ impl Locker {
                 if let Some(seat) = &mut self.seat {
                     seat.locked();
                 }
-                self.policy.covered = true;
+                self.policy.needs_recovery = true;
                 // The manager's lock report can arrive after the child died.
                 if self.active.is_none() && self.retry_at.is_none() && !self.policy.inherited {
                     self.failed();
@@ -257,6 +257,10 @@ impl Locker {
                 // Unlock can fall entirely between managers. Wait for a new
                 // listener before attempting a fresh, observable cycle.
                 self.policy.inherited = false;
+                // The replacement also freezes shortcuts for a pending
+                // request. It needs an observable unlock even if the
+                // original locker used both startup attempts.
+                self.policy.needs_recovery = true;
                 if self.active.is_none() {
                     self.failed();
                 }
@@ -286,7 +290,7 @@ impl Locker {
                         // A previous locker may still be exiting after an
                         // unlock. Keep the new request through its reap.
                         self.policy.requested = true;
-                        self.policy.covered = true;
+                        self.policy.needs_recovery = true;
                         self.handle(Event::Request);
                     }
                     seat::Action::Away => {} // Re-evaluate the readiness timeout.
@@ -321,7 +325,7 @@ impl Locker {
                 match result? {
                     crate::sleep::Action::Request => self.handle(Event::Request),
                     crate::sleep::Action::ReplaceLocker => {
-                        self.policy.covered = true;
+                        self.policy.needs_recovery = true;
                         self.policy.retries = 0;
                         self.retry_at = None;
                         if let Some(active) = &mut self.active {
@@ -432,6 +436,24 @@ mod tests {
         assert!(locker.retry_at.is_none());
         locker.handle(Event::Bound);
         assert!(locker.retry_at.is_some());
+        locker.handle(Event::Unlocked);
+        assert!(locker.retry_at.is_none());
+        assert_eq!(locker.policy.retry_delay(), None);
+    }
+
+    #[test]
+    fn a_held_replacement_needs_a_fresh_cycle_after_startup_failed() {
+        let mut locker = Locker::new(Command::new("unused"), Path::new("/unused"));
+        locker.policy.requested = true;
+        locker.policy.retries = 1;
+        locker.failed();
+        assert!(locker.retry_at.is_none());
+        let mut layout = Layout::default();
+        let _current = locker.bind(Some(&mut layout));
+        assert!(layout.locked && locker.retry_at.is_none());
+        locker.handle(Event::Bound);
+        assert!(locker.retry_at.is_some());
+        assert!(!locker.river_locked);
         locker.handle(Event::Unlocked);
         assert!(locker.retry_at.is_none());
         assert_eq!(locker.policy.retry_delay(), None);

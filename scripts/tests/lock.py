@@ -160,6 +160,25 @@ def supervised(case, wait, events, crash):
                 assert events().count("started Locker ") == 2
                 assert events().count("missing readiness byte") == 2
                 assert confirmed not in events() and "River reported lock" not in events()
+                # The failed locker is now usable. A replacement manager holds
+                # the desktop pending an unlock and cannot take Super+L.
+                prepare("lock-retry")
+                crash("Manager")
+                wait("inherited hold", lambda: "locked=true" in events().rsplit("started Manager ", 1)[1])
+                wait("replacement panel", lambda: events().count("started Panel ") == 2)
+
+                def replacement():
+                    return events().rsplit("started Panel ", 1)[1]
+
+                with supervised_cycle(wait, events, 1, shortcut=False):
+                    wait("confirmed by River", lambda: "River reported lock" in events())
+                    wait("held tasks", lambda: "panel snapshot count=0" in replacement())
+                    assert "panel update count=1" not in replacement()
+                    assert events().count("started Locker ") == 3
+                    assert "River reported unlock" not in events()
+                wait("fresh unlock", lambda: "River reported unlock" in events())
+                wait("task restored", lambda: "panel update count=1" in replacement())
+                assert observer.poll() is None
                 return
             if case == "lock-early":
                 request()
