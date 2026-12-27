@@ -1,0 +1,5 @@
+[Desktop Entry]
+Type=Application
+Name=hidden
+Exec=/check/startup/mark hidden
+Hidden=true

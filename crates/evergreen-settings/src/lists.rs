@@ -39,6 +39,25 @@ pub static HIDDEN_ICONS: List = List {
     invalid: "Invalid tray.toml",
 };
 
+/// Programs that would start at login, switched off for this desktop only.
+/// Hiding them in the autostart folder would switch them off in others too.
+pub static STARTUP_OFF: List = List {
+    file: "startup.toml",
+    key: "off",
+    most: 128,
+    valid: desktop_id,
+    invalid: "Invalid startup.toml",
+};
+
+/// Applications that the user wants to start at login.
+pub static STARTUP_APPS: List = List {
+    file: "startup.toml",
+    key: "apps",
+    most: 32,
+    valid: desktop_id,
+    invalid: "Invalid startup.toml",
+};
+
 /// Whether a tray icon can be recognized by this name later on.
 pub fn icon_name(name: &str) -> bool {
     (1..=256).contains(&name.len()) && !name.chars().any(char::is_control)
@@ -176,6 +195,17 @@ mod tests {
         fs::remove_file(&path).unwrap();
         assert!(FAVORITES.save(&path, None, &many).is_err());
         assert!(!path.exists());
+    }
+
+    #[test]
+    fn startup_keeps_two_lists_in_one_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("startup.toml");
+        STARTUP_OFF.save(&path, None, &ids(&["a"])).unwrap();
+        STARTUP_APPS.save(&path, None, &ids(&["b", "c"])).unwrap();
+        STARTUP_OFF.save(&path, Some(&ids(&["a"])), &[]).unwrap();
+        assert_eq!(STARTUP_OFF.load(&path), Ok(Some(vec![])));
+        assert_eq!(STARTUP_APPS.load(&path), Ok(Some(ids(&["b", "c"]))));
     }
 
     #[test]

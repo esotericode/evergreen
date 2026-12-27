@@ -1,0 +1,5 @@
+[Desktop Entry]
+Type=Application
+Name=program
+Exec=/check/startup/mark program
+NoDisplay=true

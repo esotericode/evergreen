@@ -28,10 +28,12 @@ fn executable(name: &str) -> Option<PathBuf> {
 }
 
 impl Installed {
-    fn parse(entry: DesktopEntry, languages: &[String]) -> Option<Self> {
+    fn parse(entry: DesktopEntry, languages: &[String], startup: bool) -> Option<Self> {
         if entry.type_() != Some("Application")
             || entry.hidden()
-            || entry.no_display()
+            // Many programs that start at login have no place in a menu.
+            || (!startup && entry.no_display())
+            || (startup && entry.desktop_entry("X-GNOME-Autostart-enabled") == Some("false"))
             || entry.terminal()
             || entry
                 .only_show_in()
@@ -77,11 +79,58 @@ pub fn installed(
     target: Option<&str>,
     reserve_settings: bool,
 ) -> impl Iterator<Item = Installed> {
+    let seen = reserve_settings.then(|| "evergreen-settings".to_string());
+    scan(paths, target, seen.into_iter().collect(), false)
+}
+
+/// Where packages and the user leave programs that start at login. The user's
+/// folder comes first and masks the others.
+pub fn startup_paths() -> Vec<PathBuf> {
+    let system = env::var_os("XDG_CONFIG_DIRS")
+        .filter(|dirs| !dirs.is_empty())
+        .unwrap_or_else(|| "/etc/xdg".into());
+    crate::config_home(None)
+        .into_iter()
+        .chain(env::split_paths(&system))
+        .filter(|dir| dir.is_absolute())
+        .map(|dir| dir.join("autostart"))
+        .collect()
+}
+
+/// Every program that wants to start at login under this desktop.
+pub fn startup(paths: impl Iterator<Item = PathBuf>) -> impl Iterator<Item = Installed> {
+    // The session opens KWallet itself, before anything else can ask for it.
+    let own = HashSet::from(["pam_kwallet_init".to_string()]);
+    scan(paths, None, own, true)
+}
+
+/// The same programs for the list in Settings.
+fn startup_choices() -> Vec<App> {
     let languages = get_languages_from_env();
-    let mut seen = HashSet::new();
-    if reserve_settings {
-        seen.insert("evergreen-settings".to_string());
-    }
+    let mut apps: Vec<_> = startup(startup_paths().into_iter())
+        .filter(|entry| crate::desktop_id(&entry.id()))
+        .map(|entry| App {
+            id: entry.id(),
+            icon: entry.entry.icon().map(str::to_owned),
+            detail: entry
+                .entry
+                .comment(&languages)
+                .map(|text| text.trim().to_owned())
+                .filter(|text| !text.is_empty() && !text.contains(char::is_control)),
+            name: entry.name,
+        })
+        .collect();
+    apps.sort_by_cached_key(|app| (app.name.to_lowercase(), app.id.clone()));
+    apps
+}
+
+fn scan(
+    paths: impl Iterator<Item = PathBuf>,
+    target: Option<&str>,
+    mut seen: HashSet<String>,
+    startup: bool,
+) -> impl Iterator<Item = Installed> {
+    let languages = get_languages_from_env();
     Iter::new(paths)
         // Nested desktop IDs also include the directory prefixes.
         .filter(move |path| {
@@ -96,7 +145,7 @@ pub fn installed(
                 .ok()
                 // User entries mask lower priority copies, even when hidden.
                 .filter(|entry| seen.insert(entry.id().to_owned()))
-                .and_then(|entry| Installed::parse(entry, &languages))
+                .and_then(|entry| Installed::parse(entry, &languages, startup))
         })
 }
 
@@ -121,6 +170,7 @@ pub struct Choices {
     pub terminals: Terminals,
     pub browsers: Vec<App>,
     pub apps: Vec<App>,
+    pub startup: Vec<App>,
 }
 
 /// Build the lists on the worker from the same scan. Compute Automatic
@@ -207,6 +257,7 @@ pub fn choices(paths: impl Iterator<Item = PathBuf>, fallback: Option<&str>) -> 
             .cloned()
             .collect(),
         apps,
+        startup: startup_choices(),
         terminals: Terminals {
             automatic,
             automatic_id,

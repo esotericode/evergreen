@@ -62,7 +62,7 @@ NORMAL_LOCK = ("lock-normal", "lock-menu", "lock-menu-rtl", "lock-menu-keys", "l
 SUPERVISED = (*NORMAL_LOCK, "lock-supervised", "lock-early", "lock-retry", "lock-failure")
 FAILURES = {"manager": "Manager", "recover": "Manager", "river": "River",
             "bus": "Bus", "panel-limit": "Panel"}
-RESTARTS = {"recovery-window": 5, "notifications": 1, "notification-list": 1, "lock-manager": 1, "lock": 1, "panel": 1, "panel125": 1, "panel-limit": 2, "recover": 1,
+RESTARTS = {"startup": 1, "recovery-window": 5, "notifications": 1, "notification-list": 1, "lock-manager": 1, "lock": 1, "panel": 1, "panel125": 1, "panel-limit": 2, "recover": 1,
             "documents": 1, "profiles": 1, "chrome": 1, "tray": 2, "reuse": 2,
             "launch-chrome": 1, "launch-firefox": 1, "launch-kwrite": 1}
 RESTARTS.update(dict.fromkeys((*FORMS, *QUICK, *LOCK_CYCLES, "lock-supervised", "lock-early"), 1))
@@ -3115,6 +3115,8 @@ def exercise(case, gpu):
         extra = (events,) if case == "battery" else ()
         runpy.run_path(f"/check/{case}.py")["exercise"](
             mouse, pointer, wait, screenshot, run, enters, *extra)
+    elif case == "startup":
+        runpy.run_path("/check/startup.py")["exercise"](wait, events)
     elif case == "tray-menu":
         verify_gpu(gpu)
         runpy.run_path("/check/tray-menu.py")["exercise"](mouse, pointer, wait, run, enters)
@@ -3408,6 +3410,7 @@ def main(case):
     apps["copy-alacritty-chrome"] = ("alacritty", "google-chrome-stable", "wl-copy", "wl-paste")
     apps["colors-kde"] = ("dbus-update-activation-environment", "konsole", "dolphin", "kwrite", "ark", "kcalc")
     apps["colors-others"] = ("dbus-update-activation-environment", "designer6", "firefox", "google-chrome-stable")
+    apps["startup"] = ("busctl", "pgrep", "kwrite")
     apps["copy-grid-files"] = ("dolphin", "kwrite", "wl-paste")
     apps["copy-grid-editors"] = ("dbus-update-activation-environment", "kwrite", "firefox", "google-chrome-stable", "wl-copy", "wl-paste")
     apps["copy-grid-terminals"] = ("dbus-update-activation-environment", "konsole", "alacritty", "kwrite", "google-chrome-stable", "wl-copy", "wl-paste")
@@ -3500,6 +3503,8 @@ set -- -log-level warning -c 'echo "$DISPLAY" > "$XDG_RUNTIME_DIR/x-display"'
                     "dbus-run-session", "--"])
     cmd.extend([sys.executable, "-I", __file__, case, "client", gpu])
     env = dict(os.environ, PATH="/tmp:" + os.environ["PATH"], EVERGREEN_TEST_TRACE_STATE="1")
+    if case == "startup":
+        env["EVERGREEN_TEST_STARTUP"] = "1"
     if case == "lock-menu-rtl":
         env["EVERGREEN_TEST_RTL"] = "1"
     if case in TWO_OUTPUTS:

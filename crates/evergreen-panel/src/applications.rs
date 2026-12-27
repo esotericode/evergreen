@@ -4,8 +4,15 @@
 //! one of the folders in `folders`.
 use freedesktop_desktop_entry::{default_paths, get_languages_from_env};
 use rustix::fs::{Access, access};
-use std::{collections::HashSet, env, path::PathBuf, process::Stdio, sync::Arc, time::Duration};
-use tokio::process::Command;
+use std::{
+    collections::HashSet,
+    env,
+    path::{Path, PathBuf},
+    process::Stdio,
+    sync::Arc,
+    time::Duration,
+};
+use tokio::process::{Child, Command};
 
 use evergreen_settings::{
     TERMINAL as PREFERENCE,
@@ -95,6 +102,77 @@ enum Opens {
     Nothing,
     Files,
     Folders,
+}
+
+/// A process of its own, in its own systemd scope if the session has them.
+fn command(program: &Path) -> Option<Command> {
+    let runtime = env::args_os()
+        .skip_while(|arg| arg != "--scope-runtime")
+        .nth(1);
+    if let Some(runtime) = runtime {
+        // Only systemd-run uses the service manager's runtime. Restore
+        // the disposable bus and display environment before exec.
+        let mut scope = Command::new("/usr/bin/systemd-run");
+        scope
+            .env("XDG_RUNTIME_DIR", runtime)
+            .env_remove("DBUS_SESSION_BUS_ADDRESS")
+            .args([
+                "--user",
+                "--scope",
+                "--quiet",
+                "--collect",
+                "--slice=app.slice",
+                "--property=BindsTo=evergreen-private.service",
+                "--property=After=evergreen-private.service",
+                "--description=Evergreen application",
+                "--expand-environment=no",
+                "--",
+                "/usr/bin/env",
+            ]);
+        for key in ["XDG_RUNTIME_DIR", "DBUS_SESSION_BUS_ADDRESS"] {
+            let mut value = std::ffi::OsString::from(format!("{key}="));
+            value.push(env::var_os(key)?);
+            scope.arg(value);
+        }
+        scope.arg(program);
+        // Only this opt-in unit routes application output to its log.
+        Some(scope)
+    } else {
+        let mut direct = Command::new(program);
+        direct.stdout(Stdio::null()).stderr(Stdio::null());
+        Some(direct)
+    }
+}
+
+/// Start a program that came from outside, without what only the shell needs.
+pub fn start(app: &Installed) -> Option<Child> {
+    let mut cmd = command(&app.program)?;
+    foreign(&mut cmd);
+    cmd.args(&app.args).stdin(Stdio::null());
+    if let Some(dir) = &app.directory {
+        cmd.current_dir(dir);
+    }
+    cmd.spawn().ok()
+}
+
+// Use the supervisor's renderer in Settings, including software sessions on
+// hosts that cannot present GPU surfaces.
+fn foreign(cmd: &mut Command) {
+    cmd.env_remove(PREFERENCE)
+        .env_remove(crate::quick::PREFERENCE)
+        .env_remove("ICED_BACKEND")
+        .env_remove("WGPU_BACKEND");
+}
+
+/// The session subreaper takes over if the panel is replaced first.
+pub fn follow(mut child: Child) {
+    tokio::spawn(async move {
+        if let Ok(status) = child.wait().await
+            && !status.success()
+        {
+            eprintln!("application process exited with {status}");
+        }
+    });
 }
 
 impl Application {
@@ -235,6 +313,8 @@ impl Application {
                     "battery",
                     "screen lock",
                     "default applications",
+                    "startup",
+                    "autostart",
                 ],
                 &[],
             ),
@@ -283,42 +363,7 @@ impl Application {
         if current.as_ref() != Some(self) || now() >= deadline {
             return None;
         }
-        let runtime = env::args_os()
-            .skip_while(|arg| arg != "--scope-runtime")
-            .nth(1);
-        let mut cmd = if let Some(runtime) = runtime {
-            // Only systemd-run uses the service manager's runtime. Restore
-            // the disposable bus and display environment before exec.
-            let mut scope = Command::new("/usr/bin/systemd-run");
-            scope
-                .env("XDG_RUNTIME_DIR", runtime)
-                .env_remove("DBUS_SESSION_BUS_ADDRESS")
-                .args([
-                    "--user",
-                    "--scope",
-                    "--quiet",
-                    "--collect",
-                    "--slice=app.slice",
-                    "--property=BindsTo=evergreen-private.service",
-                    "--property=After=evergreen-private.service",
-                    "--description=Evergreen application",
-                    "--expand-environment=no",
-                    "--",
-                    "/usr/bin/env",
-                ]);
-            for key in ["XDG_RUNTIME_DIR", "DBUS_SESSION_BUS_ADDRESS"] {
-                let mut value = std::ffi::OsString::from(format!("{key}="));
-                value.push(env::var_os(key)?);
-                scope.arg(value);
-            }
-            scope.arg(&self.program);
-            // Only this opt-in unit routes application output to its log.
-            scope
-        } else {
-            let mut direct = Command::new(&self.program);
-            direct.stdout(Stdio::null()).stderr(Stdio::null());
-            direct
-        };
+        let mut cmd = command(&self.program)?;
         if self.file.is_none()
             && let Some(root) = env::args_os()
                 .skip_while(|arg| arg != "--settings-root")
@@ -326,13 +371,8 @@ impl Application {
         {
             cmd.arg("--settings-root").arg(root);
         }
-        // Use the supervisor's renderer in Settings, including software
-        // sessions on hosts that cannot present GPU surfaces.
         if self.file.is_some() {
-            cmd.env_remove(PREFERENCE)
-                .env_remove(crate::quick::PREFERENCE)
-                .env_remove("ICED_BACKEND")
-                .env_remove("WGPU_BACKEND");
+            foreign(&mut cmd);
         }
         cmd.args(&self.args).stdin(Stdio::null());
         if let Some(dir) = &self.directory {
@@ -346,17 +386,10 @@ impl Application {
             self.prepare(default_paths(), deadline)?.spawn().ok()
         })
         .await;
-        let Ok(Some(mut child)) = result else {
+        let Ok(Some(child)) = result else {
             return false;
         };
-        // The session subreaper takes over if the panel is replaced first.
-        tokio::spawn(async move {
-            if let Ok(status) = child.wait().await
-                && !status.success()
-            {
-                eprintln!("application process exited with {status}");
-            }
-        });
+        follow(child);
         true
     }
 }

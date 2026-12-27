@@ -1,0 +1,5 @@
+[Desktop Entry]
+Type=Application
+Name=plasma
+Exec=/check/startup/mark plasma
+OnlyShowIn=KDE;
