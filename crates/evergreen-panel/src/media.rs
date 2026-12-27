@@ -28,7 +28,7 @@ const PATIENCE: Duration = Duration::from_millis(400);
 #[derive(Clone, Debug)]
 pub enum Event {
     Ready(Sender<SpecialKey>),
-    NoPlayer,
+    Notice(&'static str),
 }
 
 /// The way to the players, once there is one.
@@ -36,20 +36,18 @@ pub enum Event {
 pub struct Media(Option<Sender<SpecialKey>>);
 
 impl Media {
-    /// Returns whether a notice should say that there is no player.
-    pub fn update(&mut self, event: Event) -> bool {
+    pub fn update(&mut self, event: Event) -> Option<&'static str> {
         match event {
             Event::Ready(sender) => self.0 = Some(sender),
-            Event::NoPlayer => return true,
+            Event::Notice(words) => return Some(words),
         }
-        false
+        None
     }
 
-    /// Drop the key when the players are still busy with earlier ones.
-    pub fn press(&mut self, key: SpecialKey) {
-        if let Some(sender) = &mut self.0 {
-            let _ = sender.try_send(key);
-        }
+    pub fn press(&mut self, key: SpecialKey) -> bool {
+        self.0
+            .as_mut()
+            .is_some_and(|sender| sender.try_send(key).is_ok())
     }
 }
 
@@ -164,12 +162,20 @@ async fn run(
                 let Some(key) = key else { return Ok(()) };
                 let Some(method) = method(key) else { continue };
                 let players = players(&conn).await?;
-                if let Some(player) = choose(&players, last.as_deref()) {
+                let notice = if let Some(player) = choose(&players, last.as_deref()) {
                     let name = Some(player.owner.as_str());
                     let call = conn.call_method(name, PATH, Some(PLAYER), method, &());
-                    let _ = timeout(PATIENCE, call).await;
                     last = Some(player.owner.clone());
-                } else if output.send(Event::NoPlayer).await.is_err() {
+                    // A late reply can still mean success. Never send the key twice.
+                    match timeout(PATIENCE, call).await {
+                        Ok(Ok(_)) => continue,
+                        Ok(Err(_)) => "Player command failed",
+                        Err(_) => "No reply from player",
+                    }
+                } else {
+                    "Nothing to play"
+                };
+                if output.send(Event::Notice(notice)).await.is_err() {
                     return Ok(());
                 }
             }
@@ -203,6 +209,16 @@ pub fn start(enabled: bool) -> Task<Message> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_full_queue_reports_the_missed_key() {
+        let (sender, mut keys) = channel(0);
+        let mut media = Media(Some(sender));
+        assert!(media.press(SpecialKey::Next));
+        assert!(!media.press(SpecialKey::Previous));
+        assert_eq!(keys.try_recv().unwrap(), SpecialKey::Next);
+        assert!(keys.try_recv().is_err());
+    }
 
     #[test]
     fn the_playing_player_wins_over_the_one_that_played_last() {

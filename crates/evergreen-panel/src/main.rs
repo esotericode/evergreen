@@ -953,8 +953,10 @@ impl Panel {
                         return Task::batch([next, self.screenshot.press()]);
                     }
                     Some(key) if key.media() => {
-                        self.media.press(key);
-                        return next;
+                        if self.media.press(key) {
+                            return next;
+                        }
+                        self.show_notice(feedback::Notice::Media("Media controls busy"))
                     }
                     Some(_) if self.status.is_none() => return next,
                     Some(SpecialKey::Microphone) => self.show_notice(feedback::Notice::Microphone),
@@ -978,8 +980,8 @@ impl Panel {
                 return self.screenshot.press();
             }
             Message::Media(event) => {
-                if self.media.update(event) {
-                    return self.show_notice(feedback::Notice::NoPlayer);
+                if let Some(words) = self.media.update(event) {
+                    return self.show_notice(feedback::Notice::Media(words));
                 }
             }
             Message::VolumeRepeat(token) => {
