@@ -5,7 +5,7 @@ use crate::{Message, applications};
 use evergreen_settings::{
     Settings,
     desktop::{self, Installed},
-    lists::{STARTUP_APPS, STARTUP_OFF},
+    lists::StartupLists,
 };
 use freedesktop_desktop_entry::default_paths;
 use iced::Task;
@@ -40,11 +40,9 @@ fn plan(
 }
 
 fn chosen() -> Result<Vec<Installed>, &'static str> {
-    let load = |list: &evergreen_settings::lists::List| {
-        let path = list.path().ok_or("Missing settings directory")?;
-        list.load(&path).map(Option::unwrap_or_default)
-    };
-    let (off, added) = (load(&STARTUP_OFF)?, load(&STARTUP_APPS)?);
+    let lists = StartupLists::read()?;
+    let off = lists.off.unwrap_or_default();
+    let added = lists.apps.unwrap_or_default();
     let apps = default_paths().collect();
     let defaults = Settings::initial();
     let mut settings = defaults.clone();
