@@ -1,0 +1,7 @@
+#!/bin/sh
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Leave a line for each start, and whether the tray was already there.
+tray=$(busctl --user call org.freedesktop.DBus /org/freedesktop/DBus \
+    org.freedesktop.DBus NameHasOwner s org.kde.StatusNotifierWatcher)
+echo "$1 $tray $WAYLAND_DISPLAY ${ICED_BACKEND:-clean}" >> "$HOME/started"
+exec sleep 60

@@ -19,6 +19,7 @@ mod pointer;
 mod prompt;
 mod quick;
 mod screenshot;
+mod startup;
 mod status;
 mod tasks;
 mod tray;
@@ -86,6 +87,7 @@ fn main() -> Result<(), iced_exwlshell::Error> {
                     tasks::start(endpoint.as_ref()),
                     feedback::listen(notices.as_ref()),
                     tray::start(endpoint.is_some()),
+                    startup::deadline(),
                     notifications::start(endpoint.is_some()),
                     status::start(system),
                     network::start(system),
@@ -151,6 +153,8 @@ enum Message {
     Status(status::Update),
     Tasks(tasks::Change),
     Tray(tray::Change),
+    /// The tray had its time to get ready.
+    Startup,
     TrayMore,
     TrayMenu(u64),
     TrayMenuAt(u64, i32),
@@ -252,6 +256,8 @@ struct Panel {
     background: Option<wallpaper::Background>,
     quick: quick::Shortcuts,
     launch: Launch,
+    /// Programs for the login are still to be started.
+    startup: bool,
 }
 
 impl Panel {
@@ -292,6 +298,7 @@ impl Panel {
             background: None,
             quick: quick::Shortcuts::new(),
             launch: Launch::Idle,
+            startup: !standalone && startup::wanted(),
             trace: std::env::args().any(|arg| arg == "--trace"),
         }
     }
@@ -1025,16 +1032,26 @@ impl Panel {
             Message::Tray(tray::Change::Menu(token, answer)) => {
                 return self.app_menu(token, answer);
             }
+            Message::Startup => return self.start_programs(),
             Message::Tray(change) => {
-                let refresh = matches!(change, tray::Change::Icons(_) | tray::Change::Unavailable);
+                use tray::Change::{Connected, Icons, Unavailable};
+                // Icons have a place now, or never will.
+                let ready = matches!(change, Connected(_) | Unavailable);
+                let refresh = matches!(change, Icons(_) | Unavailable);
                 match self.tray.update(change) {
                     tray::Click::Activated if self.menu.tray.is_some() => return self.dismiss(),
                     tray::Click::Menu(id) => return self.handle(Message::TrayMenu(id)),
                     _ => {}
                 }
+                let programs = if ready {
+                    self.start_programs()
+                } else {
+                    Task::none()
+                };
                 if refresh {
-                    return self.refresh_tray();
+                    return Task::batch([programs, self.refresh_tray()]);
                 }
+                return programs;
             }
             Message::QuickHint(token) => {
                 if let Some(output) = self.outputs.first() {
@@ -1505,6 +1522,13 @@ impl Panel {
             _ => {}
         }
         Task::none()
+    }
+
+    fn start_programs(&mut self) -> Task<Message> {
+        if !std::mem::take(&mut self.startup) {
+            return Task::none();
+        }
+        Task::perform(startup::run(), |()| Message::Trace("startup programs"))
     }
 
     fn show_notice(&mut self, notice: feedback::Notice) -> Task<Message> {

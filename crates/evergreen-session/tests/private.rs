@@ -2363,11 +2363,11 @@ fn power_settings_follow_the_charger_without_losing_edits_or_changing_lock() {
     let mut mouse = Mouse::new(&run.socket());
     mouse.move_to(1100, 570);
     open_settings(&run);
-    mouse.move_to(270, 282);
-    expect_settings_pixel(&run, "Power hover", 247, 282, POINTED);
+    mouse.move_to(270, page_row("Power") as _);
+    expect_settings_pixel(&run, "Power hover", 247, page_row("Power"), POINTED);
     mouse.button(0x110, true);
     mouse.button(0x110, false);
-    expect_settings_pixel(&run, "Power selected", 247, 282, CHOSEN);
+    expect_settings_pixel(&run, "Power selected", 247, page_row("Power"), CHOSEN);
     let apply = |label, color| expect_settings_pixel(&run, label, 940, 618, color);
     let saved = || fs::read_to_string(&file).unwrap();
     let off = run.root().join("run/evergreen-screen-off");
@@ -2390,11 +2390,17 @@ fn power_settings_follow_the_charger_without_losing_edits_or_changing_lock() {
     run.keys(&[
         "-k", "Home", "-k", "Return", "-M", "ctrl", "-k", "Tab", "-m", "ctrl",
     ]);
-    expect_settings_pixel(&run, "About after unavailable controls", 247, 320, CHOSEN);
+    expect_settings_pixel(
+        &run,
+        "About after unavailable controls",
+        247,
+        page_row("Shortcuts"),
+        CHOSEN,
+    );
     run.keys(&[
         "-M", "ctrl", "-M", "shift", "-k", "Tab", "-m", "shift", "-m", "ctrl",
     ]);
-    expect_settings_pixel(&run, "back on Power", 247, 282, CHOSEN);
+    expect_settings_pixel(&run, "back on Power", 247, page_row("Power"), CHOSEN);
     apply("unavailable", APPLY_OFF);
     assert_eq!(saved(), original);
     source(true);
@@ -2469,8 +2475,8 @@ fn screen_lock_settings_separate_idle_from_manual_and_keep_other_drafts() {
         mouse.button(0x110, true);
         mouse.button(0x110, false);
     };
-    click(270, 244, 247);
-    expect_settings_pixel(&run, "Screen Lock", 247, 244, CHOSEN);
+    click(270, page_row("Screen Lock") as _, 247);
+    expect_settings_pixel(&run, "Screen Lock", 247, page_row("Screen Lock"), CHOSEN);
     apply(APPLY_OFF);
     expect_settings_pixel(&run, "saved delay", 940, 237, [35; 3]);
     click(870, 237, 940);
@@ -2514,11 +2520,11 @@ fn screen_lock_settings_separate_idle_from_manual_and_keep_other_drafts() {
     mouse.button(0x110, false);
     apply(APPLY_ON);
     run.keys(&["-M", "ctrl", "-k", "Tab", "-m", "ctrl"]);
-    expect_settings_pixel(&run, "Power", 247, 282, CHOSEN);
+    expect_settings_pixel(&run, "Power", 247, page_row("Power"), CHOSEN);
     run.keys(&[
         "-M", "ctrl", "-M", "shift", "-k", "Tab", "-m", "shift", "-m", "ctrl",
     ]);
-    expect_settings_pixel(&run, "back to draft", 247, 244, CHOSEN);
+    expect_settings_pixel(&run, "back to draft", 247, page_row("Screen Lock"), CHOSEN);
     apply(APPLY_ON);
     assert!(has(true, 0));
     run.keys(&["-k", "Return"]);
@@ -2569,23 +2575,59 @@ fn touchpad_settings_without_a_device_leave_preferences_and_other_drafts_alone()
     open_settings(&run);
     run.keys(&["-k", "Down"]);
     expect_settings_pixel(&run, "pending wallpaper", 940, 618, APPLY_ON);
-    mouse.move_to(270, 207);
-    expect_settings_pixel(&run, "pointer over Touchpad", 247, 206, POINTED);
+    mouse.move_to(270, page_row("Mouse & Touchpad") as _);
+    expect_settings_pixel(
+        &run,
+        "pointer over Touchpad",
+        247,
+        page_row("Mouse & Touchpad"),
+        POINTED,
+    );
     mouse.button(0x110, true);
     mouse.button(0x110, false);
-    expect_settings_pixel(&run, "Touchpad selected", 247, 206, CHOSEN);
+    expect_settings_pixel(
+        &run,
+        "Touchpad selected",
+        247,
+        page_row("Mouse & Touchpad"),
+        CHOSEN,
+    );
     mouse.move_to(1100, 570);
     expect_settings_pixel(&run, "no Apply without a device", 940, 618, [35; 3]);
     run.keys(&[
         "-k", "space", "-k", "Return", "-M", "ctrl", "-k", "Tab", "-m", "ctrl",
     ]);
-    expect_settings_pixel(&run, "Screen Lock follows Touchpad", 247, 244, CHOSEN);
+    expect_settings_pixel(
+        &run,
+        "Screen Lock follows Touchpad",
+        247,
+        page_row("Screen Lock"),
+        CHOSEN,
+    );
     run.keys(&["-M", "ctrl", "-k", "Tab", "-m", "ctrl"]);
-    expect_settings_pixel(&run, "Power follows Screen Lock", 247, 282, CHOSEN);
+    expect_settings_pixel(
+        &run,
+        "Power follows Screen Lock",
+        247,
+        page_row("Power"),
+        CHOSEN,
+    );
     run.keys(&["-M", "ctrl", "-k", "Tab", "-m", "ctrl"]);
-    expect_settings_pixel(&run, "Keyboard Shortcuts follow Power", 247, 320, CHOSEN);
+    expect_settings_pixel(
+        &run,
+        "Keyboard Shortcuts follow Power",
+        247,
+        page_row("Shortcuts"),
+        CHOSEN,
+    );
     run.keys(&["-M", "ctrl", "-k", "Tab", "-m", "ctrl"]);
-    expect_settings_pixel(&run, "About remains reachable", 247, 358, CHOSEN);
+    expect_settings_pixel(
+        &run,
+        "About remains reachable",
+        247,
+        page_row("About"),
+        CHOSEN,
+    );
     assert_eq!(fs::read_to_string(&file).unwrap(), original);
     run.keys(&["-M", "ctrl", "-k", "Tab", "-m", "ctrl"]);
     expect_settings_pixel(&run, "wallpaper draft retained", 940, 618, APPLY_ON);
@@ -2735,8 +2777,8 @@ fn power_settings_apply_and_cancel_sleep_independently_of_display_and_lock() {
     let mut mouse = Mouse::new(&run.socket());
     mouse.move_to(1100, 570);
     open_settings(&run);
-    press_at(&mut mouse, 270, 282, 0x110);
-    expect_settings_pixel(&run, "Power page", 247, 282, CHOSEN);
+    press_at(&mut mouse, 270, page_row("Power") as _, 0x110);
+    expect_settings_pixel(&run, "Power page", 247, page_row("Power"), CHOSEN);
     let apply = |color| expect_settings_pixel(&run, "sleep Apply", 940, 618, color);
     mouse.move_to(745, 367);
     expect_settings_pixel(&run, "sleep on battery", 670, 367, POINTED);
@@ -2890,7 +2932,13 @@ fn wallpaper_settings_is_a_separate_application_and_previews_before_apply() {
     run.keys(&["keyboard shortcuts"]);
     expect_app_selection(&run, 0, 1);
     run.keys(&["-k", "Return"]);
-    expect_settings_pixel(&run, "Keyboard Shortcuts page", 247, 320, CHOSEN);
+    expect_settings_pixel(
+        &run,
+        "Keyboard Shortcuts page",
+        247,
+        page_row("Shortcuts"),
+        CHOSEN,
+    );
     kill_process(Pid::from_child(&run.child), Signal::INT).unwrap();
     run.finish(true);
 }
@@ -3116,6 +3164,22 @@ fn web_settings_reject_conflicts_lost_apps_and_reset_at_double_scale() {
     run.finish(true);
 }
 
+/// The height of a page's name in the list of pages in Settings.
+fn page_row(name: &str) -> usize {
+    let pages = [
+        "Customization",
+        "Applications",
+        "Startup",
+        "Taskbar",
+        "Mouse & Touchpad",
+        "Screen Lock",
+        "Power",
+        "Shortcuts",
+        "About",
+    ];
+    92 + 38 * pages.iter().position(|page| *page == name).unwrap()
+}
+
 #[track_caller]
 fn expect_settings_pixel(run: &Run, what: &str, x: usize, y: usize, color: [u8; 3]) {
     expect_frame(run, what, |pixels| {
@@ -3151,8 +3215,10 @@ fn quick_settings_keyboard_preserves_gaps_and_follows_a_changed_terminal() {
     install_app(&run, "fir", "Fir\nCategories=TerminalEmulator;");
     install_app(&run, "pine", "Pine\nCategories=TerminalEmulator;");
     open_settings(&run);
-    run.keys(&["-M", "ctrl", "-k", "Tab", "-k", "Tab", "-m", "ctrl"]);
-    expect_settings_pixel(&run, "Taskbar page", 396, 168, CHOSEN);
+    run.keys(&[
+        "-M", "ctrl", "-k", "Tab", "-k", "Tab", "-k", "Tab", "-m", "ctrl",
+    ]);
+    expect_settings_pixel(&run, "Taskbar page", 396, page_row("Taskbar"), CHOSEN);
     run.keys(&["-k", "Return"]);
     expect_chooser(&run, "shortcut choices", false);
     run.keys(&["everoak"]);
@@ -3220,7 +3286,7 @@ fn quick_settings_pointer_cancel_removal_and_conflicting_edit() {
         );
         press_at(mouse, x, y, 0x110);
     };
-    click(&mut mouse, 330, 168, 396, POINTED);
+    click(&mut mouse, 330, page_row("Taskbar") as u32, 396, POINTED);
     expect_settings_pixel(&run, "first shortcut", 900, 181, [53; 3]);
     click(&mut mouse, 700, 239, 900, POINTED);
     expect_chooser(&run, "choose second position", false);

@@ -505,6 +505,11 @@ impl Session {
                 // Clients still get a fresh home and a private bus.
                 panel.arg("--settings-root").arg(console_settings_root()?);
             }
+            // Programs for the login start once. A replaced panel finds them.
+            let test = env::var_os("EVERGREEN_TEST_STARTUP").is_some();
+            if !self.launched && (self.trial.is_some() || test) {
+                panel.arg("--startup");
+            }
             if let Some(runtime) = &self.scope_runtime {
                 panel.arg("--scope-runtime").arg(runtime);
             }

@@ -17,6 +17,7 @@ Start with the task in the user’s words. Identify what they’re acting on and
 | “Switch workspace” or “Lock now” | The existing desktop or session command and its keyboard shortcut | Issue the action and dismiss the menu. Use the manager or locker’s actual result. |
 | “Mute this call” or “Silence the speakers” | The call’s microphone button or the system volume control, respectively | Make the affected device and scope clear. Show the confirmed state. Keep policy and device setup in Settings. |
 | “Change what Super+2 opens” | Evergreen Settings → Taskbar | Compare all three quick launch positions and apply them together. Keep the bar available for launching apps. |
+| “Stop this from starting every time” | Evergreen Settings → Startup | List what starts, also programs without a place in a menu. Leave other desktops alone. |
 | “Use this terminal by default” or “Change the wallpaper” | Evergreen Settings, grouped by purpose | Keep comparisons, validation, previews and recovery together. An extra shortcut should open the same editor. |
 | “Use this picture as my background” | The selected image’s context menu | The target is already chosen. A direct action or a handoff to Customization can use that selection. |
 | “Save this draft before signing out” | A prompt tied to its document | Identify the document and the consequence of each choice. Cancellation returns to the work. |
@@ -136,6 +137,8 @@ Open **Settings** below the favorites in Start or by name. Start launches the ap
 **Customization → Wallpaper** shows a large preview above a strip of pictures. A check mark follows the name of the current one. Click another picture or use the arrow keys to preview it. Use **Choose image…** or Ctrl+O for a local image. Click **Apply** or press Enter to change all displays. Escape cancels the preview. Close the window to leave an unapplied choice behind. See the [file formats and recovery steps](DEVELOPMENT.md).
 
 Under **[Screen Lock](research/2026-12-22-screen-lock.md)**, choose how long the desktop can sit idle. **Never** stops just that timer. With **Lock automatically** checked, sleep and switching users still request a lock. Clear the checkbox for manual locking only. Review the warning and choose **Apply**. Pick **Lock after inactivity** from its list. Space toggles automatic locking, the arrows step through the same delays, Home selects one minute and End selects Never. Escape closes an open list first. Enter applies. Escape or Undo discards the draft. Each action keeps focus in Settings. Use Super+L or Start → Lock at any time.
+
+Under **[Startup](research/2026-12-27-startup-programs.md)**, clear the checkbox of a program that should not start when you sign in. **Add an application** offers every installed one. Up and Down move, Space or Enter changes a row, and Ctrl+Enter or **Apply** saves. Changes count from the next login and only in Evergreen.
 
 Use the laptop’s [brightness keys](research/2026-12-22-brightness-keys.md) for an immediate adjustment. Tap for one step or hold to repeat. The sun and percentage above the taskbar disappear on their own. If the screen dimmed while idle, the first step adjusts your normal level. A manual change leaves all timers intact.
 

@@ -9,6 +9,7 @@ mod power;
 mod quick;
 mod screen_lock;
 mod shortcuts;
+mod startup;
 mod tapping;
 mod terminal;
 use chrome::{Actions, Fit, Symbol, symbol};
@@ -107,6 +108,7 @@ enum Page {
     #[default]
     Customization,
     Applications,
+    Startup,
     Taskbar,
     Input,
     Lock,
@@ -117,9 +119,10 @@ enum Page {
 
 impl Page {
     /// In the order the window lists them.
-    const ALL: [Self; 8] = [
+    const ALL: [Self; 9] = [
         Self::Customization,
         Self::Applications,
+        Self::Startup,
         Self::Taskbar,
         Self::Input,
         Self::Lock,
@@ -168,7 +171,10 @@ enum Message {
         Result<Snapshot>,
         Box<config::desktop::Choices>,
         Result<WebLinks>,
+        Result<startup::Lists>,
     ),
+    Startup(startup::Action),
+    StartupSaved(Result<startup::Lists>),
     WebLinks(bool),
     Browser(browser::Choice),
     BrowserSaved(Result<WebLinks>),
@@ -218,8 +224,10 @@ fn watch() -> impl Stream<Item = Message> {
                     .chain(WebLinks::watch_paths())
                     .chain(dim.clone())
                     .chain(off.clone())
-                    .chain(sleep.clone());
-                let watch = Watch::with_files(files, default_paths()).ok();
+                    .chain(sleep.clone())
+                    .chain(config::lists::STARTUP_OFF.path());
+                let folders = config::desktop::startup_paths().into_iter();
+                let watch = Watch::with_files(files, default_paths().chain(folders)).ok();
                 let defaults = Settings::initial();
                 let mut settings = Settings::default();
                 let result = settings
@@ -242,7 +250,12 @@ fn watch() -> impl Stream<Item = Message> {
                 let apps = config::desktop::choices(default_paths(), defaults.terminal());
                 (
                     watch,
-                    Message::Loaded(result, Box::new(apps), WebLinks::read()),
+                    Message::Loaded(
+                        result,
+                        Box::new(apps),
+                        WebLinks::read(),
+                        startup::Lists::read(),
+                    ),
                 )
             })
             .await
@@ -351,6 +364,7 @@ struct Preferences {
     web: bool,
     browser: browser::Picker,
     quick: quick::Editor,
+    startup: startup::Editor,
     tapping: tapping::Editor,
     lock: screen_lock::Editor,
     power: power::Editor,
@@ -376,7 +390,7 @@ impl Preferences {
 
     fn update(&mut self, message: Message) -> Task<Message> {
         match message {
-            Message::Loaded(result, apps, links) => {
+            Message::Loaded(result, apps, links, startup) => {
                 let before = self.terminal.index();
                 let link_before = self.browser.index();
                 self.browser.apps = apps.browsers;
@@ -391,6 +405,8 @@ impl Preferences {
                     .items
                     .iter()
                     .find(|app| Some(&app.id) == terminal_id);
+                self.startup.refresh(apps.startup, apps.apps.clone());
+                self.startup.reload(startup);
                 self.quick.refresh(apps.apps, terminal);
                 self.terminal.apps = apps.terminals;
                 let Snapshot {
@@ -560,6 +576,14 @@ impl Preferences {
                     }
                 }
             }
+            Message::StartupSaved(result) => {
+                self.saving = false;
+                if result.is_ok() && self.closing {
+                    return iced::exit();
+                }
+                self.closing = false;
+                self.startup.finish(result);
+            }
             Message::Close if self.saving => self.closing = true,
             Message::Close => return iced::exit(),
             Message::Imported(result) => {
@@ -573,6 +597,7 @@ impl Preferences {
             _ if self.saving || self.browsing => (),
             Message::Page(page) => {
                 self.quick.back();
+                self.startup.back();
                 self.power.dismiss();
                 self.page = page;
                 self.tapping.click = None;
@@ -671,6 +696,19 @@ impl Preferences {
             Message::Apply if self.page == Page::Taskbar && self.quick_ready() => {
                 self.saving = true;
                 return self.quick.save();
+            }
+            Message::Startup(action) if self.page == Page::Startup => {
+                return self.startup.update(action);
+            }
+            Message::Startup(_) => (),
+            Message::Key(key) if self.page == Page::Startup => return self.startup.key(key),
+            Message::Apply if self.page == Page::Startup => {
+                if self.invalid.is_none()
+                    && let Some(save) = self.startup.save()
+                {
+                    self.saving = true;
+                    return save;
+                }
             }
             Message::WebLinks(web) => {
                 self.web = web;
@@ -783,6 +821,7 @@ impl Preferences {
                 let first = self.browser.apps.iter().chain(&self.terminal.apps.items);
                 self.quick.load_icons(first)
             }
+            Page::Startup => self.quick.load_icons(self.startup.icons()),
             Page::Taskbar => self.quick.load_icons(std::iter::empty()),
             Page::Customization
             | Page::Input
@@ -913,6 +952,7 @@ impl Preferences {
         let items = [
             item("Customization", Symbol::Picture, Page::Customization),
             item("Applications", Symbol::Grid, Page::Applications),
+            item("Startup", Symbol::Startup, Page::Startup),
             item("Taskbar", Symbol::Taskbar, Page::Taskbar),
             item("Mouse & Touchpad", Symbol::Touchpad, Page::Input),
             item("Screen Lock", Symbol::Lock, Page::Lock),
@@ -943,6 +983,7 @@ impl Preferences {
                 match self.page {
                     Page::Customization => self.customization(fit),
                     Page::Applications => self.applications(fit),
+                    Page::Startup => self.startup(fit),
                     Page::Taskbar => self.taskbar(fit),
                     Page::Input => self.touchpad(fit),
                     Page::Lock => self.screen_lock(fit),

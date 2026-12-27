@@ -508,6 +508,14 @@ For [L60 and L61, application menus and hidden icons](research/2026-12-24-tray-m
 
 Expect `PASS tray-menu`. The [test](../scripts/tests/tray-menu.py) opens the menu of a real Qt program by pointer and keyboard. It hides the icon, starts the program again and brings the icon back. Stand-ins cover a program that refuses clicks, one without a menu and one that never answers.
 
+For [L66, startup programs](research/2026-12-27-startup-programs.md), use the same prerequisites and KWrite.
+
+```sh
+./scripts/check-apps startup
+```
+
+Expect `PASS startup`. The [test](../scripts/tests/startup.py) brings its own entries, replaces the panel and uses Settings by keyboard.
+
 For [L62, copy and paste](research/2026-12-26-clipboard.md), use the same prerequisites with `wl-clipboard`, `python-gobject`, GTK 3 and 4, Konsole, Alacritty, KWrite, Dolphin, Firefox and Google Chrome.
 
 ```sh

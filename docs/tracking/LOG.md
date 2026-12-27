@@ -1397,3 +1397,10 @@ Use a second entry for additional work on the same ID. Evidence should let anoth
 - Evidence — `check-apps tray-menu` with a Qt widgets program, with and without KDE’s theme. 109 session cases, 38 panel cases and the unit tests pass. [Report](../research/2026-12-27-tray-icons.md).
 - Remaining — Not tried with KDE Connect or arch-update.
 - Resume — Merge after the hosted checks. Then finish L66, programs that start at login, on `feat/l66-startup-programs`. Run `tray-menu` after every change to the session environment.
+
+### 2026-12-27 · L66 · Programs that start when you sign in
+
+- State — Complete on `feat/l66-startup-programs`. The [panel](../../crates/evergreen-panel/src/startup.rs) starts the entries of packages and applications once for each login, when the tray is ready. Settings → Startup switches them off or adds applications.
+- Evidence — `check-apps startup`, also with a panel that crashes. 109 session cases, 38 panel cases and the unit tests pass. [Report](../research/2026-12-27-startup-programs.md).
+- Remaining — Not tried with the real programs in a signed-in session.
+- Resume — Merge after L65 and the hosted checks. Next is L67, pointer speed and scroll direction, then release 37 with L64 to L67.
