@@ -32,6 +32,8 @@ build() {
     export CFLAGS="${CFLAGS//-march=native/-march=x86-64}"
     export CXXFLAGS="${CXXFLAGS//-march=native/-march=x86-64}"
     export RUSTFLAGS="${RUSTFLAGS//target-cpu=native/target-cpu=x86-64}"
+    # For Settings > About.
+    export EVERGREEN_RELEASE="$pkgrel"
     cargo +stable build --workspace --release --locked --target-dir target
 }
 

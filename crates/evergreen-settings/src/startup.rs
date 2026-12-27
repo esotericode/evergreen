@@ -33,7 +33,7 @@ fn set(list: &mut Option<Vec<String>>, id: &str, present: bool) {
 
 #[derive(Clone, Debug)]
 pub(super) enum Action {
-    Toggle(usize),
+    Toggle(String),
     Open,
     Back,
     Filter(String),
@@ -49,6 +49,40 @@ struct Row<'a> {
     added: bool,
 }
 
+/// A selected row. It is lost once its program went away. Space and Enter must
+/// not act on the one that took its place.
+#[derive(Clone, Copy, Default)]
+struct Place {
+    at: usize,
+    lost: bool,
+}
+
+impl Place {
+    fn new(at: usize) -> Self {
+        Self { at, lost: false }
+    }
+
+    fn row(self) -> Option<usize> {
+        (!self.lost).then_some(self.at)
+    }
+
+    /// From a lost place, the first press takes the neighbor.
+    fn step(self, up: bool, last: usize) -> Self {
+        let at = match (self.lost, up) {
+            (true, _) => self.at,
+            (_, true) => self.at.saturating_sub(1),
+            (_, false) => self.at + 1,
+        };
+        Self::new(at.min(last))
+    }
+
+    fn follow(self, found: Option<usize>) -> Self {
+        let lost = found.is_none();
+        let at = found.unwrap_or(self.at);
+        Self { at, lost }
+    }
+}
+
 #[derive(Default)]
 pub(super) struct Editor {
     /// From the autostart folders.
@@ -56,21 +90,52 @@ pub(super) struct Editor {
     choices: Vec<App>,
     saved: Option<Lists>,
     draft: Lists,
-    cursor: usize,
+    cursor: Place,
     query: Option<String>,
-    hit: usize,
+    hit: Place,
     pub error: Option<&'static str>,
 }
 
 impl Editor {
+    /// Both selections stay on their program while a list changes.
+    fn stay(&mut self, change: impl FnOnce(&mut Self)) {
+        let row = self.row().map(str::to_owned);
+        // The last row, which adds an application. A list that is still empty
+        // begins at the top.
+        let adds = self.adds() && self.cursor.at > 0;
+        let hit = self.hit().map(|app| app.id.clone());
+        change(self);
+        let rows = self.rows();
+        let found = rows.iter().position(|at| Some(at.id) == row.as_deref());
+        let empty = row.is_none() && !self.cursor.lost;
+        self.cursor = match found {
+            None if adds => Place::new(rows.len()),
+            None if empty => Place::default(),
+            found => self.cursor.follow(found),
+        };
+        let found = self.results().position(|app| Some(&app.id) == hit.as_ref());
+        self.hit = self.hit.follow(found);
+    }
+
+    /// The program that Space changes.
+    fn row(&self) -> Option<&str> {
+        self.rows().get(self.cursor.row()?).map(|row| row.id)
+    }
+
+    fn adds(&self) -> bool {
+        self.cursor.row() == Some(self.rows().len())
+    }
+
+    /// The program that Enter adds.
+    fn hit(&self) -> Option<&App> {
+        self.results().nth(self.hit.row()?)
+    }
+
     pub fn refresh(&mut self, entries: Vec<App>, choices: Vec<App>) {
-        // Keep Enter on the same application while the list changes.
-        let hit = self.results().nth(self.hit).map(|app| app.id.clone());
-        self.entries = entries;
-        self.choices = choices;
-        let place = self.results().position(|app| Some(&app.id) == hit.as_ref());
-        self.hit = place.unwrap_or_default();
-        self.cursor = self.cursor.min(self.rows().len());
+        self.stay(|editor| {
+            editor.entries = entries;
+            editor.choices = choices;
+        });
     }
 
     pub fn reload(&mut self, lists: Result<Lists, &'static str>) {
@@ -83,8 +148,10 @@ impl Editor {
             }
             Ok(lists) if self.saved.as_ref() != Some(&lists) => {
                 let dirty = self.dirty() && self.draft != lists;
-                self.saved = Some(lists.clone());
-                self.draft = lists;
+                self.stay(|editor| {
+                    editor.saved = Some(lists.clone());
+                    editor.draft = lists;
+                });
                 self.error = dirty.then_some("Startup changed elsewhere. Choose again.");
             }
             Ok(_) => (),
@@ -127,18 +194,18 @@ impl Editor {
         rows
     }
 
-    fn toggle(&mut self, index: usize) {
+    fn toggle(&mut self, id: &str) {
         let rows = self.rows();
-        let Some(&Row { id, on, added, .. }) = rows.get(index) else {
+        let Some(index) = rows.iter().position(|row| row.id == id) else {
             return;
         };
-        let id = id.to_owned();
+        let Row { on, added, .. } = rows[index];
         if added {
-            set(&mut self.draft.apps, &id, !on);
+            set(&mut self.draft.apps, id, !on);
         } else {
-            set(&mut self.draft.off, &id, on);
+            set(&mut self.draft.off, id, on);
         }
-        self.cursor = index;
+        self.cursor = Place::new(index);
         self.settle();
     }
 
@@ -178,7 +245,7 @@ impl Editor {
 
     pub fn back(&mut self) {
         self.query = None;
-        self.hit = 0;
+        self.hit = Place::default();
     }
 
     pub fn update(&mut self, action: Action) -> Task<Message> {
@@ -187,27 +254,30 @@ impl Editor {
             return Task::none();
         }
         match action {
-            Action::Toggle(index) => self.toggle(index),
+            Action::Toggle(id) => self.toggle(&id),
             Action::Open => {
                 self.query = Some(String::new());
-                self.hit = 0;
+                self.hit = Place::default();
                 return operation::focus(SEARCH);
             }
             Action::Back => self.back(),
             Action::Filter(query) => {
                 self.query = Some(query);
-                self.hit = 0;
+                self.hit = Place::default();
                 return operation::snap_to(RESULTS, operation::RelativeOffset::START);
             }
+            // It can have been removed just before the click.
+            Action::Pick(id) if self.query.is_none() || self.results().all(|app| app.id != id) => {}
             Action::Pick(id) => {
                 set(&mut self.draft.apps, &id, true);
                 self.back();
                 self.settle();
-                self.cursor = self.rows().iter().position(|row| row.id == id).unwrap_or(0);
+                let added = self.rows().iter().position(|row| row.id == id);
+                self.cursor = Place::new(added.unwrap_or(0));
                 return self.reveal();
             }
             Action::Accept => {
-                let id = self.results().nth(self.hit).map(|app| app.id.clone());
+                let id = self.hit().map(|app| app.id.clone());
                 if let Some(id) = id {
                     return self.update(Action::Pick(id));
                 }
@@ -217,7 +287,7 @@ impl Editor {
     }
 
     fn reveal(&self) -> Task<Message> {
-        let y = self.cursor as f32 / self.rows().len().max(1) as f32;
+        let y = self.cursor.at as f32 / self.rows().len().max(1) as f32;
         operation::snap_to(LIST, operation::RelativeOffset { x: 0., y })
     }
 
@@ -232,11 +302,8 @@ impl Editor {
                 Escape => self.back(),
                 Enter => return self.update(Action::Accept),
                 ArrowUp | ArrowDown => {
-                    self.hit = match key {
-                        ArrowUp => self.hit.saturating_sub(1),
-                        _ => (self.hit + 1).min(last),
-                    };
-                    let y = self.hit as f32 / last.max(1) as f32;
+                    self.hit = self.hit.step(key == ArrowUp, last);
+                    let y = self.hit.at as f32 / last.max(1) as f32;
                     return operation::snap_to(RESULTS, operation::RelativeOffset { x: 0., y });
                 }
                 _ => (),
@@ -246,16 +313,18 @@ impl Editor {
         // The last row adds an application.
         let last = self.rows().len();
         match key {
-            ArrowUp => self.cursor = self.cursor.saturating_sub(1),
-            ArrowDown => self.cursor = (self.cursor + 1).min(last),
-            Home => self.cursor = 0,
-            End => self.cursor = last,
-            Enter | Space if self.cursor == last => return self.update(Action::Open),
-            Enter | Space => self.toggle(self.cursor),
+            ArrowUp | ArrowDown => self.cursor = self.cursor.step(key == ArrowUp, last),
+            Home => self.cursor = Place::default(),
+            End => self.cursor = Place::new(last),
+            Enter | Space if self.adds() => return self.update(Action::Open),
+            Enter | Space => {
+                let id = self.row().map(str::to_owned);
+                id.inspect(|id| self.toggle(id));
+            }
             Escape => {
                 self.draft = self.saved.clone().unwrap_or_default();
                 self.error = None;
-                self.cursor = self.cursor.min(self.rows().len());
+                self.cursor.at = self.cursor.at.min(self.rows().len());
             }
             _ => return Task::none(),
         }
@@ -279,9 +348,10 @@ impl Editor {
     pub fn finish(&mut self, result: Result<Lists, &'static str>) {
         match result {
             Ok(lists) => {
-                self.saved = Some(lists.clone());
-                self.draft = lists;
-                self.cursor = self.cursor.min(self.rows().len());
+                self.stay(|editor| {
+                    editor.saved = Some(lists.clone());
+                    editor.draft = lists;
+                });
             }
             Err(error) => self.error = Some(error),
         }
@@ -299,7 +369,7 @@ impl Preferences {
     fn startup_list(&self, fit: Fit) -> Element<'_, Message> {
         let editor = &self.startup;
         let line = |index: usize, content, action| {
-            let cursor = index == editor.cursor;
+            let cursor = Some(index) == editor.cursor.row();
             button(container(content).center_y(Fill))
                 .width(Fill)
                 .height(fit.row())
@@ -311,6 +381,7 @@ impl Preferences {
         let count = rows.len();
         let mut list = column![].spacing(2);
         for (index, entry) in rows.into_iter().enumerate() {
+            let id = entry.id.to_owned();
             let (name, detail) = match entry.app {
                 Some(app) => (app.name.as_str(), app.detail.as_deref()),
                 None => ("Unavailable", Some(entry.id)),
@@ -328,7 +399,7 @@ impl Preferences {
             .push((entry.added && !fit.narrow).then(|| text("Added").size(12).color(MUTED)))
             .spacing(12)
             .align_y(Center);
-            list = list.push(line(index, content, Action::Toggle(index)));
+            list = list.push(line(index, content, Action::Toggle(id)));
         }
         let add = row![
             container(symbol(Symbol::Plus, 18)).center(20),
@@ -395,7 +466,7 @@ impl Preferences {
                     detail: app.detail.as_deref(),
                     current: false,
                     selected: false,
-                    cursor: index == self.startup.hit,
+                    cursor: Some(index) == self.startup.hit.row(),
                 },
             ));
         }
@@ -446,10 +517,10 @@ mod tests {
         );
         editor.reload(Ok(Lists::default()));
         assert!(!editor.dirty());
-        editor.toggle(0);
+        editor.toggle("tray.desktop");
         assert!(editor.dirty());
         // Back to how it was, so there is nothing to apply.
-        editor.toggle(0);
+        editor.toggle("tray.desktop");
         assert!(!editor.dirty());
 
         let _ = editor.update(Action::Open);
@@ -464,13 +535,75 @@ mod tests {
         editor.finish(Ok(editor.draft.clone()));
 
         // An unchecked application stays in sight until it is applied.
-        editor.toggle(1);
+        editor.toggle("mail.desktop");
         assert_eq!(
             state(&editor),
             [("tray".into(), true), ("mail".into(), false)]
         );
         editor.finish(Ok(editor.draft.clone()));
         assert_eq!(state(&editor), [("tray".into(), true)]);
+    }
+
+    #[test]
+    fn a_changing_list_does_not_move_the_selection_to_another_program() {
+        let mut editor = Editor::default();
+        editor.refresh(
+            vec![app("tray"), app("watch")],
+            vec![app("chat"), app("mail")],
+        );
+        editor.reload(Ok(Lists::default()));
+        assert_eq!(editor.cursor.row(), Some(0));
+        let _ = editor.key(Named::ArrowDown);
+        // Another one appears above it.
+        let entries = vec![app("audio"), app("tray"), app("watch")];
+        editor.refresh(entries.clone(), vec![app("chat"), app("mail")]);
+        let _ = editor.key(Named::Space);
+        assert!(!state(&editor)[2].1 && state(&editor)[1].1);
+
+        let _ = editor.key(Named::End);
+        let _ = editor.key(Named::Enter);
+        let _ = editor.key(Named::ArrowDown);
+        editor.refresh(entries.clone(), vec![app("chat")]);
+        let _ = editor.key(Named::Enter);
+        assert_eq!(state(&editor).len(), 3, "mail was removed, chat not chosen");
+        let _ = editor.key(Named::ArrowDown);
+        let _ = editor.key(Named::Enter);
+        assert_eq!(state(&editor)[3].0, "chat");
+
+        // The row that adds a program stays the last one.
+        let _ = editor.key(Named::End);
+        editor.refresh(entries[..1].to_vec(), vec![app("chat")]);
+        assert!(editor.adds());
+
+        // The selected one goes away. The next key only selects a neighbor.
+        let _ = editor.key(Named::Home);
+        editor.refresh(vec![app("tray"), app("watch")], vec![app("chat")]);
+        let _ = editor.key(Named::Space);
+        let same = [("tray", true), ("watch", false), ("chat", true)];
+        assert_eq!(state(&editor), same.map(|(id, on)| (id.to_owned(), on)));
+        let _ = editor.key(Named::ArrowDown);
+        let _ = editor.key(Named::Space);
+        assert_eq!(state(&editor)[0], ("tray".into(), false));
+        // A click on something that has just gone.
+        let _ = editor.update(Action::Toggle("audio.desktop".into()));
+        let _ = editor.update(Action::Open);
+        let _ = editor.update(Action::Pick("audio.desktop".into()));
+        assert_eq!(state(&editor).len(), 3);
+    }
+
+    #[test]
+    fn an_edit_elsewhere_does_not_change_what_enter_adds() {
+        let mut editor = Editor::default();
+        editor.refresh(vec![], vec![app("audio"), app("chat"), app("mail")]);
+        editor.reload(Ok(Lists::default()));
+        let _ = editor.update(Action::Open);
+        let _ = editor.key(Named::ArrowDown);
+        editor.reload(Ok(Lists {
+            apps: Some(vec!["audio.desktop".into()]),
+            ..Default::default()
+        }));
+        let _ = editor.key(Named::Enter);
+        assert_eq!(state(&editor)[1], ("chat".into(), true));
     }
 
     #[test]
@@ -501,7 +634,7 @@ mod tests {
         assert!(editor.query.is_some());
         editor.reload(Err("Cannot read settings file"));
         let _ = editor.update(Action::Pick("mail.desktop".to_owned()));
-        let _ = editor.update(Action::Toggle(0));
+        let _ = editor.update(Action::Toggle("tray.desktop".to_owned()));
         assert!(editor.query.is_none());
         assert_eq!(state(&editor), [("tray".into(), true)]);
         assert_eq!(editor.error, Some("Cannot read settings file"));

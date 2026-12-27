@@ -2190,6 +2190,19 @@ fn install_app(run: &Run, id: &str, label: &str) -> PathBuf {
     path
 }
 
+/// What a shortcut shows under the pointer, once it is as expected. Without an
+/// icon that is the first letter of the application.
+#[track_caller]
+fn quick_mark(run: &Run, x: usize, expected: impl Fn(&[u8]) -> bool) -> Vec<u8> {
+    let mark = std::cell::RefCell::default();
+    expect_frame(run, &format!("mark of the shortcut at {x}"), |pixels| {
+        let row = |y: usize| &pixels[(y * 1280 + x - 12) * 3..(y * 1280 + x + 12) * 3];
+        mark.replace((686..710).flat_map(row).copied().collect::<Vec<_>>());
+        row(686)[..3] == [57; 3] && expected(&mark.borrow())
+    });
+    mark.into_inner()
+}
+
 /// Where Start puts things on the 1280×720 fixture, in output pixels. Keep it
 /// in step with `Layout` in the panel and `start_row` in applications.py.
 mod start {
@@ -2652,8 +2665,8 @@ fn terminal_settings_restore_automatic_after_a_missing_quick_launch_target() {
     let file = dir.join("settings.toml");
     let original = "schema_version = 1\nquick_launch = ['@terminal'] # keep\n";
     fs::write(&file, original).unwrap();
-    for id in ["000-a", "000-b"] {
-        install_app(&run, id, &format!("{id}\nCategories=TerminalEmulator;"));
+    for (id, name) in [("000-a", "0 Ash"), ("000-b", "1 Birch")] {
+        install_app(&run, id, &format!("{name}\nCategories=TerminalEmulator;"));
     }
     open_settings(&run);
     let mut mouse = Mouse::new(&run.socket());
@@ -2681,6 +2694,8 @@ fn terminal_settings_restore_automatic_after_a_missing_quick_launch_target() {
     run.keys(&["-k", "Down", "-k", "Down"]);
     apply(true);
 
+    mouse.move_to(86, 698);
+    let automatic = quick_mark(&run, 86, |_| true);
     mouse.move_to(976, 618);
     expect_frame(&run, "Apply hover", |p| {
         let i = (618 * 1280 + 940) * 3;
@@ -2689,15 +2704,16 @@ fn terminal_settings_restore_automatic_after_a_missing_quick_launch_target() {
     press_at(&mut mouse, 976, 618, 0x110);
     apply(false);
     mouse.move_to(86, 698);
-    assert_eq!(
-        fs::read_to_string(&file).unwrap(),
-        format!("{original}terminal = \"000-b.desktop\"\n")
-    );
-    // Remove the chosen app. Another eligible terminal is still installed,
-    // but neither the slot nor Settings may silently select it.
+    let chosen = format!("{original}terminal = \"000-b.desktop\"\n");
+    assert_eq!(fs::read_to_string(&file).unwrap(), chosen);
+    // Apply is disabled during the write too. This is what the panel read.
+    quick_mark(&run, 86, |mark| mark != automatic);
+    // Remove the chosen app. The other one stands in, but the choice stays
+    // in the file until somebody makes a new one in Settings.
     fs::remove_file(home.join(".local/share/applications/000-b.desktop")).unwrap();
-    expect_quick(&run, 86, 1, 26);
-    run.keys(QUICK_ONE);
+    quick_mark(&run, 86, |mark| mark == automatic);
+    apply(false);
+    assert_eq!(fs::read_to_string(&file).unwrap(), chosen);
     run.keys(&["-k", "Home"]);
     apply(true);
     run.keys(&["-k", "Return"]);
@@ -3209,11 +3225,11 @@ fn quick_settings_keyboard_preserves_gaps_and_follows_a_changed_terminal() {
     let dir = home.join(".config/evergreen");
     fs::create_dir_all(&dir).unwrap();
     let file = dir.join("settings.toml");
-    let original = "schema_version = 1\nterminal = 'fir.desktop'\nquick_launch = [\n  'absent.desktop', # one\n  'oak.desktop', # two\n  '', # three\n]\n";
+    let original = "schema_version = 1\nterminal = '000-fir.desktop'\nquick_launch = [\n  'absent.desktop', # one\n  'oak.desktop', # two\n  '', # three\n]\n";
     fs::write(&file, original).unwrap();
     install_app(&run, "oak", "Everoak");
-    install_app(&run, "fir", "Fir\nCategories=TerminalEmulator;");
-    install_app(&run, "pine", "Pine\nCategories=TerminalEmulator;");
+    install_app(&run, "000-fir", "Fir\nCategories=TerminalEmulator;");
+    install_app(&run, "000-pine", "Pine\nCategories=TerminalEmulator;");
     open_settings(&run);
     run.keys(&[
         "-M", "ctrl", "-k", "Tab", "-k", "Tab", "-k", "Tab", "-m", "ctrl",
@@ -3241,7 +3257,7 @@ fn quick_settings_keyboard_preserves_gaps_and_follows_a_changed_terminal() {
     let saved = fs::read_to_string(&file).unwrap();
     assert_eq!(
         saved,
-        "schema_version = 1\nterminal = 'fir.desktop'\nquick_launch = [\n  \"oak.desktop\", # one\n  \"\", # two\n  \"@terminal\", # three\n]\n"
+        "schema_version = 1\nterminal = '000-fir.desktop'\nquick_launch = [\n  \"oak.desktop\", # one\n  \"\", # two\n  \"@terminal\", # three\n]\n"
     );
     run.keys(QUICK_ONE);
     run.expect("events", "count=2 focus=2");
@@ -3250,17 +3266,19 @@ fn quick_settings_keyboard_preserves_gaps_and_follows_a_changed_terminal() {
     // one. Observe the old hover first so neither wait can use stale frames.
     mouse.move_to(158, 698);
     expect_quick(&run, 158, 1, 57);
-    fs::write(&file, saved.replace("fir.desktop", "absent.desktop")).unwrap();
-    expect_quick(&run, 158, 1, 26);
-    fs::write(&file, saved.replace("fir.desktop", "pine.desktop")).unwrap();
-    expect_quick(&run, 158, 1, 57);
-    run.keys(&["-M", "logo", "-k", "3", "-m", "logo"]);
-    run.expect("events", "count=3 focus=3");
+    // Another choice, then one that is not installed. The first one stands in.
+    let fir = quick_mark(&run, 158, |_| true);
+    for (chosen, count) in [("000-pine", 3), ("absent", 4)] {
+        fs::write(&file, saved.replace("000-fir", chosen)).unwrap();
+        quick_mark(&run, 158, |mark| (mark == fir) == (chosen == "absent"));
+        run.keys(&["-M", "logo", "-k", "3", "-m", "logo"]);
+        run.expect("events", &format!("count={count} focus={count}"));
+    }
     assert_eq!(
         fs::read_to_string(home.join("launches")).unwrap(),
-        "oak\npine\n"
+        "oak\n000-pine\n000-fir\n"
     );
-    run.type_in("z", "launch-2", &["launch-1"]);
+    run.type_in("z", "launch-3", &["launch-1", "launch-2"]);
     kill_process(Pid::from_child(&run.child), Signal::INT).unwrap();
     run.finish(true);
 }

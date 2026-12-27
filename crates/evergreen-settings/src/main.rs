@@ -82,10 +82,13 @@ fn main() -> iced::Result {
                         ..
                     } if modifiers.shift() => Some(Message::Key(Named::Tab)),
                     keyboard::Event::KeyPressed {
-                        key: keyboard::Key::Character(c),
+                        key,
+                        physical_key,
                         modifiers,
                         ..
-                    } if modifiers.control() && c == "o" => Some(Message::Browse(None)),
+                    } if modifiers.control() && key.to_latin(physical_key) == Some('o') => {
+                        Some(Message::Browse(None))
+                    }
                     keyboard::Event::KeyPressed {
                         key: keyboard::Key::Named(key),
                         modifiers,
@@ -102,6 +105,12 @@ fn main() -> iced::Result {
 }
 
 type Result<T> = std::result::Result<T, &'static str>;
+
+/// The package names its release, because most of them share one version.
+const VERSION: &str = match option_env!("EVERGREEN_RELEASE") {
+    Some(_) => concat!("Version ", env!("CARGO_PKG_VERSION"), " · Release "),
+    None => concat!("Version ", env!("CARGO_PKG_VERSION")),
+};
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 enum Page {
@@ -400,11 +409,9 @@ impl Preferences {
                     Err(_) => self.terminal.active_id(),
                 }
                 .or(apps.terminals.automatic_id.as_ref());
-                let terminal = apps
-                    .terminals
-                    .items
-                    .iter()
-                    .find(|app| Some(&app.id) == terminal_id);
+                let find = |id| apps.terminals.items.iter().find(|app| Some(&app.id) == id);
+                let terminal =
+                    find(terminal_id).or_else(|| find(apps.terminals.automatic_id.as_ref()));
                 self.startup.refresh(apps.startup, apps.apps.clone());
                 self.startup.reload(startup);
                 self.quick.refresh(apps.apps, terminal);
@@ -1016,9 +1023,12 @@ impl Preferences {
                 text("Evergreen Desktop")
                     .size(if fit.compact { 16 } else { 20 })
                     .font(chrome::SEMIBOLD),
-                text(concat!("Version ", env!("CARGO_PKG_VERSION")))
-                    .size(13)
-                    .color(chrome::MUTED)
+                text(format!(
+                    "{VERSION}{}",
+                    option_env!("EVERGREEN_RELEASE").unwrap_or_default()
+                ))
+                .size(13)
+                .color(chrome::MUTED)
             ]
             .spacing(4)
         ]
