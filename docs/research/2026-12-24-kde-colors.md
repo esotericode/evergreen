@@ -30,5 +30,7 @@ A private session on the second laptop used copies of the account’s KDE color 
 
 ## Remaining
 
+Solved in [L63](2026-12-26-dark-apps.md). At the time:
+
 - KDE programs follow the color scheme chosen in Plasma, not **App colors** in Evergreen Settings. An account without a KDE scheme, such as the dedicated trial account, still gets light KDE programs.
 - Other Qt programs, KDE’s file dialogs and Qt 5 were not checked.

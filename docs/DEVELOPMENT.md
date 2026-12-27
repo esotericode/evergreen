@@ -520,6 +520,15 @@ For [L62, copy and paste](research/2026-12-26-clipboard.md), use the same prereq
 
 Expect `PASS` for each. A [grid](../scripts/tests/copy-grid.py) takes about a minute and copies from every application to every other one. The first two [cases](../scripts/tests/terminal-copy.py) let the terminal copy late, while the browser has the keyboard.
 
+For [L63, colors of applications](research/2026-12-26-dark-apps.md), use the same prerequisites with Ark, KCalc, Qt Designer, `plasma-integration` and `xdg-desktop-portal-gtk`.
+
+```sh
+./scripts/check-apps colors-kde
+./scripts/check-apps colors-others
+```
+
+Expect `PASS` for each. The [check](../scripts/tests/colors-grid.py) prints the brightness of title, toolbar and content without a setting, then for Light and Dark.
+
 For [L50 password prompts](research/2026-12-24-password-prompts.md) use the same prerequisites and `gdbus`.
 
 ```sh

@@ -131,7 +131,7 @@ Open **Settings** below the favorites in Start or by name. Start launches the ap
 
 [Every page](research/2026-12-23-ui-consistency.md) carries the name of its category. A page with two parts, Customization or Applications, has the switch beside that name. The line at the bottom says **Not applied** for a draft, names a problem in red, and stays empty when the page is saved. Choose a delay from a list on both Screen Lock and Power.
 
-**Customization → [App colors](research/2026-12-22-app-colors.md)** asks apps and websites that follow the system to use **Dark** (the default) or **Light**. Evergreen keeps its own dark palette. Click a sample or use the arrows, then Apply or Enter. Escape or Undo cancels the selection. Tab switches between App colors and Wallpaper. Each has its own draft and Apply action.
+**Customization → [App colors](research/2026-12-22-app-colors.md)** asks apps and websites to use **Dark** (the default) or **Light**. [KDE, Qt and GTK programs](research/2026-12-26-dark-apps.md) follow too. An open GTK 3 program changes when it is opened again. Evergreen keeps its own dark palette. Click a sample or use the arrows, then Apply or Enter. Escape or Undo cancels the selection. Tab switches between App colors and Wallpaper. Each has its own draft and Apply action.
 
 **Customization → Wallpaper** shows a large preview above a strip of pictures. A check mark follows the name of the current one. Click another picture or use the arrow keys to preview it. Use **Choose image…** or Ctrl+O for a local image. Click **Apply** or press Enter to change all displays. Escape cancels the preview. Close the window to leave an unapplied choice behind. See the [file formats and recovery steps](DEVELOPMENT.md).
 

@@ -49,6 +49,8 @@ The test laptop has **Evergreen (Trial) 0.1.0-35** from `6056051`, which holds e
 
 **L62 · Copy and paste.** Konsole could [keep pasting its own old text](docs/research/2026-12-26-clipboard.md) after a copy in ChatGPT. Fixed. Copies now also [outlive their application](docs/decisions/0011-clipboard.md), and the middle button pastes in GTK applications and Chrome too. `check-apps copy-grid-editors`, `copy-grid-terminals` and `copy-grid-files` try every pair of applications. On `fix/l62-clipboard`.
 
+**L63 · Colors of applications.** KDE, Qt and GTK 3 programs were light in an account that never ran Plasma, and never followed App colors. [Now they do](docs/research/2026-12-26-dark-apps.md). `check-apps colors-kde` and `colors-others` measure it. On `fix/l63-app-colors`, on top of L62.
+
 **L59–L61 · A tray to work with.** Asked for after a day on the second laptop. The battery is a [symbol that fills up](docs/research/2026-12-24-tray-menus.md) instead of a percentage in words. A right click on a tray icon opens the menu of its application. **Hide icon** in that menu moves the icon behind the arrow, where it stays. Merged in [PR #71](https://github.com/esotericode/evergreen/pull/71).
 
 **L54 · Screenshots.** Print freezes the displays for a [picture of an area or a whole display](docs/research/2026-12-24-screenshots.md). It is saved and can be pasted right away. Merged in [PR #66](https://github.com/esotericode/evergreen/pull/66).
