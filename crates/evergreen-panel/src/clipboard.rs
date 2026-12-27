@@ -45,8 +45,6 @@ const KINDS: [&str; 10] = [
     "application/x-kde-cutselection",
     "x-special/gnome-copied-files",
 ];
-/// Password managers mark what nobody should keep.
-const SECRET: &str = "x-kde-passwordManagerHint";
 /// Tells our own offers from those of applications.
 const OURS: &str = "application/x-evergreen-kept";
 const LARGEST: usize = 32 << 20;
@@ -120,9 +118,6 @@ impl Keeper {
         self.copy += 1;
         self.kept.clear();
         self.empty = None;
-        if kinds.iter().any(|kind| kind == SECRET) {
-            return Vec::new();
-        }
         let mut wanted: Vec<String> = Vec::new();
         for kind in kinds {
             if KINDS.iter().any(|known| known.eq_ignore_ascii_case(kind)) && !wanted.contains(kind)
@@ -477,15 +472,28 @@ mod tests {
     }
 
     #[test]
-    fn passwords_and_late_answers_are_not_kept() {
+    fn late_answers_are_not_kept() {
         let start = Instant::now();
         let mut keeper = holding("before");
         let old = keeper.copy;
-        assert!(keeper.copied(&kinds(&[TEXT, SECRET])).is_empty());
+        assert_eq!(keeper.copied(&kinds(&[TEXT])), [TEXT]);
         keeper.read(old, vec![(TEXT.into(), b"before"[..].into())]);
         keeper.closed = Some(start);
         keeper.emptied(start);
         assert!(!keeper.due(start + SETTLE));
+    }
+
+    // Copied from a password manager to paste into a browser.
+    #[test]
+    fn passwords_are_kept_like_any_text() {
+        let start = Instant::now();
+        let mut keeper = Keeper::default();
+        let offered = kinds(&[TEXT, "x-kde-passwordManagerHint"]);
+        assert_eq!(keeper.copied(&offered), [TEXT]);
+        keeper.read(keeper.copy, vec![(TEXT.into(), b"secret"[..].into())]);
+        keeper.closed = Some(start);
+        keeper.emptied(start);
+        assert!(keeper.due(start + SETTLE));
     }
 
     #[test]
