@@ -326,26 +326,53 @@ fn store(folder: &Path, name: &str, png: &[u8]) -> io::Result<()> {
     fs::create_dir_all(folder)?;
     // Another writer may replace the public name at any time. On a
     // failed write only the private file is ours to clean up.
-    let mut stage = tempfile::NamedTempFile::new_in(folder)?;
+    use std::os::unix::fs::PermissionsExt;
+    let mut stage = tempfile::Builder::new()
+        .permissions(fs::Permissions::from_mode(0o666))
+        .tempfile_in(folder)?;
     stage.write_all(png)?;
     stage.as_file().sync_all()?;
-    let mut count = 1;
-    loop {
+    publish(folder, name, png, Some(stage))
+}
+
+fn publish(
+    folder: &Path,
+    name: &str,
+    png: &[u8],
+    mut staged: Option<tempfile::NamedTempFile>,
+) -> io::Result<()> {
+    for count in 1..=1000 {
         let suffix = if count == 1 {
             String::new()
         } else {
             format!(" ({count})")
         };
         let path = folder.join(format!("{name}{suffix}.png"));
-        match stage.persist_noclobber(path) {
-            Ok(_) => return Ok(()),
-            Err(error) if error.error.kind() == ErrorKind::AlreadyExists && count < 1000 => {
-                stage = error.file;
-                count += 1;
+        if let Some(stage) = staged.take() {
+            match stage.persist_noclobber(&path) {
+                Ok(_) => return Ok(()),
+                Err(error) => match error.error.kind() {
+                    ErrorKind::AlreadyExists => {
+                        staged = Some(error.file);
+                        continue;
+                    }
+                    ErrorKind::StorageFull | ErrorKind::QuotaExceeded => return Err(error.error),
+                    _ => drop(error.file),
+                },
             }
-            Err(error) => return Err(error.error),
+        }
+        // Some mounts support exclusive creation but neither a no-replace
+        // rename nor hard links. Never unlink a public name on failure.
+        match fs::File::create_new(path) {
+            Ok(mut file) => {
+                file.write_all(png)?;
+                return file.sync_all();
+            }
+            Err(error) if error.kind() == ErrorKind::AlreadyExists => continue,
+            Err(error) => return Err(error),
         }
     }
+    Err(ErrorKind::AlreadyExists.into())
 }
 
 /// Copy first. A full disk then costs only the file.
@@ -434,7 +461,7 @@ mod tests {
     }
 
     #[test]
-    fn a_picture_is_complete_when_its_name_appears() {
+    fn a_staged_picture_is_complete_when_its_name_appears() {
         use rustix::fs::inotify::{self, CreateFlags, Reader, WatchFlags};
         let folder = tempfile::tempdir().unwrap();
         let watch = inotify::init(CreateFlags::NONBLOCK).unwrap();
@@ -458,6 +485,16 @@ mod tests {
     }
 
     #[test]
+    fn exclusive_creation_also_skips_existing_names() {
+        let home = tempfile::tempdir().unwrap();
+        let folder = home.path();
+        fs::write(folder.join("Shot.png"), b"original").unwrap();
+        publish(folder, "Shot", b"new", None).unwrap();
+        assert_eq!(fs::read(folder.join("Shot.png")).unwrap(), b"original");
+        assert_eq!(fs::read(folder.join("Shot (2).png")).unwrap(), b"new");
+    }
+
+    #[test]
     fn two_in_one_second_do_not_replace_each_other() {
         let home = tempfile::tempdir().unwrap();
         let folder = home.path().join("Pictures/Screenshots");
@@ -467,6 +504,15 @@ mod tests {
         let read = |name: &str| fs::read(folder.join(name)).unwrap();
         assert_eq!(read("Screenshot.png"), b"one");
         assert_eq!(read("Screenshot (2).png"), b"two");
+        // Match a regular creation under the process's actual umask.
+        let other = folder.join("ordinary");
+        let ordinary = fs::File::create_new(other).unwrap().metadata().unwrap();
+        assert_eq!(
+            fs::metadata(folder.join("Screenshot.png"))
+                .unwrap()
+                .permissions(),
+            ordinary.permissions()
+        );
         assert_eq!(short(&folder), "Pictures/Screenshots");
         fs::write(home.path().join("file"), "").unwrap();
         assert!(store(&home.path().join("file"), "Screenshot", b"three").is_err());
