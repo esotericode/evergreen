@@ -65,6 +65,8 @@ pub enum Failure {
     Address,
     Range,
     Denied,
+    Disconnect,
+    Unavailable,
     /// It works now and has to be joined again next time.
     Unsaved,
     Other,
@@ -99,6 +101,28 @@ fn error(error: &zbus::Error) -> Failure {
             Failure::Denied
         }
         _ => Failure::Other,
+    }
+}
+
+/// A device can disappear or finish disconnecting between the last
+/// snapshot and the request. In either case the desired state is reached.
+fn stopped(reply: zbus::Result<Message>) -> zbus::Result<()> {
+    match reply {
+        Ok(_) => Ok(()),
+        Err(zbus::Error::MethodError(name, ..))
+            if matches!(
+                name.as_str(),
+                "org.freedesktop.NetworkManager.ConnectionNotActive"
+                    | "org.freedesktop.NetworkManager.Device.NotActive"
+                    | "org.freedesktop.DBus.Error.UnknownObject"
+            ) =>
+        {
+            Ok(())
+        }
+        Err(zbus::Error::FDO(error)) if matches!(*error, zbus::fdo::Error::UnknownObject(_)) => {
+            Ok(())
+        }
+        Err(error) => Err(error),
     }
 }
 
@@ -307,7 +331,7 @@ impl Worker<'_> {
                 refused(self.seen).unwrap_or(Failure::Other)
             }
         };
-        self.discard(&attempt).await;
+        let _ = self.discard(&attempt).await;
         self.send(Update::Failed(attempt.key, failure)).await
     }
 
@@ -332,19 +356,23 @@ impl Worker<'_> {
         Ok(())
     }
 
-    async fn discard(&self, attempt: &Attempt) {
-        let _ = self
-            .call(MANAGER, NM, "DeactivateConnection", &(&attempt.active,))
-            .await;
+    async fn discard(&self, attempt: &Attempt) -> zbus::Result<()> {
+        stopped(
+            self.call(MANAGER, NM, "DeactivateConnection", &(&attempt.active,))
+                .await,
+        )?;
         // NetworkManager drops a temporary entry on its own. Make sure.
         if let Some(created) = &attempt.created {
             let _ = self.call(created.as_str(), PROFILE, "Delete", &()).await;
         }
+        Ok(())
     }
 
     async fn join(&mut self, key: Key, secret: Option<Secret>) -> Result<(), Gone> {
-        if let Some(attempt) = self.attempt.take() {
-            self.discard(&attempt).await;
+        if let Some(attempt) = self.attempt.take()
+            && self.discard(&attempt).await.is_err()
+        {
+            return self.send(Update::Failed(key, Failure::Disconnect)).await;
         }
         let Some(route) = self.view().route(&key) else {
             return self.send(Update::Failed(key, Failure::Range)).await;
@@ -424,16 +452,19 @@ impl Worker<'_> {
             }
             Command::Join(key, secret) => return self.join(key, secret).await,
             Command::Leave => {
-                if let Some(attempt) = self.attempt.take() {
-                    self.discard(&attempt).await;
+                // Never promote a cancelled volatile profile, even if the
+                // service refuses to stop and the connection later succeeds.
+                let result = if let Some(attempt) = self.attempt.take() {
+                    self.discard(&attempt).await
+                } else if let Some(device) = self.view().device().cloned() {
+                    stopped(self.call(device.as_str(), DEVICE, "Disconnect", &()).await)
+                } else {
                     return Ok(());
+                };
+                if result.is_err() {
+                    return self.send(Update::Refused(Failure::Disconnect)).await;
                 }
-                match self.view().device().cloned() {
-                    // It also keeps other saved networks from taking over.
-                    Some(device) => self.call(device.as_str(), DEVICE, "Disconnect", &()).await,
-                    None => return Ok(()),
-                }
-                .map(drop)
+                Ok(())
             }
             Command::Power(on) => self
                 .call(
