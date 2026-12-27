@@ -527,7 +527,7 @@ For [L63, colors of applications](research/2026-12-26-dark-apps.md), use the sam
 ./scripts/check-apps colors-others
 ```
 
-Expect `PASS` for each. The [check](../scripts/tests/colors-grid.py) prints the brightness of title, toolbar and content for Dark, Light and Dark again.
+Expect `PASS` for each. The [check](../scripts/tests/colors-grid.py) prints the brightness of title, toolbar and content without a setting, then for Light and Dark.
 
 For [L50 password prompts](research/2026-12-24-password-prompts.md) use the same prerequisites and `gdbus`.
 

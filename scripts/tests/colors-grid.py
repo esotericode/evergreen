@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""Every kind of application starts in the chosen colors, and most follow App
+"""Every kind of application is dark without any setting, and most follow App
 colors while they are open."""
 import json
 import os
@@ -117,7 +117,8 @@ def exercise(group, key, wait, enters, open_window, open_browser):
 
     failures = []
     for name, parts in GROUPS[group].items():
-        choose("dark")
+        # Nobody has chosen anything yet. Evergreen is dark by default.
+        settings.unlink(missing_ok=True)
         time.sleep(.3)
         app = opened(name, 0)
         seen = []
