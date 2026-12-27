@@ -201,6 +201,14 @@ def screenshot(scale):
     return matches
 
 
+def tray_selected():
+    # A low-battery notification also covers the caption's background.
+    # Wait for the actual keyboard selection on a taskbar button.
+    match = screenshot(1)
+    selected = (45, 58, 72)
+    return match(1250, 75, 35) and any(match(x, 10, selected) for x in range(960, 1230, 4))
+
+
 def buttons(scale, active, numbered=None, count=2, minimized=None):
     return task_targets(scale, active, numbered, count, minimized) is not None
 
@@ -3109,12 +3117,13 @@ def exercise(case, gpu):
             "--output", "HEADLESS-1", "--pos", "0,0", "--custom-mode", "1280x720@60Hz")
     if case in ("volume", "volume-keys"):
         verify_gpu(gpu)
-        runpy.run_path("/check/volume.py")["exercise"](case, mouse, pointer, wait, screenshot, run, enters)
+        runpy.run_path("/check/volume.py")["exercise"](
+            case, mouse, pointer, wait, screenshot, run, enters, tray_selected)
     elif case in ("wifi", "bluetooth", "battery"):
         verify_gpu(gpu)
         extra = (events,) if case == "battery" else ()
         runpy.run_path(f"/check/{case}.py")["exercise"](
-            mouse, pointer, wait, screenshot, run, enters, *extra)
+            mouse, pointer, wait, screenshot, run, enters, tray_selected, *extra)
     elif case == "startup":
         runpy.run_path("/check/startup.py")["exercise"](wait, events)
     elif case == "programs":
@@ -3143,8 +3152,9 @@ def exercise(case, gpu):
     elif case in ("notifications", "notification-list"):
         verify_gpu(gpu)
         test = "exercise" if case == "notifications" else "unanswered"
+        extra = (tray_selected,) if case == "notification-list" else ()
         runpy.run_path("/check/notifications.py")[test](
-            mouse, pointer, wait, screenshot, run, enters, events, crash)
+            mouse, pointer, wait, screenshot, run, enters, events, crash, *extra)
     elif case in NOTIFY:
         runpy.run_path("/check/notifications.py")["browser"](
             NOTIFY[case], Path("browser").absolute(), Path("browser.log"), mouse, pointer, wait,
