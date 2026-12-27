@@ -121,7 +121,7 @@ impl State {
                 }
             }
         }
-        for window in self.inputs[0].focus.history() {
+        for window in self.inputs[0].focus.checkpoint_history() {
             let &id = ids.get(&window.id().protocol_id())?;
             layout.recent.push(id.clone());
         }
