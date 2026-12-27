@@ -4,6 +4,7 @@ the taskbar knows windows by the name that their desktop file announces. Files
 open in the program that Evergreen's list names, unless a person chose one."""
 import os
 from pathlib import Path
+import signal
 import subprocess as sp
 import sys
 import time
@@ -25,8 +26,8 @@ def exercise(wait, run, events):
         (apps / f"{name.lower()}.desktop").write_text(text)
 
     entry("Toolbox", "/usr/bin/python3 -I /check/programs.py one %F two", "Terminal=true")
-    entry("Greeter", "alacritty --class org.example.Hello", "StartupWMClass=org.example.Hello")
-    entry("Broken", "/usr/bin/false")
+    entry("Greeter", "/usr/bin/python3 -I /check/programs.py greeter", "StartupWMClass=org.example.Hello")
+    entry("Broken", "/usr/bin/python3 -I /check/programs.py fail")
     time.sleep(1.5)
 
     def pixels(left, top, width, height):
@@ -61,13 +62,23 @@ def exercise(wait, run, events):
     start("greeter")
     wait("icon in the taskbar", marked)
     # Its window was there. Whatever went wrong later is not a failed start.
-    sp.run(["pkill", "-KILL", "-x", "alacritty"], check=True)
+    os.kill(int((home / "greeter").read_text()), signal.SIGKILL)
     wait("window gone", lambda: not marked())
     time.sleep(1.5)
     assert not card(), "a card about a program that did open"
 
     start("broken")
-    wait("card about the failed start", card)
+    wait("waiting for a second program", (home / "ready").exists)
+    other = sp.Popen(["alacritty", "--class", "org.example.Hello"])
+    try:
+        wait("unrelated window", marked)
+        assert not card()
+        (home / "finish").touch()
+        wait("failed program reached its exit", (home / "failed").exists)
+        wait("card despite the other application", card)
+    finally:
+        other.terminate()
+        other.wait(timeout=5)
 
 
 def files(home):
@@ -99,5 +110,17 @@ def files(home):
 
 
 if __name__ == "__main__":
-    Path.home().joinpath("toolbox").write_text(" ".join([str(os.isatty(0)), *sys.argv[1:]]))
+    home = Path.home()
+    if sys.argv[1] == "greeter":
+        (home / "greeter").write_text(str(os.getpid()))
+        os.execlp("alacritty", "alacritty", "--class", "org.example.Hello")
+    if sys.argv[1] == "fail":
+        (home / "ready").touch()
+        for _ in range(150):
+            if (home / "finish").exists():
+                (home / "failed").touch()
+                sys.exit(1)
+            time.sleep(.1)
+        sys.exit(2)
+    home.joinpath("toolbox").write_text(" ".join([str(os.isatty(0)), *sys.argv[1:]]))
     input()

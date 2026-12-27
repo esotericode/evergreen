@@ -12,7 +12,10 @@ use std::{
     sync::Arc,
     time::Duration,
 };
-use tokio::process::{Child, Command};
+use tokio::{
+    process::{Child, Command},
+    sync::broadcast,
+};
 
 use evergreen_settings::{
     TERMINAL as PREFERENCE,
@@ -170,15 +173,57 @@ fn foreign(cmd: &mut Command) {
         .env_remove("WGPU_BACKEND");
 }
 
-/// Whether it gave up soon after the start.
-pub async fn fails(mut child: Child) -> bool {
-    match tokio::time::timeout(START_LIMIT, child.wait()).await {
-        Ok(status) => status.is_ok_and(|status| !status.success()),
-        Err(_) => {
-            follow(child);
-            false
+/// A launcher may start the actual program as a child. Check while both
+/// processes still exist. A missing or reused PID can only affect a notice.
+fn descended_from(mut pid: u32, root: u32) -> bool {
+    for _ in 0..16 {
+        let Ok(status) = std::fs::read_to_string(format!("/proc/{pid}/status")) else {
+            break;
+        };
+        let parent = status.lines().find_map(|line| line.strip_prefix("PPid:"));
+        let Some(parent) = parent.and_then(|s| s.trim().parse::<u32>().ok()) else {
+            break;
+        };
+        if parent == root {
+            return true;
+        }
+        if parent <= 1 {
+            break;
+        }
+        pid = parent;
+    }
+    false
+}
+
+async fn appeared(root: Option<u32>, mut openings: broadcast::Receiver<u32>) -> bool {
+    let Some(root) = root else { return false };
+    loop {
+        let pid = match openings.recv().await {
+            Ok(pid) => pid,
+            Err(broadcast::error::RecvError::Closed) => return false,
+            Err(broadcast::error::RecvError::Lagged(_)) => continue,
+        };
+        if pid == root
+            || tokio::task::spawn_blocking(move || descended_from(pid, root))
+                .await
+                .unwrap_or(false)
+        {
+            return true;
         }
     }
+}
+
+/// Only an early error without a window of this launch needs a notice.
+pub async fn fails(mut child: Child, openings: broadcast::Receiver<u32>) -> bool {
+    let window = appeared(child.id(), openings);
+    tokio::select! {
+        biased;
+        true = window => (),
+        status = child.wait() => return status.is_ok_and(|status| !status.success()),
+        () = tokio::time::sleep(START_LIMIT) => (),
+    }
+    follow(child);
+    false
 }
 
 /// The session subreaper takes over if the panel is replaced first.
@@ -581,8 +626,38 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn only_a_window_of_this_launch_suppresses_the_error() {
+        let (openings, _) = broadcast::channel(4);
+        let run = || Command::new("/bin/false").spawn().unwrap();
+        let changes = openings.subscribe();
+        let child = run();
+        openings.send(child.id().unwrap()).unwrap();
+        assert!(!fails(child, changes).await);
+
+        let changes = openings.subscribe();
+        openings.send(std::process::id()).unwrap();
+        assert!(fails(run(), changes).await);
+    }
+
+    #[tokio::test]
+    async fn a_live_wrapper_counts_its_child_window() {
+        let (openings, changes) = broadcast::channel(4);
+        let mut child = Command::new("/bin/cat")
+            .stdin(Stdio::piped())
+            .spawn()
+            .unwrap();
+        openings.send(child.id().unwrap()).unwrap();
+        drop(openings);
+        let seen = appeared(Some(std::process::id()), changes).await;
+        child.wait().await.unwrap();
+        assert!(seen);
+    }
+
+    #[tokio::test]
     async fn only_an_early_error_counts_as_failed() {
         let run = |line: &str| Command::new("/bin/sh").args(["-c", line]).spawn().unwrap();
+        let (openings, _) = broadcast::channel(4);
+        let fails = |child| fails(child, openings.subscribe());
         assert!(fails(run("exit 1")).await);
         assert!(fails(run("kill -ABRT $$")).await);
         assert!(!fails(run("exit 0")).await);

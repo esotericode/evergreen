@@ -331,6 +331,14 @@ impl State {
             workspace: self.workspaces.current,
             revision: 0,
             windows: windows.by_ref().take(wire::MAX_WINDOWS).collect(),
+            // A launch can finish on the other workspace. Keep the hints out
+            // of the task list, focus decisions and recovery checkpoint.
+            window_pids: visible
+                .iter()
+                .filter(|c| c.frame.rect.is_some())
+                .filter_map(|c| c.pid)
+                .take(wire::MAX_WINDOWS)
+                .collect(),
             access: self.task_access(),
             unlocked_since: None,
             can_lock: self.test_lock,
