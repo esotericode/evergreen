@@ -1771,6 +1771,61 @@ fn two_clients(recover: bool) -> Run {
     run
 }
 
+#[test]
+#[ignore = "requires private River, wev, grim and wtype"]
+fn letter_shortcuts_follow_the_same_positions_on_non_latin_keyboards() {
+    let mut run = two_clients(false);
+    let mut keys = evergreen_test_support::keyboard::Keys::new(&run.socket());
+    for layout in ["gr", "ru", "jp(kana)", "de"] {
+        keys.layout(layout);
+        for code in [20, 48, 49] {
+            // Super+T, B and N
+            run.expect_new_event("panel update count=2 focus=0", |_| keys.chord(64, code));
+            match code {
+                20 => expect_selection(&run, Some(500)),
+                48 => expect_tray_focus(&run, 1195, 1),
+                _ => expect_frame(&run, "notification list margin", |pixels| {
+                    let at = (590 * 1280 + 890) * 3;
+                    pixels[at..at + 3] == [35; 3]
+                }),
+            }
+            run.expect_keyboard_return("second", |_| keys.chord(0, 1));
+        }
+        keys.chord(64, 32); // Super+D
+        expect_tasks(&run, None, 2, &[0, 1]);
+        keys.chord(64, 32);
+        expect_buttons(&run, 1, 2);
+    }
+    keys.layout("us");
+    run.type_in("z", "second", &["first"]);
+    kill_process(Pid::from_child(&run.child), Signal::INT).unwrap();
+    run.finish(true);
+}
+
+#[test]
+#[ignore = "requires private River, wev, grim and wtype"]
+fn kana_number_row_launches_the_three_distinct_slots() {
+    let mut run = application_session();
+    for id in ["quick", "second", "absent"] {
+        install_app(&run, id, id);
+    }
+    let mut mouse = Mouse::new(&run.socket());
+    mouse.move_to(158, 698);
+    expect_quick(&run, 158, 1, 57);
+    let mut keys = evergreen_test_support::keyboard::Keys::new(&run.socket());
+    keys.layout("jp(kana)");
+    for index in 1..=3 {
+        keys.chord(64, index + 1);
+        run.expect("events", &format!("count={index} focus={index}"));
+    }
+    assert_eq!(
+        fs::read_to_string(run.root().join("home/launches")).unwrap(),
+        "quick\nsecond\nabsent\n"
+    );
+    kill_process(Pid::from_child(&run.child), Signal::INT).unwrap();
+    run.finish(true);
+}
+
 const NEXT_WORKSPACE: &[&str] = &["-M", "logo", "-k", "Page_Down", "-m", "logo"];
 const PREVIOUS_WORKSPACE: &[&str] = &["-M", "logo", "-k", "Page_Up", "-m", "logo"];
 
