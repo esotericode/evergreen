@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! Turn what an application sent into bounded plain text and pixels.
-//! Never open a supplied path, follow a link or interpret markup.
+//! Never open a supplied path or follow a link. Formatting is only taken out.
 use crate::tasks::layout::measure;
 use iced::{Font, widget::image::Handle};
 use std::{collections::HashMap, time::Duration};
@@ -35,6 +35,88 @@ pub fn plain(value: &str, limit: usize) -> String {
         }
     }
     text
+}
+
+/// More than any card shows, also with long links in it.
+const SOURCE: usize = 64 * 1024;
+/// The tags of the specification and those that programs send anyway.
+const TAGS: [&str; 24] = [
+    "a", "b", "big", "body", "br", "center", "code", "div", "em", "font", "html", "i", "img", "li",
+    "ol", "p", "qt", "s", "small", "span", "strong", "tt", "u", "ul",
+];
+
+/// Take formatting out of a body. Many programs send it without asking. What
+/// is not clearly a tag or an entity stays, such as an address in brackets.
+pub fn unmarked(value: &str) -> String {
+    let mut rest = &value[..value.floor_char_boundary(SOURCE)];
+    let mut text = String::with_capacity(rest.len());
+    while let Some(start) = rest.find(['<', '&']) {
+        text.push_str(&rest[..start]);
+        rest = &rest[start..];
+        let (meaning, length) = tag(rest)
+            .or_else(|| entity(rest))
+            .unwrap_or_else(|| (rest[..1].to_owned(), 1));
+        text.push_str(&meaning);
+        rest = &rest[length..];
+    }
+    text + rest
+}
+
+/// Up to `end`, but never past another tag. That also keeps this quick.
+fn until(value: &str, end: u8, limit: usize) -> Option<&str> {
+    let mut bytes = value.bytes().take(limit);
+    let length = bytes.position(|b| b == end || b == b'<')?;
+    (value.as_bytes()[length] == end).then(|| &value[..length])
+}
+
+/// What to show for the tag at the start, and its length.
+fn tag(value: &str) -> Option<(String, usize)> {
+    let inner = until(value.strip_prefix('<')?, b'>', 4096)?;
+    let closing = inner.starts_with('/');
+    let content = inner.trim_matches('/');
+    let (name, rest) = content
+        .split_once(char::is_whitespace)
+        .unwrap_or((content, ""));
+    let name = name.to_ascii_lowercase();
+    if !TAGS.contains(&name.as_str()) || !(rest.trim().is_empty() || rest.contains('=')) {
+        return None;
+    }
+    let meaning = match name.as_str() {
+        "br" => "\n".into(),
+        "p" | "div" | "li" if closing => "\n".into(),
+        "img" => alternative(rest).unwrap_or_default(),
+        _ => String::new(),
+    };
+    Some((meaning, inner.len() + 2))
+}
+
+/// The words that stand for a picture.
+fn alternative(attributes: &str) -> Option<String> {
+    let value = attributes.split_once("alt=")?.1;
+    let quote = value.bytes().next().filter(|b| b"\"'".contains(b))?;
+    // Only entities can be left in here, so this goes no deeper.
+    until(&value[1..], quote, value.len()).map(unmarked)
+}
+
+fn entity(value: &str) -> Option<(String, usize)> {
+    let name = until(value.strip_prefix('&')?, b';', 12)?;
+    let meaning = match name {
+        "amp" => '&',
+        "lt" => '<',
+        "gt" => '>',
+        "quot" => '"',
+        "apos" => '\'',
+        "nbsp" => ' ',
+        _ => {
+            let number = name.strip_prefix('#')?;
+            let code = match number.strip_prefix(['x', 'X']) {
+                Some(hex) => u32::from_str_radix(hex, 16),
+                None => number.parse(),
+            };
+            char::from_u32(code.ok()?)?
+        }
+    };
+    Some((meaning.into(), name.len() + 2))
 }
 
 /// Keep the sender's own line breaks. Browsers put the site on its own line.
@@ -233,6 +315,41 @@ mod tests {
         assert_eq!(paragraphs(&"ab\n".repeat(90), 5), "ab\nab\na");
         assert!(right_to_left("3. שלום world") && right_to_left("سلام"));
         assert!(!right_to_left("Hi سلام") && !right_to_left("42"));
+    }
+
+    #[test]
+    fn formatting_goes_and_ordinary_text_stays() {
+        for (sent, shown) in [
+            (
+                "Copied to <b>Documents</b>. See <a href='https://example.org/?a=1&amp;b=2'>details</a> &amp; more.",
+                "Copied to Documents. See details & more.",
+            ),
+            ("One<br>two<BR/>three<br />four", "One\ntwo\nthree\nfour"),
+            ("<p>First</p><p>Second</p>", "First\nSecond\n"),
+            ("<span color=\"red\">Low</span> &lt;5%&gt;", "Low <5%>"),
+            ("It&#39;s &#x201c;here&#x201D;", "It's “here”"),
+            ("<img src='/a.png' alt='A &amp; B'/>!", "A & B!"),
+            ("<img src='/a.png'/>", ""),
+            // Once only. Somebody wrote about markup.
+            ("Use &lt;b&gt; and &amp;amp;", "Use <b> and &amp;"),
+            // Programs that send plain text without marking it.
+            ("a < b && c > d", "a < b && c > d"),
+            ("if a <b and c> d", "if a <b and c> d"),
+            ("Ann <ann@example.org>", "Ann <ann@example.org>"),
+            ("Vec<String> & <stdin>; R&D;", "Vec<String> & <stdin>; R&D;"),
+            ("<b", "<b"),
+            ("&#0;&#xd800;&#99999999;", "\0&#xd800;&#99999999;"),
+            ("水<b>水</b>&水;", "水水&水;"),
+        ] {
+            assert_eq!(unmarked(sent), shown, "{sent}");
+        }
+        // Hostile input ends in time.
+        let start = std::time::Instant::now();
+        assert_eq!(unmarked(&"<".repeat(1 << 20)).len(), SOURCE);
+        assert!(unmarked(&"水".repeat(1 << 20)).len() <= SOURCE);
+        unmarked(&"<img alt='".repeat(1 << 17));
+        unmarked(&"&".repeat(1 << 20));
+        assert!(start.elapsed() < Duration::from_secs(1));
     }
 
     #[test]

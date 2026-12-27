@@ -1418,3 +1418,10 @@ Use a second entry for additional work on the same ID. Evidence should let anoth
 - Evidence — `check-apps programs`. Files opened with `xdg-open` and Dolphin, with and without the list. No Rust code changed. [Report](../research/2026-12-27-default-programs.md).
 - Remaining — Terminal programs through `xdg-open`. The installed package has not been tried.
 - Resume — Merge after L68 and the hosted checks. Go on with links, notifications and the tray, then build release 38. Press keys with `app-switch` in such tests. `wtype` sends a made-up layout, so GTK windows ignore its Enter and Escape and Chrome takes some letters for other keys.
+
+### 2026-12-27 · L70 · Notifications without formatting codes
+
+- State — Complete on `fix/l70-notification-text`, on top of L69. Cards showed tags and entities of programs that send them without asking. The [panel](../../crates/evergreen-panel/src/notifications/content.rs) takes them out and offers `body-markup`.
+- Evidence — The four notification checks, 109 session cases, 38 panel cases and the unit tests pass. Compared with release 37 in five programs. Links opened by `xdg-open`, `kde-open`, GLib and the portal reach the browser. [Report](../research/2026-12-27-notification-text.md).
+- Remaining — Tray icons of KDE Connect, Cachy-Update and Fcitx appear in the same session, without a look at their menus.
+- Resume — Merge L68, L69 and L70 after the hosted checks. Then build release 38.
