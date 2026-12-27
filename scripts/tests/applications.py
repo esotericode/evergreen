@@ -3096,7 +3096,7 @@ def exercise(case, gpu):
             and Path.cwd() == runtime.parent / "home" and "DISPLAY" not in os.environ)
     wait("initial reservation", lambda: READY in events())
     # Keep the set of attached keyboards under test control in these cases.
-    own_keyboards = case in FORMS or case in KEYBOARD_TABS or case in (*LOCK_CYCLES, *NORMAL_LOCK, *LOGIN_EDITOR, "save-as-devices") or case.startswith("copy-grid-")
+    own_keyboards = case in FORMS or case in KEYBOARD_TABS or case in (*LOCK_CYCLES, *NORMAL_LOCK, *LOGIN_EDITOR, "save-as-devices") or case.startswith(("copy-grid-", "colors-"))
     keyboard = None if own_keyboards else sp.Popen(["wtype", "-"], stdin=sp.PIPE)
     mouse = sp.Popen(["/check/pointer"], stdin=sp.PIPE, stdout=sp.PIPE, text=True)
     if case in ("launch-chrome", "quick-chrome") or case.startswith("browser-"):
@@ -3116,6 +3116,11 @@ def exercise(case, gpu):
     elif case == "tray-menu":
         verify_gpu(gpu)
         runpy.run_path("/check/tray-menu.py")["exercise"](mouse, pointer, wait, run, enters)
+    elif case.startswith("colors-"):
+        verify_gpu(gpu)
+        with switch_keyboard() as key:
+            runpy.run_path("/check/colors-grid.py")["exercise"](
+                case.removeprefix("colors-"), key, wait, enters, open_window, open_browser)
     elif case.startswith("copy-grid-"):
         verify_gpu(gpu)
         with switch_keyboard() as key:
@@ -3399,6 +3404,8 @@ def main(case):
     apps["tray-menu"] = ("wev", "stdbuf", "qml6")
     apps["copy-konsole-chrome"] = ("konsole", "google-chrome-stable", "wl-copy", "wl-paste")
     apps["copy-alacritty-chrome"] = ("alacritty", "google-chrome-stable", "wl-copy", "wl-paste")
+    apps["colors-kde"] = ("dbus-update-activation-environment", "konsole", "dolphin", "kwrite", "ark", "kcalc")
+    apps["colors-others"] = ("dbus-update-activation-environment", "designer6", "firefox", "google-chrome-stable")
     apps["copy-grid-files"] = ("dolphin", "kwrite", "wl-paste")
     apps["copy-grid-editors"] = ("dbus-update-activation-environment", "kwrite", "firefox", "google-chrome-stable", "wl-copy", "wl-paste")
     apps["copy-grid-terminals"] = ("dbus-update-activation-environment", "konsole", "alacritty", "kwrite", "google-chrome-stable", "wl-copy", "wl-paste")

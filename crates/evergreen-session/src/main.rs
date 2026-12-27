@@ -3,6 +3,7 @@
 mod automatic_sleep;
 mod backlight;
 mod brightness;
+mod colors;
 mod console;
 mod cover;
 mod dimming;
@@ -190,6 +191,34 @@ impl Session {
         })
     }
 
+    /// Our colors, then what Plasma's global theme chose, then the system.
+    fn config_dirs(&self) -> OsString {
+        let mut dirs = self.dir.path().join("colors").into_os_string();
+        if let Some(defaults) = self.trial.as_ref().and_then(|trial| trial.kde_defaults()) {
+            dirs.push(":");
+            dirs.push(defaults);
+        }
+        dirs.push(":/etc/xdg");
+        dirs
+    }
+
+    /// Where programs of this session keep their settings.
+    fn config_home(&self) -> PathBuf {
+        match &self.trial {
+            Some(trial) => trial.config_home(),
+            None => self.dir.path().join("home/.config"),
+        }
+    }
+
+    fn settings(&self) -> io::Result<PathBuf> {
+        let root = if self.console && self.trial.is_none() {
+            console_settings_root()?
+        } else {
+            self.config_home()
+        };
+        Ok(root.join("evergreen/settings.toml"))
+    }
+
     fn command(&self, program: impl AsRef<OsStr>) -> Command {
         let mut cmd = Command::new(program);
         let root = self.dir.path();
@@ -200,6 +229,15 @@ impl Session {
             // pastes its own old text until it copies again. Its second
             // clipboard protocol has no such refusals.
             .env("QT_WAYLAND_USE_DATA_CONTROL", "1")
+            // Qt loads KDE's colors by itself only under Plasma. It ignores
+            // the name if the plugin is not installed.
+            .env(
+                "QT_QPA_PLATFORMTHEME",
+                env::var_os("QT_QPA_PLATFORMTHEME")
+                    .filter(|name| !name.is_empty())
+                    .unwrap_or_else(|| "kde".into()),
+            )
+            .env("XDG_CONFIG_DIRS", self.config_dirs())
             .env("TMPDIR", root.join("tmp"))
             .env("XDG_RUNTIME_DIR", root.join("run"))
             .env(
@@ -294,6 +332,17 @@ impl Session {
         lock: Option<LockOptions>,
     ) -> io::Result<SessionAction> {
         self.start(children).await?;
+        let root = self.dir.path();
+        if let Err(error) = colors::follow(
+            root.join("colors"),
+            self.config_home(),
+            self.settings()?,
+            root.join("run/bus"),
+        )
+        .await
+        {
+            eprintln!("programs choose their own colors: {error}");
+        }
         if matches!(mode, Mode::Trial(console::Login::Wayland))
             && let Some(path) = env::var_os("PAM_KWALLET5_LOGIN")
         {
@@ -312,14 +361,7 @@ impl Session {
             };
             let mut locker = locker::Locker::new(self.command(program), &self.bin);
             if lock.settings {
-                let root = if let Some(trial) = &self.trial {
-                    trial.config_home()
-                } else if self.console {
-                    console_settings_root()?
-                } else {
-                    self.dir.path().join("home/.config")
-                };
-                let rx = preferences::observe(root.join("evergreen/settings.toml")).await?;
+                let rx = preferences::observe(self.settings()?).await?;
                 locker.preferences = Some(rx);
             }
             if lock.settings || lock.idle_ms.is_some() {
