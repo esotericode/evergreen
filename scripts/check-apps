@@ -80,8 +80,12 @@ if [[ ${cases[0]} == battery ]]; then
     args+=(--ro-bind scripts/tests/battery.py /check/battery.py)
 fi
 if [[ ${cases[0]} == tray-menu ]]; then
+    mkdir -p "${CARGO_TARGET_DIR:-target}"
+    # shellcheck disable=SC2046 # One word for each flag.
+    g++ -fPIC -Wall -Werror scripts/tests/tray-menu.cpp -o "${CARGO_TARGET_DIR:-target}/tray-menu" \
+        $(pkg-config --cflags --libs Qt6Widgets)
     args+=(--ro-bind scripts/tests/tray-menu.py /check/tray-menu.py
-           --ro-bind scripts/tests/tray-menu.qml /check/tray-menu.qml)
+           --ro-bind "${CARGO_TARGET_DIR:-target}/tray-menu" /check/tray-menu)
 fi
 if [[ ${cases[0]} == copy-* ]]; then
     args+=(--ro-bind scripts/tests/terminal-copy.py /check/terminal-copy.py

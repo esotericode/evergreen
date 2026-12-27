@@ -102,6 +102,9 @@ impl Watcher {
             .ok_or_else(|| fdo::Error::AccessDenied("Missing sender".into()))?
             .as_str();
         let (service, path) = target(sender, service)?;
+        // KDE's library gives each icon a connection of its own and registers
+        // it from the program's first one. The icon belongs to whoever owns
+        // the service, and not to the caller.
         // Also check path registrations, in case the sender already left.
         // Owner monitoring starts before we acquire the watcher name.
         let reply = emitter
@@ -114,15 +117,15 @@ impl Watcher {
                 &(service,),
             )
             .await?;
-        if reply.body().deserialize::<&str>()? != sender {
-            return Err(fdo::Error::AccessDenied(
-                "The caller must own the service".into(),
-            ));
+        let owner: String = reply.body().deserialize()?;
+        // Only the bus itself goes by a name instead of a number.
+        if !owner.starts_with(':') {
+            return Err(fdo::Error::AccessDenied("Not an application".into()));
         }
         if self
             .items
             .iter()
-            .any(|i| i.owner == sender && i.path == path)
+            .any(|i| i.owner == owner && i.path == path)
         {
             return Ok(());
         }
@@ -131,7 +134,7 @@ impl Watcher {
         }
         let item = Item {
             id: self.next,
-            owner: sender.into(),
+            owner,
             path: path.into(),
             service: service.into(),
         };

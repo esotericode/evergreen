@@ -51,7 +51,9 @@ The test laptop has **Evergreen (Trial) 0.1.0-35** from `6056051`, which holds e
 
 **L63 · Colors of applications.** KDE, Qt and GTK 3 programs were light in an account that never ran Plasma, and never followed App colors. [Now they do](docs/research/2026-12-26-dark-apps.md). `check-apps colors-kde` and `colors-others` measure it. Merged with L62, both in release 36.
 
-**L64 · Battery warnings.** UPower turns the computer off at 2% and Evergreen said nothing. [Now it does](docs/research/2026-12-27-battery-warning.md), also for wireless devices and chargers that are too weak. `check-apps battery`. On `feat/l64-battery-warning`.
+**L64 · Battery warnings.** UPower turns the computer off at 2% and Evergreen said nothing. [Now it does](docs/research/2026-12-27-battery-warning.md), also for wireless devices and chargers that are too weak. `check-apps battery`. Merged as #74.
+
+**L65 · Tray icons of Qt programs.** The tray refused every icon from KDE’s library, which signed-in sessions use for all Qt programs. [Fixed](docs/research/2026-12-27-tray-icons.md), and icons of programs installed while the desktop runs are found. `check-apps tray-menu` measures it with a real Qt program. On `fix/tray-icons`. Startup programs follow as L66 on `feat/l66-startup-programs`.
 
 **L59–L61 · A tray to work with.** Asked for after a day on the second laptop. The battery is a [symbol that fills up](docs/research/2026-12-24-tray-menus.md) instead of a percentage in words. A right click on a tray icon opens the menu of its application. **Hide icon** in that menu moves the icon behind the arrow, where it stays. Merged in [PR #71](https://github.com/esotericode/evergreen/pull/71).
 

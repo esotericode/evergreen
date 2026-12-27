@@ -26,6 +26,14 @@ def serve():
     def pixmap(color):
         return GLib.Variant("a(iiay)", [(16, 16, bytes((255, *color)) * 256)])
 
+    # The three ways to hand over a picture without an installed icon theme.
+    pictures = {
+        "/Refuses": {"IconName": GLib.Variant("s", str(Path("refuses.png").resolve()))},
+        "/Plain": {"IconName": GLib.Variant("s", "plain"),
+                   "IconThemePath": GLib.Variant("s", str(Path("own-icons").resolve()))},
+        "/Hung": {"IconPixmap": pixmap(HUNG)},
+    }
+
     def method(_bus, _sender, path, interface, member, params, reply):
         if interface == menu:
             if path == "/Hung/Menu":
@@ -46,7 +54,7 @@ def serve():
                 reply.return_value(None)
         elif member == "Get":
             key = params.unpack()[1]
-            values = {"IconPixmap": pixmap(icons[path]), "Status": GLib.Variant("s", "Active"),
+            values = {**pictures[path], "Status": GLib.Variant("s", "Active"),
                       "Title": GLib.Variant("s", path[1:])}
             if path != "/Plain":
                 values["Menu"] = GLib.Variant("o", path + "/Menu")
@@ -147,12 +155,13 @@ def exercise(mouse, pointer, wait, run, enters):
                for y in range(690, 707)]
         return 8 <= sum(lit) <= 60 and sum(lit[:4]) == 0
 
-    def toolkit_icon():
+    def toolkit_icon(theme="kde"):
+        # Sessions load KDE's theme, and KDE's library then provides the icon.
+        # Without that theme Qt does it all by itself, and differently.
         with toolkit.open("ab") as output:
-            return sp.Popen(["qml6", "--apptype", "gui", "/check/tray-menu.qml"],
-                            stdout=output, stderr=sp.STDOUT,
+            return sp.Popen(["/check/tray-menu"], stdout=output, stderr=sp.STDOUT,
                             env=dict(os.environ, QT_QPA_PLATFORM="wayland",
-                                     QT_FORCE_STDERR_LOGGING="1"))
+                                     QT_QPA_PLATFORMTHEME=theme))
 
     def stop(process):
         process.kill()
@@ -242,7 +251,7 @@ def exercise(mouse, pointer, wait, run, enters):
         pointer(mouse, at - 60, box[3] - 8 - 16, 1)
         # The arrow takes its place on the taskbar.
         wait("hidden icon", lambda: icon(TOOLKIT) is None and arrow(at))
-        wait("saved choice", lambda: chosen.exists() and "/Qml Runtime" in chosen.read_text())
+        wait("saved choice", lambda: chosen.exists() and "/Messenger" in chosen.read_text())
         focus(before)
         # It stays there when the application starts again.
         stop(processes.pop())
@@ -261,7 +270,7 @@ def exercise(mouse, pointer, wait, run, enters):
         box = rows(6, 3)
         pointer(mouse, 1200, box[3] - 8 - 16, 1)
         wait("icon back on the taskbar", lambda: icon(TOOLKIT) == at)
-        wait("saved return", lambda: "Qml Runtime" not in chosen.read_text())
+        wait("saved return", lambda: "Messenger" not in chosen.read_text())
         focus(before)
 
     def less():
@@ -303,12 +312,20 @@ def exercise(mouse, pointer, wait, run, enters):
     theme = Path(".local/share/icons/hicolor/32x32/apps")
     theme.mkdir(parents=True)
     picture(theme / "messenger.png", TOOLKIT)
+    picture(Path("refuses.png"), REFUSES)
+    Path("own-icons").mkdir()
+    picture(Path("own-icons/plain.png"), PLAIN)
     processes = []
     try:
         with log.open("wb") as trace, keys.open("wb") as output:
             processes.append(sp.Popen(["stdbuf", "-oL", "wev"], stdout=output, stderr=trace,
                                       env=dict(os.environ, WAYLAND_DEBUG="client")))
         wait("focused test window", lambda: enters(log))
+        processes.append(toolkit_icon("generic"))
+        real()
+        stop(processes.pop())
+        wait("no icon", lambda: icon(TOOLKIT) is None)
+        toolkit.write_bytes(b"")
         processes.append(toolkit_icon())
         real()
         keyboard()

@@ -1390,3 +1390,10 @@ Use a second entry for additional work on the same ID. Evidence should let anoth
 - Evidence — `check-apps battery` with every level, a weak charger and a mouse that comes and goes. 109 session cases, 38 panel cases and the unit tests pass. [Report](../research/2026-12-27-battery-warning.md).
 - Remaining — Not tried with a battery that really runs empty or a real wireless device.
 - Resume — Merge after the hosted checks. Next are startup programs, then pointer speed and scroll direction, USB drives and display settings.
+
+### 2026-12-27 · L65 · Tray icons of Qt programs
+
+- State — Complete on `fix/tray-icons`. L64 is merged. The panel refused every tray icon from KDE’s library, and signed-in sessions use that library for all Qt programs. The [tray](../../crates/evergreen-panel/src/tray/watcher.rs) accepts them now. Icons that a program installs while the desktop runs, or brings along in its own folder, are found too.
+- Evidence — `check-apps tray-menu` with a Qt widgets program, with and without KDE’s theme. 109 session cases, 38 panel cases and the unit tests pass. [Report](../research/2026-12-27-tray-icons.md).
+- Remaining — Not tried with KDE Connect or arch-update.
+- Resume — Merge after the hosted checks. Then finish L66, programs that start at login, on `feat/l66-startup-programs`. Run `tray-menu` after every change to the session environment.

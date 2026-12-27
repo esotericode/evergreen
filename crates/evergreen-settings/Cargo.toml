@@ -9,7 +9,6 @@ publish.workspace = true
 [dependencies]
 evergreen-state = { path = "../evergreen-state" }
 bitflags = "2"
-freedesktop-icons = "0.4"
 resvg = { version = "0.51", default-features = false }
 freedesktop-desktop-entry = { version = "0.8.4", default-features = false }
 tempfile = "3"

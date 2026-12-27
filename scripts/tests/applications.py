@@ -3403,7 +3403,7 @@ def main(case):
         "flatpak", "dbus-update-activation-environment", "dbus-monitor", "stdbuf")
     apps["volume"] = ("wev", "pipewire", "wireplumber", "pipewire-pulse", "wpctl", "pactl")
     apps["wifi"] = apps["bluetooth"] = apps["battery"] = ("wev", "stdbuf")
-    apps["tray-menu"] = ("wev", "stdbuf", "qml6")
+    apps["tray-menu"] = ("wev", "stdbuf")
     apps["copy-konsole-chrome"] = ("konsole", "google-chrome-stable", "wl-copy", "wl-paste")
     apps["copy-alacritty-chrome"] = ("alacritty", "google-chrome-stable", "wl-copy", "wl-paste")
     apps["colors-kde"] = ("dbus-update-activation-environment", "konsole", "dolphin", "kwrite", "ark", "kcalc")
