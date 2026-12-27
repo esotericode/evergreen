@@ -58,6 +58,7 @@ impl Card {
             body: short,
             urgent,
             opens: false,
+            folder: None,
             resident: false,
             transient: false,
             choices: Vec::new(),

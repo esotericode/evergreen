@@ -40,6 +40,7 @@ pub enum Change {
     /// The same card with newer text. Nothing happens if it is gone.
     Renew(Box<Card>),
     Withdraw(u32),
+    FolderOpened(window::Id),
     /// The senders have left, so nobody can receive an answer.
     Orphaned(Vec<u32>),
     Choose(u32, String),
@@ -65,6 +66,8 @@ pub struct Card {
     urgent: bool,
     /// Clicking the card itself runs the application's default action.
     opens: bool,
+    /// Match a successful folder launch only to the card that requested it.
+    folder: Option<window::Id>,
     resident: bool,
     /// The application does not want it kept.
     transient: bool,
@@ -86,7 +89,7 @@ impl Change {
         Self::Show(Box::new(Card {
             app: "Evergreen".into(),
             icon,
-            opens,
+            folder: opens.then(window::Id::unique),
             ..Card::new(id, title.into(), body, false, stay)
         }))
     }
@@ -127,6 +130,7 @@ pub struct Stack {
     pub surface: Option<window::Id>,
     /// Do Not Disturb. It ends with the login, so nobody forgets it for days.
     quiet: bool,
+    file_manager: bool,
     list: Option<List>,
     output: u32,
     // In order of arrival.
@@ -147,6 +151,7 @@ impl Default for Stack {
         Self {
             surface: None,
             quiet: false,
+            file_manager: false,
             list: None,
             output: 0,
             cards: Vec::new(),
@@ -164,6 +169,21 @@ impl Default for Stack {
 }
 
 impl Stack {
+    pub fn file_manager(&mut self, available: bool) {
+        self.file_manager = available;
+        for card in &mut self.cards {
+            if card.folder.is_some() {
+                card.opens = available;
+            }
+        }
+    }
+
+    pub fn folder_request(&self) -> Option<window::Id> {
+        self.cards
+            .iter()
+            .find_map(|card| card.folder.filter(|_| card.opens))
+    }
+
     /// Returns whether the cards need another look.
     pub fn place(&mut self, mode: Mode, output_height: u32) -> bool {
         self.output = output_height;
@@ -195,7 +215,13 @@ impl Stack {
                     )
                 });
             }
-            Change::Show(card) => {
+            Change::FolderOpened(request) => {
+                self.cards.retain(|card| card.folder != Some(request));
+            }
+            Change::Show(mut card) => {
+                if card.folder.is_some() {
+                    card.opens = self.file_manager;
+                }
                 self.forget_choice(|id| id == card.id);
                 let live = |old: &&mut Card| old.id == card.id && !old.kept;
                 if let Some(old) = self.cards.iter_mut().find(live) {
@@ -315,6 +341,10 @@ impl Stack {
         };
         if !known {
             return false;
+        }
+        if card.folder.is_some() {
+            // A missing handler, busy launcher or failed start leaves it here.
+            return true;
         }
         let keep = card.resident;
         self.send(Command::Chosen(id, key.to_owned(), keep));
@@ -591,6 +621,38 @@ mod tests {
                 })
                 .collect()
         }
+    }
+
+    #[test]
+    fn a_screenshot_without_a_file_manager_has_no_action() {
+        let mut desk = Desk::new();
+        let id = crate::screenshot::CARD;
+        desk.after(0., Change::own(id, "Saved", String::new(), None, true));
+        desk.pass(1.);
+        assert!(!desk.0.update(Change::Choose(id, "default".into()), desk.1));
+        assert_eq!(desk.look(), [id]);
+    }
+
+    #[test]
+    fn only_a_successful_open_of_this_screenshot_removes_the_card() {
+        let mut desk = Desk::new();
+        let id = crate::screenshot::CARD;
+        let shot = || Change::own(id, "Saved", String::new(), None, true);
+        desk.after(0., shot());
+        desk.0.file_manager(true);
+        desk.pass(1.);
+        let click = || Change::Choose(id, "default".into());
+        assert!(desk.0.update(click(), desk.1));
+        let first = desk.0.folder_request().unwrap();
+        assert_eq!(desk.look(), [id]);
+        desk.0.file_manager(false);
+        assert!(!desk.0.update(click(), desk.1));
+        desk.0.file_manager(true);
+        desk.after(0., shot());
+        assert_eq!(desk.after(1., Change::FolderOpened(first)), [id]);
+        assert!(desk.0.update(click(), desk.1));
+        let second = desk.0.folder_request().unwrap();
+        assert!(desk.after(0., Change::FolderOpened(second)).is_empty());
     }
 
     #[test]

@@ -807,7 +807,7 @@ impl Panel {
         app: Arc<Application>,
     ) -> Task<Message> {
         let name = app.name.clone();
-        self.watch_start(id, name, app.launch(deadline))
+        self.watch_start(id, name, app.launch(deadline), None)
     }
 
     fn watch_start(
@@ -815,6 +815,7 @@ impl Panel {
         id: window::Id,
         name: String,
         start: impl Future<Output = Option<tokio::process::Child>> + Send + 'static,
+        folder: Option<window::Id>,
     ) -> Task<Message> {
         use iced::futures::SinkExt;
         self.launch = Launch::Running;
@@ -822,10 +823,15 @@ impl Panel {
         Task::stream(iced::stream::channel(1, async move |mut out| {
             let child = start.await;
             let _ = out.send(Message::Launched(id, child.is_some())).await;
-            if let Some(child) = child
-                && applications::fails(child).await
-            {
+            let Some(child) = child else { return };
+            if applications::fails(child).await {
                 let _ = out.send(Message::Stopped(name, newest)).await;
+            } else if let Some(request) = folder {
+                let _ = out
+                    .send(Message::Notifications(notifications::Change::FolderOpened(
+                        request,
+                    )))
+                    .await;
             }
         }))
     }
@@ -839,7 +845,12 @@ impl Panel {
             return Task::none();
         };
         let id = window::Id::unique();
-        self.watch_start(id, "File manager".into(), open)
+        self.watch_start(
+            id,
+            "File manager".into(),
+            open,
+            self.notifications.folder_request(),
+        )
     }
 
     fn quick_launch(&mut self, index: usize, deadline: Duration) -> Task<Message> {
@@ -987,6 +998,8 @@ impl Panel {
                     }
                 }
                 self.quick.refresh(&catalog);
+                self.notifications
+                    .file_manager(catalog.folder_opener().is_some());
                 self.tray
                     .read(&self.launcher.catalog, &catalog, self.launcher.loaded);
                 let selection = self.refresh_tray();
