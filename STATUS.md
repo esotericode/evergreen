@@ -49,7 +49,9 @@ The test laptop has **Evergreen (Trial) 0.1.0-35** from `6056051`, which holds e
 
 **L62 · Copy and paste.** Konsole could [keep pasting its own old text](docs/research/2026-12-26-clipboard.md) after a copy in ChatGPT. Fixed. Copies now also [outlive their application](docs/decisions/0011-clipboard.md), and the middle button pastes in GTK applications and Chrome too. `check-apps copy-grid-editors`, `copy-grid-terminals` and `copy-grid-files` try every pair of applications. On `fix/l62-clipboard`.
 
-**L63 · Colors of applications.** KDE, Qt and GTK 3 programs were light in an account that never ran Plasma, and never followed App colors. [Now they do](docs/research/2026-12-26-dark-apps.md). `check-apps colors-kde` and `colors-others` measure it. On `fix/l63-app-colors`, on top of L62.
+**L63 · Colors of applications.** KDE, Qt and GTK 3 programs were light in an account that never ran Plasma, and never followed App colors. [Now they do](docs/research/2026-12-26-dark-apps.md). `check-apps colors-kde` and `colors-others` measure it. Merged with L62, both in release 36.
+
+**L64 · Battery warnings.** UPower turns the computer off at 2% and Evergreen said nothing. [Now it does](docs/research/2026-12-27-battery-warning.md), also for wireless devices and chargers that are too weak. `check-apps battery`. On `feat/l64-battery-warning`.
 
 **L59–L61 · A tray to work with.** Asked for after a day on the second laptop. The battery is a [symbol that fills up](docs/research/2026-12-24-tray-menus.md) instead of a percentage in words. A right click on a tray icon opens the menu of its application. **Hide icon** in that menu moves the icon behind the arrow, where it stays. Merged in [PR #71](https://github.com/esotericode/evergreen/pull/71).
 
@@ -61,7 +63,7 @@ The test laptop has **Evergreen (Trial) 0.1.0-35** from `6056051`, which holds e
 
 **L50 · Password prompts for admin tasks.** Evergreen now [asks for the password](docs/research/2026-12-24-password-prompts.md) when a program needs an administrator. Checked with the real polkit in a virtual machine. Merged in [PR #63](https://github.com/esotericode/evergreen/pull/63).
 
-**Next: a list of the small things** that Plasma does in the background and Evergreen does not. The maintainer chooses which ones matter. No other features until those work. When exwlshellev and iced_exwlshell have a release after 0.21.4, take it: it brings sharper panels at 125% and half of the L56 fix.
+**Next: a list of the small things** that Plasma does in the background and Evergreen does not. The maintainer chose, in this order: battery warning, startup programs, pointer speed and scroll direction, USB drives, display settings. No other features until those work. When exwlshellev and iced_exwlshell have a release after 0.21.4, take it: it brings sharper panels at 125% and half of the L56 fix.
 
 - Prefer the test laptop’s GPU. Use disposable sessions and synthetic data. Never change the laptop’s own connection from a test, since that is also how it is reached. Keep the dedicated trial home intact, sign out before upgrading, retain the previous package and keep Plasma available.
 
