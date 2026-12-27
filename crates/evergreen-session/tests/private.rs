@@ -3896,8 +3896,14 @@ impl Player {
     fn stop(&self) {
         self.note("Stop");
     }
-    fn next(&self) {
+    async fn next(&self) -> zbus::fdo::Result<()> {
         self.note("Next");
+        match self.name {
+            "refusing" => return Err(zbus::fdo::Error::Failed("Unavailable".into())),
+            "slow" => tokio::time::sleep(Duration::from_millis(700)).await,
+            _ => {}
+        }
+        Ok(())
     }
     fn previous(&self) {
         self.note("Previous");
@@ -3952,6 +3958,18 @@ fn media_keys_go_to_the_player_that_played_last() {
     press(&run, "XF86AudioPlay");
     notice(&run, true);
     notice(&run, false);
+
+    // A refused or unanswered request must be visible. Never repeat a
+    // timed-out Next, since it may have already advanced the playlist.
+    for name in ["refusing", "slow"] {
+        let player = join(name, "Playing");
+        press(&run, "XF86AudioNext");
+        expect(&[&format!("{name} Next")]);
+        notice(&run, true);
+        notice(&run, false);
+        expect(&[]);
+        runtime.block_on(player.close()).unwrap();
+    }
 
     let film = join("film", "Paused");
     let music = join("music", "Playing");

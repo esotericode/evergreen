@@ -58,8 +58,7 @@ pub enum Notice {
     Volume,
     /// The same for whether the microphone is on.
     Microphone,
-    /// A media key without a player.
-    NoPlayer,
+    Media(&'static str),
     /// The choice of hidden tray icons did not reach its file.
     IconsNotSaved,
     TrayFailed,
@@ -240,8 +239,8 @@ impl Overlay {
             Some(Notice::IconsNotSaved) => {
                 flow![dir, line("Could not save the hidden icons".into())]
             }
-            Some(Notice::NoPlayer) => {
-                flow![dir, icon(Symbol::Play, 22), line("Nothing to play".into())]
+            Some(Notice::Media(words)) => {
+                flow![dir, icon(Symbol::Play, 22), line(words.into())]
             }
             Some(Notice::Session(Feedback::Brightness(None))) | None => {
                 flow![dir, sun(), line("Brightness unavailable".into())]
