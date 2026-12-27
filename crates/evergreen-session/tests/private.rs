@@ -182,6 +182,16 @@ impl Run {
         }
     }
 
+    // The first panel can receive more than one snapshot if a revision
+    // was skipped. Only count snapshots after the replacement started.
+    fn expect_replacement_snapshot(&mut self, count: usize, focus: usize) {
+        self.expect_count("events", "started Panel ", 2);
+        let events = self.read("events");
+        let (old, _) = events.rsplit_once("started Panel ").unwrap();
+        let state = format!("panel snapshot count={count} focus={focus} ");
+        self.expect_count("events", &state, old.matches(&state).count() + 1);
+    }
+
     // An earlier visit to the same window must not satisfy this wait.
     fn expect_new_event(&mut self, event: &str, action: impl FnOnce(&Self)) {
         let count = self.read("events").matches(event).count();
@@ -1160,7 +1170,7 @@ fn gtk_display_manager_recovery_tracks_a_parked_snap_through_reorder_and_rescale
     drop(resume);
     run.expect("events", "manager recovery matched=1 live=1 focus=false");
     run.expect_count("events", "panel=44 restart=0", 2);
-    run.expect_count("events", "panel snapshot count=0 focus=0", 2);
+    run.expect_replacement_snapshot(0, 0);
     run.expect_new_event("count=1 focus=1", |r| r.keys(NEXT_WORKSPACE));
     run.expect("client", "size 640 720");
     let mut mouse = Mouse::new(&run.socket());
@@ -1833,7 +1843,7 @@ fn letter_shortcuts_follow_the_same_positions_on_non_latin_keyboards() {
         keys.group(group);
         for code in [20, 48, 49] {
             // Super+T, B and N
-            run.expect_new_event("panel update count=2 focus=0", |_| keys.chord(64, code));
+            run.expect_new_event("count=2 focus=0 ", |_| keys.chord(64, code));
             match code {
                 20 => expect_selection(&run, Some(500)),
                 48 => expect_tray_focus(&run, 1195, 1),
@@ -2154,10 +2164,10 @@ fn alt_tab_traverses_recent_windows_without_moving_focus_until_release() {
     run.type_in("j", "first", &["second", "third"]);
     for line in run.read("events")[before..]
         .lines()
-        .filter(|l| l.starts_with("panel update"))
+        .filter(|l| l.starts_with("panel update ") || l.starts_with("panel snapshot "))
     {
         assert!(
-            line.contains("count=3 focus=1"),
+            line.contains("count=3 focus=1 "),
             "focus moved during preview: {line}"
         );
     }
@@ -5441,7 +5451,7 @@ fn panel_state_recovers_current_windows_and_clicks_by_handle() {
     expect("first", "utf8: 'q'");
     drop(resume);
     run.expect("events", "panel=44 restart=1");
-    run.expect("events", "panel snapshot count=1 focus=1");
+    run.expect_replacement_snapshot(1, 1);
     expect_buttons(&run, 0, 1);
     click(320);
     run.expect_count("events", "panel action accepted=true", 3);
@@ -5505,12 +5515,10 @@ fn gtk_tray_registration_timeout_owner_loss_and_panel_restart() {
         // Launch by keyboard even though the property request never returns.
         run.keys(LAUNCHER_KEYS);
         expect_launcher(&run, true);
-        run.keys(&["evergreen fixture", "-k", "Return"]);
+        run.expect_new_event(&format!("count={attempt} focus={attempt} "), |r| {
+            r.keys(&["evergreen fixture", "-k", "Return"])
+        });
         expect_launcher(&run, false);
-        run.expect(
-            "events",
-            &format!("panel update count={attempt} focus={attempt}"),
-        );
         run.expect_count("events", "tray items=2 unavailable=1", attempt);
         if attempt == 1 {
             mouse.move_to(52, 698);
@@ -5812,9 +5820,7 @@ fn find_status(run: &Run, index: u8, scale: usize, in_bar: bool) -> (u32, u32) {
 fn open_tray_by_keyboard(run: &mut Run, tasks: usize) {
     // The bar can highlight its chevron before the new keyboard layer
     // receives focus. Wait for River's handoff before sending another key.
-    run.expect_new_event(&format!("panel update count={tasks} focus=0"), |r| {
-        r.keys(TRAY_KEYS)
-    });
+    run.expect_new_event(&format!("count={tasks} focus=0 "), |r| r.keys(TRAY_KEYS));
 }
 
 fn expect_tray_focus(run: &Run, x: u32, scale: usize) {
@@ -6182,7 +6188,7 @@ fn maximize_follows_work_area_and_survives_manager_replacement() {
     let count = run.read("client").matches(normal).count();
     run.keys(down);
     run.expect_count("client", normal, count + 1);
-    run.expect_new_event("panel update count=1 focus=0", |r| r.keys(down));
+    run.expect_new_event("count=1 focus=0 ", |r| r.keys(down));
     run.display_command(
         "wlr-randr",
         &[],
@@ -6346,7 +6352,7 @@ fn manager_recovery_keeps_clients_and_focus_and_stops_after_one_attempt() {
     run.stop_component("Manager");
     run.expect("events", "manager recovery matched=2 live=2 focus=true");
     run.expect_count("events", "panel=44 restart=0", 2);
-    run.expect("events", "panel snapshot count=2 focus=1");
+    run.expect_replacement_snapshot(2, 1);
     assert_ne!(manager, run.pid("Manager"));
     assert_ne!(panel, run.pid("Panel"));
     for (role, original) in [("Client", client), ("River", server), ("Bus", bus)] {
@@ -6482,7 +6488,7 @@ fn gtk_manager_recovery_returns_from_save_prompt_to_document() {
     run.expect("events", "checkpoint count=2 focused=true");
     run.stop_component("Manager");
     run.expect("events", "manager recovery matched=2 live=2 focus=true");
-    run.expect("events", "panel snapshot count=2 focus=2");
+    run.expect_replacement_snapshot(2, 2);
     run.keys(&["-k", "Escape"]);
     run.expect("client", "cancelled 1");
     run.keys(&["-k", "z"]);

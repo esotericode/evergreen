@@ -6,9 +6,12 @@ import os
 import shutil
 import signal
 from pathlib import Path
+import runpy
 import subprocess as sp
 import sys
 import time
+
+latest_panel = runpy.run_path(str(Path(__file__).with_name("panel_state.py")))["matches"]
 
 
 VIDEO_IDLE_SECONDS = 5
@@ -596,7 +599,7 @@ def exercise_power(case, wait, events, confirm, done, screenshot):
 
     with received.open("w") as log:
         window = sp.Popen(["stdbuf", "-oL", "wev"], stdout=log)
-    wait("window", lambda: "panel update count=1 focus=1" in events()
+    wait("window", lambda: latest_panel(events(), count=1, focus=1)
          and seen("wl_keyboard] enter"))
     block = ROOT / "block"
     if case == "power-restart":
@@ -866,7 +869,7 @@ def exercise_dimming(wait, events, trace, signal):
     player = sp.Popen(["mpv", "--no-config", "--no-audio", "--vo=wlshm", "--stop-screensaver=yes",
                        "av://lavfi:testsrc=size=320x180:rate=12"], stdout=sp.DEVNULL)
     try:
-        wait("visible player", lambda: "panel update count=1 focus=1" in events())
+        wait("visible player", lambda: latest_panel(events(), count=1, focus=1))
         wait("playback inhibitor", lambda: b".create_inhibitor(" in trace.read_bytes())
         time.sleep(31)
         assert not (ROOT / "levels").exists() and " Off\n" not in events()
@@ -1057,13 +1060,13 @@ def exercise(case, wait, events, crash, trace, lock, done, *, key=None, menu=Non
         if case == "sleep-video":
             player = sp.Popen(["mpv", "--no-config", "--no-audio", "--vo=wlshm", "--stop-screensaver=yes",
                                "av://lavfi:testsrc=size=320x180:rate=12"], stdout=sp.DEVNULL)
-            wait("visible player", lambda: "panel update count=1 focus=1" in events())
+            wait("visible player", lambda: latest_panel(events(), count=1, focus=1))
             wait("playback inhibitor", lambda: b".create_inhibitor(" in trace.read_bytes())
             time.sleep(VIDEO_IDLE_SECONDS + .3)
             assert "started Locker " not in events()
         if case in ("sleep-failure", "sleep-no-lock"):
             player = sp.Popen(["wev"], stdout=sp.DEVNULL)
-            wait("visible client", lambda: "panel update count=1 focus=1" in events())
+            wait("visible client", lambda: latest_panel(events(), count=1, focus=1))
         if case == "sleep-deadline":
             import signal as signals
             import re

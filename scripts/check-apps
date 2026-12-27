@@ -204,6 +204,7 @@ for test in "${cases[@]}"; do
         --symlink usr/lib /lib --symlink usr/lib /lib64 --proc /proc --dev /dev --tmpfs /dev/shm \
         --ro-bind /sys /sys --tmpfs /run --tmpfs /tmp --dir /var --dir /home/test \
         --ro-bind "$bin/examples/app-pointer" /check/pointer \
+        --ro-bind scripts/tests/panel_state.py /check/panel_state.py \
         --ro-bind scripts/tests/applications.py /check/test.py \
         --chdir /home/test --clearenv --setenv HOME /home/test --setenv LANG C.UTF-8 \
         --setenv PATH /tools/bin:/usr/bin "${args[@]}" -- /usr/bin/python3 -I /check/test.py "$test"
