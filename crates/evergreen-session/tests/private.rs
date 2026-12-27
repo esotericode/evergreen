@@ -6421,3 +6421,19 @@ fn service_notifications_unwind_the_session_if_the_listener_disappears() {
     assert!(log.contains("cannot send readiness"), "{log}");
     assert!(!log.contains("ready 1280x720"), "{log}");
 }
+
+#[test]
+#[ignore = "requires private River, wev, grim and wtype"]
+fn manager_replacement_during_start_returns_to_the_previous_window() {
+    let mut run = two_clients(true);
+    run.keys(LAUNCHER_KEYS);
+    run.expect("events", "count=2 focus=0");
+    expect_launcher(&run, true);
+    run.stop_component("Manager");
+    run.expect("events", "manager recovery matched=2 live=2 focus=true");
+    run.expect_count("events", "panel=44 restart=0", 2);
+    expect_launcher(&run, false);
+    run.type_in("z", "second", &["first"]);
+    kill_process(Pid::from_child(&run.child), Signal::INT).unwrap();
+    run.finish(true);
+}

@@ -18,7 +18,7 @@ async fn send(
         replaces,
         "/tmp/face.png",
         summary,
-        "Text",
+        "<b>Ready</b> <img alt='2 > 1 &amp; 4 > 3'/>",
         actions,
         hints,
         -1i32,
@@ -76,6 +76,7 @@ async fn senders_get_ids_answers_and_one_closing_signal() {
     let first = send(&client, 77, "One", &actions, hints).await;
     let shown = card().await;
     assert_eq!((shown.id, shown.urgent, shown.stay), (first, true, None));
+    assert_eq!(shown.body.0, "Ready 2 > 1 & 4 > 3");
     assert!(shown.icon.is_some() && shown.opens && first != 77);
     assert_eq!(shown.choices, [("reply".into(), "Reply".into())]);
     assert_eq!(shown.entry.as_deref(), Some("mail"));
