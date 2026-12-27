@@ -130,7 +130,7 @@ impl Server {
             }
         }
         let summary = content::plain(summary, 200);
-        let body = content::paragraphs(body, 600);
+        let body = content::paragraphs(&content::unmarked(body), 600);
         let urgent = content::urgent(&hints);
         let mut choices: Vec<_> = actions
             .as_chunks::<2>()
@@ -176,10 +176,17 @@ impl Server {
         Ok(())
     }
 
-    // No markup and no sound. Applications then send text we can show as is.
+    // No sound. A program that asks about markup then marks its text properly.
+    // Others send tags without asking, so they have to be taken out anyway.
     // Persistence: one that timed out stays open in the list.
     fn get_capabilities(&self) -> Vec<&str> {
-        vec!["actions", "body", "icon-static", "persistence"]
+        vec![
+            "actions",
+            "body",
+            "body-markup",
+            "icon-static",
+            "persistence",
+        ]
     }
 
     fn get_server_information(&self) -> (&str, &str, &str, &str) {

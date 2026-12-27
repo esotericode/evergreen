@@ -53,6 +53,7 @@ package() {
     install -Dm644 "$startdir/evergreen-portals.conf" -t "$share/xdg-desktop-portal"
     install -Dm644 "$startdir/org.freedesktop.impl.portal.desktop.evergreen.service" \
         -t "$share/dbus-1/services"
+    install -Dm644 "$startdir/evergreen-mimeapps.list" -t "$pkgdir/usr/share/applications"
     install -Dm644 "$startdir/50_evergreen.gschema.override" \
         "$pkgdir/usr/share/glib-2.0/schemas/50_evergreen.gschema.override"
     install -Dm644 "$srcdir/lock-prompt.png" "$pkgdir/usr/lib/evergreen-trial/lock-prompt.png"

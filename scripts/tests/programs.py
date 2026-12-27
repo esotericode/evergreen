@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Start finds programs that need a terminal, says when one does not open, and
-the taskbar knows windows by the name that their desktop file announces."""
+the taskbar knows windows by the name that their desktop file announces. Files
+open in the program that Evergreen's list names, unless a person chose one."""
 import os
 from pathlib import Path
 import subprocess as sp
@@ -13,6 +14,7 @@ ICON = """<svg xmlns="http://www.w3.org/2000/svg" width="48" height="48"><path f
 
 def exercise(wait, run, events):
     home = Path.home()
+    files(home)
     icon = home / "icon.svg"
     icon.write_text(ICON)
     apps = Path(os.environ["XDG_DATA_HOME"]) / "applications"
@@ -66,6 +68,34 @@ def exercise(wait, run, events):
 
     start("broken")
     wait("card about the failed start", card)
+
+
+def files(home):
+    """What opens a file, asked in the two ways that programs use."""
+    listed = {}
+    for line in Path("/check/share/applications/evergreen-mimeapps.list").read_text().splitlines():
+        if "=" in line:
+            kind, names = line.split("=")
+            assert kind not in listed and names.endswith(";"), line
+            listed[kind] = names.split(";")[:-1]
+    env = dict(os.environ, XDG_CURRENT_DESKTOP="Evergreen",
+               XDG_DATA_DIRS="/check/share:/usr/local/share:/usr/share")
+    ask = lambda *args: sp.run(args, env=env, capture_output=True, text=True, timeout=9).stdout.strip()
+    tried = 0
+    for kind in ("text/plain", "text/x-python", "application/json", "application/xml", "image/png",
+                 "video/mp4", "audio/flac", "application/pdf", "application/zip", "inode/directory"):
+        first = [name for name in listed[kind] if Path("/usr/share/applications", name).exists()][:1]
+        if first:
+            tried += 1
+            answers = ask("xdg-mime", "query", "default", kind), ask("gio", "mime", kind).split("\n")[0].split()[-1]
+            assert answers == (first[0], first[0]), (kind, first, answers)
+    assert tried > 3, "too few programs here to tell"
+    # The choice of a person comes first.
+    own = Path(os.environ.get("XDG_CONFIG_HOME") or home / ".config") / "mimeapps.list"
+    own.parent.mkdir(parents=True, exist_ok=True)
+    own.write_text("[Default Applications]\ntext/plain=Alacritty.desktop\n")
+    assert ask("xdg-mime", "query", "default", "text/plain") == "Alacritty.desktop"
+    own.unlink()
 
 
 if __name__ == "__main__":

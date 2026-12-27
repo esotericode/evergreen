@@ -194,7 +194,7 @@ def exercise(mouse, pointer, wait, screenshot, run, enters, events, crash):
         wait("focused test window", lambda: enters(log))
         pointer(mouse, 640, 20, 1)
         wait("service", lambda: call("GetCapabilities").returncode == 0)
-        assert "body-markup" not in call("GetCapabilities").stdout
+        assert "body-markup" in call("GetCapabilities").stdout
         focused = enters(log)
 
         # It appears, leaves the keyboard alone and goes away by itself.
