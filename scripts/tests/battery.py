@@ -112,7 +112,7 @@ def serve():
     loop.run()
 
 
-def exercise(mouse, pointer, wait, screenshot, run, enters, events):
+def exercise(mouse, pointer, wait, screenshot, run, enters, tray_selected, events):
     if not __debug__ or Path(__file__) != Path("/check/battery.py") or BUS.exists():
         raise SystemExit("Run scripts/check-apps battery")
     log, keys = Path("window.log"), Path("keys.log")
@@ -179,10 +179,12 @@ def exercise(mouse, pointer, wait, screenshot, run, enters, events):
         wait("low while open", lambda: "low" in colors() and shown())
         key("Escape")
         focus(before)
+        # The low warning alone must never be mistaken for the tray.
+        assert not tray_selected(), "tray detected before Super+B"
         # It is the last of the controls beside the clock.
         before = enters(log)
         run("wtype", "-M", "logo", "-k", "b", "-m", "logo")
-        wait("tray selection", lambda: screenshot(1)(1250, 75, 35))
+        wait("tray selection", tray_selected)
         key("End")
         wait("selected battery", lambda: screenshot(1)(1186, 10, SELECTED))
         key("Return")

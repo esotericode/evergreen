@@ -356,7 +356,7 @@ class List(Cards):
         self.typed()
 
 
-def unanswered(mouse, pointer, wait, screenshot, run, enters, events, crash):
+def unanswered(mouse, pointer, wait, screenshot, run, enters, events, crash, tray_selected):
     if not __debug__ or Path(__file__) != Path("/check/notifications.py"):
         raise SystemExit("Run scripts/check-apps notification-list")
     log = Path("window.log")
@@ -460,7 +460,7 @@ def unanswered(mouse, pointer, wait, screenshot, run, enters, events, crash):
 
         # The bell is part of the tray's keyboard order. Clear everything.
         run("wtype", "-M", "logo", "-k", "b", "-m", "logo")
-        wait("tray selection", lambda: screenshot(1)(1250, 75, 35))
+        wait("tray selection", tray_selected)
         cards.keys("End", "Return")
         cards.ready()
         cards.keys("Up", "Return")

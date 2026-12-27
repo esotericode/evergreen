@@ -13,7 +13,7 @@ NOTE, LIST, FORM, WRONG, UNUSED = 100, 306, 392, 368, 258
 SELECTED, ERROR = (45, 58, 72), (255, 164, 148)
 
 
-def exercise(mouse, pointer, wait, screenshot, run, enters):
+def exercise(mouse, pointer, wait, screenshot, run, enters, tray_selected):
     if not __debug__ or Path(__file__) != Path("/check/wifi.py") or BUS.exists():
         raise SystemExit("Run scripts/check-apps wifi")
     symbols = []
@@ -138,7 +138,7 @@ def exercise(mouse, pointer, wait, screenshot, run, enters):
     def keyboard():
         before = enters(log)
         run("wtype", "-M", "logo", "-k", "b", "-m", "logo")
-        wait("tray selection", lambda: screenshot(1)(1250, 75, 35))
+        wait("tray selection", tray_selected)
         key("End", "Left", "Return")
         # The first saved network has the selection.
         wait("selected network", lambda: shown(LIST) and screenshot(1)(1120, 720 - 523, SELECTED))

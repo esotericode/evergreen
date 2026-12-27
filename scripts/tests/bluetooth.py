@@ -18,7 +18,7 @@ def height(*rows):
     return FRAME + sum(rows) - 2
 
 
-def exercise(mouse, pointer, wait, screenshot, run, enters):
+def exercise(mouse, pointer, wait, screenshot, run, enters, tray_selected):
     if not __debug__ or Path(__file__) != Path("/check/bluetooth.py") or BUS.exists():
         raise SystemExit("Run scripts/check-apps bluetooth")
     log, keys, requests = Path("window.log"), Path("keys.log"), Path("requests.log")
@@ -130,7 +130,7 @@ def exercise(mouse, pointer, wait, screenshot, run, enters):
     def keyboard():
         before = enters(log)
         run("wtype", "-s", "150", "-M", "logo", "-k", "b", "-m", "logo")
-        wait("tray selection", lambda: screenshot(1)(1250, 75, 35))
+        wait("tray selection", tray_selected)
         key("End", "Left", "Left", "Return")
         # The devices from the last search are forgotten when the list closes.
         wait("selected phone", lambda: shown(height(ROW, ROW))

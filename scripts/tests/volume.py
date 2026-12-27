@@ -8,7 +8,7 @@ import subprocess as sp
 import time
 
 
-def exercise(case, mouse, pointer, wait, screenshot, run, enters):
+def exercise(case, mouse, pointer, wait, screenshot, run, enters, tray_selected):
     runtime = Path(f"/run/user/{os.getuid()}")
     if not __debug__ or Path(__file__) != Path("/check/volume.py") or Path("/dev/snd").exists():
         raise SystemExit("Run scripts/check-apps volume or volume-keys")
@@ -59,7 +59,7 @@ def exercise(case, mouse, pointer, wait, screenshot, run, enters):
 
         before = enters(log)
         run("wtype", "-M", "logo", "-k", "b", "-m", "logo")
-        wait("tray selection", lambda: screenshot(1)(1250, 75, 35))
+        wait("tray selection", tray_selected)
         key("End")
         key("Return")
         wait("keyboard volume flyout", visible)
