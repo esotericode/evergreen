@@ -8,37 +8,14 @@ The existing display manager owns authentication and virtual terminal (VT) selec
 
 ## Build and inspect
 
-**Updated 2026-12-24 · Trial release 31.** The original L07 observations below used release 1. Check [current status](../../STATUS.md) before an upgrade.
-
-Use a reviewed checkout on an Arch x86-64 test system. Follow the [toolchain guide](../DEVELOPMENT.md) and install `base-devel`, `desktop-file-utils`, `librsvg` and the runtime dependencies listed in the package. The graphics driver must support Vulkan. Build as an ordinary user on the test machine. The package uses the current checkout, including local edits and the vendored dependency. Record the commit as well as the package release. Different local builds can have the same package version.
-
-```sh
-git status --short --branch
-git rev-parse HEAD
-out=$(mktemp -d "$HOME/evergreen-package.XXXXXXXX")
-(cd packaging/arch && PKGDEST="$out" BUILDDIR="$out" makepkg --clean)
-pkg=$(cd packaging/arch && PKGDEST="$out" makepkg --packagelist)
-test -f "$pkg"
-pacman -Qip "$pkg"
-pacman -Qlp "$pkg"
-```
-
-Keep the value of `out` for verification after reboot. Retain the package from the previous build separately for rollback.
-
-Install `kdialog` to browse for custom images. For the tested audio setup use the account’s existing PipeWire, WirePlumber and PipeWire Pulse services. Expect six binaries, `lock-prompt.png` and private portal and D-Bus metadata under `/usr/lib/evergreen-trial` and one entry under `/usr/share/wayland-sessions`. The [button layout default](../../packaging/arch/50_evergreen.gschema.override) installs under `/usr/share/glib-2.0/schemas`. Compatible applications can use it with `gsettings-desktop-schemas` in an Evergreen session. Pacman rebuilds the schema cache on install and removal.
-
-If a browser has a black title bar and invisible controls, check [the Breeze palette](2026-12-22-title-buttons.md) before changing its profile or decoration settings.
-
-Check for an existing installation and record the current session entries before proceeding. Leave any existing package or conflicting files in place until their owner is known. For an upgrade, first sign out of Evergreen and keep a copy of the previous package for rollback. The package creates no account, changes no PAM rules and installs no background service.
+Follow the [current Arch installation guide](../INSTALL.md) for accounts, applications, packaging, login and removal. The tests below describe the original installation. For a comparison of other session entries, run this extra check from the same shell after building and before installing.
 
 ```sh
 find /usr/share/wayland-sessions -maxdepth 1 -name '*.desktop' \
   ! -name evergreen-trial.desktop -exec sha256sum {} + >"$out/before"
-sudo pacman -U "$pkg"
-pacman -Qkk evergreen-trial
-desktop-file-validate /usr/share/wayland-sessions/evergreen-trial.desktop
-sha256sum -c "$out/before"
 ```
+
+If the list contains other entries, run `sha256sum -c "$out/before"` after installation and after removal. Keep the output directory for the comparison.
 
 ## Scripted physical seat
 
@@ -97,12 +74,4 @@ Earlier releases introduced the [lock instruction](../../packaging/arch/lock-pro
 
 ## Remove the trial package
 
-Leave Evergreen and choose Plasma. From a working separate session remove only the trial package installed above. Check the previous files and confirm the display manager remains active.
-
-```sh
-sudo pacman -R evergreen-trial
-sha256sum -c "$out/before"
-systemctl is-active display-manager
-```
-
-Package removal leaves the account and its data intact. Preserve any files needed for a subsequent test. No restart of the display manager was needed for the scripted checks.
+Follow [Go back or remove it](../INSTALL.md#go-back-or-remove-it). In the scripted test we checked the previous entry hashes and the display manager’s process ID again. The account and its files remained intact.

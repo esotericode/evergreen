@@ -2,7 +2,7 @@
 
 [Status](../STATUS.md) · [Architecture](ARCHITECTURE.md) · [Testing preference](QUALITY.md) · [Panel results](research/2026-12-18-panel.md) · [Composition and Arch VM](research/2026-12-18-composition.md)
 
-[evergreen-session](../crates/evergreen-session/src/main.rs) starts River, [evergreen-wm](../crates/evergreen-wm/src/main.rs) and [evergreen-panel](../crates/evergreen-panel/src/main.rs) together in a private development session. The manager draws title bars for floating windows that request them. The panel provides a clock, [quick launch](research/2026-12-19-quick-launch.md), an [application launcher](research/2026-12-19-applications.md) and labeled buttons for focusing, minimizing, restoring and closing windows. A control at the far right shows the desktop. For persistent testing on Arch, the [trial entry](research/2026-12-21-trial-entry.md) starts a separate desktop from the greeter for the dedicated `evergreen-trial` account. See [STATUS](../STATUS.md) for the installed build and next check.
+[evergreen-session](../crates/evergreen-session/src/main.rs) starts River, [evergreen-wm](../crates/evergreen-wm/src/main.rs) and [evergreen-panel](../crates/evergreen-panel/src/main.rs) together in a private development session. The manager draws title bars for floating windows that request them. The panel provides a clock, [quick launch](research/2026-12-19-quick-launch.md), an [application launcher](research/2026-12-19-applications.md) and labeled buttons for focusing, minimizing, restoring and closing windows. A control at the far right shows the desktop. For persistent testing on Arch, [install the trial session](INSTALL.md) and choose it at login. See [STATUS](../STATUS.md) for the installed build and next check.
 
 ## Test environment
 
