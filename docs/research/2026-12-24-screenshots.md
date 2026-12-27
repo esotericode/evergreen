@@ -25,7 +25,7 @@ There is no editor, no delay and no choice of a single window. A drag covers mos
 1. The [manager](../../crates/evergreen-wm/src/shortcuts.rs) sends the key to the panel with the volume and media keys. The private channel is now version 18.
 2. The [panel copies](../../crates/evergreen-panel/src/screenshot/capture.rs) all displays through `ext-image-copy-capture-v1`, the standard Wayland protocol for this. It uses a short connection of its own and turns rotated displays upright.
 3. One [picker](../../crates/evergreen-panel/src/screenshot/area.rs) per display shows the copy. A drag counts in pixels of the display, so the file is as sharp as the screen at any scale.
-4. A thread writes the file and [offers the picture](../../crates/evergreen-panel/src/screenshot/clipboard.rs) through `ext-data-control-v1`. The offer lasts until something else is copied or you sign out.
+4. A thread writes the file and [offers the picture](../../crates/evergreen-panel/src/clipboard.rs) through `ext-data-control-v1`. The offer lasts until something else is copied or you sign out.
 
 Existing files are never replaced. A second picture in the same second gets a number. Locking the screen ends the choice and drops the copies.
 
