@@ -15,6 +15,8 @@ import subprocess as sp
 import sys
 import time
 
+latest_panel = runpy.run_path(str(Path(__file__).with_name("panel_state.py")))["matches"]
+
 
 EVENTS = Path("/tmp/session.log")
 PROTOCOL = Path("/tmp/river.log")
@@ -785,10 +787,8 @@ def switch_windows(case, mouse, gpu, key):
 
 
 def panel_state(active, count, workspace="One"):
-    states = re.findall(r"panel (?:update|snapshot) count=(\d+) focus=(\d+) "
-                        r"revision=\d+ workspace=(\w+)", events())
     focus = 0 if active is None else active + 1
-    return states and states[-1] == (str(count), str(focus), workspace)
+    return latest_panel(events(), count=count, focus=focus, workspace=workspace)
 
 
 def fits_frame(rect, left, right, bottom):

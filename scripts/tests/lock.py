@@ -5,12 +5,15 @@ from contextlib import contextmanager
 import os
 from pathlib import Path
 import re
+import runpy
 import select
 import shutil
 import signal
 import socket
 import subprocess as sp
 import time
+
+latest_panel = runpy.run_path(str(Path(__file__).with_name("panel_state.py")))["matches"]
 
 
 PRIMARY = "HEADLESS-1"
@@ -80,7 +83,7 @@ def cycle():
 
 
 def replace_locked(wait, events, trace, crash, outputs):
-    wait("tasks hidden", lambda: "panel update count=0 focus=0" in events())
+    wait("tasks hidden", lambda: latest_panel(events(), count=0, focus=0))
     wait("frozen checkpoint", lambda: f"outputs={outputs} locked=true" in
          events().rsplit("checkpoint count=", 1)[-1])
     offset = trace.stat().st_size
@@ -173,11 +176,11 @@ def supervised(case, wait, events, crash):
                 with supervised_cycle(wait, events, 1, shortcut=False):
                     wait("confirmed by River", lambda: "River reported lock" in events())
                     wait("held tasks", lambda: "panel snapshot count=0" in replacement())
-                    assert "panel update count=1" not in replacement()
+                    assert not re.search(r"panel (?:snapshot|update) count=[1-9]", replacement())
                     assert events().count("started Locker ") == 3
                     assert "River reported unlock" not in events()
                 wait("fresh unlock", lambda: "River reported unlock" in events())
-                wait("task restored", lambda: "panel update count=1" in replacement())
+                wait("task restored", lambda: latest_panel(replacement(), count=1))
                 assert observer.poll() is None
                 return
             if case == "lock-early":
@@ -213,7 +216,8 @@ def supervised(case, wait, events, crash):
             assert events().count("started Locker ") == (3 if case == "lock-supervised" else 2)
             assert "River reported unlock" not in events()
             assert "manager recovery matched=" not in events()
-            assert "panel update count=1" not in events().rsplit("started Panel ", 1)[1]
+            panel = events().rsplit("started Panel ", 1)[1]
+            assert not re.search(r"panel (?:snapshot|update) count=[1-9]", panel)
         finally:
             observer.terminate()
 
@@ -398,7 +402,7 @@ def idle(case, wait, events, crash, trace):
                        "--input-ipc-server=" + str(path), "av://lavfi:testsrc=size=320x180:rate=12"],
                       stdout=sp.DEVNULL) as player:
             try:
-                wait("visible player", lambda: "panel update count=1 focus=1" in events())
+                wait("visible player", lambda: latest_panel(events(), count=1, focus=1))
                 wait("Wayland inhibition", lambda: b".create_inhibitor(" in trace.read_bytes())
                 quiet(2.5)
 

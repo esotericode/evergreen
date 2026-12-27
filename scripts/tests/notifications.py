@@ -4,12 +4,15 @@ import http.server
 import os
 from pathlib import Path
 import re
+import runpy
 import select
 import shutil
 import signal
 import subprocess as sp
 import threading
 import time
+
+latest_panel = runpy.run_path(str(Path(__file__).with_name("panel_state.py")))["matches"]
 
 NAME = "org.freedesktop.Notifications"
 RIGHT, BOTTOM = 1268, 670  # The corner of the stack on a 1280x720 output.
@@ -296,7 +299,7 @@ def exercise(mouse, pointer, wait, screenshot, run, enters, events, crash):
         lock = sp.Popen(["swaylock", "-c", "000000", "-R", str(done)], pass_fds=[done])
         os.close(done)
         assert os.read(ready, 1) == b"\n"
-        wait("tasks hidden", lambda: re.findall(r"panel update count=(\d+)", events())[-1] == "0")
+        wait("tasks hidden", lambda: latest_panel(events(), count=0))
         send("-t", "4000", "Private")
         time.sleep(4.5)
         assert cards()[:2] == (1, 0) and screenshot(1)(RIGHT - 6, 56, 0)
@@ -338,8 +341,7 @@ class List(Cards):
     def ready(self):
         # The surface can be drawn before it has the keyboard.
         self.wait("open list", self.is_open, 4)
-        self.wait("keyboard in the list", lambda: re.findall(
-            r"panel update count=\d+ focus=(\d+)", self.events())[-1] == "0", 4)
+        self.wait("keyboard in the list", lambda: latest_panel(self.events(), focus=0), 4)
 
     def open(self):
         self.run("wtype", "-M", "logo", "-k", "n", "-m", "logo")
@@ -451,11 +453,11 @@ def unanswered(mouse, pointer, wait, screenshot, run, enters, events, crash, tra
         lock = sp.Popen(["swaylock", "-c", "000000", "-R", str(done)], pass_fds=[done])
         os.close(done)
         assert os.read(ready, 1) == b"\n"
-        wait("tasks hidden", lambda: re.findall(r"panel update count=(\d+)", events())[-1] == "0")
+        wait("tasks hidden", lambda: latest_panel(events(), count=0))
         assert screenshot(1)(*cards.MARGIN, 0)
         lock.send_signal(signal.SIGUSR1)
         assert lock.wait(timeout=5) == 0
-        wait("tasks back", lambda: re.findall(r"panel update count=(\d+)", events())[-1] == "1")
+        wait("tasks back", lambda: latest_panel(events(), count=1))
         cards.closed()
 
         # The bell is part of the tray's keyboard order. Clear everything.
