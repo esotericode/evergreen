@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! Own org.freedesktop.Notifications on the login's bus. An application may
 //! wait for the reply, so answer before anything is drawn.
-use super::{Card, Change, content};
+use super::{Card, Change, OWN, content};
 use evergreen_settings::icons;
 use iced::futures::{SinkExt, StreamExt, channel::mpsc::Sender};
 use std::{collections::HashMap, time::Duration};
@@ -39,7 +39,7 @@ pub struct Server {
 impl Server {
     pub fn new(first: u32, changes: Sender<Change>) -> Self {
         Self {
-            next: first.max(1),
+            next: first.max(OWN),
             live: HashMap::new(),
             changes,
         }
@@ -53,7 +53,7 @@ impl Server {
         }
         loop {
             let id = self.next;
-            self.next = self.next.checked_add(1).unwrap_or(1);
+            self.next = self.next.checked_add(1).unwrap_or(OWN);
             if !self.live.contains_key(&id) {
                 return id;
             }

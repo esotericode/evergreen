@@ -1482,19 +1482,24 @@ impl Panel {
                     let changed = self.menu.volume
                         && matches!(&update, status::Update::Audio(new)
                         if status.audio.as_ref().is_some_and(|old| old.target.is_some() && old.target != new.target));
-                    status.update(update);
+                    let warnings = status.update(update).into_iter();
+                    let warnings =
+                        Task::batch(warnings.map(|w| Task::done(Message::Notifications(w))));
                     // An in-progress drag or press belongs to the previous
                     // output. Destroy its surface before accepting new input.
                     if changed {
-                        return self.dismiss();
+                        return Task::batch([warnings, self.dismiss()]);
                     }
                     let present = status.battery.present();
                     if std::mem::replace(&mut self.tray.battery, present) != present {
-                        if self.menu.battery {
-                            return self.dismiss();
-                        }
-                        return self.refresh_tray();
+                        let tray = if self.menu.battery {
+                            self.dismiss()
+                        } else {
+                            self.refresh_tray()
+                        };
+                        return Task::batch([warnings, tray]);
                     }
+                    return warnings;
                 }
             }
             _ => {}

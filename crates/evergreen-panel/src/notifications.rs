@@ -17,6 +17,8 @@ use service::{Command, Reason};
 use std::time::{Duration, Instant};
 use tokio::sync::mpsc::UnboundedSender;
 
+/// Numbers below this one belong to the desktop's own cards.
+pub const OWN: u32 = 16;
 /// Everything still unanswered. The oldest makes room.
 const MAX: usize = 50;
 /// Beyond this many waiting cards the oldest go straight to the list.
@@ -33,6 +35,8 @@ pub enum Change {
     Connected(UnboundedSender<Command>),
     Unavailable,
     Show(Box<Card>),
+    /// The same card with newer text. Nothing happens if it is gone.
+    Renew(Box<Card>),
     Withdraw(u32),
     /// The senders have left, so nobody can receive an answer.
     Orphaned(Vec<u32>),
@@ -82,6 +86,21 @@ impl Change {
             icon,
             opens,
             ..Card::new(id, title.into(), body, false, stay)
+        }))
+    }
+
+    /// Without a time to stay it is urgent, and only leaves when it is over.
+    pub fn warning(
+        id: u32,
+        title: &str,
+        body: String,
+        icon: Option<Handle>,
+        stay: Option<Duration>,
+    ) -> Self {
+        Self::Show(Box::new(Card {
+            app: "Evergreen".into(),
+            icon,
+            ..Card::new(id, title.into(), body, stay.is_none(), stay)
         }))
     }
 }
@@ -187,6 +206,13 @@ impl Stack {
                     self.cards.retain(|old| old.id != card.id);
                     self.add(*card);
                 }
+            }
+            Change::Renew(new) => {
+                let Some(old) = self.cards.iter_mut().find(|old| old.id == new.id) else {
+                    return false;
+                };
+                (old.title, old.body, old.full) = (new.title, new.body, new.full);
+                old.icon = new.icon;
             }
             Change::Withdraw(id) => self.cards.retain(|card| card.id != id),
             Change::Orphaned(ids) => {
