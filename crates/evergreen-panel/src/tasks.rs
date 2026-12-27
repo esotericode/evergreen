@@ -612,6 +612,17 @@ impl Tasks {
         }
     }
 
+    /// Whether a window is missing from this update.
+    pub fn closes_window(&self, change: &Change) -> bool {
+        let (Some(last), Change::View(next)) = (&self.view, change) else {
+            return false;
+        };
+        let open = |handle| next.state.windows.iter().any(|w| w.handle == handle);
+        // Another workspace shows other windows. None of them closed.
+        last.state.workspace == next.state.workspace
+            && !last.state.windows.iter().all(|w| open(w.handle))
+    }
+
     pub fn update(&mut self, change: Change, menu: Option<&Menu>) -> bool {
         match change {
             Change::Connected(sender) => self.sender = Some(sender),

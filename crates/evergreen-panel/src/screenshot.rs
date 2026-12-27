@@ -3,9 +3,8 @@
 //! area on them, and then saves and copies the picture.
 mod area;
 mod capture;
-mod clipboard;
 
-use crate::{Message, notifications::Change};
+use crate::{Message, clipboard::Clipboard, notifications::Change};
 use area::{Area, Choice, Picker};
 use capture::Shot;
 use evergreen_settings::folders;
@@ -74,11 +73,19 @@ enum Stage {
 #[derive(Default)]
 pub struct Screenshot {
     stage: Stage,
+    clipboard: Clipboard,
     /// Where the last one went.
     pub folder: Option<PathBuf>,
 }
 
 impl Screenshot {
+    pub fn new(clipboard: Clipboard) -> Self {
+        Self {
+            clipboard,
+            ..Self::default()
+        }
+    }
+
     pub fn owns(&self, id: window::Id) -> bool {
         self.screens().iter().any(|screen| screen.window == id)
     }
@@ -221,8 +228,9 @@ impl Screenshot {
             return Task::none();
         };
         let (sender, saved) = tokio::sync::oneshot::channel();
+        let clipboard = self.clipboard.clone();
         std::thread::spawn(move || {
-            let _ = sender.send(keep(&shot, area));
+            let _ = sender.send(keep(&shot, area, &clipboard));
         });
         let save = Task::perform(saved, |saved| match saved {
             Ok(Ok(saved)) => Message::Screenshot(Event::Saved(saved)),
@@ -338,10 +346,10 @@ fn store(folder: &Path, name: &str, png: &[u8]) -> io::Result<()> {
 }
 
 /// Copy first. A full disk then costs only the file.
-fn keep(shot: &Shot, area: Option<Area>) -> io::Result<Saved> {
+fn keep(shot: &Shot, area: Option<Area>, clipboard: &Clipboard) -> io::Result<Saved> {
     let (png, icon) = encode(shot, area)?;
     let png: Arc<[u8]> = png.into();
-    clipboard::offer(png.clone());
+    clipboard.offer(png.clone());
     let name = jiff::ZonedDateTime::now().strftime("Screenshot %Y-%m-%d %H-%M-%S");
     let folder = folders::pictures()
         .ok_or_else(|| io::Error::from(ErrorKind::NotFound))

@@ -196,6 +196,10 @@ impl Session {
         cmd.env_clear()
             .env("PATH", env::var_os("PATH").unwrap_or_default())
             .env("LANG", "C.UTF-8")
+            // River can refuse a copy without telling the application. Qt then
+            // pastes its own old text until it copies again. Its second
+            // clipboard protocol has no such refusals.
+            .env("QT_WAYLAND_USE_DATA_CONTROL", "1")
             .env("TMPDIR", root.join("tmp"))
             .env("XDG_RUNTIME_DIR", root.join("run"))
             .env(

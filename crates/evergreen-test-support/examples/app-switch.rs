@@ -69,7 +69,11 @@ fn main() {
             "quit" => keys.chord(4, 16),      // Ctrl+Q
             "exit" => keys.chord(64 | 4, 1),  // Ctrl+Super+Escape
             "close-tab" => keys.chord(4, 17), // Ctrl+W
-            _ => panic!("unknown switch command"),
+            // Any other key, as "modifiers code".
+            other => {
+                let (mask, code) = other.split_once(' ').expect("unknown switch command");
+                keys.chord(mask.parse().unwrap(), code.parse().unwrap());
+            }
         }
         println!("sent");
     }

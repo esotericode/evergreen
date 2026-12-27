@@ -16,7 +16,7 @@ iced = { version = "0.14", default-features = false, features = ["wayland", "tok
 iced_exwlshell = { version = "0.21.4", default-features = false, features = ["macros"] }
 jiff = { version = "1.1", default-features = false, features = ["std", "tz-system", "tzdb-zoneinfo"] }
 tokio = { version = "1", features = ["io-util", "macros", "net", "process", "sync", "time"] }
-rustix = { version = "1", features = ["fs", "time", "process"] }
+rustix = { version = "1", features = ["event", "fs", "time", "process"] }
 freedesktop-desktop-entry = { version = "0.8.4", default-features = false }
 image = { version = "0.25", default-features = false, features = ["png"] }
 resvg = { version = "0.51", default-features = false }
