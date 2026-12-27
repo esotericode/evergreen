@@ -153,6 +153,9 @@ def exercise(mouse, pointer, wait, screenshot, run, enters, tray_selected, event
         wait("Z reached original window",
              lambda: re.search(rb"sym:\s*z\b", keys.read_bytes()[offset:]))
 
+    def leaves():
+        return len(re.findall(rb"wl_keyboard#\d+\.leave\(", log.read_bytes()))
+
     def symbols():
         tell("charging")
         wait("charging", lambda: only("plugged"))
@@ -183,8 +186,11 @@ def exercise(mouse, pointer, wait, screenshot, run, enters, tray_selected, event
         assert not tray_selected(), "tray detected before Super+B"
         # It is the last of the controls beside the clock.
         before = enters(log)
+        left = leaves()
         run("wtype", "-M", "logo", "-k", "b", "-m", "logo")
         wait("tray selection", tray_selected)
+        # It is painted just before the keyboard moves to it.
+        wait("keyboard in the tray", lambda: leaves() > left)
         key("End")
         wait("selected battery", lambda: screenshot(1)(1186, 10, SELECTED))
         key("Return")

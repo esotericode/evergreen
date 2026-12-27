@@ -643,17 +643,30 @@ mod tests {
     #[test]
     fn a_shortcut_survives_a_new_title_but_not_a_lock_or_restart() {
         let press = PanelShortcut::new(PanelTarget::Launcher, 7, 5);
-        let matches = |generation, revision, unlocked_since| {
+        let view = |generation, revision, unlocked_since, access| {
             let mut state = state(revision);
             let current = Arc::make_mut(&mut state);
             current.unlocked_since = unlocked_since;
-            current.access = TaskAccess::Available;
-            press.matches(&View { generation, state })
+            current.access = access;
+            View { generation, state }
+        };
+        let matches = |generation, revision, unlocked_since| {
+            press.matches(&view(
+                generation,
+                revision,
+                unlocked_since,
+                TaskAccess::Available,
+            ))
         };
         assert!(matches(7, 5, Some(3)) && matches(7, 9, Some(3)));
         // From the future, before a lock, from another panel and while locked.
         assert!(!matches(7, 4, Some(3)) && !matches(7, 9, Some(6)));
         assert!(!matches(8, 5, Some(3)) && !matches(7, 9, None));
+        // The current access counts, whatever the revision says.
+        assert!(!press.matches(&view(7, 5, None, TaskAccess::Blocked)));
+        let asked = view(7, 8, Some(2), TaskAccess::OnDemand);
+        let tray = PanelShortcut::new(PanelTarget::Tray, 7, 5);
+        assert!(press.matches(&asked) && !tray.matches(&asked));
     }
 
     #[test]
