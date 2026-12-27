@@ -1437,7 +1437,7 @@ Use a second entry for additional work on the same ID. Evidence should let anoth
 
 - State — Merged after reading each change. [#81](https://github.com/esotericode/evergreen/pull/81), tags with quoted attributes in notifications. [#82](https://github.com/esotericode/evergreen/pull/82), the notice about a failed start goes by the window of that very program. [#83](https://github.com/esotericode/evergreen/pull/83) and [#84](https://github.com/esotericode/evergreen/pull/84), an unreadable Startup list stays reported, and both lists are saved in one step. [#85](https://github.com/esotericode/evergreen/pull/85), the window in use before Start opened gets the keyboard back if the window manager is replaced meanwhile. [#87](https://github.com/esotericode/evergreen/pull/87), the check of default programs names the expected ones itself.
 - Evidence — The hosted checks of each pull request and the tests in it, which fail without the change.
-- Remaining — More pull requests are open on branches named `partner/`.
+- Remaining — See the second entry below.
 - Resume — Read and merge them one at a time.
 
 ### 2026-12-27 · L72 · Every page of Settings tried
@@ -1453,3 +1453,17 @@ Use a second entry for additional work on the same ID. Evidence should let anoth
 - Evidence — A new session case, which fails with the old stacking. 111 session cases and the unit tests pass. Tried before and after with Dolphin, Chrome and Firefox. [Report](../research/2026-12-27-dragging-and-dialogs.md).
 - Remaining — Files dropped on Konsole and KWrite need a try in a real login.
 - Resume — Merge after L72 and the hosted checks.
+
+### 2026-12-27 · Reviews by a second agent, continued
+
+- State — Merged after reading each change, some after a correction. [#88](https://github.com/esotericode/evergreen/pull/88), the screenshot card offers the folder only with a file manager and stays if that does not start. [#89](https://github.com/esotericode/evergreen/pull/89), a notice if a tray program refuses a click, and none for a slow one. [#90](https://github.com/esotericode/evergreen/pull/90), a refused Wi-Fi cancel no longer shows as done. [#91](https://github.com/esotericode/evergreen/pull/91), a damaged entry in the user’s folder still hides the system’s copy. [#93](https://github.com/esotericode/evergreen/pull/93), an empty or huge icon theme index no longer hides icons. [#94](https://github.com/esotericode/evergreen/pull/94), short and long color codes in KDE’s settings are read as KDE reads them. [#95](https://github.com/esotericode/evergreen/pull/95), five checks wait for the selected tray button. They could mistake a battery warning for the open list, which failed two hosted runs.
+- Evidence — The hosted checks and the tests in each pull request.
+- Remaining — Long use, displays, the package, lock and power, and the dialogs of L73 are being reviewed.
+- Resume — Read `partner/` pull requests as they come.
+
+### 2026-12-27 · Release 39
+
+- State — Built from everything above: L71 to L73 and the reviews.
+- Evidence — The checks of each step. Results of the package follow in the next entry.
+- Remaining — Installation on both laptops, which the maintainer has asked for.
+- Resume — Install, verify the files and update STATUS.
