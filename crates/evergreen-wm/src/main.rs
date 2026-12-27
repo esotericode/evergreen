@@ -310,8 +310,11 @@ impl State {
             input.focus.mapped(new_windows);
         }
         // Do not replay a launch suppressed by a layer, drag or recovery.
+        let mut linked = false;
         for client in &mut self.clients {
+            let waited = client.awaiting_focus;
             client.awaiting_focus &= allow_focus && client.visible() && client.frame.rect.is_none();
+            linked |= waited && !client.awaiting_focus && client.parent.is_some();
         }
         self.manage_shell();
         self.manage_frame_clicks();
@@ -343,7 +346,9 @@ impl State {
                 }
             }
         }
-        let links_changed = std::mem::take(&mut self.links_changed);
+        // A dialog names its owner before it can be stacked. Without focus
+        // it would otherwise stay below the window that opened it.
+        let links_changed = std::mem::take(&mut self.links_changed) || linked;
         for input in &mut self.inputs {
             if self.locked {
                 continue;
@@ -444,6 +449,21 @@ impl State {
                         })
                         .filter_map(|c| c.frame.rect);
                     rect = rect.cascade(content, peers);
+                    client.frame.rect = Some(rect);
+                }
+                if opening
+                    && !moving
+                    && !client.frame.placed()
+                    && let Some(owner) = before.iter().chain(after.iter()).find(|c| {
+                        client.parent == Some(c.handle)
+                            && c.visible()
+                            && c.fullscreen.is_none()
+                            && c.screen(&self.screens)
+                                .is_some_and(|s| s.output == screen.output)
+                    })
+                    && let Some(owner) = owner.frame.rect
+                {
+                    rect = rect.over(owner).fit(content);
                     client.frame.rect = Some(rect);
                 }
                 let buttons = client.buttons(area, self.panel.is_some() && self.inputs.len() == 1);

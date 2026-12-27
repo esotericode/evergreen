@@ -95,6 +95,16 @@ impl Rect {
         self
     }
 
+    /// Centered on the window that opened it, also if that one is smaller.
+    pub fn over(mut self, owner: Rect) -> Self {
+        let middle = |origin: i32, length: i32, size: i32| {
+            origin.saturating_add(length.saturating_sub(size) / 2)
+        };
+        self.x = middle(owner.x, owner.width, self.width);
+        self.y = middle(owner.y, owner.height, self.height);
+        self
+    }
+
     pub fn fit(mut self, area: Rect) -> Self {
         let last = |origin: i32, length: i32, size: i32| {
             origin.saturating_add(length.saturating_sub(size).max(0))
@@ -536,6 +546,25 @@ mod tests {
         width: 300,
         height: 200,
     };
+
+    #[test]
+    fn dialogs_open_on_their_owner_and_inside_the_work_area() {
+        let on = |owner: Rect, width, height| {
+            let dialog = Rect {
+                width,
+                height,
+                ..AREA
+            };
+            let r = dialog.over(owner).fit(AREA);
+            (r.x, r.y)
+        };
+        let left = Rect { width: 400, ..AREA };
+        assert_eq!(on(left, 200, 156), (-700, 230));
+        // Larger than its owner, in the middle and near an edge.
+        assert_eq!(on(START, 500, 300), (-600, 50));
+        assert_eq!(on(left, 600, 156), (-800, 230));
+        assert_eq!(on(AREA, 900, 600), (-800, 30));
+    }
 
     #[test]
     fn cascade_keeps_ten_titles_exposed_and_wraps_within_the_work_area() {
