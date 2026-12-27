@@ -489,7 +489,11 @@ async fn networks_are_joined_on_a_private_bus() {
         until!(Update::Snapshot(seen) if seen.link == Link::Offline);
         // A rejected cancellation must neither hide the connection nor
         // save a password the user just decided against.
-        fake.world().refuse_leave = true;
+        let denied = "org.freedesktop.NetworkManager.PermissionDenied";
+        let gone = "org.freedesktop.NetworkManager.ConnectionNotActive";
+        let inactive = "org.freedesktop.NetworkManager.Device.NotActive";
+        let unknown = "org.freedesktop.DBus.Error.UnknownObject";
+        fake.world().stop_error = Some(denied);
         join(fake::PASSWORD);
         until!(Update::Snapshot(seen) if seen.current.as_ref().is_some_and(|current| {
             current.network.key == harbor && current.phase == Phase::Joining
@@ -501,6 +505,20 @@ async fn networks_are_joined_on_a_private_bus() {
         }));
         send(Command::Leave);
         until!(Update::Snapshot(seen) if seen.link == Link::Offline);
+        // The attempt has ended, but its last signal has yet to arrive.
+        // The next network must still get its turn.
+        for error in [gone, unknown] {
+            join(fake::PASSWORD);
+            until!(Update::Snapshot(seen) if seen.current.as_ref().is_some_and(|current| {
+                current.network.key == harbor && current.phase == Phase::Joining
+            }));
+            fake.world().stop_error = Some(error);
+            send(Command::Join(find("Maple House"), None));
+            until!(Update::Joined(key) if key == find("Maple House"));
+            fake.world().stop_error = Some(inactive);
+            send(Command::Leave);
+            until!(Update::Snapshot(seen) if seen.link == Link::Offline);
+        }
         send(Command::Join(find("Gone"), None));
         until!(Update::Failed(_, Failure::Range));
         send(Command::Power(false));
@@ -525,6 +543,15 @@ async fn networks_are_joined_on_a_private_bus() {
                 added("Printer Room", "wpa-psk"),
                 "activate Maple House".into(),
                 added("Harbor-5G", "sae"),
+                format!("stop {denied}"),
+                added("Harbor-5G", "sae"),
+                format!("stop {gone}"),
+                "activate Maple House".into(),
+                format!("stop {inactive}"),
+                added("Harbor-5G", "sae"),
+                format!("stop {unknown}"),
+                "activate Maple House".into(),
+                format!("stop {inactive}"),
                 "set WirelessEnabled false".into(),
             ]
         );

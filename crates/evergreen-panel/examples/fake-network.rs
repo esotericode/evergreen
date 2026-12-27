@@ -50,7 +50,7 @@ pub struct World {
     volatile: HashMap<OwnedObjectPath, bool>,
     next: u32,
     pub log: Vec<String>,
-    pub refuse_leave: bool,
+    pub stop_error: Option<&'static str>,
 }
 
 impl World {
@@ -209,7 +209,7 @@ pub fn home() -> World {
         settings: HashMap::new(),
         volatile: HashMap::new(),
         next: 0,
-        refuse_leave: false,
+        stop_error: None,
         log: Vec::new(),
     };
     for (key, value) in [("WirelessEnabled", true), ("WirelessHardwareEnabled", true)] {
@@ -416,14 +416,21 @@ impl Fake {
                 self.change(|world| world.forget(&at)).await;
                 conn.reply(&header, &()).await
             }
-            "DeactivateConnection" if self.world().refuse_leave => {
-                let error = "org.freedesktop.NetworkManager.PermissionDenied";
-                conn.reply_error(&header, error, &("Not allowed",)).await
-            }
             "DeactivateConnection" | "Disconnect" => {
-                self.note("disconnect".into());
-                self.change(World::end).await;
-                conn.reply(&header, &()).await
+                let error = self.world().stop_error.take();
+                if let Some(error) = error {
+                    // The connection ended just before this request reached
+                    // us. The caller cannot yet have seen the change.
+                    if !error.ends_with(".PermissionDenied") {
+                        self.world().end();
+                    }
+                    self.note(format!("stop {error}"));
+                    conn.reply_error(&header, error, &("Could not stop",)).await
+                } else {
+                    self.note("disconnect".into());
+                    self.change(World::end).await;
+                    conn.reply(&header, &()).await
+                }
             }
             _ => {
                 let error = "org.freedesktop.DBus.Error.UnknownMethod";

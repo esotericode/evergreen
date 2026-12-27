@@ -104,6 +104,28 @@ fn error(error: &zbus::Error) -> Failure {
     }
 }
 
+/// A device can disappear or finish disconnecting between the last
+/// snapshot and the request. In either case the desired state is reached.
+fn stopped(reply: zbus::Result<Message>) -> zbus::Result<()> {
+    match reply {
+        Ok(_) => Ok(()),
+        Err(zbus::Error::MethodError(name, ..))
+            if matches!(
+                name.as_str(),
+                "org.freedesktop.NetworkManager.ConnectionNotActive"
+                    | "org.freedesktop.NetworkManager.Device.NotActive"
+                    | "org.freedesktop.DBus.Error.UnknownObject"
+            ) =>
+        {
+            Ok(())
+        }
+        Err(zbus::Error::FDO(error)) if matches!(*error, zbus::fdo::Error::UnknownObject(_)) => {
+            Ok(())
+        }
+        Err(error) => Err(error),
+    }
+}
+
 /// One attempt to join. Only its own signals count.
 struct Attempt {
     key: Key,
@@ -335,8 +357,10 @@ impl Worker<'_> {
     }
 
     async fn discard(&self, attempt: &Attempt) -> zbus::Result<()> {
-        self.call(MANAGER, NM, "DeactivateConnection", &(&attempt.active,))
-            .await?;
+        stopped(
+            self.call(MANAGER, NM, "DeactivateConnection", &(&attempt.active,))
+                .await,
+        )?;
         // NetworkManager drops a temporary entry on its own. Make sure.
         if let Some(created) = &attempt.created {
             let _ = self.call(created.as_str(), PROFILE, "Delete", &()).await;
@@ -430,16 +454,14 @@ impl Worker<'_> {
             Command::Leave => {
                 // Never promote a cancelled volatile profile, even if the
                 // service refuses to stop and the connection later succeeds.
-                let stopped = if let Some(attempt) = self.attempt.take() {
+                let result = if let Some(attempt) = self.attempt.take() {
                     self.discard(&attempt).await
                 } else if let Some(device) = self.view().device().cloned() {
-                    self.call(device.as_str(), DEVICE, "Disconnect", &())
-                        .await
-                        .map(drop)
+                    stopped(self.call(device.as_str(), DEVICE, "Disconnect", &()).await)
                 } else {
                     return Ok(());
                 };
-                if stopped.is_err() {
+                if result.is_err() {
                     return self.send(Update::Refused(Failure::Disconnect)).await;
                 }
                 Ok(())
