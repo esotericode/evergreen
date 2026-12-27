@@ -152,7 +152,12 @@ impl Menu {
         })
     }
 
-    async fn call<B>(&self, limit: Duration, method: &str, body: &B) -> Option<Message>
+    async fn call<B>(
+        &self,
+        limit: Duration,
+        method: &str,
+        body: &B,
+    ) -> Option<zbus::Result<Message>>
     where
         B: serde::Serialize + zbus::DynamicType + Sync,
     {
@@ -160,13 +165,14 @@ impl Menu {
         let call = self
             .conn
             .call_method(owner, &self.path, Some(MENU), method, body);
-        timeout(limit, call).await.ok()?.ok()
+        timeout(limit, call).await.ok()
     }
 
     async fn layout(&self, level: i32) -> Option<Vec<Entry>> {
         let reply = self
             .call(DEADLINE, "GetLayout", &(level, 1_i32, WANTED.as_slice()))
-            .await?;
+            .await?
+            .ok()?;
         let body = reply.body();
         if body.len() > MAX_BYTES {
             return None;
@@ -180,9 +186,11 @@ impl Menu {
         self.layout(level).await
     }
 
-    async fn event(&self, id: i32, name: &str) {
+    /// True only when the program explicitly refused this event.
+    async fn event(&self, id: i32, name: &str) -> bool {
         let body = (id, name, Variant::from(0_i32), 0_u32);
-        self.call(DEADLINE, "Event", &body).await;
+        matches!(self.call(DEADLINE, "Event", &body).await,
+            Some(Err(error)) if super::refused(&error))
     }
 
     async fn changes(&self) -> zbus::Result<MessageStream> {
@@ -280,8 +288,11 @@ pub async fn serve(
             }
             Some(end) => {
                 let work = async {
-                    if let Some(Request::Choose(id)) = end {
-                        menu.event(id, "clicked").await;
+                    if let Some(Request::Choose(id)) = end
+                        && menu.event(id, "clicked").await
+                    {
+                        // The menu has closed. Never retry an uncertain click.
+                        let _ = output.send(Change::ActionFailed).await;
                     }
                     menu.event(level, "closed").await;
                 };
