@@ -6,11 +6,11 @@ use crate::{
 };
 use evergreen_settings::icons::{self, Loaded};
 use iced::{Task, widget::image::Handle};
-use std::collections::HashMap;
+use std::{collections::HashMap, sync::Arc};
 
 #[derive(Default)]
 pub struct Cache {
-    apps: HashMap<String, std::sync::Arc<Application>>,
+    apps: HashMap<String, Arc<Application>>,
     icons: icons::Cache,
 }
 
@@ -28,15 +28,30 @@ impl Cache {
         );
         // Match native Wayland app IDs to desktop files. A client-supplied
         // ID is only a lookup key here, never a path or icon name.
-        self.apps = catalog
-            .apps
-            .iter()
-            .filter_map(|app| {
-                let icon = app.icon.as_ref()?;
-                let id = app.id.strip_suffix(".desktop")?;
-                self.icons.wants(icon).then(|| (id.to_owned(), app.clone()))
-            })
-            .collect();
+        let with_icon = |app: &&Arc<Application>| {
+            let icon = app.icon.as_ref();
+            icon.is_some_and(|icon| self.icons.wants(icon))
+        };
+        let apps: Vec<_> = catalog.apps.iter().filter(with_icon).collect();
+        self.apps.clear();
+        // The desktop ID counts most. Some windows use the name that the
+        // desktop file announces instead, or write either of them differently.
+        for (lower, class) in [(false, false), (false, true), (true, false), (true, true)] {
+            for app in &apps {
+                let name = match class {
+                    true => app.window_class.as_deref(),
+                    false => app.id.strip_suffix(".desktop"),
+                };
+                let Some(name) = name.filter(|name| !name.is_empty()) else {
+                    continue;
+                };
+                let name = match lower {
+                    true => name.to_lowercase(),
+                    false => name.to_owned(),
+                };
+                self.apps.entry(name).or_insert_with(|| (*app).clone());
+            }
+        }
         loading.map(Message::Icons)
     }
 
@@ -45,11 +60,13 @@ impl Cache {
     }
 
     pub fn window_app(&self, app_id: &str) -> Option<&Application> {
-        self.apps.get(app_id).map(AsRef::as_ref)
+        let exact = self.apps.get(app_id);
+        let found = exact.or_else(|| self.apps.get(&app_id.to_lowercase()));
+        found.map(AsRef::as_ref)
     }
 
     pub fn window_icon(&self, app_id: &str) -> Option<&Option<Handle>> {
-        let name = self.apps.get(app_id)?.icon.as_ref()?;
+        let name = self.window_app(app_id)?.icon.as_ref()?;
         Some(self.icons.get(name).unwrap_or(&None))
     }
 
@@ -84,5 +101,27 @@ mod tests {
         assert_eq!(cache.window_app("writer"), Some(catalog.apps[0].as_ref()));
         assert!(cache.window_icon("writer").unwrap().is_some());
         assert!(cache.window_icon("../writer").is_none());
+    }
+
+    #[test]
+    fn a_window_can_use_the_name_that_its_desktop_file_announces() {
+        let dir = tempfile::tempdir().unwrap();
+        for (id, class) in [
+            ("hello", "org.example.Hello"),
+            ("chat", ""),
+            ("other", "chat"),
+        ] {
+            let entry = format!(
+                "[Desktop Entry]\nType=Application\nName={id}\nIcon=some-icon\nExec=/bin/true\nStartupWMClass={class}\n"
+            );
+            std::fs::write(dir.path().join(format!("{id}.desktop")), entry).unwrap();
+        }
+        let mut cache = Cache::default();
+        let _ = cache.refresh(&Catalog::read(std::iter::once(dir.path().to_owned()), None));
+        let name = |app_id: &str| cache.window_app(app_id).map(|app| app.name.as_str());
+        assert_eq!(name("org.example.Hello"), Some("hello"));
+        assert_eq!(name("org.example.hello"), Some("hello"));
+        assert_eq!(name("Chat"), Some("chat"), "the desktop ID comes first");
+        assert_eq!(name(""), None);
     }
 }

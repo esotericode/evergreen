@@ -5,6 +5,7 @@ use super::{Application, Catalog, Opens};
 use evergreen_settings::{desktop, folders::Folder};
 use freedesktop_desktop_entry::get_languages_from_env;
 use std::{path::PathBuf, sync::Arc};
+use tokio::process::Child;
 
 impl Application {
     pub(super) fn folders(
@@ -31,7 +32,9 @@ impl Application {
                 suggested: None,
                 generic_name: Some("Folder".into()),
                 icon: Some(folder.icon.into()),
+                window_class: None,
                 terminal: false,
+                inside: None,
                 name: folder.name.clone(),
                 full_name: None,
                 file: Some(app.entry.path.clone()),
@@ -73,7 +76,7 @@ impl Catalog {
     }
 
     /// Open a folder that is not one of the usual ones.
-    pub fn open(&self, path: PathBuf) -> Option<impl Future<Output = bool> + use<>> {
+    pub fn open(&self, path: PathBuf) -> Option<impl Future<Output = Option<Child>> + use<>> {
         let by = |app: &Arc<Application>| Some(app.folder.as_ref()?.1.clone());
         let by = self.pages.iter().find_map(by)?;
         let deadline = super::now() + super::LAUNCH_TIMEOUT;
@@ -89,7 +92,7 @@ impl Catalog {
             };
             match tokio::task::spawn_blocking(find).await {
                 Ok(Some(app)) => Arc::new(app).launch(deadline).await,
-                _ => false,
+                _ => None,
             }
         })
     }

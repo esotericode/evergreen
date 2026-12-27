@@ -146,6 +146,8 @@ enum Message {
     Press(window::Id, Entry),
     Release(window::Id, Entry),
     Launched(window::Id, bool),
+    /// A program failed. The numbers are the newest window from before.
+    Stopped(String, (u64, u64)),
     LaunchExpired(window::Id),
     ClearError(window::Id),
     Escape(window::Id),
@@ -804,8 +806,28 @@ impl Panel {
         deadline: Duration,
         app: Arc<Application>,
     ) -> Task<Message> {
+        let name = app.name.clone();
+        self.watch_start(id, name, app.launch(deadline))
+    }
+
+    fn watch_start(
+        &mut self,
+        id: window::Id,
+        name: String,
+        start: impl Future<Output = Option<tokio::process::Child>> + Send + 'static,
+    ) -> Task<Message> {
+        use iced::futures::SinkExt;
         self.launch = Launch::Running;
-        Task::perform(app.launch(deadline), move |ok| Message::Launched(id, ok))
+        let newest = self.tasks.newest();
+        Task::stream(iced::stream::channel(1, async move |mut out| {
+            let child = start.await;
+            let _ = out.send(Message::Launched(id, child.is_some())).await;
+            if let Some(child) = child
+                && applications::fails(child).await
+            {
+                let _ = out.send(Message::Stopped(name, newest)).await;
+            }
+        }))
     }
 
     fn open_screenshots(&mut self) -> Task<Message> {
@@ -817,8 +839,7 @@ impl Panel {
             return Task::none();
         };
         let id = window::Id::unique();
-        self.launch = Launch::Running;
-        Task::perform(open, move |ok| Message::Launched(id, ok))
+        self.watch_start(id, "File manager".into(), open)
     }
 
     fn quick_launch(&mut self, index: usize, deadline: Duration) -> Task<Message> {
@@ -1128,6 +1149,14 @@ impl Panel {
                         move |_| Message::ClearError(id),
                     );
                 }
+            }
+            // Its own window has already said why, if there was one.
+            Message::Stopped(name, newest) if self.tasks.newest() == newest => {
+                let body = "It stopped with an error before a window appeared.".into();
+                let title = format!("{name} did not open");
+                let card =
+                    notifications::Change::own(notifications::FAILED, &title, body, None, false);
+                return self.update(Message::Notifications(card));
             }
             Message::ClearError(id) if self.launch == Launch::Failed(id) => {
                 self.launch = Launch::Idle
