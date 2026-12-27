@@ -71,31 +71,60 @@ fn until(value: &str, end: u8, limit: usize) -> Option<&str> {
 
 /// What to show for the tag at the start, and its length.
 fn tag(value: &str) -> Option<(String, usize)> {
-    let inner = until(value.strip_prefix('<')?, b'>', 4096)?;
-    let closing = inner.starts_with('/');
-    let content = inner.trim_matches('/');
-    let (name, rest) = content
-        .split_once(char::is_whitespace)
-        .unwrap_or((content, ""));
-    let name = name.to_ascii_lowercase();
-    if !TAGS.contains(&name.as_str()) || !(rest.trim().is_empty() || rest.contains('=')) {
+    // Stop at a new tag even in a broken quote. No attribute can contain
+    // markup, and a long run of unfinished tags costs one scan, not many.
+    let source = value.strip_prefix('<')?;
+    let source = &source[..source.floor_char_boundary(4096)];
+    let source = source.split('<').next()?;
+    let mut rest = source;
+    let closing = rest.starts_with('/');
+    rest = rest.strip_prefix('/').unwrap_or(rest);
+    let end = rest.find(|c: char| c.is_whitespace() || matches!(c, '/' | '>'))?;
+    let name = rest[..end].to_ascii_lowercase();
+    if !TAGS.contains(&name.as_str()) {
         return None;
     }
+    rest = &rest[end..];
+    let mut alt = None;
+    let length = loop {
+        let next = rest.trim_start();
+        if let Some(after) = next.strip_prefix('>').or_else(|| next.strip_prefix("/>")) {
+            break 1 + source.len() - after.len();
+        }
+        if closing || next.len() == rest.len() {
+            return None;
+        }
+        let (key, tail) = next.split_once('=')?;
+        let key = key.trim_end();
+        if key.is_empty()
+            || !key
+                .chars()
+                .all(|c| c.is_alphanumeric() || "-_:.".contains(c))
+        {
+            return None;
+        }
+        let tail = tail.trim_start();
+        // A greater-than sign inside a quoted value is ordinary text.
+        let (attribute, after) = match tail.chars().next()? {
+            quote @ ('"' | '\'') => tail[1..].split_once(quote)?,
+            _ => {
+                let (word, end) =
+                    tail.split_at(tail.find(|c: char| c.is_whitespace() || c == '>')?);
+                (word.strip_suffix('/').unwrap_or(word), end)
+            }
+        };
+        rest = after;
+        if key.eq_ignore_ascii_case("alt") {
+            alt = Some(attribute);
+        }
+    };
     let meaning = match name.as_str() {
         "br" => "\n".into(),
         "p" | "div" | "li" if closing => "\n".into(),
-        "img" => alternative(rest).unwrap_or_default(),
+        "img" => alt.map(unmarked).unwrap_or_default(),
         _ => String::new(),
     };
-    Some((meaning, inner.len() + 2))
-}
-
-/// The words that stand for a picture.
-fn alternative(attributes: &str) -> Option<String> {
-    let value = attributes.split_once("alt=")?.1;
-    let quote = value.bytes().next().filter(|b| b"\"'".contains(b))?;
-    // Only entities can be left in here, so this goes no deeper.
-    until(&value[1..], quote, value.len()).map(unmarked)
+    Some((meaning, length))
 }
 
 fn entity(value: &str) -> Option<(String, usize)> {
@@ -330,6 +359,16 @@ mod tests {
             ("It&#39;s &#x201c;here&#x201D;", "It's “here”"),
             ("<img src='/a.png' alt='A &amp; B'/>!", "A & B!"),
             ("<img src='/a.png'/>", ""),
+            ("<img alt='2 > 1 &amp; 4 > 3'/>!", "2 > 1 & 4 > 3!"),
+            ("<img alt=Ready/>", "Ready"),
+            ("<img data-alt='old' alt = 'new'/>", "new"),
+            ("<IMG src='a' ALT=\"Saved &amp; ready\" />", "Saved & ready"),
+            ("<a title='x > y' href='here'>link</a>", "link"),
+            (
+                "<span title='unfinished>words",
+                "<span title='unfinished>words",
+            ),
+            ("if a <b and c=2> d", "if a <b and c=2> d"),
             // Once only. Somebody wrote about markup.
             ("Use &lt;b&gt; and &amp;amp;", "Use <b> and &amp;"),
             // Programs that send plain text without marking it.
