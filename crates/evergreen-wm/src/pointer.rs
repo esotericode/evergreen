@@ -117,7 +117,7 @@ impl Drag {
                 // Restore both the starting placement and the pre-drag restore
                 // point, even if the client has already committed a new size.
                 if !frame.placed() {
-                    frame.restore(normal);
+                    frame.restore(normal, normal);
                     frame.request = Some(kind);
                     if let Some(work) = work
                         && let Some(target) = frame.configure(work, client.chrome.is_some())
@@ -135,7 +135,14 @@ impl Drag {
                     .start
                     .dragged(self.edges, self.delta, frame.limits, self.bounds);
                 self.last = target;
-                frame.restore(target);
+                let earlier = Rect {
+                    x: target.x,
+                    y: target.y,
+                    width: normal.width.min(target.width),
+                    height: normal.height.min(target.height),
+                };
+                frame.restore(target, earlier);
+                frame.moved((target.x, target.y));
                 client.offer_placement(target);
                 return;
             }
@@ -150,6 +157,7 @@ impl Drag {
             return;
         }
         self.last = target;
+        frame.moved((target.x, target.y));
         if self.edges.is_empty() {
             // A late size response must not undo a subsequent move.
             frame.proposal = frame
