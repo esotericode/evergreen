@@ -303,6 +303,38 @@ fn saved_and_open_networks_connect_with_one_press() {
 }
 
 #[test]
+fn a_refused_cancel_restores_the_real_connection() {
+    let mut desk = Desk::new(false);
+    desk.press(row("Harbor-5G", Access::Password));
+    desk.write(fake::PASSWORD);
+    desk.press(Part::Join);
+    let entry = desk
+        .world
+        .save(fake::settings(b"Harbor-5G", 0, "ann"), true);
+    desk.world.activate(&entry, &path("AccessPoint", 5));
+    desk.sync();
+    desk.press(Part::Leave);
+    assert!(desk.wifi.current().is_none());
+    desk.wifi.update(Update::Refused(Failure::Disconnect));
+    assert_eq!(desk.wifi.current().unwrap().phase, Phase::Joining);
+    assert!(desk.wifi.parts().contains(&Part::Leave));
+    assert!(desk.wifi.failure.is_some());
+    assert!(!desk.rows().contains(&"Harbor-5G"));
+}
+
+#[test]
+fn a_closed_service_cannot_accept_a_disconnect_or_a_switch() {
+    let mut desk = Desk::new(false);
+    desk.commands.close();
+    for part in [Part::Leave, Part::Switch] {
+        desk.wifi.failure = None;
+        desk.press(part);
+        assert_eq!(desk.wifi.failure, Some((None, Failure::Unavailable)));
+        assert_eq!(desk.wifi.current().unwrap().phase, Phase::Connected);
+    }
+}
+
+#[test]
 fn rows_rest_while_someone_is_choosing() {
     let mut desk = Desk::new(false);
     assert_eq!(
@@ -455,6 +487,38 @@ async fn networks_are_joined_on_a_private_bus() {
         until!(Update::Joined(_));
         send(Command::Leave);
         until!(Update::Snapshot(seen) if seen.link == Link::Offline);
+        // A rejected cancellation must neither hide the connection nor
+        // save a password the user just decided against.
+        let denied = "org.freedesktop.NetworkManager.PermissionDenied";
+        let gone = "org.freedesktop.NetworkManager.ConnectionNotActive";
+        let inactive = "org.freedesktop.NetworkManager.Device.NotActive";
+        let unknown = "org.freedesktop.DBus.Error.UnknownObject";
+        fake.world().stop_error = Some(denied);
+        join(fake::PASSWORD);
+        until!(Update::Snapshot(seen) if seen.current.as_ref().is_some_and(|current| {
+            current.network.key == harbor && current.phase == Phase::Joining
+        }));
+        send(Command::Leave);
+        until!(Update::Refused(Failure::Disconnect));
+        until!(Update::Snapshot(seen) if seen.current.as_ref().is_some_and(|current| {
+            current.network.key == harbor && current.phase == Phase::Connected
+        }));
+        send(Command::Leave);
+        until!(Update::Snapshot(seen) if seen.link == Link::Offline);
+        // The attempt has ended, but its last signal has yet to arrive.
+        // The next network must still get its turn.
+        for error in [gone, unknown] {
+            join(fake::PASSWORD);
+            until!(Update::Snapshot(seen) if seen.current.as_ref().is_some_and(|current| {
+                current.network.key == harbor && current.phase == Phase::Joining
+            }));
+            fake.world().stop_error = Some(error);
+            send(Command::Join(find("Maple House"), None));
+            until!(Update::Joined(key) if key == find("Maple House"));
+            fake.world().stop_error = Some(inactive);
+            send(Command::Leave);
+            until!(Update::Snapshot(seen) if seen.link == Link::Offline);
+        }
         send(Command::Join(find("Gone"), None));
         until!(Update::Failed(_, Failure::Range));
         send(Command::Power(false));
@@ -478,6 +542,16 @@ async fn networks_are_joined_on_a_private_bus() {
                 "delete".into(),
                 added("Printer Room", "wpa-psk"),
                 "activate Maple House".into(),
+                added("Harbor-5G", "sae"),
+                format!("stop {denied}"),
+                added("Harbor-5G", "sae"),
+                format!("stop {gone}"),
+                "activate Maple House".into(),
+                format!("stop {inactive}"),
+                added("Harbor-5G", "sae"),
+                format!("stop {unknown}"),
+                "activate Maple House".into(),
+                format!("stop {inactive}"),
                 "set WirelessEnabled false".into(),
             ]
         );

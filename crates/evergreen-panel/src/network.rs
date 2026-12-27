@@ -250,7 +250,13 @@ impl Wifi {
                 }
             }
             Update::Refused(failure) => {
-                self.power = None;
+                if failure == Failure::Disconnect {
+                    // The same snapshot may still be current, with no new
+                    // signal to undo the optimistic cancellation.
+                    self.dropped = None;
+                } else {
+                    self.power = None;
+                }
                 self.failure = Some((None, failure));
             }
         }
@@ -348,11 +354,16 @@ impl Wifi {
                 if self.send(Command::Power(on)) {
                     self.power = Some(on);
                     self.failure = None;
+                } else {
+                    self.failure = Some((None, Failure::Unavailable));
                 }
             }
             Part::Leave => {
                 let current = self.current();
-                self.send(Command::Leave);
+                if !self.send(Command::Leave) {
+                    self.failure = Some((None, Failure::Unavailable));
+                    return;
+                }
                 self.failure = None;
                 self.dropped = current
                     .filter(|current| current.phase == Phase::Joining)
