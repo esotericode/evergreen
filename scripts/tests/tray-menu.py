@@ -251,7 +251,7 @@ def exercise(mouse, pointer, wait, run, enters):
         pointer(mouse, at - 60, box[3] - 8 - 16, 1)
         # The arrow takes its place on the taskbar.
         wait("hidden icon", lambda: icon(TOOLKIT) is None and arrow(at))
-        wait("saved choice", lambda: chosen.exists() and "/Messenger" in chosen.read_text())
+        wait("saved choice", lambda: chosen.exists() and "/messenger" in chosen.read_text().lower())
         focus(before)
         # It stays there when the application starts again.
         stop(processes.pop())
@@ -270,7 +270,7 @@ def exercise(mouse, pointer, wait, run, enters):
         box = rows(6, 3)
         pointer(mouse, 1200, box[3] - 8 - 16, 1)
         wait("icon back on the taskbar", lambda: icon(TOOLKIT) == at)
-        wait("saved return", lambda: "Messenger" not in chosen.read_text())
+        wait("saved return", lambda: "messenger" not in chosen.read_text().lower())
         focus(before)
 
     def less():

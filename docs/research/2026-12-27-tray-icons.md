@@ -6,7 +6,7 @@ Work ID: L65. Date: 2026-12-27. Follows [L60](2026-12-24-tray-menus.md). Found w
 
 Since [L48](https://github.com/esotericode/evergreen/commit/2f3854a) on 2026-12-24, signed-in sessions load KDE’s theme for Qt programs. KDE’s library then provides their tray icons. It opens a second bus connection for the icon, but registers it from the first one. The panel demanded that both are the same and refused. A program with `QSystemTrayIcon` showed no icon at all, up to release 36. Programs that use KDE’s library themselves were refused from the start of the tray.
 
-The check for application menus had passed, because private sessions did not load that theme until [L63](2026-12-26-dark-apps.md). It has failed since then. L63 and L64 did not run it.
+The check for application menus had passed, because private sessions did not load that theme until [L63](2026-12-26-dark-apps.md). On the test laptop it has failed since then, but L63 and L64 only ran it in the hosted checks. They had no KDE theme installed, so it passed there. Now they install it, and the check refuses to run without it.
 
 Two more gaps showed up behind the first one:
 
