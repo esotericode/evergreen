@@ -185,6 +185,16 @@ impl<T: PartialEq> Focus<T> {
         if self.available() { &self.recent } else { &[] }
     }
 
+    // Replacing the manager also closes the panel's menu. Keep the same
+    // return path as dismissing it, without making a live task actionable.
+    pub fn checkpoint_history(&self) -> &[T] {
+        if self.on_demand() {
+            &self.recent
+        } else {
+            self.history()
+        }
+    }
+
     pub fn recover(&mut self, mut recent: Vec<T>) {
         self.cancel_close_request();
         if self.layer_active() {
@@ -498,6 +508,22 @@ mod tests {
         assert_eq!(focus.take_request(), None);
         focus.select(7, true);
         assert_eq!(focus.take_request(), Some(&7));
+    }
+
+    #[test]
+    fn a_menu_preserves_only_the_return_path_for_recovery() {
+        let mut focus = Focus::new(Some(1));
+        focus.take_request();
+        focus.select(2, true);
+        focus.take_request();
+        focus.layer_changed(LayerFocus::OnDemand);
+        assert!(focus.history().is_empty());
+        assert_eq!(focus.focused_window(), None);
+        assert_eq!(focus.checkpoint_history(), &[1, 2]);
+        focus.remove(&2);
+        assert_eq!(focus.checkpoint_history(), &[1]);
+        focus.layer_changed(LayerFocus::Exclusive);
+        assert!(focus.checkpoint_history().is_empty());
     }
 
     #[test]
