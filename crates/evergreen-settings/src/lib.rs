@@ -339,6 +339,17 @@ const SYNC_FAILED: &str = "Check saved settings";
 const WRITE_FAILED: &str = "Could not save settings";
 const CONFLICT: &str = "Settings changed. Try again.";
 
+// These messages also have to fit above the favorites in Start.
+fn write_error(error: io::Error) -> &'static str {
+    match error.kind() {
+        io::ErrorKind::StorageFull | io::ErrorKind::QuotaExceeded => "No space to save",
+        io::ErrorKind::ReadOnlyFilesystem | io::ErrorKind::PermissionDenied => {
+            "Cannot write settings"
+        }
+        _ => WRITE_FAILED,
+    }
+}
+
 fn source(path: &Path, editing: bool) -> Result<Option<String>, &'static str> {
     let mut flags = OFlags::NONBLOCK;
     if editing {
@@ -358,6 +369,8 @@ fn source(path: &Path, editing: bool) -> Result<Option<String>, &'static str> {
         {
             file
         }
+        Err(error) if editing => return Err(write_error(error)),
+        Ok(_) if editing => return Err("Cannot write settings"),
         _ => return Err("Cannot read settings file"),
     };
     let mut text = String::new();
@@ -493,17 +506,20 @@ enum Change<'a> {
 }
 
 fn lock_directory(dir: &Path) -> Result<fs::File, &'static str> {
-    fs::create_dir_all(dir).map_err(|_| WRITE_FAILED)?;
+    fs::create_dir_all(dir).map_err(write_error)?;
     // The file itself changes inode on every save. Serialize cooperating
     // writers on the directory, including first creation.
-    let directory = fs::File::open(dir).map_err(|_| WRITE_FAILED)?;
+    let directory = fs::File::open(dir).map_err(write_error)?;
     // Start and Settings can save at the same moment, into different files.
     // Neither holds the lock for long.
     for _ in 0..20 {
-        if flock(&directory, FlockOperation::NonBlockingLockExclusive).is_ok() {
-            return Ok(directory);
+        match flock(&directory, FlockOperation::NonBlockingLockExclusive) {
+            Ok(()) => return Ok(directory),
+            Err(rustix::io::Errno::WOULDBLOCK) => {
+                std::thread::sleep(std::time::Duration::from_millis(50));
+            }
+            Err(error) => return Err(write_error(error.into())),
         }
-        std::thread::sleep(std::time::Duration::from_millis(50));
     }
     Err(CONFLICT)
 }
@@ -677,11 +693,9 @@ fn append(text: &mut String, key: &str, value: &str, newline: &str) {
 }
 
 fn stage_text(dir: &Path, updated: &str) -> Result<tempfile::NamedTempFile, &'static str> {
-    let mut stage = tempfile::NamedTempFile::new_in(dir).map_err(|_| WRITE_FAILED)?;
-    stage
-        .write_all(updated.as_bytes())
-        .map_err(|_| WRITE_FAILED)?;
-    stage.as_file().sync_all().map_err(|_| WRITE_FAILED)?;
+    let mut stage = tempfile::NamedTempFile::new_in(dir).map_err(write_error)?;
+    stage.write_all(updated.as_bytes()).map_err(write_error)?;
+    stage.as_file().sync_all().map_err(write_error)?;
     Ok(stage)
 }
 
@@ -696,13 +710,13 @@ fn publish(
         if source(path, true)?.as_deref() != Some(text) {
             return Err(CONFLICT);
         }
-        stage.persist(path).map_err(|_| WRITE_FAILED)?;
+        stage.persist(path).map_err(|e| write_error(e.error))?;
     } else {
         stage.persist_noclobber(path).map_err(|e| {
             if e.error.kind() == io::ErrorKind::AlreadyExists {
                 CONFLICT
             } else {
-                WRITE_FAILED
+                write_error(e.error)
             }
         })?;
     }
@@ -712,6 +726,17 @@ fn publish(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn saving_explains_storage_failures() {
+        use io::ErrorKind::*;
+        for kind in [StorageFull, QuotaExceeded] {
+            assert_eq!(write_error(kind.into()), "No space to save");
+        }
+        for kind in [PermissionDenied, ReadOnlyFilesystem] {
+            assert_eq!(write_error(kind.into()), "Cannot write settings");
+        }
+    }
 
     #[test]
     fn app_colors_default_to_dark_and_keep_the_last_valid_choice() {
@@ -1004,7 +1029,11 @@ mod tests {
         let mut perms = fs::metadata(&file).unwrap().permissions();
         perms.set_readonly(true);
         fs::set_permissions(&file, perms).unwrap();
-        assert!(save_at(&file, Daybreak, Drift).is_err());
+        assert_eq!(source(&file, false).unwrap().as_deref(), Some("# keep"));
+        assert_eq!(
+            save_at(&file, Daybreak, Drift),
+            Err("Cannot write settings")
+        );
         assert_eq!(fs::read_to_string(file).unwrap(), "# keep");
     }
 

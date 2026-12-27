@@ -1512,7 +1512,23 @@ Use a second entry for additional work on the same ID. Evidence should let anoth
 
 ### 2026-12-27 · Release 40
 
-- State — Everything up to L76 and the reviews above, built with Rust 1.101. Not installed.
-- Evidence — `cargo audit` finds no vulnerability. The results are in the pull request.
-- Remaining — The maintainer decides about installing it.
-- Resume — Sign out of Evergreen before the upgrade. Release 39 (`1b363df`) is the way back.
+- State — Everything up to L76 and the reviews above, built from `e504513` with Rust 1.101. Installed on both computers. The test laptop has kernel 7.4.0 and systemd 263 since the same day.
+- Evidence — 381 unit tests, 116 session cases, 38 panel cases and the hosted checks. The packaged programs were tried with windows, Settings, copying and shortcuts. `cargo audit` finds no vulnerability. All 26 files verified on each computer. The second agent tried Evergreen's use of systemd 263 in a virtual machine.
+- Remaining — Nobody has signed in to it yet. Sleep has not been tried with the new kernel.
+- Resume — Release 39 (`1b363df`) is the way back. Sign out of Evergreen before changing releases.
+
+### 2026-12-27 · Reviews by a second agent, fifth part
+
+- State — [#110](https://github.com/esotericode/evergreen/pull/110), when the disk is full or read-only, Settings, Start and screenshots say so instead of claiming that a file cannot be read. [#111](https://github.com/esotericode/evergreen/pull/111), a screenshot appears under its name only when it is complete, and a failed one never removes a file of another program. [#108](https://github.com/esotericode/evergreen/pull/108), checks read the state of the taskbar in both forms the window manager sends.
+- Evidence — Tried with a full and a read-only file system. Nothing saved before was lost. On an idle desktop only the panel wakes, about seven times a minute and all at the change of the minute. The other parts did not wake at all.
+- Remaining — A media key that a player refuses says nothing ([#113](https://github.com/esotericode/evergreen/pull/113), waits for release 42). Leads from reading the code, none seen in use: a second panel shortcut or a fifth taskbar action at the same instant, media keys while the bus reconnects, a paste that times out after two seconds, a wallpaper preview that failed once, a third power request during a stalled check, and an opposite brightness step during a fast repeat.
+- Resume — Go through these leads one by one.
+
+### 2026-12-27 · Release 41
+
+- State — Release 40 with the fixes above. Not installed.
+- Evidence — 384 unit tests, 116 session cases and 38 panel cases on kernel 7.4 and systemd 263. `cargo audit` finds no vulnerability.
+- Tests — Three session cases had each failed once on GitHub. Two were mistakes in the case, found by reading and not reproduced. The web links case read the file while Settings was still writing it, because Apply is disabled then too. It now waits for the file, and so does the wallpaper case. The Power menu case took "no menu" for "closed again" before its clicks were handled, so its third click could land on the open menu and only close it. It now waits until Power is selected.
+- Speed — With 14 sessions at once, the unoptimized Settings needed up to six seconds for one picture, which the web links case can still run into. The packaged one answered 80 key presses with its last picture after 2.4 ms in the middle, 11 ms for 95 of 100 and 51 ms at most.
+- Remaining — The maintainer will try it. In the third case, a letter typed right after a change to scale 1.25 never reached the window. That happened once on GitHub and once in 168 runs here, then not in 591 more. The cause is not known. The case now keeps a keyboard attached, as on a real computer, and prints what the window last received.
+- Resume — Release 40 (`e504513`) is the way back.
