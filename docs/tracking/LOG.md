@@ -1432,3 +1432,17 @@ Use a second entry for additional work on the same ID. Evidence should let anoth
 - Evidence — 348 unit tests, 38 panel cases, 109 session cases, the three copy grids, `wifi`, `password` and `search` pass. `copy-grid-files` and `copy-grid-editors` fail with the code of release 38, at the new steps. Tried before and after in a session like a real login. [Report](../research/2026-12-27-pasting.md).
 - Remaining — LibreOffice, GIMP and Flatpak applications are not installed on the test laptop. No undo in Evergreen’s fields.
 - Resume — Merge after the hosted checks. Then go through every page of Settings in a session like a real login.
+
+### 2026-12-27 · Reviews by a second agent
+
+- State — Merged after reading each change. [#81](https://github.com/esotericode/evergreen/pull/81), tags with quoted attributes in notifications. [#82](https://github.com/esotericode/evergreen/pull/82), the notice about a failed start goes by the window of that very program. [#83](https://github.com/esotericode/evergreen/pull/83) and [#84](https://github.com/esotericode/evergreen/pull/84), an unreadable Startup list stays reported, and both lists are saved in one step. [#85](https://github.com/esotericode/evergreen/pull/85), the window in use before Start opened gets the keyboard back if the window manager is replaced meanwhile. [#87](https://github.com/esotericode/evergreen/pull/87), the check of default programs names the expected ones itself.
+- Evidence — The hosted checks of each pull request and the tests in it, which fail without the change.
+- Remaining — More pull requests are open on branches named `partner/`.
+- Resume — Read and merge them one at a time.
+
+### 2026-12-27 · L72 · Every page of Settings tried
+
+- State — Complete on `fix/l72-settings`, on top of L71. A chosen terminal that was uninstalled is replaced by the first installed one, so programs that need a terminal stay in Start. Settings leaves out what cannot open. The selection in Startup stays on its program. About shows the release.
+- Evidence — 352 unit tests, 38 panel cases, 109 session cases, `programs`, `search`, `password`, `copy-grid-files` and `copy-grid-editors` pass. Tried in a session like a real login. [Report](../research/2026-12-27-settings-pages.md).
+- Remaining — XTerm and UXTerm are offered and cannot run. The power page needs a real login.
+- Resume — Merge after L71 and the hosted checks. Then build release 39 and ask the maintainer before installing it.

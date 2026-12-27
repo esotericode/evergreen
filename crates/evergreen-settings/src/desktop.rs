@@ -115,13 +115,15 @@ impl Installed {
     }
 }
 
-/// The preferred terminal, or the first one. Never another than the preferred.
+/// The preferred terminal while it is installed, otherwise the first one.
 pub fn terminal<'a>(
     apps: impl Iterator<Item = &'a Installed>,
     preferred: Option<&str>,
 ) -> Option<&'a Installed> {
-    apps.filter(|app| app.terminal && preferred.is_none_or(|id| id == app.id()))
-        .min_by_key(|app| app.id())
+    apps.filter(|app| app.terminal)
+        .map(|app| (app.id(), app))
+        .min_by_key(|(id, _)| (preferred != Some(id), id.clone()))
+        .map(|(_, app)| app)
 }
 
 pub fn installed(
@@ -230,7 +232,13 @@ pub fn choices(paths: impl Iterator<Item = PathBuf>, fallback: Option<&str>) -> 
     let mut items = Vec::new();
     let mut browser_ids = HashSet::new();
     let mut apps = Vec::new();
-    for entry in installed(paths, None, true) {
+    let entries: Vec<_> = installed(paths, None, true).collect();
+    let terminal = entries.iter().any(|entry| entry.terminal);
+    for entry in entries {
+        // It could not open. Start leaves it out as well.
+        if entry.in_terminal && !terminal {
+            continue;
+        }
         if crate::web::eligible(&entry) {
             browser_ids.insert(entry.id());
         }
@@ -349,5 +357,26 @@ mod tests {
                 detail: None
             })
         );
+    }
+
+    #[test]
+    fn programs_for_a_terminal_are_offered_only_with_one() {
+        let root = tempfile::tempdir().unwrap();
+        let write = |id: &str, extra: &str| {
+            let text =
+                format!("[Desktop Entry]\nName={id}\nType=Application\nExec=/bin/true\n{extra}\n");
+            std::fs::write(root.path().join(format!("{id}.desktop")), text).unwrap();
+        };
+        let offered = || {
+            let apps = choices(std::iter::once(root.path().to_owned()), None).apps;
+            let ids = apps.into_iter().map(|app| app.id);
+            // Settings itself is there if it was built.
+            ids.filter(|id| !id.starts_with("evergreen"))
+                .collect::<Vec<_>>()
+        };
+        write("updates", "Terminal=true");
+        assert!(offered().is_empty(), "Start leaves it out too");
+        write("console", "Categories=TerminalEmulator;");
+        assert_eq!(offered().len(), 2);
     }
 }

@@ -373,7 +373,11 @@ impl Application {
         };
         let mut installed = scan(target);
         if target.is_some() && installed.iter().any(|app| app.in_terminal) {
-            installed.extend(scan(terminal).into_iter().filter(|app| app.terminal));
+            let mut terminals = scan(terminal);
+            if terminals.iter().all(|app| !app.terminal) {
+                terminals = scan(None);
+            }
+            installed.extend(terminals.into_iter().filter(|app| app.terminal));
         }
         // Only what identifies it, because the list itself moves on.
         let around =
@@ -454,8 +458,8 @@ impl Catalog {
             .partition(|app| app.builtin() && app.id != SETTINGS);
         let terminal = apps
             .iter()
-            .filter(|app| app.terminal && preferred.is_none_or(|id| id == app.id))
-            .min_by_key(|app| &app.id)
+            .filter(|app| app.terminal)
+            .min_by_key(|app| (preferred != Some(app.id.as_str()), &app.id))
             .cloned();
         apps.sort_unstable_by(|a, b| a.lowercase.cmp(&b.lowercase).then_with(|| a.id.cmp(&b.id)));
         let duplicates = apps
@@ -516,10 +520,11 @@ mod tests {
         assert_eq!(first.args, ["two words"]);
         assert_eq!(find(Some("b.desktop")).unwrap().id, "b.desktop");
         for invalid in ["missing.desktop", "../b.desktop", "b.desktop -e test"] {
-            assert!(find(Some(invalid)).is_none());
+            // Never read as a path or a command. The first one stands in.
+            assert_eq!(find(Some(invalid)), Some(first.clone()));
         }
         fs::write(paths[0].join("a.desktop"), "[Desktop Entry]\nHidden=true\n").unwrap();
-        assert!(find(Some("a.desktop")).is_none());
+        assert_eq!(find(Some("a.desktop")).unwrap().id, "b.desktop");
         assert_eq!(find(None).unwrap().id, "b.desktop");
     }
 
@@ -572,7 +577,12 @@ mod tests {
         assert_eq!(first.suggested, None);
         let chosen = find(Some("b.desktop")).unwrap();
         assert_eq!(line(&chosen), "/bin/true two words -- /bin/echo all");
-        assert!(find(Some("gone.desktop")).is_none());
+        // The chosen one was uninstalled.
+        assert_eq!(line(&find(Some("gone.desktop")).unwrap()), line(&first));
+        let catalog = Catalog::read(paths(), Some("gone.desktop"));
+        assert_eq!(catalog.terminal.unwrap().id, "a.desktop");
+        let other = Application::entries(paths(), Some("updates.desktop"), Some("gone.desktop"));
+        assert!(other.into_iter().any(|app| app.name == "Updates"));
         let ready = |app: &Application| app.prepare(paths(), now() + LAUNCH_TIMEOUT).is_some();
         assert!(ready(&first) && ready(&chosen));
         // The terminal went away while the menu was open.

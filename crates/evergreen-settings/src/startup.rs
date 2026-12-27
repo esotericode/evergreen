@@ -58,19 +58,37 @@ pub(super) struct Editor {
     draft: Lists,
     cursor: usize,
     query: Option<String>,
-    hit: usize,
+    /// Nothing once the selected application went away. Enter must not pick
+    /// the one that took its place.
+    hit: Option<usize>,
     pub error: Option<&'static str>,
 }
 
 impl Editor {
+    /// Space must act on the same program after the list changed.
+    fn stay(&mut self, change: impl FnOnce(&mut Self)) {
+        let row = self.rows().get(self.cursor).map(|row| row.id.to_owned());
+        // The last row, which adds an application. A list that is still empty
+        // begins at the top.
+        let last = row.is_none() && self.cursor > 0;
+        change(self);
+        let rows = self.rows();
+        let same = rows
+            .iter()
+            .position(|other| Some(other.id) == row.as_deref());
+        let place = if last { rows.len() } else { self.cursor };
+        self.cursor = same.unwrap_or(place).min(rows.len());
+    }
+
     pub fn refresh(&mut self, entries: Vec<App>, choices: Vec<App>) {
-        // Keep Enter on the same application while the list changes.
-        let hit = self.results().nth(self.hit).map(|app| app.id.clone());
-        self.entries = entries;
-        self.choices = choices;
+        let hit = self.hit.and_then(|hit| self.results().nth(hit));
+        let hit = hit.map(|app| app.id.clone());
+        self.stay(|editor| {
+            editor.entries = entries;
+            editor.choices = choices;
+        });
         let place = self.results().position(|app| Some(&app.id) == hit.as_ref());
-        self.hit = place.unwrap_or_default();
-        self.cursor = self.cursor.min(self.rows().len());
+        self.hit = place;
     }
 
     pub fn reload(&mut self, lists: Result<Lists, &'static str>) {
@@ -83,8 +101,10 @@ impl Editor {
             }
             Ok(lists) if self.saved.as_ref() != Some(&lists) => {
                 let dirty = self.dirty() && self.draft != lists;
-                self.saved = Some(lists.clone());
-                self.draft = lists;
+                self.stay(|editor| {
+                    editor.saved = Some(lists.clone());
+                    editor.draft = lists;
+                });
                 self.error = dirty.then_some("Startup changed elsewhere. Choose again.");
             }
             Ok(_) => (),
@@ -178,7 +198,7 @@ impl Editor {
 
     pub fn back(&mut self) {
         self.query = None;
-        self.hit = 0;
+        self.hit = Some(0);
     }
 
     pub fn update(&mut self, action: Action) -> Task<Message> {
@@ -190,13 +210,13 @@ impl Editor {
             Action::Toggle(index) => self.toggle(index),
             Action::Open => {
                 self.query = Some(String::new());
-                self.hit = 0;
+                self.hit = Some(0);
                 return operation::focus(SEARCH);
             }
             Action::Back => self.back(),
             Action::Filter(query) => {
                 self.query = Some(query);
-                self.hit = 0;
+                self.hit = Some(0);
                 return operation::snap_to(RESULTS, operation::RelativeOffset::START);
             }
             Action::Pick(id) => {
@@ -207,7 +227,10 @@ impl Editor {
                 return self.reveal();
             }
             Action::Accept => {
-                let id = self.results().nth(self.hit).map(|app| app.id.clone());
+                let id = self
+                    .hit
+                    .and_then(|hit| self.results().nth(hit))
+                    .map(|app| app.id.clone());
                 if let Some(id) = id {
                     return self.update(Action::Pick(id));
                 }
@@ -232,11 +255,13 @@ impl Editor {
                 Escape => self.back(),
                 Enter => return self.update(Action::Accept),
                 ArrowUp | ArrowDown => {
-                    self.hit = match key {
-                        ArrowUp => self.hit.saturating_sub(1),
-                        _ => (self.hit + 1).min(last),
+                    let hit = match (key, self.hit) {
+                        (ArrowUp, Some(hit)) => hit.saturating_sub(1),
+                        (_, Some(hit)) => (hit + 1).min(last),
+                        (_, None) => 0,
                     };
-                    let y = self.hit as f32 / last.max(1) as f32;
+                    self.hit = Some(hit);
+                    let y = hit as f32 / last.max(1) as f32;
                     return operation::snap_to(RESULTS, operation::RelativeOffset { x: 0., y });
                 }
                 _ => (),
@@ -279,9 +304,10 @@ impl Editor {
     pub fn finish(&mut self, result: Result<Lists, &'static str>) {
         match result {
             Ok(lists) => {
-                self.saved = Some(lists.clone());
-                self.draft = lists;
-                self.cursor = self.cursor.min(self.rows().len());
+                self.stay(|editor| {
+                    editor.saved = Some(lists.clone());
+                    editor.draft = lists;
+                });
             }
             Err(error) => self.error = Some(error),
         }
@@ -395,7 +421,7 @@ impl Preferences {
                     detail: app.detail.as_deref(),
                     current: false,
                     selected: false,
-                    cursor: index == self.startup.hit,
+                    cursor: Some(index) == self.startup.hit,
                 },
             ));
         }
@@ -471,6 +497,38 @@ mod tests {
         );
         editor.finish(Ok(editor.draft.clone()));
         assert_eq!(state(&editor), [("tray".into(), true)]);
+    }
+
+    #[test]
+    fn a_changing_list_does_not_move_the_selection_to_another_program() {
+        let mut editor = Editor::default();
+        editor.refresh(
+            vec![app("tray"), app("watch")],
+            vec![app("chat"), app("mail")],
+        );
+        editor.reload(Ok(Lists::default()));
+        assert_eq!(editor.cursor, 0);
+        let _ = editor.key(Named::ArrowDown);
+        // Another one appears above it.
+        let entries = vec![app("audio"), app("tray"), app("watch")];
+        editor.refresh(entries.clone(), vec![app("chat"), app("mail")]);
+        let _ = editor.key(Named::Space);
+        assert!(!state(&editor)[2].1 && state(&editor)[1].1);
+
+        let _ = editor.key(Named::End);
+        let _ = editor.key(Named::Enter);
+        let _ = editor.key(Named::ArrowDown);
+        editor.refresh(entries.clone(), vec![app("chat")]);
+        let _ = editor.key(Named::Enter);
+        assert_eq!(state(&editor).len(), 3, "mail was removed, chat not chosen");
+        let _ = editor.key(Named::ArrowDown);
+        let _ = editor.key(Named::Enter);
+        assert_eq!(state(&editor)[3].0, "chat");
+
+        // The row that adds a program stays the last one.
+        let _ = editor.key(Named::End);
+        editor.refresh(entries[..1].to_vec(), vec![app("chat")]);
+        assert_eq!(editor.cursor, editor.rows().len());
     }
 
     #[test]
