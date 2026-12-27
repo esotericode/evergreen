@@ -53,7 +53,7 @@ The test laptop has **Evergreen (Trial) 0.1.0-35** from `6056051`, which holds e
 
 **L64 · Battery warnings.** UPower turns the computer off at 2% and Evergreen said nothing. [Now it does](docs/research/2026-12-27-battery-warning.md), also for wireless devices and chargers that are too weak. `check-apps battery`. Merged as #74.
 
-**L65 · Tray icons of Qt programs.** The tray refused every icon from KDE’s library, which signed-in sessions use for all Qt programs. [Fixed](docs/research/2026-12-27-tray-icons.md), and icons of programs installed while the desktop runs are found. `check-apps tray-menu` measures it with a real Qt program. On `fix/tray-icons`.
+**L65 · Tray icons of Qt programs.** The tray refused every icon from KDE’s library, which signed-in sessions use for all Qt programs. [Fixed](docs/research/2026-12-27-tray-icons.md), and icons of programs installed while the desktop runs are found. `check-apps tray-menu` measures it with a real Qt program. Merged as #75.
 
 **L66 · Startup programs.** What packages and applications ask to start at login [now starts](docs/research/2026-12-27-startup-programs.md), once and with a list under Settings → Startup. `check-apps startup`. On `feat/l66-startup-programs`. Pointer speed and scroll direction follow as L67, then release 37.
 
