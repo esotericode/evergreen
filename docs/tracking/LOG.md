@@ -1526,7 +1526,7 @@ Use a second entry for additional work on the same ID. Evidence should let anoth
 
 ### 2026-12-27 · Release 41
 
-- State — Release 40 with the fixes above. Not installed.
+- State — Release 40 with the fixes above, built from `374de2f`. Merged in [PR #114](https://github.com/esotericode/evergreen/pull/114) and installed on both laptops, all 26 files verified. Later commits change only tests and documents.
 - Evidence — 384 unit tests, 116 session cases and 38 panel cases on kernel 7.4 and systemd 263. `cargo audit` finds no vulnerability.
 - Tests — Three session cases had each failed once on GitHub. Two were mistakes in the case, found by reading and not reproduced. The web links case read the file while Settings was still writing it, because Apply is disabled then too. It now waits for the file, and so does the wallpaper case. The Power menu case took "no menu" for "closed again" before its clicks were handled, so its third click could land on the open menu and only close it. It now waits until Power is selected.
 - Speed — With 14 sessions at once, the unoptimized Settings needed up to six seconds for one picture, which the web links case can still run into. The packaged one answered 80 key presses with its last picture after 2.4 ms in the middle, 11 ms for 95 of 100 and 51 ms at most.
