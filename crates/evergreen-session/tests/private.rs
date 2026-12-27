@@ -2694,6 +2694,8 @@ fn terminal_settings_restore_automatic_after_a_missing_quick_launch_target() {
     run.keys(&["-k", "Down", "-k", "Down"]);
     apply(true);
 
+    mouse.move_to(86, 698);
+    let automatic = quick_mark(&run, 86, |_| true);
     mouse.move_to(976, 618);
     expect_frame(&run, "Apply hover", |p| {
         let i = (618 * 1280 + 940) * 3;
@@ -2704,11 +2706,12 @@ fn terminal_settings_restore_automatic_after_a_missing_quick_launch_target() {
     mouse.move_to(86, 698);
     let chosen = format!("{original}terminal = \"000-b.desktop\"\n");
     assert_eq!(fs::read_to_string(&file).unwrap(), chosen);
-    let one = quick_mark(&run, 86, |_| true);
+    // Apply is disabled during the write too. This is what the panel read.
+    quick_mark(&run, 86, |mark| mark != automatic);
     // Remove the chosen app. The other one stands in, but the choice stays
     // in the file until somebody makes a new one in Settings.
     fs::remove_file(home.join(".local/share/applications/000-b.desktop")).unwrap();
-    quick_mark(&run, 86, |mark| mark != one);
+    quick_mark(&run, 86, |mark| mark == automatic);
     apply(false);
     assert_eq!(fs::read_to_string(&file).unwrap(), chosen);
     run.keys(&["-k", "Home"]);
