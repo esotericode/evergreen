@@ -1453,3 +1453,10 @@ Use a second entry for additional work on the same ID. Evidence should let anoth
 - Evidence — A new session case, which fails with the old stacking. 111 session cases and the unit tests pass. Tried before and after with Dolphin, Chrome and Firefox. [Report](../research/2026-12-27-dragging-and-dialogs.md).
 - Remaining — Files dropped on Konsole and KWrite need a try in a real login.
 - Resume — Merge after L72 and the hosted checks.
+
+### 2026-12-27 · Newer libraries
+
+- State — Sixteen libraries updated within their compatible versions on `chore/library-updates`. zbus 6.8.0 stopped reading from D-Bus after a message with an unknown header field ([RUSTSEC-2026-0724](https://rustsec.org/advisories/RUSTSEC-2026-0724)). Any program that may send to Evergreen could cut it off from notifications, tray icons, Wi-Fi and Bluetooth. 6.9.0 ignores such fields. The test laptop builds with Rust 1.101 now, like the hosted checks.
+- Evidence — Unit tests, Clippy, all session and panel cases and sixteen application checks over D-Bus and PipeWire.
+- Remaining — `cargo audit` still names three indirect libraries. `paste` and `ttf-parser` have no maintainer, and `lru` has a fault that needs a panic while an entry is removed. They come with iced and its text and graphics libraries. River 0.5.2, wlroots 0.20.3 and iced 0.14 are the newest versions.
+- Resume — Run `cargo audit` before each release.
