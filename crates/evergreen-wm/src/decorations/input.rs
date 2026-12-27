@@ -6,6 +6,7 @@ use wayland_client::{
     Connection, Dispatch, Proxy, QueueHandle, WEnum, delegate_noop,
     globals::GlobalListContents,
     protocol::{
+        wl_keyboard::{self, KeymapFormat, WlKeyboard},
         wl_pointer::{ButtonState, Event, WlPointer},
         wl_seat::{self, Capability, WlSeat},
     },
@@ -127,6 +128,8 @@ struct TitlePress {
 #[derive(Default)]
 pub struct FrameInput {
     seat: Option<WlSeat>,
+    keyboard: Option<WlKeyboard>,
+    pub keymap: crate::keymap::Map,
     pointer: Option<WlPointer>,
     cursor: Option<Cursor>,
     surface: Option<Surface>,
@@ -151,6 +154,15 @@ impl FrameInput {
         if let Some(version) = version {
             self.seat = Some(res.registry.bind(name, version.min(7), &res.qh, ()));
         }
+    }
+
+    fn drop_keyboard(&mut self) {
+        if let Some(keyboard) = self.keyboard.take()
+            && keyboard.version() >= 3
+        {
+            keyboard.release();
+        }
+        self.keymap = Default::default();
     }
 
     fn detach(&mut self) {
@@ -227,6 +239,7 @@ impl FrameInput {
 
 impl Drop for FrameInput {
     fn drop(&mut self) {
+        self.drop_keyboard();
         self.detach();
         if let Some(seat) = &self.seat
             && seat.version() >= 5
@@ -261,6 +274,14 @@ impl Dispatch<WlSeat, ()> for State {
         else {
             return;
         };
+        if !caps.contains(Capability::Keyboard) {
+            if input.keyboard.is_some() {
+                input.drop_keyboard();
+                state.decorations.manager.manage_dirty();
+            }
+        } else if input.keyboard.is_none() {
+            input.keyboard = Some(seat.get_keyboard(qh, ()));
+        }
         if !caps.contains(Capability::Pointer) {
             input.detach();
         } else if input.pointer.is_none() {
@@ -271,6 +292,35 @@ impl Dispatch<WlSeat, ()> for State {
                 .as_ref()
                 .map(|m| m.get_pointer(&pointer, qh, ()));
             input.pointer = Some(pointer);
+        }
+    }
+}
+
+impl Dispatch<WlKeyboard, ()> for State {
+    fn event(
+        state: &mut Self,
+        keyboard: &WlKeyboard,
+        event: wl_keyboard::Event,
+        _: &(),
+        _: &Connection,
+        _: &QueueHandle<Self>,
+    ) {
+        if let wl_keyboard::Event::Keymap { format, fd, size } = event
+            && let Some(input) = state
+                .inputs
+                .iter_mut()
+                .map(|i| &mut i.frame_input)
+                .find(|i| i.keyboard.as_ref() == Some(keyboard))
+        {
+            let map = match format {
+                WEnum::Value(KeymapFormat::XkbV1) => crate::keymap::Map::read(fd, size),
+                _ => None,
+            }
+            .unwrap_or_default();
+            if map != input.keymap {
+                input.keymap = map;
+                state.decorations.manager.manage_dirty();
+            }
         }
     }
 }

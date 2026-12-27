@@ -83,7 +83,7 @@ pub struct Resources {
     active: Texture,
     sprites: Vec<Texture>,
     painter: Painter,
-    qh: QueueHandle<State>,
+    pub(super) qh: QueueHandle<State>,
 }
 
 impl Resources {

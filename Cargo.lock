@@ -736,6 +736,7 @@ dependencies = [
  "wayland-client",
  "wayland-protocols",
  "wayland-scanner",
+ "xkbcommon",
  "xkeysym",
 ]
 
