@@ -6,6 +6,7 @@ use super::{
 use crate::{
     Message,
     direction::{Direction, flow},
+    tasks::layout::measure,
 };
 use evergreen_settings::theme::{self, MUTED};
 use evergreen_state::SessionAction;
@@ -33,6 +34,38 @@ fn label<'a>(value: impl text::IntoFragment<'a>, size: u32) -> text::Text<'a> {
         .size(size)
         .shaping(text::Shaping::Advanced)
         .wrapping(text::Wrapping::None)
+}
+
+/// Fit the actual typeface, including fallback fonts. The full name stays
+/// in the entry for search and activation.
+fn fit_label(value: &str, width: u32, size: u32) -> String {
+    use unicode_segmentation::UnicodeSegmentation;
+    let fits = |s: &str| measure(s, size as f32, iced::Font::DEFAULT) <= width as f32;
+    if value.is_empty() || width == 0 {
+        return String::new();
+    }
+    // A desktop file can supply a very large name. Shape at most a
+    // bounded prefix. A cut always excludes its last (possibly partial)
+    // grapheme.
+    let prefix = &value[..value.floor_char_boundary(1024)];
+    if prefix.len() == value.len() && fits(value) {
+        return value.to_owned();
+    }
+    if !fits("…") {
+        return String::new();
+    }
+    let ends: Vec<_> = prefix.grapheme_indices(true).map(|(i, _)| i).collect();
+    let cut = |i: usize| format!("{}…", value[..ends[i]].trim_end());
+    let (mut low, mut high) = (0, ends.len() - 1);
+    while low < high {
+        let mid = (low + high).div_ceil(2);
+        if fits(&cut(mid)) {
+            low = mid;
+        } else {
+            high = mid - 1;
+        }
+    }
+    cut(low)
 }
 
 fn heading<'a>(value: impl text::IntoFragment<'a>, dir: Direction) -> Element<'a, Message> {
@@ -142,27 +175,41 @@ impl Launcher {
         )
     }
 
-    fn row<'a>(&'a self, id: window::Id, item: &Entry, dir: Direction) -> Element<'a, Message> {
+    fn row<'a>(
+        &'a self,
+        id: window::Id,
+        item: &Entry,
+        dir: Direction,
+        width: u32,
+    ) -> Element<'a, Message> {
         let (selected, over, pressed) = self.style(item);
-        let name = label(item.label().to_owned(), 14).color(Color::WHITE);
-        let mut content = vec![
-            self.icon(item),
-            space::horizontal().width(GAP).into(),
-            // On the card, leave room for the star before it appears.
-            container(name)
-                .max_width(if matches!(item, Entry::Favorite(_)) {
-                    116.
-                } else {
-                    f32::INFINITY
-                })
-                .clip(true)
-                .into(),
-        ];
         let searching = !self.query.is_empty();
+        let star = item
+            .app()
+            .filter(|app| (over || selected && !searching) && super::can_star(app));
+        // Favorites always leave room for their star, even before hover.
+        let reserve = if star.is_some() || matches!(item, Entry::Favorite(_)) {
+            SLOT + 8
+        } else {
+            0
+        };
+        let available = width.saturating_sub(2 * 8 + SLOT + GAP + reserve);
+        let name = fit_label(item.label(), available, 14);
         let hint = matches!(item, Entry::App(_)) && (searching || selected || over)
             || searching && item.app().is_none();
         // The name keeps its room and the hint is cut first.
-        let hint = hint.then(|| self.hint(item)).flatten();
+        let hint = hint.then(|| self.hint(item)).flatten().map(|hint| {
+            let used = measure(&name, 14., iced::Font::DEFAULT).ceil() as u32;
+            fit_label(&hint, available.saturating_sub(used + 8), 12)
+        });
+        let mut content = vec![
+            self.icon(item),
+            space::horizontal().width(GAP).into(),
+            container(label(name, 14).color(Color::WHITE))
+                .max_width(available as f32)
+                .clip(true)
+                .into(),
+        ];
         content.push(
             container(hint.map(|hint| label(hint, 12).color(MUTED)))
                 .width(Fill)
@@ -172,10 +219,7 @@ impl Launcher {
                 .into(),
         );
         // Keyboard users learn about the star from the row they are on.
-        if (over || selected && !searching)
-            && let Some(app) = item.app()
-            && super::can_star(app)
-        {
+        if let Some(app) = star {
             let star = Entry::Star(app.clone(), matches!(item, Entry::Favorite(_)));
             content.push(self.star_button(id, star, dir));
         }
@@ -268,10 +312,16 @@ impl Launcher {
         } else {
             // Each row keeps its own state. When one leaves, the next has to
             // notice that it is under the pointer now.
+            let width = SIDE
+                - if starred.len() > self.layout.card() {
+                    BAR
+                } else {
+                    0
+                };
             let rows = keyed_column(
                 starred
                     .iter()
-                    .map(|item| (key(item), self.row(id, item, dir))),
+                    .map(|item| (key(item), self.row(id, item, dir, width))),
             );
             scrolling(id, &self.card.id, rows.width(SIDE), height)
         };
@@ -279,7 +329,7 @@ impl Launcher {
         let aligned = |item| container(item).padding(dir.padding(0., bar as f32));
         let foot = self
             .settings()
-            .map(|settings| aligned(self.row(id, &settings, dir)));
+            .map(|settings| aligned(self.row(id, &settings, dir, SIDE)));
         let card = container(
             column![
                 aligned(heading(self.favorites.error.unwrap_or("Favorites"), dir)),
@@ -368,6 +418,11 @@ impl Launcher {
                 / STEP
                 * STEP;
             let end = (first + self.layout.rows + 5 + STEP).min(count);
+            let scrollbar = if count > self.layout.rows { BAR } else { 0 };
+            let width = self
+                .layout
+                .width
+                .saturating_sub(2 * EDGE + CARD + GAP + LETTER + scrollbar);
             let top = self.list.top();
             let letter = |i: usize| initial(self.entries[i].label());
             let rows = column![space::vertical().height(first as u32 * ROW)]
@@ -379,7 +434,7 @@ impl Launcher {
                     )
                     .center_x(LETTER)
                     .center_y(ROW);
-                    flow![dir, mark, self.row(id, &self.entries[i], dir)].into()
+                    flow![dir, mark, self.row(id, &self.entries[i], dir, width)].into()
                 }))
                 .push(space::vertical().height((count - end) as u32 * ROW));
             scrolling(id, &self.list.id, rows, self.layout.list())
@@ -407,13 +462,13 @@ impl Launcher {
         let mut items = column![].width(SIDE);
         for item in &stay {
             items = items
-                .push(self.row(id, item, dir))
+                .push(self.row(id, item, dir, SIDE))
                 .push(space::vertical().height(3))
                 .push(rule::horizontal(1).style(crate::divider))
                 .push(space::vertical().height(4));
         }
         items = items.push(caption("These close all windows", dir));
-        items = items.extend(close.iter().map(|item| self.row(id, item, dir)));
+        items = items.extend(close.iter().map(|item| self.row(id, item, dir, SIDE)));
         let menu = container(items)
             .padding(INSET as f32)
             .style(crate::popup_style);
@@ -498,4 +553,47 @@ fn clickable<'a>(
         .on_press(Message::Press(id, item.clone()))
         .on_release(Message::Release(id, item))
         .into()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use iced::Font;
+
+    #[test]
+    fn clipped_labels_mark_the_cut_and_fit_their_cells() {
+        for (name, width, size) in [
+            ("LibreOffice Writer", 116, 14),
+            ("GNU Image Manipulation Program", 210, 14),
+            ("画像を開いて編集するアプリケーション", 116, 14),
+            ("WWWWWWWWWWWWWWWWWWWW", 116, 14),
+            ("org.example.long-application.desktop", 80, 12),
+        ] {
+            // Developer machines can have a narrower default font than
+            // the trial system. Exercise a real overflow with either font.
+            let full = measure(name, size as f32, Font::DEFAULT).ceil() as u32;
+            let width = width.min(full.saturating_sub(1));
+            let shown = fit_label(name, width, size);
+            assert!(shown.ends_with('…'), "{shown}");
+            assert!(
+                measure(&shown, size as f32, Font::DEFAULT) <= width as f32,
+                "{shown}"
+            );
+        }
+        let exact = measure("Code - OSS", 14., Font::DEFAULT).ceil() as u32;
+        assert_eq!(fit_label("Code - OSS", exact, 14), "Code - OSS");
+        assert_eq!(
+            fit_label("LibreOffice Writer", 210, 14),
+            "LibreOffice Writer"
+        );
+        assert_eq!(fit_label("Example", 1, 14), "");
+        assert!(fit_label(&"画".repeat(50_000), 116, 14).ends_with('…'));
+    }
+
+    #[test]
+    fn the_last_visible_letter_keeps_its_combining_marks() {
+        let name = "e\u{301}".repeat(40);
+        let shown = fit_label(&name, 116, 14);
+        assert!(shown.ends_with("e\u{301}…"), "{shown}");
+    }
 }
